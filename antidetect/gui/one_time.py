@@ -6,13 +6,14 @@ from nicegui import ui
 
 from antidetect.gui.constants import ONE_TIME_PROXY_LOST_TEXT, ONE_TIME_TEXT
 from antidetect.gui.formatter import Formatter
-from antidetect.gui.language import say
+from antidetect.gui.language import say, say_finished
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.proxy_field import ProxyField
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import ProfileForm
 from antidetect.gui.templates import TemplateField
 from antidetect.gui.widgets import Buttons, PropertySheet, Toast
+from antidetect.own_ip import OwnIpForbiddenError
 from antidetect.profile_templates import ProfileTemplates
 from antidetect.store import Store
 from antidetect.structures import (
@@ -52,16 +53,6 @@ class OneTimeProfile:
             and choice.proxy_id not in self.store.proxy_by_id,
         )
 
-    def _find_choice(self) -> OneTimeChoice | None:
-        """
-        Return the proxy and the template of the last time, None while a person has to choose.
-        """
-        choice: OneTimeChoice | None = self.store.settings.one_time
-        if not choice and not self.store.proxy_by_id:
-            return OneTimeChoice()
-
-        return None if self._is_proxy_lost() else choice
-
     def _generate_draft(self, choice: OneTimeChoice) -> Profile:
         """
         Generate the profile of a choice without a device.
@@ -87,6 +78,22 @@ class OneTimeProfile:
             )
 
         return draft.model_copy(update=changes)
+
+    def _find_choice(self) -> OneTimeChoice | None:
+        """
+        Return the proxy and the template of the last time, None while a person has to choose.
+        """
+        choice: OneTimeChoice | None = self.store.settings.one_time
+        if not choice and not self.store.proxy_by_id:
+            choice = OneTimeChoice()
+        if not choice or self._is_proxy_lost():
+            return None
+
+        draft: Profile = self._generate_draft(choice)
+        if self.state.manager.own_ip.is_forbidden(draft):
+            return None
+
+        return choice
 
     async def _create(self, choice: OneTimeChoice) -> Profile:
         """
@@ -156,6 +163,15 @@ class OneTimeProfile:
             proxy_id=form.proxy_id or None,
             template=template.name if template else '',
         )
+        try:
+            self.state.manager.own_ip.raise_if_forbidden(
+                self._generate_draft(choice),
+            )
+
+        except OwnIpForbiddenError as error:
+            Toast.error(Formatter.sentence(say_finished(str(error))))
+            return
+
         self.store.update_settings({'one_time': choice})
         dialog.close()
         self.refresh()
