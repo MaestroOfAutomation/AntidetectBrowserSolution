@@ -89,10 +89,10 @@ class AgentsDialog:
         Add the line of a program.
         """
         note: str = say('Not on this computer')
-        look: str = 'hint'
+        tone: str = ''
         if agent.is_connected:
             note = say('Can use your profiles')
-            look = 'hint ok'
+            tone = 'ok'
         elif agent.is_found and agent.broken_path:
             note = say('Its settings file has a mistake. Nothing was changed.')
             if agent.broken_line:
@@ -100,16 +100,16 @@ class AgentsDialog:
                     'Its settings file has a mistake in line {line}. Nothing was changed.',
                     line=agent.broken_line,
                 )
-            look = 'hint bad'
+            tone = 'bad'
         elif agent.is_found and agent.problem:
             note = say_finished(agent.problem)
-            look = 'hint bad'
+            tone = 'bad'
         elif agent.is_found:
             note = say('Found on this computer')
         with ui.element('div').classes('finding agent'):
             with ui.element('div'):
                 ui.label(agent.title).classes('finding-title')
-                ui.label(note).classes(look)
+                ui.label(note).classes(f'hint {tone}')
             self._add_action(agent)
 
     def _show_agents(self):

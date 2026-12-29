@@ -866,6 +866,10 @@ DEVICE_NAMES: frozenset[str] = frozenset({
 })
 LINE_SEPARATORS: tuple[str, ...] = ('\t', ';', '|', ':')
 CELL_DELIMITERS: tuple[str, ...] = (',', ';', '\t')
+CELL_LENGTH_LIMIT = 50_000_000
+DAMAGED_CSV_TEXT = (
+    'This CSV file is damaged: open it, save it again, or copy its cells and paste them here'
+)
 PROFILE_COLUMN = 'profile'
 NEW_PROFILE_LIMIT = 500
 # A password can begin with a quote, '"Qw7!x': only a quote before the end of a cell closes it.

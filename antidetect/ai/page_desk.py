@@ -345,10 +345,7 @@ class PageDesk:
     ):
         self.session: BrowserSession = session
         self.app_port: int = app_port
-        self.files: SiteFiles = SiteFiles(
-            store=store,
-            profile_name=session.profile.name,
-        )
+        self.files: SiteFiles = SiteFiles(store=store, profile=session.profile)
         self.handovers: HandoverBook = handovers
         self.lock: asyncio.Lock = asyncio.Lock()
         self.reader: StableReader | None = None
@@ -816,11 +813,18 @@ class PageDesk:
         if last_step.do is StepKind.ASK_PERSON:
             return 'the person has the page now'
 
-        if isinstance(step.on, int) and step.do is not StepKind.TAB:
-            if last_step.do in LEAVING_STEPS:
-                return 'the page has changed, its numbers are new'
+        is_by_number: bool = isinstance(step.on, int) and step.do is not StepKind.TAB
+        if is_by_number and last_step.do in LEAVING_STEPS:
+            return 'the page has changed, its numbers are new'
 
-            change: str | None = await self.runner.find_change(
+        started_at: float = monotonic()
+        await self.reader.watch.wait_answer()
+        await self.reader.wait_site(waited_s=monotonic() - started_at)
+        if self.reader.is_site_silent:
+            return SILENT_SITE_TEXT
+
+        if is_by_number:
+            return await self.runner.find_change(
                 action=AgentAction(do=self._determine_kind(step), on=step.on),
                 last_action=AgentAction(
                     do=self._determine_kind(last_step),
@@ -829,14 +833,6 @@ class PageDesk:
                 ),
                 view=self.view,
             )
-
-            return SILENT_SITE_TEXT if self.reader.is_site_silent else change
-
-        started_at: float = monotonic()
-        await self.reader.watch.wait_answer()
-        await self.reader.wait_site(waited_s=monotonic() - started_at)
-        if self.reader.is_site_silent:
-            return SILENT_SITE_TEXT
 
         if self.reader.dialog and step.do is not StepKind.DIALOG:
             return f'the browser shows a window: {self.reader.describe_window()}'

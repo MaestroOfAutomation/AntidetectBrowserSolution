@@ -13,6 +13,7 @@ from antidetect.gui.constants import (
     TASK_SCRIPT_HINT,
 )
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say
 from antidetect.gui.structures import ScriptExample
 from antidetect.gui.widgets import Buttons, CodeBlock, Segments
 
@@ -66,22 +67,22 @@ class TaskScriptDialog:
         self.task = task
         self.host = ui.context.client.request.headers['host']
         with ui.dialog() as dialog, ui.card().props('flat').classes('dialog connect'):
-            ui.label('Start this task from a script').classes('dialog-title')
+            ui.label(say('Start this task from a script')).classes('dialog-title')
             Segments(
                 titles={client: client for client in TASK_SCRIPT_BY_CLIENT},
                 on_pick=self._pick_client,
-                label='Client',
+                label=say('Client'),
             ).render(self.client)
             self.code_box = ui.element('div').classes('w-full')
-            ui.label(TASK_SCRIPT_HINT).classes('hint')
+            ui.label(say(TASK_SCRIPT_HINT)).classes('hint')
             if TOKEN_COOKIE in ui.context.client.request.cookies:
-                ui.label(CONNECT_TOKEN_TEXT)
+                ui.label(say(CONNECT_TOKEN_TEXT))
             with ui.element('div').classes('dialog-buttons'):
                 with ui.element('div').classes('sheet-line toggles'):
-                    ui.link('Python library', AI_TASKS_GUIDE_URL, new_tab=True)
-                    ui.link('API guide', API_GUIDE_URL, new_tab=True)
+                    ui.link(say('Python library'), AI_TASKS_GUIDE_URL, new_tab=True)
+                    ui.link(say('API guide'), API_GUIDE_URL, new_tab=True)
                 ui.element('div').classes('space')
-                Buttons.primary('Close', on_click=dialog.close)
+                Buttons.primary(say('Close'), on_click=dialog.close)
         dialog.on('hide', dialog.delete)
         self._show_code()
         dialog.open()

@@ -537,3 +537,16 @@ def test_linux_form_has_devices(tmp_path: Path, linux_server: None, device: str,
     assert list(options)[:2] == ['', 'host']
     assert mapper.generate_profile(profile).device == (device or None)
     assert mapper.generate_profile(profile).fingerprint_config == {}
+
+
+async def test_color_is_chosen_and_undone(manager: ProfileManager, editor: ProfileEditor):
+    """Кружок меняет цвет профиля, у профиля прежней версии отмечен тот, что виден в списке."""
+    profile = manager.store.save_profile(Profile(name='Shop', color='teal'))
+    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
+        await user.open('/')
+        buttons = editor.color_field.button_by_name
+        assert [name for name, button in buttons.items() if 'chosen' in button.classes] == ['teal']
+        editor.color_field._choose('red')
+        assert editor._save_all()
+        assert manager.store.get_profile(profile.profile_id).color == 'red'
+        assert [name for name, button in buttons.items() if 'chosen' in button.classes] == ['red']

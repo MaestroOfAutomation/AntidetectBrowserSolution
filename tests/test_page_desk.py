@@ -34,6 +34,7 @@ from antidetect.ai.structures import AgentAction, PageElement, PageView
 from antidetect.ai.value_book import ValueBook
 from antidetect.gui.api import LocalApi
 from antidetect.manager import ProfileManager
+from antidetect.structures import Profile
 from antidetect.warm_up.service import WarmUpService
 
 SHOP = 'https://shop.example/order'
@@ -41,6 +42,7 @@ APP_PORT = 8188
 STORE = SimpleNamespace(
     agent_files_path=Path('/nowhere/files'),
     settings=SimpleNamespace(agent_folders=[], agents_open_network=False),
+    determine_profile_path=lambda profile: Path('/nowhere/profiles') / profile.profile_id,
 )
 
 
@@ -462,7 +464,7 @@ async def test_silent_site_is_left(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setattr(ActionRunner, '_open', AsyncMock(side_effect=PlaywrightTimeoutError('Timeout 20000ms exceeded')))
     reader = FakeReader([make_element(1, 'Buy')])
     reader.stop_loading = AsyncMock()
-    runner = StepRunner(reader=reader, app_port=APP_PORT, files=SiteFiles(store=STORE, profile_name='shop-1'))
+    runner = StepRunner(reader=reader, app_port=APP_PORT, files=SiteFiles(store=STORE, profile=Profile(name='shop-1')))
     with pytest.raises(StepError, match='the site has not answered in 20 seconds') as caught:
         await runner._open(page=reader.page, action=AgentAction(do='open', text='https://shop.example/'))
     assert caught.value.code == 'site_silent'

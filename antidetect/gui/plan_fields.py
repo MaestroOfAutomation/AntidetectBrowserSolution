@@ -18,6 +18,7 @@ from antidetect.gui.constants import (
     WHOLE_DAY_TEXT,
 )
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say, say_finished, say_titles
 from antidetect.gui.widgets import PropertySheet
 from antidetect.structures import utc_now
 
@@ -50,7 +51,10 @@ class PlanFields:
             )
 
         except AiUnavailableError as error:
-            return f'It could not start now: {Formatter.hide_command(str(error))}.'
+            return say(
+                'It could not start now: {reason}.',
+                reason=say_finished(Formatter.hide_command(str(error))),
+            )
 
         return ''
 
@@ -69,16 +73,25 @@ class PlanFields:
         Generate the next start: 'Next start: tomorrow at 09:00, up to 20 min later.'.
         """
         next_at: datetime | None = self._find_saved_start()
-        delay: str = ''
+        delay_min: int = 0
         if not next_at:
             plan: StartPlan = self.task.plan.model_copy(update={'max_delay_min': 0})
             next_at = plan.find_next(utc_now())
-            if self.task.plan.max_delay_min:
-                delay = f' or up to {self.task.plan.max_delay_min} min later'
+            delay_min = self.task.plan.max_delay_min
         if not next_at:
-            return 'Choose a day.'
+            return say('Choose a day.')
 
-        return f'Next start: {Formatter.at(next_at)}{delay}. ABS has to be open then.'
+        if delay_min:
+            return say(
+                'Next start: {moment} or up to {delay_min} min later. ABS has to be open then.',
+                moment=Formatter.at(next_at),
+                delay_min=delay_min,
+            )
+
+        return say(
+            'Next start: {moment}. ABS has to be open then.',
+            moment=Formatter.at(next_at),
+        )
 
     def show(self):
         """
@@ -138,7 +151,7 @@ class PlanFields:
             self._parse_times(text or '')
 
         except ValueError:
-            return PLAN_TIMES_PROBLEM
+            return say(PLAN_TIMES_PROBLEM)
 
         return None
 
@@ -185,7 +198,7 @@ class PlanFields:
             self._parse_hours(text or '')
 
         except ValueError:
-            return PLAN_HOURS_PROBLEM
+            return say(PLAN_HOURS_PROBLEM)
 
         return None
 
@@ -234,7 +247,7 @@ class PlanFields:
         with self.days_box:
             for week_day, title in enumerate(WEEK_DAY_TITLES):
                 ui.checkbox(
-                    title,
+                    say(title),
                     value=week_day in self.task.plan.week_days,
                     on_change=partial(self._set_day, week_day),
                 ).props('dense')
@@ -245,7 +258,7 @@ class PlanFields:
         """
         minutes: int = self.task.plan.interval_min
         is_in_hours: bool = self.choice == 'hours'
-        self.interval_input.props(f'suffix={"h" if is_in_hours else "min"}')
+        self.interval_input.props['suffix'] = say('h') if is_in_hours else say('min')
         self.interval_input.set_value(minutes // 60 if is_in_hours else minutes)
 
     def _pick_plan(self, event: ValueChangeEventArguments):
@@ -279,51 +292,54 @@ class PlanFields:
         """
         self.task = task
         self.choice = self._determine_choice(task.plan)
-        with PropertySheet.add_row('Schedule'):
+        with PropertySheet.add_row(say('Schedule')):
             with ui.element('div').classes('typed-line plan-line'):
                 plan_select: ui.select = ui.select(
-                    PLAN_TITLES,
+                    say_titles(PLAN_TITLES),
                     value=self.choice,
                     on_change=self._pick_plan,
                 )
-                PropertySheet.name_control(plan_select, 'When the task starts')
+                PropertySheet.name_control(plan_select, say('When the task starts'))
                 self.time_input = ui.input(
-                    prefix='at',
+                    prefix=say('before a time|at'),
                     validation=self._find_times_problem,
                     on_change=self._set_times,
                 )
                 self.time_input.props('outlined dense autocomplete=off')
-                PropertySheet.name_control(self.time_input, 'Times of the day')
+                PropertySheet.name_control(self.time_input, say('Times of the day'))
                 self.time_input.on('blur', self._show_times)
                 self.interval_input = ui.number(
                     min=1,
                     max=999,
                     format='%d',
-                    prefix='every',
+                    prefix=say('before a number of minutes|every'),
                     on_change=self._set_interval,
                 )
                 self.interval_input.props('outlined dense').classes('plan-interval')
-                PropertySheet.name_control(self.interval_input, 'Time between the starts')
+                PropertySheet.name_control(
+                    self.interval_input,
+                    say('Time between the starts'),
+                )
                 self.delay_input = ui.number(
                     value=task.plan.max_delay_min,
                     min=0,
                     max=180,
                     format='%d',
-                    prefix='up to',
-                    suffix='min later',
+                    prefix=say('up to'),
+                    suffix=say('min later'),
                     on_change=self._set_delay,
                 )
                 self.delay_input.props('outlined dense').classes('plan-delay')
-                PropertySheet.name_control(self.delay_input, 'Random delay in minutes')
+                PropertySheet.name_control(self.delay_input, say('Random delay in minutes'))
             with ui.element('div').classes('plan-days'):
                 self.days_box = ui.element('div').classes('sheet-line toggles')
                 self.hours_input = ui.input(
-                    placeholder='All day, or 09:00–21:00',
+                    placeholder=say('All day, or 09:00–21:00'),
                     validation=self._find_hours_problem,
                     on_change=self._set_hours,
                 )
                 self.hours_input.props('outlined dense autocomplete=off')
-                PropertySheet.name_control(self.hours_input, 'Hours of the day')
+                PropertySheet.name_control(self.hours_input, say('Hours of the day'))
                 self.hours_input.on('blur', self._show_hours)
             self.next_label = ui.label().classes('hint')
             self.problem_label = ui.label().classes('hint warn')

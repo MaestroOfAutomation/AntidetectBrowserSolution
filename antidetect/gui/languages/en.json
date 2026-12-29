@@ -1,6 +1,386 @@
 {
+  "Change {count} devices": {
+    "one": "Change {count} device",
+    "other": "Change {count} devices"
+  },
+  "Waiting for {count} browsers to save cookies and close.": {
+    "one": "Waiting for {count} browser to save cookies and close.",
+    "other": "Waiting for {count} browsers to save cookies and close."
+  },
+  "{count} open browsers will close.": {
+    "one": "{count} open browser will close.",
+    "other": "{count} open browsers will close."
+  },
+  "AI automation works on {count} runs. Quitting stops them.": {
+    "one": "AI automation works on {count} run. Quitting stops it.",
+    "other": "AI automation works on {count} runs. Quitting stops them."
+  },
+  "{count} more runs ask the same.": {
+    "one": "{count} more run asks the same.",
+    "other": "{count} more runs ask the same."
+  },
+  "{count} things to fix": {
+    "one": "{count} thing to fix",
+    "other": "{count} things to fix"
+  },
+  "{count} things to know": {
+    "one": "{count} thing to know",
+    "other": "{count} things to know"
+  },
+  "{count} cookies": {
+    "one": "{count} cookie",
+    "other": "{count} cookies"
+  },
+  "{count} sites": {
+    "one": "{count} site",
+    "other": "{count} sites"
+  },
+  "{count} cores, {memory_gb} GB memory": {
+    "one": "{count} core, {memory_gb} GB memory",
+    "other": "{count} cores, {memory_gb} GB memory"
+  },
   "{count} profiles": {
     "one": "{count} profile",
     "other": "{count} profiles"
+  },
+  "{count} selected on Chrome or Chromium keep the real device.": {
+    "one": "{count} selected on Chrome or Chromium keeps the real device.",
+    "other": "{count} selected on Chrome or Chromium keep the real device."
+  },
+  "{done_count} of {count} profiles": {
+    "one": "{done_count} of {count} profile",
+    "other": "{done_count} of {count} profiles"
+  },
+  "{number} visits": {
+    "one": "{number} visit",
+    "other": "{number} visits"
+  },
+  "{count} cookies imported": {
+    "one": "{count} cookie imported",
+    "other": "{count} cookies imported"
+  },
+  "{count} tasks did not start by their schedule: {names}.": {
+    "one": "{count} task did not start by its schedule: {names}.",
+    "other": "{count} tasks did not start by their schedule: {names}."
+  },
+  "Delete {count} profiles?": {
+    "one": "Delete {count} profile?",
+    "other": "Delete {count} profiles?"
+  },
+  "{refused_count} of {count} profiles were not deleted.": {
+    "one": "{refused_count} of {count} profile was not deleted.",
+    "other": "{refused_count} of {count} profiles were not deleted."
+  },
+  "Tag {count} profiles": {
+    "one": "Tag {count} profile",
+    "other": "Tag {count} profiles"
+  },
+  "{count} profiles were converted from version 1.x with their cookies, logins and tabs. Their proxies are on the Proxies page.": {
+    "one": "{count} profile was converted from version 1.x with its cookies, logins and tabs. Its proxy is on the Proxies page.",
+    "other": "{count} profiles were converted from version 1.x with their cookies, logins and tabs. Their proxies are on the Proxies page."
+  },
+  "Checked {count} proxies: {working_count} work, {failed_count} failed.": {
+    "one": "Checked {count} proxy: {working_count} work, {failed_count} failed.",
+    "other": "Checked {count} proxies: {working_count} work, {failed_count} failed."
+  },
+  "Created {count} profiles.": {
+    "one": "Created {count} profile.",
+    "other": "Created {count} profiles."
+  },
+  "Create {count} profiles": {
+    "one": "Create {count} profile",
+    "other": "Create {count} profiles"
+  },
+  "Delete {count} proxies?": {
+    "one": "Delete {count} proxy?",
+    "other": "Delete {count} proxies?"
+  },
+  "{count} more give IPs to many profiles.": {
+    "one": "{count} more gives IPs to many profiles.",
+    "other": "{count} more give IPs to many profiles."
+  },
+  "Add {count} proxies": {
+    "one": "Add {count} proxy",
+    "other": "Add {count} proxies"
+  },
+  "{count} more lines are not proxies.": {
+    "one": "{count} more line is not a proxy.",
+    "other": "{count} more lines are not proxies."
+  },
+  "All {count} proxies are saved already.": {
+    "one": "The proxy is saved already.",
+    "other": "All {count} proxies are saved already."
+  },
+  "Create {count} profiles, one per proxy": {
+    "one": "Create {count} profile, one per proxy",
+    "other": "Create {count} profiles, one per proxy"
+  },
+  "Checked {count} profiles: {states}.": {
+    "one": "Checked {count} profile: {states}.",
+    "other": "Checked {count} profiles: {states}."
+  },
+  "{failed_count} of {count} profiles have no new IP.": {
+    "one": "{failed_count} of {count} profile has no new IP.",
+    "other": "{failed_count} of {count} profiles have no new IP."
+  },
+  "{count} profiles have a new IP.": {
+    "one": "{count} profile has a new IP.",
+    "other": "{count} profiles have a new IP."
+  },
+  "Use {count} proxies for profiles": {
+    "one": "Use {count} proxy for profiles",
+    "other": "Use {count} proxies for profiles"
+  },
+  "Proxy for {count} profiles": {
+    "one": "Proxy for {count} profile",
+    "other": "Proxy for {count} profiles"
+  },
+  "Use for {count} profiles": {
+    "one": "Use for {count} profile",
+    "other": "Use for {count} profiles"
+  },
+  "{count} profiles get a new IP at their next start.": {
+    "one": "{count} profile gets a new IP at its next start.",
+    "other": "{count} profiles get a new IP at their next start."
+  },
+  "{count} open profiles will get the new IP: {names}.": {
+    "one": "{count} open profile will get the new IP: {names}.",
+    "other": "{count} open profiles will get the new IP: {names}."
+  },
+  "Copied {count} runs": {
+    "one": "Copied {count} run",
+    "other": "Copied {count} runs"
+  },
+  "{count} other profiles": {
+    "one": "{count} other profile",
+    "other": "{count} other profiles"
+  },
+  "Checking, {left_count} of {count} profiles left": {
+    "one": "Checking, {left_count} of {count} profile left",
+    "other": "Checking, {left_count} of {count} profiles left"
+  },
+  "{found_count} of {count} profiles match the search": {
+    "one": "{found_count} of {count} profile matches the search",
+    "other": "{found_count} of {count} profiles match the search"
+  },
+  "{count} IPs": {
+    "one": "{count} IP",
+    "other": "{count} IPs"
+  },
+  "{count} runs need you": {
+    "one": "{count} run needs you",
+    "other": "{count} runs need you"
+  },
+  "{count} runs wait for you": {
+    "one": "{count} run waits for you",
+    "other": "{count} runs wait for you"
+  },
+  "{count} runs have ended": {
+    "one": "{count} run has ended",
+    "other": "{count} runs have ended"
+  },
+  "{count} more wait.": {
+    "one": "{count} more waits.",
+    "other": "{count} more wait."
+  },
+  "Delete these {count} runs?": {
+    "one": "Delete this run?",
+    "other": "Delete these {count} runs?"
+  },
+  "{count} fields by AI": {
+    "one": "{count} field by AI",
+    "other": "{count} fields by AI"
+  },
+  "{turn_count}, {count} steps from memory": {
+    "one": "{turn_count}, {count} step from memory",
+    "other": "{turn_count}, {count} steps from memory"
+  },
+  "{count} need you": {
+    "one": "{count} needs you",
+    "other": "{count} need you"
+  },
+  "{free_count} of {count} ports": {
+    "one": "{free_count} of {count} port",
+    "other": "{free_count} of {count} ports"
+  },
+  "{shared_count} of {count} profiles have the same IP": {
+    "one": "{shared_count} of {count} profile has the same IP",
+    "other": "{shared_count} of {count} profiles have the same IP"
+  },
+  "{count} of {profile_count} profiles keep one IP": {
+    "one": "{count} of {profile_count} profiles keeps one IP",
+    "other": "{count} of {profile_count} profiles keep one IP"
+  },
+  "{count} ports free": {
+    "one": "{count} port free",
+    "other": "{count} ports free"
+  },
+  "cookies from|{count} sites": {
+    "one": "{count} site",
+    "other": "{count} sites"
+  },
+  "{count} cores": {
+    "one": "{count} core",
+    "other": "{count} cores"
+  },
+  "{renewed_count} of {count} profiles have a new IP.": {
+    "one": "{renewed_count} of {count} profile has a new IP.",
+    "other": "{renewed_count} of {count} profiles have a new IP."
+  },
+  "The {count} profiles of these runs are still there.": {
+    "one": "The {count} profile of these runs is still there.",
+    "other": "The {count} profiles of these runs are still there."
+  },
+  "Download {names}, then start {count} runs": {
+    "one": "Download {names}, then start",
+    "other": "Download {names}, then start {count} runs"
+  },
+  "Start {count} runs": {
+    "one": "Start {count} run",
+    "other": "Start {count} runs"
+  },
+  "{count} lines are pasted into {name}.": {
+    "one": "{count} line is pasted into {name}.",
+    "other": "{count} lines are pasted into {name}."
+  },
+  "{count} more wait": {
+    "one": "{count} more waits",
+    "other": "{count} more wait"
+  },
+  "{count} runs wait.": {
+    "one": "{count} run waits.",
+    "other": "{count} runs wait."
+  },
+  "ABS was closed in the middle of {count} runs.": {
+    "one": "ABS was closed in the middle of {count} run.",
+    "other": "ABS was closed in the middle of {count} runs."
+  },
+  "Choose another AI for these {count} runs": {
+    "one": "Choose another AI for this run",
+    "other": "Choose another AI for these {count} runs"
+  },
+  "Also for the next starts of their {count} tasks": {
+    "one": "Also for the next starts of their {count} task",
+    "other": "Also for the next starts of their {count} tasks"
+  },
+  "{count} more do not go on.": {
+    "one": "{count} more does not go on.",
+    "other": "{count} more do not go on."
+  },
+  "{count} AI answers": {
+    "one": "{count} AI answer",
+    "other": "{count} AI answers"
+  },
+  "{count} lines go with it.": {
+    "one": "{count} line goes with it.",
+    "other": "{count} lines go with it."
+  },
+  "{count} lines": {
+    "one": "{count} line",
+    "other": "{count} lines"
+  },
+  "{count} empty cells": {
+    "one": "{count} empty cell",
+    "other": "{count} empty cells"
+  },
+  "{count} lines are filled.": {
+    "one": "{count} line is filled.",
+    "other": "{count} lines are filled."
+  },
+  "{number} pages": {
+    "one": "{number} page",
+    "other": "{number} pages"
+  },
+  "{count} profiles warmed up": {
+    "one": "{count} profile warmed up",
+    "other": "{count} profiles warmed up"
+  },
+  "{provider} refused the login with a session id. {count} profiles use the address as it is saved.": {
+    "one": "{provider} refused the login with a session id. {count} profile uses the address as it is saved.",
+    "other": "{provider} refused the login with a session id. {count} profiles use the address as it is saved."
+  },
+  "{count} profiles use it. They will not start until you pick another one.": {
+    "one": "One profile uses it. It will not start until you pick another one.",
+    "other": "{count} profiles use it. They will not start until you pick another one."
+  },
+  "{count} profiles use these proxies. They will not start until you pick another one.": {
+    "one": "One profile uses these proxies. It will not start until you pick another one.",
+    "other": "{count} profiles use these proxies. They will not start until you pick another one."
+  },
+  "{count} of them have another proxy now, it is replaced.": {
+    "one": "{count} of them has another proxy now, it is replaced.",
+    "other": "{count} of them have another proxy now, it is replaced."
+  },
+  "{count} of these proxies have the same exit IP: sites can link their profiles.": {
+    "one": "{count} of these proxies has the same exit IP: sites can link their profiles.",
+    "other": "{count} of these proxies have the same exit IP: sites can link their profiles."
+  },
+  "No free port for {left_count} of {count} profiles. Add ports or pick fewer profiles.": {
+    "one": "No free port for {left_count} of {count} profile. Add ports or pick fewer profiles.",
+    "other": "No free port for {left_count} of {count} profiles. Add ports or pick fewer profiles."
+  },
+  "An import into {count} profiles is not finished. Quitting stops it.": {
+    "one": "An import into {count} profile is not finished. Quitting stops it.",
+    "other": "An import into {count} profiles is not finished. Quitting stops it."
+  },
+  "Created {count} profiles. They are empty, a warm-up gives them cookies and history.": {
+    "one": "Created {count} profile. It is empty, a warm-up gives it cookies and history.",
+    "other": "Created {count} profiles. They are empty, a warm-up gives them cookies and history."
+  },
+  "{count} searches": {
+    "one": "{count} search",
+    "other": "{count} searches"
+  },
+  "{count} videos": {
+    "one": "{count} video",
+    "other": "{count} videos"
+  },
+  "{count} new cookies": {
+    "one": "{count} new cookie",
+    "other": "{count} new cookies"
+  },
+  "Export {count} profiles with logins": {
+    "one": "Export {count} profile with logins",
+    "other": "Export {count} profiles with logins"
+  },
+  "Imported {count} profiles": {
+    "one": "Imported {count} profile",
+    "other": "Imported {count} profiles"
+  },
+  "{count} days": {
+    "one": "{count} day",
+    "other": "{count} days"
+  },
+  "{count} profiles are back.": {
+    "one": "{count} profile is back.",
+    "other": "{count} profiles are back."
+  },
+  "{count} profiles are in the trash.": {
+    "one": "{count} profile is in the trash.",
+    "other": "{count} profiles are in the trash."
+  },
+  "Delete {count} profiles forever?": {
+    "one": "Delete {count} profile forever?",
+    "other": "Delete {count} profiles forever?"
+  },
+  "{count} profiles will be added": {
+    "one": "{count} profile will be added",
+    "other": "{count} profiles will be added"
+  },
+  "{count} profiles stay out": {
+    "one": "{count} profile stays out",
+    "other": "{count} profiles stay out"
+  },
+  "{count} profiles are added.": {
+    "one": "{count} profile is added.",
+    "other": "{count} profiles are added."
+  },
+  "Next time: {moment} or up to {count} minutes later. ABS has to be open then.": {
+    "one": "Next time: {moment} or up to {count} minute later. ABS has to be open then.",
+    "other": "Next time: {moment} or up to {count} minutes later. ABS has to be open then."
+  },
+  "Next time: {moment}, all are done within {count} hours. ABS has to be open then.": {
+    "one": "Next time: {moment}, all are done within {count} hour. ABS has to be open then.",
+    "other": "Next time: {moment}, all are done within {count} hours. ABS has to be open then."
   }
 }

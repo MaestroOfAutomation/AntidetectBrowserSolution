@@ -108,3 +108,5 @@ def test_broken_keys_refuse_everybody(manager: ProfileManager, text: str):
     book.path.write_text(text, encoding='utf-8')
     assert book.find_program(key) is None
     assert book.give_key('codex') != key
+    # Прежние ключи остаются рядом: ими могли пользоваться другие программы.
+    assert [path.read_text(encoding='utf-8') for path in book.path.parent.glob('agents.json.broken-*')] == [text]

@@ -11,6 +11,7 @@ from antidetect.abs_install import AbsInstallation, AbsInstallError
 from antidetect.agents.structures import AgentWork
 from antidetect.ai.service import AiService
 from antidetect.ai.start_planner import StartPlanner
+from antidetect.ai.structures import AiRun
 from antidetect.browser import BrowserUnavailableError, ChromeSetup
 from antidetect.constants import (
     HEADLESS_TRACE_WARNING,
@@ -27,7 +28,7 @@ from antidetect.gui.constants import (
     WINDOWLESS_PROFILES_TEXT,
 )
 from antidetect.gui.formatter import Formatter
-from antidetect.gui.language import say
+from antidetect.gui.language import say, say_finished
 from antidetect.install import Installation
 from antidetect.launcher import BrowserSession
 from antidetect.manager import ProfileEvent, ProfileManager, RuntimeState
@@ -43,6 +44,7 @@ from antidetect.structures import (
     ProfileStatus,
     ProxyEntry,
 )
+from antidetect.warm_up.planner import WarmUpPlanner
 from antidetect.warm_up.service import WarmUpService
 from antidetect.warm_up.structures import WarmUpRun, WarmUpStatus
 
@@ -67,6 +69,7 @@ class GuiState:
             manager=manager,
             has_task=self.ai.has_run,
         )
+        self.warm_up_planner: WarmUpPlanner = WarmUpPlanner(self.warm_up)
         self.version: int = 0
         self.is_local: bool = True
         self.log_lines: list[str] = []
@@ -271,9 +274,9 @@ class GuiState:
             return ''
 
         if len(names) == len(profiles):
-            return HEADLESS_TRACE_WARNING
+            return say(HEADLESS_TRACE_WARNING)
 
-        return WINDOWLESS_PROFILES_TEXT.format(names=Formatter.names(names))
+        return say(WINDOWLESS_PROFILES_TEXT, names=Formatter.names(names))
 
     def determine_default_browser(self) -> BrowserKind:
         """
@@ -322,15 +325,20 @@ class GuiState:
         progress: AbsProgress = self.abs_installation.progress
         title: str = BROWSER_TITLE_BY_KIND[browser]
         if browser is not BrowserKind.ABS:
-            return f'Downloading {title}'
+            return say('Downloading {title}', title=title)
 
         if not progress.total_bytes:
-            return progress.stage or f'Downloading {title}'
+            return say_finished(progress.stage) or say('Downloading {title}', title=title)
 
         done_mb: float = progress.done_bytes / 1_000_000
         total_mb: float = progress.total_bytes / 1_000_000
 
-        return f'Downloading {title}, {done_mb:.0f} of {total_mb:.0f} MB'
+        return say(
+            'Downloading {title}, {done_mb} of {total_mb} MB',
+            title=title,
+            done_mb=f'{done_mb:.0f}',
+            total_mb=f'{total_mb:.0f}',
+        )
 
     async def _download_browser(self, browser: BrowserKind):
         """
@@ -345,7 +353,7 @@ class GuiState:
                 await self.manager.install_chromium()
 
         except DOWNLOAD_ERRORS as error:
-            reason: str = Formatter.save_error(error)
+            reason: str = Formatter.error_text(error)
             self.download_error_by_browser[browser] = f'{reason}. Try again.'
             raise
 
@@ -523,6 +531,16 @@ class GuiState:
             return None
 
         return report
+
+    def find_working_run(self, profile_id: str) -> AiRun | None:
+        """
+        Return the run of the AI that works in a profile now.
+        """
+        for run in self.ai.list_working_runs():
+            if run.profile_id == profile_id:
+                return run
+
+        return None
 
     def find_agent_text(self, profile_id: str) -> str:
         """

@@ -14,7 +14,9 @@ from antidetect.ai.page_desk import StepRunner
 from antidetect.ai.site_files import SiteFiles, StepError
 from antidetect.ai.structures import AgentAction
 from antidetect.ai.value_book import ValueBook
+from antidetect.manager import ProfileManager
 from antidetect.store import Store
+from antidetect.structures import Profile
 
 
 @pytest.fixture
@@ -33,7 +35,9 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
         'shop/data/proxies.json',
         'shop/data/profiles/p1/Cookies',
         'shop/data/files/photo.png',
-        'shop/data/files/shop-1/report.csv',
+        'shop/data/profiles/p1/files/report.csv',
+        'shop/data/profiles/p1/files/.key',
+        'shop/data/profiles/p2/files/report.csv',
         'shop/data/files/.key',
     ):
         path = tmp_path / name
@@ -46,7 +50,7 @@ def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
 @pytest.fixture
 def files(home: Path) -> SiteFiles:
     """Агент запущен в папке shop."""
-    files = SiteFiles(store=Store(home / 'shop' / 'data'), profile_name='shop-1')
+    files = SiteFiles(store=Store(home / 'shop' / 'data'), profile=Profile(profile_id='p1', name='shop-1'))
     files.client_path = home / 'shop'
 
     return files
@@ -57,7 +61,9 @@ def files(home: Path) -> SiteFiles:
     ('shop/img/photo.png', True),
     ('shop/img/../photo.png', True),
     ('shop/data/files/photo.png', True),
-    ('shop/data/files/shop-1/report.csv', True),
+    ('shop/data/profiles/p1/files/report.csv', True),
+    ('shop/data/profiles/p1/files/.key', False),
+    ('shop/data/profiles/p2/files/report.csv', False),
     ('shop/data/proxies.json', False),
     ('shop/data/profiles/p1/Cookies', False),
     ('shop/data/files/../proxies.json', False),
@@ -181,7 +187,7 @@ async def test_downloads_are_kept(files: SiteFiles, home: Path):
 
     for name in ('report.csv', '../../report.csv', '.bashrc'):
         files.receive(SimpleNamespace(suggested_filename=name, save_as=save))
-    folder = home / 'shop' / 'data' / 'files' / 'shop-1'
+    folder = home / 'shop' / 'data' / 'profiles' / 'p1' / 'files'
     assert await files.take_new() == [str(folder / name) for name in ('report (2).csv', 'report (3).csv', 'bashrc')]
     assert await files.take_new() == []
     assert (folder / 'report.csv').read_text(encoding='utf-8') == 'x'
@@ -190,8 +196,23 @@ async def test_downloads_are_kept(files: SiteFiles, home: Path):
     assert await files.take_new() == []
 
 
-def test_name_of_profile_is_one_folder(files: SiteFiles):
-    """Профиль «Shop 1/2» получает одну папку, а «..» не выводит наружу."""
-    folder = files.store.agent_files_path
-    assert SiteFiles(store=files.store, profile_name='Shop 1/2').download_path == folder / 'Shop 1_2'
-    assert SiteFiles(store=files.store, profile_name='..').download_path.parent == folder
+@pytest.mark.parametrize('is_throwaway', [False, True])
+async def test_downloads_leave_with_profile(tmp_path: Path, is_throwaway: bool):
+    """Скачанное уходит вместе с профилем: у одноразового сразу, у обычного лежит в корзине и возвращается из неё."""
+    manager = ProfileManager(tmp_path)
+    profile = Profile(name='shop-1', throwaway=is_throwaway)
+    manager.store.save_profile(profile)
+    path = SiteFiles(store=manager.store, profile=profile).download_path / 'report.csv'
+    path.parent.mkdir(parents=True)
+    path.write_text('x', encoding='utf-8')
+    trash_id = await manager.delete_profile(profile.profile_id)
+    assert not path.exists()
+    if is_throwaway:
+        assert trash_id is None
+        return
+
+    await manager.restore_profile(trash_id)
+    assert path.read_text(encoding='utf-8') == 'x'
+    trash_id = await manager.delete_profile(profile.profile_id)
+    manager.trash.delete(trash_id)
+    assert not list(tmp_path.rglob('report.csv'))

@@ -1,6 +1,5 @@
 import asyncio
 import os
-import re
 import stat
 from collections.abc import Iterator
 from pathlib import Path
@@ -15,7 +14,9 @@ from antidetect.ai.actions import ActionError
 from antidetect.ai.api_structures import StepRefusal
 from antidetect.ai.constants import CLOSED_FILE_TEXT
 from antidetect.ai.run_files import RunFiles
+from antidetect.constants import AGENT_FILES_DIR
 from antidetect.store import Store
+from antidetect.structures import Profile
 
 
 class StepError(ActionError):
@@ -33,11 +34,11 @@ class SiteFiles:
     Files that a program outside gives to sites, and the ones that sites give it.
     """
 
-    def __init__(self, store: Store, profile_name: str):
+    def __init__(self, store: Store, profile: Profile):
         self.store: Store = store
-        # 'Shop 1/2' is the name of one folder.
-        folder_name: str = RunFiles.clean_name(re.sub(r'[/\\]', '_', profile_name))
-        self.download_path: Path = store.agent_files_path / folder_name
+        self.download_path: Path = (
+            store.determine_profile_path(profile) / AGENT_FILES_DIR
+        )
         self.client_path: Path | None = None
         self.new_paths: list[Path] = []
         self.savings: set[asyncio.Task[None]] = set()
@@ -77,6 +78,9 @@ class SiteFiles:
         Return the folders whose files a site may get.
         """
         yield self.store.agent_files_path
+        if self.download_path.is_dir():
+            yield self.download_path
+
         if (
             self.client_path
             and self.client_path.is_dir()
@@ -93,12 +97,17 @@ class SiteFiles:
         """
         Check if a site may get a file, its path has no link and no '..' any more.
         """
+        own_folders: list[Path] = [
+            folder
+            for folder in (self.store.agent_files_path, self.download_path)
+            if folder.is_dir()
+        ]
         folders: list[Path] = list(self._list_folders())
         is_open: bool = False
         is_visible: bool = not self._is_hidden(path)
         for place in path.parents:
             # The names of a path can differ in case: '/users/Ann/SHOP' is '/Users/ann/shop'.
-            if place.samefile(self.store.agent_files_path):
+            if any(place.samefile(folder) for folder in own_folders):
                 return is_visible
 
             if place.samefile(self.store.data_path) or place.name.startswith('.'):

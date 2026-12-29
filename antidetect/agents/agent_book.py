@@ -30,13 +30,14 @@ class AgentBook:
     """
 
     def __init__(self, store: Store):
+        self.store: Store = store
         self.path: Path = store.data_path / AGENTS_FILE
         self.work_by_profile: dict[str, AgentWork] = {}
         self.work_pause_s: float = 120.0
 
-    def _read(self) -> dict[str, AgentAccess]:
+    def _find_keys(self) -> dict[str, AgentAccess] | None:
         """
-        Read the keys, 'antidetect disconnect' in a terminal changes them too.
+        Read the keys, None for a file that nobody can read.
         """
         try:
             return ACCESSES.validate_json(self.path.read_bytes())
@@ -46,14 +47,22 @@ class AgentBook:
 
         except (OSError, ValidationError) as error:
             logger.warning('The keys of the agents are not readable', error=str(error))
-            return {}
+            return None
+
+    def _read(self) -> dict[str, AgentAccess]:
+        """
+        Read the keys, 'antidetect disconnect' in a terminal changes them too.
+        """
+        return self._find_keys() or {}
 
     def _write(self, access_by_program: dict[str, AgentAccess]):
         """
-        Write the keys.
+        Write the keys, a broken file stays beside the new one.
         """
+        if self._find_keys() is None:
+            self.store.set_aside(self.path)
         text: str = ACCESSES.dump_json(access_by_program, indent=2).decode()
-        Store.write_atomic(path=self.path, text=text)
+        self.store.write_atomic(path=self.path, text=text)
 
     def find_access(self, program: str) -> AgentAccess | None:
         """

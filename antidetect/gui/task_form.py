@@ -53,17 +53,20 @@ from antidetect.gui.constants import (
     TASK_VALUES_HINT,
     TASKS_TEXT,
     TRIAL_HINT,
+    TWO_FACTOR_HINT,
+    TWO_FACTOR_NEW_HINT,
     VALUE_KIND_TITLES,
 )
 from antidetect.gui.device import DeviceFields
 from antidetect.gui.formatter import Formatter
-from antidetect.gui.language import say
+from antidetect.gui.language import say, say_finished, say_titles
 from antidetect.gui.number_panel import NumberPanel
 from antidetect.gui.plan_fields import PlanFields
 from antidetect.gui.proxy_field import ProxyActions
 from antidetect.gui.slots import PROXY_OPTION_LABEL, PROXY_OPTION_SLOT
 from antidetect.gui.state import DOWNLOAD_ERRORS, GuiState
 from antidetect.gui.structures import TaskExample
+from antidetect.gui.two_factor import TwoFactorDialog
 from antidetect.gui.value_table import ValueTable
 from antidetect.gui.widgets import Buttons, PropertySheet, Segments, Toast
 from antidetect.store import Store
@@ -83,6 +86,7 @@ class ValueFields:
         on_cells: Callable[[], object],
         on_kind: Callable[[], object],
     ):
+        self.state: GuiState = state
         self.service: AiService = state.ai
         self.list_row_ids: Callable[[], list[str]] = list_row_ids
         self.on_new_list: Callable[[], object] = on_new_list
@@ -191,8 +195,8 @@ class ValueFields:
             return
 
         Toast.show_button(
-            text=f'{len(lines)} lines are pasted into {name}.',
-            button_title='A run for each line',
+            text=say('{count} lines are pasted into {name}.', count=len(lines), name=name),
+            button_title=say('A run for each line'),
             on_click=partial(self.table.take_cells, lines=lines, name=name),
         )
 
@@ -202,7 +206,11 @@ class ValueFields:
         """
         row_ids: list[str] = self.list_row_ids()
         if len(row_ids) != 1:
-            place: str = 'In the table below.' if row_ids else 'Choose the profiles below first.'
+            place: str = (
+                say('In the table below.')
+                if row_ids
+                else say('Choose the profiles below first.')
+            )
             ui.label(place).classes('hint line')
             return
 
@@ -224,7 +232,7 @@ class ValueFields:
             if is_secret and not ValueBook.is_card_name(name):
                 Buttons.icon(
                     icon='casino',
-                    label='Generate a password',
+                    label=say('Generate a password'),
                     on_click=partial(self._fill_password, name, text_input),
                 )
 
@@ -234,6 +242,21 @@ class ValueFields:
         """
         text_input.set_value(PasswordMaker.make(self._get_source(name)))
 
+    def _add_part(self, name: str):
+        """
+        Add the choice of a part of the lines.
+        """
+        part_select: ui.select = ui.select(
+            say_titles(LIST_PART_TITLES),
+            value=self._get_source(name).part,
+            on_change=partial(self._pick_part, name),
+        )
+        part_select.props('outlined dense options-dense')
+        PropertySheet.name_control(
+            part_select,
+            say('Part of the line for {name}', name=name),
+        )
+
     def _add_list(self, name: str):
         """
         Add the choice of a list and of the part of its lines.
@@ -241,8 +264,8 @@ class ValueFields:
         list_names: list[str] = self.service.lists.list_names()
         if not list_names:
             with ui.element('div').classes('sheet-line'):
-                Buttons.default('New list…', on_click=self.on_new_list)
-                ui.label('No lists yet.').classes('hint')
+                Buttons.default(say('New list…'), on_click=self.on_new_list)
+                ui.label(say('No lists yet.')).classes('hint')
             return
 
         source: ValueSource = self._get_source(name)
@@ -253,14 +276,8 @@ class ValueFields:
                 on_change=partial(self._pick_list, name),
             )
             list_select.props('outlined dense options-dense')
-            PropertySheet.name_control(list_select, f'List for {name}')
-            part_select: ui.select = ui.select(
-                LIST_PART_TITLES,
-                value=source.part,
-                on_change=partial(self._pick_part, name),
-            )
-            part_select.props('outlined dense options-dense')
-            PropertySheet.name_control(part_select, f'Part of the line for {name}')
+            PropertySheet.name_control(list_select, say('List for {name}', name=name))
+            self._add_part(name)
         self.lines_label_by_name[name] = ui.label()
 
     @staticmethod
@@ -286,7 +303,13 @@ class ValueFields:
                 line_format=source.line_format,
             )
             if len(lines) < needed_count:
-                lines_label.set_text(f'{len(lines)} left, {needed_count} needed.')
+                lines_label.set_text(
+                    say(
+                        '{count} left, {needed} needed.',
+                        count=len(lines),
+                        needed=needed_count,
+                    ),
+                )
                 lines_label.classes(replace='hint bad')
                 continue
 
@@ -295,19 +318,25 @@ class ValueFields:
                 part=source.part,
                 line_format=source.line_format,
             )
-            if ValueBook.is_secret_name(name):
+            is_key: bool = source.kind is ValueKind.TWO_FACTOR
+            if is_key or ValueBook.is_secret_name(name):
                 text = self._hide_middle(text)
-            lines_label.set_text(f'{len(lines)} left, next: {text}')
+            lines_label.set_text(
+                say('{count} left, next: {text}', count=len(lines), text=text),
+            )
             lines_label.classes(replace='hint cut')
 
     def _fit_list(self, name: str, list_name: str):
         """
-        Take a value from a list, from the first part of 'ann@mail.example:password' lines.
+        Take a value from its part of 'ann@mail.example:password:2FA key' lines.
         """
         lines: list[str] = self.service.lists.read(list_name) if list_name else []
         line_format: LineFormat = self.service.lists.determine_format(lines)
+        is_key: bool = self._get_source(name).kind is ValueKind.TWO_FACTOR
         part: int = 0
-        if line_format.separator:
+        if line_format.separator and is_key:
+            part = min(line_format.part_count, max(LIST_PART_TITLES))
+        elif line_format.separator:
             part = 2 if ValueBook.is_secret_name(name) else 1
         self._change(
             name=name,
@@ -319,6 +348,9 @@ class ValueFields:
         Choose a list for the values that have none, and a part once their lines have parts.
         """
         list_names: list[str] = self.service.lists.list_names()
+        for name in self.list_kind_names(ValueKind.TWO_FACTOR):
+            if self._get_source(name).list_name not in ('', *list_names):
+                self._change(name=name, changes={'list_name': ''})
         for name in self.list_kind_names(ValueKind.LIST):
             source: ValueSource = self._get_source(name)
             if source.list_name not in list_names:
@@ -350,7 +382,7 @@ class ValueFields:
             text: str = await self.service.make_example(task=self.task, name=name)
 
         except (AiUnavailableError, ModelError) as error:
-            example_label.set_text(str(error))
+            example_label.set_text(say_finished(str(error)))
 
         else:
             example_label.set_text(text)
@@ -365,16 +397,16 @@ class ValueFields:
         with ui.element('div').classes('typed-line'):
             wish_input: ui.input = ui.input(
                 value=self._get_source(name).wish,
-                placeholder='A random home address in London',
+                placeholder=say('A random home address in London'),
                 on_change=lambda event: self._change(
                     name=name,
                     changes={'wish': event.value or ''},
                 ),
             )
             wish_input.props('outlined dense')
-            PropertySheet.name_control(wish_input, f'What {name} is')
-            example_button: ui.button = Buttons.default('Example')
-        example_label: ui.label = ui.label('Another one for each run.').classes('hint')
+            PropertySheet.name_control(wish_input, say('What {name} is', name=name))
+            example_button: ui.button = Buttons.default(say('Example'))
+        example_label: ui.label = ui.label(say('Another one for each run.')).classes('hint')
         example_button.on_click(
             partial(self._show_example, name, example_button, example_label),
         )
@@ -403,9 +435,19 @@ class ValueFields:
         """
         source: ValueSource = self._get_source(name)
         with ui.element('div').classes('typed-line'):
-            for title, field_name, length in (
-                ('from', 'length', source.length),
-                ('to', 'max_length', source.max_length),
+            for title, length_title, field_name, length in (
+                (
+                    say('length from|from'),
+                    say('Shortest length of {name}', name=name),
+                    'length',
+                    source.length,
+                ),
+                (
+                    say('length to|to'),
+                    say('Longest length of {name}', name=name),
+                    'max_length',
+                    source.max_length,
+                ),
             ):
                 length_input: ui.number = ui.number(
                     value=length,
@@ -416,20 +458,20 @@ class ValueFields:
                     on_change=partial(self._set_length, name, field_name),
                 )
                 length_input.props('outlined dense').classes('ai-number')
-                PropertySheet.name_control(length_input, f'Length of {name}, {title}')
+                PropertySheet.name_control(length_input, length_title)
             symbols_input: ui.input = ui.input(
                 value=source.symbols,
-                placeholder='none',
-                prefix='Symbols',
+                placeholder=say('no symbols|none'),
+                prefix=say('Symbols'),
                 on_change=partial(self._set_symbols, name),
             )
             symbols_input.props('outlined dense autocomplete=off spellcheck=false')
-            PropertySheet.name_control(symbols_input, f'Symbols of {name}')
+            PropertySheet.name_control(symbols_input, say('Symbols of {name}', name=name))
             symbols_input.on(
                 'blur',
                 lambda: symbols_input.set_value(self._get_source(name).symbols),
             )
-        ui.label(PASSWORD_HINT).classes('hint')
+        ui.label(say(PASSWORD_HINT)).classes('hint')
 
     async def _show_price(self, price_label: ui.label):
         """
@@ -445,7 +487,7 @@ class ValueFields:
                     balance = await sms.fetch_balance()
 
         except FiveSimError as error:
-            text: str = str(error)
+            text: str = say_finished(str(error))
             look = 'hint bad'
 
         else:
@@ -462,21 +504,24 @@ class ValueFields:
         Add the number that 5sim rents and the button that opens its panel.
         """
         choice: NumberChoice = self.task.number
-        title: str = choice.title if choice.is_complete else 'Choose a number…'
+        title: str = choice.title if choice.is_complete else say('Choose a number…')
         with ui.element('div').classes('typed-line'):
             number_button: ui.button = Buttons.default(
                 title,
                 on_click=self._open_panel,
                 icon='sim_card',
             )
-            PropertySheet.name_control(number_button, f'Number for {name}: {title}')
+            PropertySheet.name_control(
+                number_button,
+                say('Number for {name}: {title}', name=name, title=title),
+            )
         if not choice.is_complete:
             return
 
         price_label: ui.label = ui.label().classes('hint')
         background_tasks.create(self._show_price(price_label))
         if len(self.list_row_ids()) > 1:
-            ui.label(NUMBER_RUNS_HINT).classes('hint')
+            ui.label(say(NUMBER_RUNS_HINT)).classes('hint')
 
     def _add_code(self, name: str):
         """
@@ -484,9 +529,82 @@ class ValueFields:
         """
         number_names: list[str] = self.list_kind_names(ValueKind.NUMBER)
         if number_names:
-            ui.label(CODE_HINT.format(number=number_names[0])).classes('hint line')
+            ui.label(say(CODE_HINT, number=number_names[0])).classes('hint line')
         else:
-            ui.label('Choose “5sim number” for the phone number too.').classes('hint bad line')
+            ui.label(say('Choose “5sim number” for the phone number too.')).classes(
+                'hint bad line',
+            )
+
+    def _list_keyless_profiles(self) -> list[Profile]:
+        """
+        Return the chosen profiles without a 2FA key.
+        """
+        store: Store = self.state.manager.store
+
+        return [
+            store.get_profile(row_id)
+            for row_id in self.list_row_ids()
+            if row_id in store.profile_by_id
+            and not self.service.two_factor.has_keys(row_id)
+        ]
+
+    def _open_keys(self, profile: Profile):
+        """
+        Show the 2FA keys of a profile.
+        """
+        with self.box.parent_slot:
+            TwoFactorDialog(
+                state=self.state,
+                profile=profile,
+                on_change=self.show,
+            ).show()
+
+    def _add_profile_keys(self):
+        """
+        Add which profiles have no 2FA key yet and the button that adds one.
+        """
+        if self.task.uses_new_profiles:
+            ui.label(say(TWO_FACTOR_NEW_HINT)).classes('hint bad')
+            return
+
+        profiles: list[Profile] = self._list_keyless_profiles()
+        if not profiles:
+            ui.label(say(TWO_FACTOR_HINT)).classes('hint')
+            return
+
+        names: str = Formatter.names([profile.name for profile in profiles])
+        with ui.element('div').classes('sheet-line'):
+            ui.label(say('No 2FA key yet: {names}', names=names)).classes('hint bad')
+            Buttons.link(
+                say('Add a key…'),
+                on_click=partial(self._open_keys, profiles[0]),
+            )
+
+    def _add_two_factor(self, name: str):
+        """
+        Add the choice where the 2FA key of a code is, in the profile or in a list.
+        """
+        source: ValueSource = self._get_source(name)
+        titles: dict[str, str] = {'': say('Key of the profile')}
+        for list_name in self.service.lists.list_names():
+            titles[list_name] = say('List {name}', name=list_name)
+        with ui.element('div').classes('typed-line'):
+            key_select: ui.select = ui.select(
+                titles,
+                value=source.list_name,
+                on_change=partial(self._pick_list, name),
+            )
+            key_select.props('outlined dense options-dense')
+            PropertySheet.name_control(
+                control=key_select,
+                title=say('Where the 2FA key for {name} is', name=name),
+            )
+            if source.list_name:
+                self._add_part(name)
+        if source.list_name:
+            self.lines_label_by_name[name] = ui.label()
+        else:
+            self._add_profile_keys()
 
     def _generate_state(self) -> tuple[object, ...]:
         """
@@ -508,6 +626,9 @@ class ValueFields:
             ],
             self.task.number,
             self.service.lists.list_names(),
+            self._list_keyless_profiles()
+            if self.list_kind_names(ValueKind.TWO_FACTOR)
+            else [],
         )
 
     def show(self):
@@ -524,21 +645,25 @@ class ValueFields:
             ValueKind.PASSWORD: self._add_password,
             ValueKind.NUMBER: self._add_number,
             ValueKind.CODE: self._add_code,
+            ValueKind.TWO_FACTOR: self._add_two_factor,
         }
         with self.box:
             for name in ValueBook.list_names(self.task.prompt):
                 with PropertySheet.add_row(name), ui.element('div').classes('value-row'):
                     kind_select: ui.select = ui.select(
-                        VALUE_KIND_TITLES,
+                        say_titles(VALUE_KIND_TITLES),
                         value=self._get_source(name).kind.value,
                         on_change=partial(self._pick_kind, name),
                     )
                     kind_select.props('outlined dense options-dense')
-                    PropertySheet.name_control(kind_select, f'Where {name} comes from')
+                    PropertySheet.name_control(
+                        kind_select,
+                        say('Where {name} comes from', name=name),
+                    )
                     with ui.element('div').classes('value-fields'):
                         add_by_kind[self._get_source(name).kind](name)
                         if ValueBook.is_card_name(name):
-                            ui.label(CARD_WARNING).classes('hint warn')
+                            ui.label(say(CARD_WARNING)).classes('hint warn')
         self._show_lines_left()
         self.shown_state = self._generate_state()
 
@@ -579,9 +704,9 @@ class PlaceFields:
         self.task: AiTask = AiTask()
         self.past_runs: Sequence[AiRun] = ()
         self.segments: Segments = Segments(
-            titles=PLACE_TITLES,
+            titles=say_titles(PLACE_TITLES),
             on_pick=self._pick_place,
-            label='Where to run',
+            label=say('Where to run'),
         )
         self.shown_state: tuple[object, ...] = ()
         self.box: ui.element | None = None
@@ -618,7 +743,7 @@ class PlaceFields:
             return
 
         problem: str | None = self.maker.find_name_problem(self.task)
-        self.name_label.set_text(problem or '')
+        self.name_label.set_text(say_finished(problem or ''))
         names: list[str] = [
             name
             for name in self.maker.list_name_values(self.task)
@@ -627,7 +752,7 @@ class PlaceFields:
         self.names_box.clear()
         self.names_box.set_visibility(bool(names))
         with self.names_box:
-            ui.label('Add to the name:').classes('hint')
+            ui.label(say('Add to the name:')).classes('hint')
             for name in names:
                 Buttons.link(
                     f'{{{name}}}',
@@ -712,11 +837,11 @@ class PlaceFields:
         if not count:
             return
 
-        text: str = f'The {count} profiles of these runs are still there.'
-        title: str = 'Run in them again'
+        text: str = say('The {count} profiles of these runs are still there.', count=count)
+        title: str = say('Run in them again')
         if count == 1:
-            text = 'The profile of this run is still there.'
-            title = 'Run in it again'
+            text = say('The profile of this run is still there.')
+            title = say('Run in it again')
         with ui.element('div').classes('sheet-line tag-links'):
             ui.label(text).classes('hint')
             Buttons.link(title, on_click=self._take_past_profiles)
@@ -733,7 +858,7 @@ class PlaceFields:
         Add the fields of the profiles that the start creates.
         """
         plan: NewProfiles = self.task.new_profiles
-        with PropertySheet.add_row('How many'):
+        with PropertySheet.add_row(say('How many')):
             with ui.element('div').classes('typed-line'):
                 count_input: ui.number = ui.number(
                     value=plan.count,
@@ -743,19 +868,20 @@ class PlaceFields:
                     on_change=self._set_count,
                 )
                 count_input.props('outlined dense').classes('ai-number')
-                PropertySheet.name_control(count_input, 'How many profiles')
+                PropertySheet.name_control(count_input, say('How many profiles'))
                 self.name_input = ui.input(
                     value=plan.name,
                     on_change=self._set_name,
                 )
-                self.name_input.props('outlined dense prefix=Name')
-                PropertySheet.name_control(self.name_input, 'Name of the profiles')
+                self.name_input.props('outlined dense')
+                self.name_input.props['prefix'] = say('Name')
+                PropertySheet.name_control(self.name_input, say('Name of the profiles'))
             self.name_label = ui.label().classes('hint warn')
             self.names_box = ui.element('div').classes('sheet-line tag-links')
             self.show_names()
-            ui.label(NEW_PROFILES_HINT).classes('hint')
+            ui.label(say(NEW_PROFILES_HINT)).classes('hint')
             self._add_past_profiles()
-        with PropertySheet.add_row('Browser'), ui.element('div').classes('typed-line'):
+        with PropertySheet.add_row(say('Browser')), ui.element('div').classes('typed-line'):
             browser_select: ui.select = ui.select(
                 {
                     kind.value: title
@@ -766,12 +892,12 @@ class PlaceFields:
                 on_change=self._pick_browser,
             )
             browser_select.props('outlined dense options-dense')
-            PropertySheet.name_control(browser_select, 'Browser')
+            PropertySheet.name_control(browser_select, say('Browser'))
             if plan.browser is BrowserKind.ABS:
                 system_name: str = plan.platform.value if plan.platform else ''
                 system_select: ui.select = ui.select(
                     DeviceFields.list_system_titles(
-                        titles=FINGERPRINT_PLATFORM_TITLE_BY_NAME,
+                        titles=say_titles(FINGERPRINT_PLATFORM_TITLE_BY_NAME),
                         current=system_name,
                     ),
                     value=system_name,
@@ -780,8 +906,8 @@ class PlaceFields:
                     }),
                 )
                 system_select.props('outlined dense options-dense')
-                PropertySheet.name_control(system_select, 'System that sites see')
-        with PropertySheet.add_row('Proxy'):
+                PropertySheet.name_control(system_select, say('System that sites see'))
+        with PropertySheet.add_row(say('Proxy')):
             proxy_select: ui.select = ui.select(
                 self.proxy_actions.generate_options(plan.proxy),
                 value=plan.proxy,
@@ -791,7 +917,7 @@ class PlaceFields:
             proxy_select.props('outlined dense options-dense')
             proxy_select.props[':option-label'] = PROXY_OPTION_LABEL
             proxy_select.add_slot('option', PROXY_OPTION_SLOT)
-            PropertySheet.name_control(proxy_select, 'Proxy of the new profiles')
+            PropertySheet.name_control(proxy_select, say('Proxy of the new profiles'))
 
     def _add_own(self):
         """
@@ -801,7 +927,7 @@ class PlaceFields:
             profile.profile_id: profile.name
             for profile in self.list_profiles()
         }
-        with PropertySheet.add_row('Profiles'):
+        with PropertySheet.add_row(say('Profiles')):
             profile_select: ui.select = ui.select(
                 name_by_id,
                 value=self.task.profile_ids,
@@ -810,9 +936,9 @@ class PlaceFields:
                 on_change=self._set_profiles,
             )
             profile_select.props('outlined dense options-dense use-chips')
-            PropertySheet.name_control(profile_select, 'Profiles')
+            PropertySheet.name_control(profile_select, say('Profiles'))
             self._add_tag_links(profile_select)
-            ui.label(OWN_PROFILES_HINT).classes('hint')
+            ui.label(say(OWN_PROFILES_HINT)).classes('hint')
 
     def _add_tag_links(self, profile_select: ui.select):
         """
@@ -823,7 +949,7 @@ class PlaceFields:
             return
 
         ids_by_title: dict[str, list[str]] = {
-            'All': [profile.profile_id for profile in profiles],
+            say('profiles|All'): [profile.profile_id for profile in profiles],
         }
         tags: set[str] = {
             tag
@@ -843,7 +969,10 @@ class PlaceFields:
                     f'{title} {len(profile_ids)}',
                     on_click=partial(profile_select.set_value, profile_ids),
                 )
-            Buttons.link('None', on_click=partial(profile_select.set_value, []))
+            Buttons.link(
+                say('profiles|None'),
+                on_click=partial(profile_select.set_value, []),
+            )
 
     def _generate_state(self) -> tuple[object, ...]:
         """
@@ -882,7 +1011,7 @@ class PlaceFields:
         """
         self.task = task
         self.past_runs = past_runs
-        with PropertySheet.add_row('Run in'):
+        with PropertySheet.add_row(say('Run in')):
             self.segments.render(NEW_PROFILE_ID if task.uses_new_profiles else 'own')
         self.box = ui.element('div').classes('sheet')
         self.show()
@@ -1058,14 +1187,21 @@ class TaskForm:
         Generate what the button does: 'Start', 'Download abs and start 10 runs'.
         """
         count: int = len(self.list_row_ids())
-        title: str = f'Start {count} runs' if count > 1 else 'Start'
+        title: str = say('Start {count} runs', count=count) if count > 1 else say('Start')
         browsers: list[BrowserKind] = self._list_missing_browsers()
         if not browsers:
             return title
 
-        names: str = ' and '.join(BROWSER_TITLE_BY_KIND[browser] for browser in browsers)
+        names: str = say('between browsers| and ').join(
+            BROWSER_TITLE_BY_KIND[browser]
+            for browser in browsers
+        )
 
-        return f'Download {names}, then {title.lower()}'
+        return say(
+            'Download {names}, then start {count} runs',
+            names=names,
+            count=max(count, 1),
+        )
 
     def _show_runs(self):
         """
@@ -1085,7 +1221,9 @@ class TaskForm:
         self.trial_button.set_visibility(count > 1)
         total: int = len(self.task.row_ids)
         self.left_out_box.set_visibility(count < total)
-        self.left_out_label.set_text(f'Left out: {total - count} of {total}.')
+        self.left_out_label.set_text(
+            say('Left out: {count} of {run_count}.', count=total - count, run_count=total),
+        )
 
     def _take_cells(self):
         """
@@ -1154,7 +1292,7 @@ class TaskForm:
         prompts: set[str] = {'', *(example.prompt for example in TASK_EXAMPLES)}
         self.example_box.set_visibility(prompt in prompts)
         site: re.Match[str] | None = re.search(MADE_UP_SITE_PATTERN, prompt)
-        self.site_label.set_text(MADE_UP_SITE_TEXT.format(site=site.group()) if site else '')
+        self.site_label.set_text(say(MADE_UP_SITE_TEXT, site=site.group()) if site else '')
 
     def _set_name(self, event: ValueChangeEventArguments):
         """
@@ -1195,36 +1333,36 @@ class TaskForm:
         """
         with ui.element('div').classes('prompt'):
             if self.has_steps:
-                PropertySheet.add_title('2. Say what to do')
+                PropertySheet.add_title(say('2. Say what to do'))
             else:
                 name_input: ui.input = ui.input(
                     value=self.task.name,
-                    placeholder='Name (optional)',
+                    placeholder=say('Name (optional)'),
                     on_change=self._set_name,
                 )
                 name_input.props('outlined dense maxlength=80')
-                PropertySheet.name_control(name_input, 'Name of the task')
+                PropertySheet.name_control(name_input, say('Name of the task'))
             self.prompt_input = ui.textarea(
                 value=self.task.prompt,
-                placeholder=TASK_PLACEHOLDER,
+                placeholder=say(TASK_PLACEHOLDER),
                 on_change=self._set_prompt,
             )
             self.prompt_input.props('outlined dense autogrow input-style="min-height: 100px"')
             self.prompt_input.classes('w-full')
-            PropertySheet.name_control(self.prompt_input, 'What to do')
+            PropertySheet.name_control(self.prompt_input, say('What to do'))
             self.site_label = ui.label().classes('hint warn')
             with ui.element('div').classes('sheet-line tag-links') as self.example_box:
-                ui.label('Examples:').classes('hint')
+                ui.label(say('Examples:')).classes('hint')
                 has_profiles: bool = bool(self.store.profile_by_id)
                 for example in TASK_EXAMPLES:
                     if example.needs_own_profiles and not has_profiles:
                         continue
 
                     Buttons.link(
-                        example.title,
+                        say(example.title),
                         on_click=partial(self._take_example, example),
                     )
-            ui.label(TASK_VALUES_HINT).classes('hint')
+            ui.label(say(TASK_VALUES_HINT)).classes('hint')
         self.values.render(self.task)
         self._show_prompt_hints()
 
@@ -1253,7 +1391,7 @@ class TaskForm:
         Show beside the button why the task does not start, until the person changes the form.
         """
         self.refused_text = self.task.model_dump_json() if text else ''
-        self.refusal_label.set_text(Formatter.hide_command(text))
+        self.refusal_label.set_text(say_finished(Formatter.hide_command(text)))
         self.refusal_label.set_visibility(bool(text))
 
     def save(self):
@@ -1280,7 +1418,7 @@ class TaskForm:
         """
         Add how the browsers run.
         """
-        with PropertySheet.add_row('At once') as self.parallel_row:
+        with PropertySheet.add_row(say('At once')) as self.parallel_row:
             parallel_input: ui.number = ui.number(
                 value=self.task.parallel,
                 min=1,
@@ -1289,24 +1427,27 @@ class TaskForm:
                 on_change=self._set_parallel,
             )
             parallel_input.props('outlined dense').classes('ai-number')
-            PropertySheet.name_control(parallel_input, 'Runs at once')
-            ui.label(AT_ONCE_HINT).classes('hint')
-        with PropertySheet.add_row('Window'):
+            PropertySheet.name_control(parallel_input, say('Runs at once'))
+            ui.label(say(AT_ONCE_HINT)).classes('hint')
+        with PropertySheet.add_row(say('Window')):
             ui.switch(
-                'Work without a window',
+                say('Work without a window'),
                 value=self.task.is_headless,
                 on_change=self._set_headless,
             ).props('dense')
             self.window_label = ui.label().classes('hint warn')
-        with PropertySheet.add_row('After it') as self.after_row:
+        with PropertySheet.add_row(say('After it')) as self.after_row:
             after_select: ui.select = ui.select(
-                AFTER_RUN_TITLES,
+                say_titles(AFTER_RUN_TITLES),
                 value=self.task.after_run.value,
                 on_change=self._set_after_run,
             )
             after_select.props('outlined dense options-dense')
-            PropertySheet.name_control(after_select, 'What happens to the browser after the run')
-            ui.label(AFTER_RUN_HINT).classes('hint')
+            PropertySheet.name_control(
+                after_select,
+                say('What happens to the browser after the run'),
+            )
+            ui.label(say(AFTER_RUN_HINT)).classes('hint')
         self.plan.render(self.task)
 
     def show_starting(self, pressed_button: ui.button | None):
@@ -1327,10 +1468,10 @@ class TaskForm:
         """
         Add what the page does and the connection of an AI as the first step.
         """
-        ui.label(TASKS_TEXT)
+        ui.label(say(TASKS_TEXT))
         with ui.element('div'):
-            PropertySheet.add_title('1. Connect an AI')
-            ui.label(AI_STEP_TEXT).classes('hint')
+            PropertySheet.add_title(say('1. Connect an AI'))
+            ui.label(say(AI_STEP_TEXT)).classes('hint')
             if self.on_connect_agent:
                 with ui.element('div').classes('hint-line'):
                     ui.label(say(OWN_AGENT_TEXT)).classes('hint')
@@ -1364,7 +1505,7 @@ class TaskForm:
         self._add_prompt()
         with ui.element('div').classes('sheet'):
             if self.has_steps:
-                PropertySheet.add_title('3. Start')
+                PropertySheet.add_title(say('3. Start'))
             self.places.render(task=task, past_runs=past_runs)
         self.values.table.render(task)
         with ui.element('div').classes('sheet'):
@@ -1378,23 +1519,23 @@ class TaskForm:
         """
         with ui.element('div').classes('start-bar') as bar:
             self.start_button = Buttons.primary(
-                'Start',
+                say('Start'),
                 on_click=partial(on_start, is_trial=False),
                 icon='play_arrow',
             )
             self.trial_button = Buttons.default(
-                'Try one first',
+                say('Try one first'),
                 on_click=partial(on_start, is_trial=True),
             )
-            self.trial_button.props['title'] = TRIAL_HINT
+            self.trial_button.props['title'] = say(TRIAL_HINT)
             self.refusal_label = ui.label().classes('hint bad').props('role=alert')
             self.refusal_label.set_visibility(False)
             with ui.element('div').classes('sheet-line hint') as self.left_out_box:
                 self.left_out_label = ui.label()
-                Buttons.link('Include them', on_click=self._include_all)
+                Buttons.link(say('Include them'), on_click=self._include_all)
             with ui.element('div').classes('sheet-line hint') as self.download_box:
                 self.download_label = ui.label().props('role=status')
-                Buttons.link('Stop', on_click=self._stop_download)
+                Buttons.link(say('Stop'), on_click=self._stop_download)
         self._show_runs()
         self.show_download()
         background_tasks.create(self.show_sources())

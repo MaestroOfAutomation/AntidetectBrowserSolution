@@ -28,10 +28,12 @@ from antidetect.gui.constants import (
     RENEW_MAC_TEXT,
     RENEW_NOISE_TEXT,
     RENEW_NOTHING_TEXT,
+    RENEW_OWN_VALUES_TEXT,
     RENEW_PC_TEXT,
     RENEW_RUNNING_TEXT,
     RENEW_TEXT,
     RENEW_USED_TEXT,
+    RENEWED_KEYS_BY_TITLE,
     RESET_TEXT,
     SEED_OFF_NOTE,
     SERVER_CLOCK_NAMES,
@@ -41,6 +43,7 @@ from antidetect.gui.constants import (
     UNCHECKED_WEBRTC_TEXT,
 )
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say, say_finished
 from antidetect.gui.state import GuiState
 from antidetect.gui.sticky_field import StickyActions
 from antidetect.gui.structures import (
@@ -81,12 +84,31 @@ class FingerprintSummarizer:
         """
         setup: ChromeSetup = ChromeSetup(self.store.settings)
         if setup.has_canvas_noise(profile):
-            return CANVAS_NOISE_TEXT
+            return say(CANVAS_NOISE_TEXT)
 
         if setup.is_other_mac(profile):
-            return CANVAS_MAC_TEXT
+            return say(CANVAS_MAC_TEXT)
 
-        return CANVAS_HOST_TEXT
+        return say(CANVAS_HOST_TEXT)
+
+    @staticmethod
+    def determine_hardware(
+        fingerprint: dict[str, JsonValue],
+    ) -> tuple[int, int]:
+        """
+        Return the processor cores and the gigabytes of memory that sites see.
+        """
+        # abs goes on without a wrong value: {"device_memory": "much"} shows the real memory.
+        cores: JsonValue = fingerprint.get('hardware_concurrency')
+        if not str(cores).isdigit():
+            cores = HostDevice.determine_cores()
+        memory_gb: JsonValue = fingerprint.get('device_memory')
+        if not str(memory_gb).isdigit():
+            memory_gb = HostDevice.round_device_memory(
+                HostDevice.determine_memory_mb(),
+            )
+
+        return int(cores), int(memory_gb)
 
     def generate_device_lines(
         self,
@@ -97,35 +119,34 @@ class FingerprintSummarizer:
         Generate the device, graphics, processor and screen lines of an identity.
         """
         renderer: JsonValue = fingerprint.get('gpu_renderer')
-        graphics: str = HostDevice.find_apple_chip() or 'The graphics card of this computer'
+        graphics: str = HostDevice.find_apple_chip() or say(
+            'The graphics card of this computer',
+        )
         if isinstance(renderer, str):
             graphics = self.catalog.generate_gpu_label(renderer)
-        host_memory_gb: int = HostDevice.round_device_memory(
-            HostDevice.determine_memory_mb(),
+        cores, memory_gb = self.determine_hardware(fingerprint)
+        processor: str = say(
+            '{count} cores, {memory_gb} GB memory',
+            count=cores,
+            memory_gb=memory_gb,
         )
-        # abs goes on without a wrong value: {"device_memory": "much"} shows the real memory.
-        cores: JsonValue = fingerprint.get('hardware_concurrency')
-        if not str(cores).isdigit():
-            cores = HostDevice.determine_cores()
-        memory_gb: JsonValue = fingerprint.get('device_memory')
-        if not str(memory_gb).isdigit():
-            memory_gb = host_memory_gb
-        processor: str = f'{cores} cores, {memory_gb} GB memory'
         if memory_gb == DEVICE_MEMORY_CHOICES[-1]:
-            processor += MEMORY_LIMIT_NOTE
-        screen: str = 'The screen of this computer'
+            processor += say(MEMORY_LIMIT_NOTE)
+        screen: str = say('The screen of this computer')
         if plan.screen:
             screen = f'{plan.screen[0]} × {plan.screen[1]}'
         setup: ChromeSetup = ChromeSetup(self.store.settings)
 
         return [
             SummaryLine(
-                title='Device',
-                value=setup.generate_device_title(plan.profile),
+                title=say('Device'),
+                value=Formatter.device(
+                    setup.generate_device_title(plan.profile),
+                ),
             ),
-            SummaryLine(title='Graphics', value=graphics),
-            SummaryLine(title='Processor', value=processor),
-            SummaryLine(title='Screen', value=screen),
+            SummaryLine(title=say('Graphics'), value=graphics),
+            SummaryLine(title=say('Processor'), value=processor),
+            SummaryLine(title=say('Screen'), value=screen),
             SummaryLine(
                 title='Canvas, WebGL',
                 value=self._generate_canvas_text(plan.profile),
@@ -142,19 +163,19 @@ class FingerprintSummarizer:
         is_abs: bool = profile.browser is BrowserKind.ABS
         if is_abs and not ChromeSetup.is_identity_enabled(profile):
             notes.append(SummaryNote(
-                title='Your real device',
-                text=SEED_OFF_NOTE,
+                title=say('Your real device'),
+                text=say(SEED_OFF_NOTE),
                 tone='warn',
             ))
         elif not is_claimed:
             browser: str = BROWSER_SHORT_TITLE_BY_KIND[profile.browser]
             has_warning: bool = is_abs and not setup.has_canvas_noise(profile)
-            text: str = REAL_HARDWARE_NOTE.format(browser=browser)
+            text: str = say(REAL_HARDWARE_NOTE, browser=browser)
             is_replaceable: bool = setup.is_pc_replaceable(profile)
             if is_replaceable and self.catalog.list_other_pcs():
-                text += f' {OTHER_PC_NOTE}'
+                text += f' {say(OTHER_PC_NOTE)}'
             notes.append(SummaryNote(
-                title='Your real device',
+                title=say('Your real device'),
                 text=text,
                 tone='warn' if has_warning else 'hint',
             ))
@@ -171,13 +192,17 @@ class FingerprintSummarizer:
         """
         policy: WebRtcPolicy = plan.profile.webrtc
         if policy is WebRtcPolicy.DISABLED:
-            return SummaryLine(title='WebRTC', value='Off')
+            return SummaryLine(title='WebRTC', value=say('state|Off'))
 
         if not plan.proxy:
-            return SummaryLine(title='WebRTC', value='As on this computer')
+            return SummaryLine(title='WebRTC', value=say('As on this computer'))
 
         if policy is WebRtcPolicy.REAL:
-            return SummaryLine(title='WebRTC', value='Can show your real IP', tone='bad')
+            return SummaryLine(
+                title='WebRTC',
+                value=say('Can show your real IP'),
+                tone='bad',
+            )
 
         setup: ChromeSetup = ChromeSetup(plan.settings)
         browser: BrowserKind = plan.profile.browser
@@ -186,7 +211,7 @@ class FingerprintSummarizer:
             and not setup.has_home_webrtc(browser)
         )
         if is_ip_claimed or plan.proxied_udp:
-            exit_text: str = geo.ip if geo else 'The exit IP of the proxy'
+            exit_text: str = geo.ip if geo else say('The exit IP of the proxy')
             return SummaryLine(title='WebRTC', value=exit_text)
 
         is_unchecked: bool = (
@@ -194,9 +219,9 @@ class FingerprintSummarizer:
             and setup.is_proxy_native(browser=browser, proxy=plan.proxy)
         )
         if is_unchecked:
-            return SummaryLine(title='WebRTC', value=UNCHECKED_WEBRTC_TEXT)
+            return SummaryLine(title='WebRTC', value=say(UNCHECKED_WEBRTC_TEXT))
 
-        return SummaryLine(title='WebRTC', value='Shows no IP')
+        return SummaryLine(title='WebRTC', value=say('Shows no IP'))
 
     def _generate_place_lines(
         self,
@@ -206,18 +231,18 @@ class FingerprintSummarizer:
         """
         Generate the place, time zone and language lines, only the known ones behind a proxy.
         """
-        place: str = 'Your own IP and location'
+        place: str = say('Your own IP and location')
         if geo:
             place = '  '.join(part for part in (geo.country_code, geo.city, geo.ip) if part)
         lines: list[SummaryLine] = []
         if geo or not plan.proxy:
-            lines.append(SummaryLine(title='Place', value=place))
+            lines.append(SummaryLine(title=say('Place'), value=place))
         if plan.timezone or not plan.proxy:
-            timezone: str = plan.timezone or 'As on this computer'
-            lines.append(SummaryLine(title='Time zone', value=timezone))
+            timezone: str = plan.timezone or say('As on this computer')
+            lines.append(SummaryLine(title=say('Time zone'), value=timezone))
         if plan.languages or not plan.proxy:
-            languages: str = ', '.join(plan.languages) or 'As on this computer'
-            lines.append(SummaryLine(title='Language', value=languages))
+            languages: str = ', '.join(plan.languages) or say('As on this computer')
+            lines.append(SummaryLine(title=say('Language'), value=languages))
 
         return lines
 
@@ -232,30 +257,35 @@ class FingerprintSummarizer:
         profile: Profile = plan.profile
         notes: list[SummaryNote] = []
         if plan.proxy and not geo:
-            notes.append(SummaryNote(text=UNCHECKED_PLACE_NOTE))
+            notes.append(SummaryNote(text=say(UNCHECKED_PLACE_NOTE)))
         if geo and profile.timezone and profile.timezone != geo.timezone:
-            text: str = TIMEZONE_DIFFERS_NOTE.format(
+            text: str = say(
+                TIMEZONE_DIFFERS_NOTE,
                 timezone=profile.timezone,
                 proxy_timezone=geo.timezone,
             )
             notes.append(SummaryNote(
-                title='The time zone does not fit the IP',
+                title=say('The time zone does not fit the IP'),
                 text=text,
                 tone='warn',
             ))
         is_computer_clock: bool = not (plan.proxy or plan.timezone)
         if is_computer_clock and time.tzname[0] in SERVER_CLOCK_NAMES:
             notes.append(SummaryNote(
-                title='The clock of a server',
-                text=SERVER_CLOCK_NOTE,
+                title=say('The clock of a server'),
+                text=say(SERVER_CLOCK_NOTE),
                 tone='warn',
             ))
         if plan.proxy and not profile.geolocation:
-            notes.append(SummaryNote(
-                title='Your real position',
-                text='A site that you allow to see your location gets the one of this computer.',
-                tone='warn',
-            ))
+            notes.append(
+                SummaryNote(
+                    title=say('Your real position'),
+                    text=say(
+                        'A site that you allow to see your location gets the one of this computer.',
+                    ),
+                    tone='warn',
+                ),
+            )
 
         return notes
 
@@ -293,13 +323,13 @@ class FingerprintSummarizer:
         notes: list[SummaryNote] = self.generate_device_notes(profile)
         is_claimed: bool = bool(setup.determine_device_platform(profile))
         if not is_claimed and sys.platform == 'linux':
-            notes.append(SummaryNote(text=NO_GPU_NOTE, tone='warn'))
+            notes.append(SummaryNote(text=say(NO_GPU_NOTE), tone='warn'))
         if is_proxy_deleted:
             return FingerprintSummary(lines=lines, notes=notes)
 
         is_own_place: bool = not (plan.proxy or plan.timezone or plan.languages)
         if is_own_place and profile.webrtc is not WebRtcPolicy.DISABLED:
-            lines.append(SummaryLine(title='Place', value=OWN_PLACE_TEXT))
+            lines.append(SummaryLine(title=say('Place'), value=say(OWN_PLACE_TEXT)))
         else:
             lines += self._generate_place_lines(plan=plan, geo=geo)
             lines.append(self.generate_webrtc_line(plan=plan, geo=geo))
@@ -323,7 +353,10 @@ class FingerprintActions:
         """
         Generate who a dialog changes: 'Shop DE' or '3 profiles'.
         """
-        return profiles[0].name if len(profiles) == 1 else f'{len(profiles)} profiles'
+        if len(profiles) == 1:
+            return profiles[0].name
+
+        return say('{count} profiles', count=len(profiles))
 
     async def _reset(
         self,
@@ -347,7 +380,13 @@ class FingerprintActions:
             OSError,
         ) as error:
             reason: str = Formatter.save_error(error)
-            Toast.error(f'The browser data of {profile.name} was not deleted: {reason}.')
+            Toast.error(
+                say(
+                    'The browser data of {name} was not deleted: {reason}.',
+                    name=profile.name,
+                    reason=reason,
+                ),
+            )
             return None
 
     async def _reset_many(
@@ -377,13 +416,18 @@ class FingerprintActions:
 
         subject: str = profiles[0].name
         if len(profiles) > 1:
-            subject = f'{len(changes)} of {len(profiles)} profiles'
-        text: str = f'The browser data of {subject} is deleted.'
+            subject = say(
+                '{done_count} of {count} profiles',
+                done_count=len(changes),
+                count=len(profiles),
+            )
+        text: str = say('The browser data of {subject} is deleted.', subject=subject)
         new_count: int = sum(change.is_new for change in changes)
         if new_count and len(profiles) == 1:
-            text += f' {changes[0].text}'
+            text += f' {say_finished(changes[0].text)}'
         elif new_count:
-            text += f' New exit IP at the next start: {new_count}.'
+            exits_text: str = say('New exit IP at the next start: {count}.', count=new_count)
+            text += f' {exits_text}'
         Toast.show(text)
 
     def _restore(self, old_values_by_id: dict[str, dict[str, object]]):
@@ -429,7 +473,7 @@ class FingerprintActions:
         self.state.mark_changed()
         old_values: dict[str, object] = self._extract_fingerprint(profile)
         Toast.show_undo(
-            text=f'{profile.name} has its old fingerprint again.',
+            text=say('{name} has its old fingerprint again.', name=profile.name),
             on_undo=lambda: self._restore({profile.profile_id: old_values}),
         )
 
@@ -457,11 +501,20 @@ class FingerprintActions:
             for profile in profiles
             if profile.profile_id in old_values_by_id
         ]
-        text: str = f'New device for {self._generate_subject(changed)}.' if changed else ''
+        sentences: list[str] = []
+        if changed:
+            sentences.append(
+                say('New device for {subject}.', subject=self._generate_subject(changed)),
+            )
         if left_names:
-            text += f' No free device is left for {Formatter.names(left_names)}.'
+            sentences.append(
+                say(
+                    'No free device is left for {names}.',
+                    names=Formatter.names(left_names),
+                ),
+            )
         Toast.show_undo(
-            text=text.strip(),
+            text=' '.join(sentences),
             on_undo=lambda: self._restore(old_values_by_id),
         )
 
@@ -477,9 +530,12 @@ class FingerprintActions:
             for profile in profiles
         }
         self.state.mark_changed()
-        text: str = f'New fingerprint for {self._generate_subject(profiles)}.'
+        text: str = say(
+            'New fingerprint for {subject}.',
+            subject=self._generate_subject(profiles),
+        )
         if has_new_ip:
-            text += ' Undo does not bring the old IP back.'
+            text += f' {say("Undo does not bring the old IP back.")}'
         Toast.show_undo(
             text=text,
             on_undo=lambda: self._restore(old_values_by_id),
@@ -515,7 +571,7 @@ class FingerprintActions:
             if profile.profile_id in self.store.profile_by_id
         ]
         if not profiles:
-            Toast.error('This profile is deleted already.')
+            Toast.error(say('This profile is deleted already.'))
             return
 
         is_ip_renewed: bool = choice.get('renew_takes_ip', False)
@@ -558,19 +614,41 @@ class FingerprintActions:
             ))
             for profile in profiles
         ]
-        text: str = RENEW_NOTHING_TEXT
+        text: str = say(RENEW_NOTHING_TEXT)
         if any(map(setup.is_other_mac, renewed_profiles)):
-            text = RENEW_MAC_TEXT
+            text = say(RENEW_MAC_TEXT)
         elif any(map(setup.find_other_pc, renewed_profiles)):
-            text = RENEW_PC_TEXT
+            text = say(RENEW_PC_TEXT)
         elif any(map(setup.determine_device_platform, renewed_profiles)):
-            text = RENEW_TEXT
+            text = say(RENEW_TEXT)
         elif any(map(setup.has_canvas_noise, renewed_profiles)):
-            text = RENEW_NOISE_TEXT
-        if other_count:
-            text += f' {other_count} selected on Chrome or Chromium keep the real device.'
+            text = say(RENEW_NOISE_TEXT)
+        if not other_count:
+            return text
 
-        return text
+        others_text: str = say(
+            '{count} selected on Chrome or Chromium keep the real device.',
+            count=other_count,
+        )
+
+        return f'{text} {others_text}'
+
+    @staticmethod
+    def _list_lost_values(profiles: list[Profile]) -> list[str]:
+        """
+        Return what a new fingerprint takes from profiles: ['screen', 'battery'].
+        """
+        own_keys: set[str] = {
+            key
+            for profile in profiles
+            for key in profile.fingerprint_config
+        }
+
+        return [
+            say(title)
+            for title, keys in RENEWED_KEYS_BY_TITLE.items()
+            if not keys.isdisjoint(own_keys)
+        ]
 
     def show_renew(
         self,
@@ -590,7 +668,11 @@ class FingerprintActions:
             if profile.browser is BrowserKind.ABS
         ]
         if not profiles:
-            Toast.show('Chrome and Chromium show the real device. Only ABS has a fingerprint.')
+            Toast.show(
+                say(
+                    'Chrome and Chromium show the real device. Only ABS has a fingerprint.',
+                ),
+            )
             return
 
         is_used: bool = any(map(self.store.has_browser_data, profiles))
@@ -612,44 +694,52 @@ class FingerprintActions:
         )
         with ui.dialog() as dialog, ui.card().props('flat').classes('dialog'):
             subject: str = self._generate_subject(profiles)
-            ui.label(f'New fingerprint for {subject}?').classes('dialog-title')
+            ui.label(say('New fingerprint for {subject}?', subject=subject)).classes(
+                'dialog-title',
+            )
             is_moved: bool = text.startswith(
-                (RENEW_TEXT, RENEW_MAC_TEXT, RENEW_PC_TEXT),
+                (say(RENEW_TEXT), say(RENEW_MAC_TEXT), say(RENEW_PC_TEXT)),
             )
             if is_used and is_moved:
-                ui.label(RENEW_USED_TEXT)
+                ui.label(say(RENEW_USED_TEXT))
             ui.label(text)
+            lost_values: list[str] = self._list_lost_values(profiles)
+            if lost_values:
+                ui.label(say(RENEW_OWN_VALUES_TEXT, names=', '.join(lost_values)))
             if len(profiles) == 1 and profiles[0].old_fingerprint:
                 with ui.element('div').classes('sheet-line hint'):
-                    ui.label(OLD_FINGERPRINT_TEXT)
+                    ui.label(say(OLD_FINGERPRINT_TEXT))
                     Buttons.link(
-                        'Bring it back',
+                        say('Bring it back'),
                         on_click=partial(self._bring_back, profiles[0], dialog),
                     )
             if saved_profiles:
-                title: str = 'Also delete cookies and logins'
+                title: str = say('Also delete cookies and logins')
                 if len(profiles) > 1:
-                    title += f' of {self._generate_subject(saved_profiles)}'
+                    title = say(
+                        'Also delete cookies and logins of {subject}',
+                        subject=self._generate_subject(saved_profiles),
+                    )
                 switch_by_field['renew_deletes_data'] = ui.switch(
                     title,
                     value=settings.renew_deletes_data,
                 ).props('dense')
             if forecast.new_count:
                 switch_by_field['renew_takes_ip'] = ui.switch(
-                    'Also take a new IP',
+                    say('Also take a new IP'),
                     value=settings.renew_takes_ip,
                 ).props('dense')
             if saved_profiles:
-                deleted_text: str = RENEW_DELETED_TEXT
+                deleted_text: str = say(RENEW_DELETED_TEXT)
                 if is_running:
-                    deleted_text += f' {RENEW_RUNNING_TEXT}'
+                    deleted_text += f' {say(RENEW_RUNNING_TEXT)}'
                 ui.label(deleted_text).classes('hint')
             if forecast.new_count < len(profiles):
-                ui.label(forecast.text).classes('hint')
+                ui.label(say_finished(forecast.text)).classes('hint')
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.quiet('Cancel', on_click=dialog.close)
+                Buttons.quiet(say('Cancel'), on_click=dialog.close)
                 Buttons.primary(
-                    'Change fingerprint',
+                    say('Change fingerprint'),
                     on_click=lambda: self._apply_renew(
                         profiles=profiles,
                         dialog=dialog,
@@ -690,7 +780,7 @@ class FingerprintActions:
             if self.store.has_saved_data(profile)
         ]
         if not profiles:
-            Toast.show('No browser data yet: these profiles never started.')
+            Toast.show(say('No browser data yet: these profiles never started.'))
             return
 
         running_count: int = sum(
@@ -699,17 +789,19 @@ class FingerprintActions:
         )
         with ui.dialog() as dialog, ui.card().props('flat').classes('dialog'):
             subject: str = self._generate_subject(profiles)
-            ui.label(f'Delete the browser data of {subject}?').classes('dialog-title')
-            ui.label(RESET_TEXT)
-            ui.label(self._forecast_exits(profiles).text)
+            ui.label(
+                say('Delete the browser data of {subject}?', subject=subject),
+            ).classes('dialog-title')
+            ui.label(say(RESET_TEXT))
+            ui.label(say_finished(self._forecast_exits(profiles).text))
             if running_count:
-                ui.label('A running browser closes first.')
+                ui.label(say('A running browser closes first.'))
             if any(profile.data_dir for profile in profiles):
-                ui.label(LEGACY_FOLDER_TEXT).classes('hint')
+                ui.label(say(LEGACY_FOLDER_TEXT)).classes('hint')
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.quiet('Cancel', on_click=dialog.close)
+                Buttons.quiet(say('Cancel'), on_click=dialog.close)
                 Buttons.danger(
-                    'Delete data',
+                    say('Delete data'),
                     on_click=lambda: self._apply_reset(
                         profiles=profiles,
                         dialog=dialog,

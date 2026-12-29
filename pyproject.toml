@@ -34,6 +34,7 @@ dependencies = [
     "aiohttp>=3.14,<4",
     "aiohappyeyeballs>=2.5,<3",
     "aiohttp-socks>=0.12,<1",
+    "cryptography>=46",
     "myuri>=5.1,<6",
     "loguru>=0.8,<0.9",
     "pillow>=12,<14",
