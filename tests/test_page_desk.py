@@ -537,6 +537,21 @@ async def test_step_after_silent_site(second: int | str):
     assert 'the site has not answered' in done.left_out
 
 
+async def test_silent_site_is_waited_once():
+    """Шаг по номеру ждёт молчащий сайт один раз, хотя страницу перед ним читают ещё раз."""
+    desk = make_desk(FakeReader([make_element(1, 'Buy')]))
+    desk.runner.find_change = AsyncMock(return_value=None)
+
+    async def go_silent(**_):
+        desk.reader.is_site_silent = True
+
+    desk.reader.wait_site = AsyncMock(side_effect=go_silent)
+    steps = make_steps({'do': 'click', 'on': 1}, {'do': 'click', 'on': 1})
+    await desk.do_steps(steps=steps, detail=PageDetail.NONE)
+    assert desk.reader.wait_site.await_count == 1
+    assert not desk.runner.find_change.await_count
+
+
 async def test_window_of_site_needs_no_wait():
     """Окно confirm() держит вкладку: это не молчание сайта, загрузку не останавливают."""
     session = FakeSession(is_silent=True)
