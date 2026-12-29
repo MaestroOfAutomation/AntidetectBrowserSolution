@@ -2,6 +2,7 @@
 import json
 from pathlib import Path
 from time import monotonic
+from unittest.mock import AsyncMock
 
 import pytest
 from nicegui import ui
@@ -15,12 +16,17 @@ from antidetect.gui.constants import (
     RECENT_COMMANDS_FILE,
 )
 from antidetect.gui.language import LANGUAGE
+from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.palette_search import CommandSearch, RecentCommands
+from antidetect.gui.profiles import ProfilesPage
+from antidetect.gui.session_text import SessionText
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import Command
 from antidetect.manager import ProfileManager
 from antidetect.structures import GuiTheme, Profile
+from tests.conftest import wait_until
 from tests.test_driver import run_node
+from tests.test_gui_cookies import press_button
 from tests.test_gui_wall import SitePage, show_running
 from tests.test_manager import make_session
 
@@ -151,6 +157,7 @@ async def test_palette_runs_commands(shell: GuiShell):
         ('playwright shop', 'Connect a script to Shop DE'),
         ('export mail', 'Export Mail Anna with its logins'),
         ('authenticator shop', '2FA codes of Shop DE'),
+        ('codex', 'Use with Claude Code, Codex or Cursor'),
         # Ничего похожего: вместо тупика справка.
         ('zebra', 'Help'),
     ],
@@ -161,6 +168,88 @@ async def test_palette_knows_usual_words(shell: GuiShell, query: str, title: str
         await user.open('/')
         await type_query(user, shell, query)
         assert shell.palette.found[0].title == title
+
+
+@pytest.mark.parametrize(('query', 'question'), [('delete', 'Delete Shop DE?'), ('delete mail', 'Delete Mail Anna?')])
+async def test_unnamed_deletion_asks(shell: GuiShell, query: str, question: str):
+    """«delete» и Enter не уносят первый попавшийся профиль: сначала вопрос. В недавние вопрос не попадает."""
+    async with user_simulation(shell.render) as user:
+        await user.open('/')
+        await type_query(user, shell, query)
+        with user:
+            await shell.palette._run_chosen()
+        await user.should_see(question)
+        await user.should_see('The profile goes to the trash.')
+        assert len(shell.store.list_profiles()) == 2
+        assert not RecentCommands(shell.store.data_path).keys
+        press_button(user, 'Delete')
+        await wait_until(lambda: len(shell.store.list_profiles()) == 1, 'Профиль не удалён')
+        assert f'Delete {shell.store.list_profiles()[0].name}?' != question
+
+
+async def test_named_deletion_is_direct(shell: GuiShell):
+    """С полным именем в строке профиль сразу в корзине, как из меню его строки."""
+    async with user_simulation(shell.render) as user:
+        await user.open('/')
+        await type_query(user, shell, 'de shop delete')
+        with user:
+            await shell.palette._run_chosen()
+        assert [profile.name for profile in shell.store.list_profiles()] == ['Mail Anna']
+
+
+@pytest.mark.parametrize(
+    ('query', 'question'),
+    [
+        ('stop de', 'Stop Shop DE?'),
+        ('restart', 'Restart Shop DE?'),
+        ('rotate', 'New IP for Shop DE?'),
+    ],
+)
+async def test_unnamed_change_asks(
+    shell: GuiShell, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, query: str, question: str,
+):
+    """Остановка, перезапуск и новый IP без имени в строке тоже спрашивают, с именем работают сразу."""
+    session = make_session(tmp_path, shell.store.get_profile('shop0001'), pages=[SitePage('https://shop.example/')], headless=True)
+    show_running(shell.state, session)
+    done = AsyncMock()
+    monkeypatch.setattr(ProfilesPage, 'run_action', done)
+    monkeypatch.setattr(ProfileStarter, 'stop', done)
+    monkeypatch.setattr(SessionText, 'can_renew', lambda self, profile: profile.profile_id == 'shop0001')
+    async with user_simulation(shell.render) as user:
+        await user.open('/')
+        await type_query(user, shell, query)
+        with user:
+            await shell.palette._run_chosen()
+        await user.should_see(question)
+        assert not done.await_count
+        await type_query(user, shell, f'{query} Shop DE')
+        with user:
+            await shell.palette._run_chosen()
+    done.assert_awaited_once()
+
+
+async def test_stop_all_asks(shell: GuiShell, tmp_path: Path):
+    """«stop» при двух запущенных предлагает остановить всех, но только после вопроса с именами."""
+    for profile in shell.store.list_profiles():
+        show_running(shell.state, make_session(tmp_path, profile, pages=[SitePage('https://shop.example/')], headless=True))
+    async with user_simulation(shell.render) as user:
+        await user.open('/')
+        await type_query(user, shell, 'stop')
+        with user:
+            await shell.palette._run_chosen()
+        await user.should_see('Stop all running profiles?')
+        await user.should_see('Shop DE, Mail Anna')
+
+
+@pytest.mark.parametrize('query', ['stop', 'close shop', 'restart shop', 'stop all'])
+async def test_nothing_to_stop(shell: GuiShell, query: str):
+    """Останавливать некого: строка так и говорит, а не «Nothing found»."""
+    async with user_simulation(shell.render) as user:
+        await user.open('/')
+        await type_query(user, shell, query)
+        await user.should_see('No profile is running')
+        await user.should_not_see('Nothing found')
+        assert not shell.palette.found
 
 
 async def test_palette_knows_words_of_language(shell: GuiShell, monkeypatch: pytest.MonkeyPatch):

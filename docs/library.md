@@ -205,7 +205,7 @@ asyncio.run(main())
 | `real_focus` | Real focus and visibility of tabs, see [Tabs and focus](#tabs-and-focus). Default: on without a window or with a virtual one, off with a CDP port or a window on your screen. A window on your screen must stay uncovered |
 | `allow_own_ip` | `True`: start a saved profile also when it has lost its proxy and sites would see your own IP. Without it the start raises `LostProxyError`. **Settings → Never open a profile with my own IP** wins over it with `OwnIpForbiddenError`, for throwaway profiles too |
 | `allow_older_browser` | `True`: open a saved profile also in a browser older than the one that has written its data. Chrome can delete its cookies and logins then, so without it the start raises `OlderBrowserError` |
-| `extension_names` | Unpacked extensions that load: names from [`add_extension`](#profiles), such as `['sample-wallet']`. `[]`: none. Default: a saved profile keeps its choice or loads the `extensions` folder of the app, a throwaway one loads none |
+| `extension_names` | Unpacked extensions that load: names from [`add_extension`](#profiles), such as `['sample-wallet']`. `[]`: none. Default: a saved profile keeps its choice or loads those of every profile and of its tags, a throwaway one loads none |
 | `lean` | Save memory: tabs of one site share a process, and a new profile starts without the payment app of Google. About a fifth less memory with several tabs of a site, pages see no difference |
 | `.identity` | After the start: the identity that ABS got, `{'seed': 1234, 'platform': 'windows', ...}` |
 | `user_data_dir` | Keep the browser data of a throwaway profile in this folder |
@@ -294,7 +294,7 @@ print(restored.profile.name, restored.changes)
   puts a new version in place of the old one: the id and the data in the profiles stay, but the profiles
   that load it have to be closed. An extension without a `key` in its manifest is a version of the one
   with the same name, an older one replaces it too. With `every_profile=True` each profile without
-  `extension_names` loads it. `list_extensions` shows the name, the id and the permissions of each
+  `extension_names` loads it. The app does not update an extension of a script by itself. `list_extensions` shows the name, the id and the permissions of each
   one. More in [docs/app.md](app.md#extensions).
 - `history` has the starts of the app and of scripts, 200 events of the last 90 days. Its fields are
   in [docs/api.md](api.md#see-what-sites-saw).

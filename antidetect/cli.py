@@ -20,6 +20,15 @@ from pydantic import SecretStr, ValidationError
 
 from antidetect import __version__
 from antidetect.abs_install import AbsInstallation, AbsInstallError
+from antidetect.agents.app_client import AppClient
+from antidetect.agents.connector import AgentConnector, ConnectError
+from antidetect.agents.constants import NO_AGENTS_TEXT, PLACE_BY_AGENT
+from antidetect.agents.doctor import AgentDoctor, Finding
+from antidetect.agents.links import InstallLinks
+from antidetect.agents.protocol import McpServer
+from antidetect.agents.stdio import StdioTransport
+from antidetect.agents.structures import AgentKind, InstallKind
+from antidetect.agents.tools import AgentTools
 from antidetect.browser import BrowserUnavailableError, ChromeSetup
 from antidetect.constants import (
     APP_CONTROL_WARNING,
@@ -436,6 +445,88 @@ class Cli:
 
         return int(text)
 
+    @staticmethod
+    def _parse_agent(text: str) -> AgentKind:
+        """
+        Parse the name of a program with an AI agent: 'codex'.
+        """
+        try:
+            return AgentKind(text.lower())
+
+        except ValueError as error:
+            names: str = ', '.join(kind.value for kind in AgentKind)
+            raise argparse.ArgumentTypeError(
+                f'the app knows {names}. For another program: antidetect connect --show',
+            ) from error
+
+    def _add_agent_commands(self, commands: argparse._SubParsersAction):
+        """
+        Add the commands that give the profiles to an AI agent.
+        """
+        connect: argparse.ArgumentParser = commands.add_parser(
+            'connect',
+            help='let Claude Code, Codex, Cursor and Gemini CLI use your profiles',
+        )
+        connect.add_argument(
+            'agents',
+            nargs='*',
+            metavar='agent',
+            type=self._parse_agent,
+            help='claude, codex, cursor or gemini, default: all on this computer',
+        )
+        connect.add_argument(
+            '--show',
+            action='store_true',
+            help='only print the settings and the links for any other program with MCP',
+        )
+        connect.add_argument(
+            '--mcpb',
+            type=Path,
+            metavar='file',
+            help='only write an extension for Claude Desktop: antidetect.mcpb',
+        )
+        connect.add_argument(
+            '--port',
+            type=self._parse_port,
+            help='port of the app, default: the one in Settings',
+        )
+        disconnect: argparse.ArgumentParser = commands.add_parser(
+            'disconnect',
+            help='refuse these programs from now on and take the app out of them',
+        )
+        disconnect.add_argument(
+            'agents',
+            nargs='*',
+            metavar='agent',
+            type=self._parse_agent,
+            help='claude, codex, cursor or gemini, default: all on this computer',
+        )
+        disconnect.set_defaults(show=False, mcpb=None, port=None)
+        doctor: argparse.ArgumentParser = commands.add_parser(
+            'doctor',
+            help='check the browsers, the app and the programs with an AI agent, change nothing',
+        )
+        doctor.add_argument(
+            '--port',
+            type=self._parse_port,
+            help='port of the app, default: the one in Settings',
+        )
+        mcp: argparse.ArgumentParser = commands.add_parser(
+            'mcp',
+            help='MCP server for an AI agent, which starts it by itself',
+        )
+        mcp.add_argument(
+            '--agent',
+            default='',
+            metavar='key',
+            help='key that antidetect connect has written for this program',
+        )
+        mcp.add_argument(
+            '--port',
+            type=self._parse_port,
+            help='port of the running app, default: the one in Settings',
+        )
+
     def _generate_parser(self) -> argparse.ArgumentParser:
         """
         Generate the argument parser with every command.
@@ -559,6 +650,7 @@ class Cli:
         self._add_transfer_commands(commands)
         self._add_history_commands(commands)
         self._add_warm_up_command(commands)
+        self._add_agent_commands(commands)
         self._add_table_commands(commands)
         self._add_import_command(commands)
         proxies = commands.add_parser(
@@ -1575,6 +1667,117 @@ class Cli:
         for path in paths:
             self.write(str(path))
 
+    def _write_install_ways(
+        self,
+        connector: AgentConnector,
+        bundle_path: Path | None,
+    ):
+        """
+        Write the extension for Claude Desktop, or print the settings and links for programs.
+        """
+        if bundle_path:
+            links: InstallLinks = connector.generate_links(
+                InstallKind.CLAUDE_DESKTOP,
+            )
+            bundle_path.write_bytes(links.generate_bundle())
+            self.write(f'{bundle_path}: open it with Claude Desktop')
+            return
+
+        self.write(connector.generate_example())
+        cursor_link: str | None = (
+            connector.generate_links(AgentKind.CURSOR).generate_cursor_link()
+        )
+        if cursor_link:
+            self.write(f'\nCursor: {cursor_link}')
+        vscode_link: str = (
+            connector.generate_links(InstallKind.VSCODE).generate_vscode_link()
+        )
+        self.write(f'\nVS Code: {vscode_link}')
+
+    def _connect_agents(self, arguments: argparse.Namespace):
+        """
+        Add the app to the programs with an AI agent or take it out of them.
+        """
+        is_connect: bool = arguments.command == 'connect'
+        connector: AgentConnector = AgentConnector(
+            store=self.manager.store,
+            port=arguments.port,
+            token=arguments.token,
+        )
+        if arguments.show or arguments.mcpb:
+            self._write_install_ways(
+                connector=connector,
+                bundle_path=arguments.mcpb,
+            )
+            return
+
+        kinds: list[AgentKind] = arguments.agents or [
+            state.kind
+            for state in connector.list_states()
+            if state.is_found
+        ]
+        if not kinds:
+            raise ConnectError(NO_AGENTS_TEXT)
+
+        problems: list[str] = []
+        for kind in kinds:
+            title: str = PLACE_BY_AGENT[kind].title
+            try:
+                if is_connect:
+                    connector.connect(kind)
+                    self.write(f'{title} can use your profiles. Start it again, then ask it.')
+                else:
+                    connector.disconnect(kind)
+                    self.write(f'{title} has no access any more')
+
+            except ConnectError as error:
+                problems.append(str(error))
+        if problems:
+            raise ConnectError('\n'.join(problems))
+
+    async def _examine_install(self, arguments: argparse.Namespace):
+        """
+        Write what works between an AI agent and the profiles and what to repair.
+        """
+        doctor: AgentDoctor = AgentDoctor(AgentConnector(
+            store=self.manager.store,
+            port=arguments.port,
+            token=arguments.token,
+        ))
+        findings: list[Finding] = await doctor.examine()
+        for finding in findings:
+            mark: str = 'ok ' if finding.is_good else 'FIX'
+            self.write(f'{mark} {finding.title:<15} {finding.text}')
+        if not all(finding.is_good for finding in findings):
+            raise SystemExit(1)
+
+    async def _serve_agent(self, arguments: argparse.Namespace):
+        """
+        Give the tools of the running app to the agent that has started this process.
+        """
+        store: Store = self.manager.store
+        connector: AgentConnector = AgentConnector(
+            store=store,
+            port=arguments.port,
+            token=arguments.token,
+        )
+        tools: AgentTools = AgentTools(
+            generate_client=partial(
+                AppClient,
+                address=f'http://127.0.0.1:{connector.port}',
+                token=arguments.token or '',
+                agent_key=arguments.agent,
+                agent_folder=str(Path.cwd()),
+            ),
+            start_command=connector.generate_start_command(),
+        )
+        try:
+            connector.refresh_skills()
+
+        except OSError as error:
+            logger.warning('The skill of an agent is not written', error=str(error))
+        await StdioTransport(McpServer(tools)).run()
+
     def _run_gui(self, arguments: argparse.Namespace):
         """
         Open the GUI.
@@ -1660,6 +1863,12 @@ class Cli:
             self._show_tunnel()
         elif arguments.command == 'shortcut':
             self._make_shortcuts(arguments)
+        elif arguments.command in ('connect', 'disconnect'):
+            self._connect_agents(arguments)
+        elif arguments.command == 'doctor':
+            asyncio.run(self._examine_install(arguments))
+        elif arguments.command == 'mcp':
+            asyncio.run(self._serve_agent(arguments))
 
     def run(self, argv: list[str] | None = None):
         """
@@ -1716,6 +1925,7 @@ class Cli:
             EngineInstallError,
             SubscriptionError,
             CellFileError,
+            ConnectError,
             SourceError,
             CookieFormatError,
             DamagedProfileError,

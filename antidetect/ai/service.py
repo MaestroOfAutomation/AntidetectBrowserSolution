@@ -19,6 +19,7 @@ from patchright.async_api import (
 )
 from pydantic import ValidationError
 
+from antidetect.agents.agent_book import AgentBook
 from antidetect.ai.actions import ActionError
 from antidetect.ai.agent import Agent, RefusedError
 from antidetect.ai.catalog import ModelCatalog, ModelExam
@@ -53,6 +54,7 @@ from antidetect.ai.five_sim import (
     FiveSimError,
     FiveSimSilentError,
 )
+from antidetect.ai.handover import HandoverBook
 from antidetect.ai.model import ModelClient, ModelError, ProviderError
 from antidetect.ai.page_reader import PageReader
 from antidetect.ai.pause_book import PauseBook, SourcePause
@@ -157,6 +159,8 @@ class AiService:
             is_paused=lambda run: self.pauses.find(run) is not None,
         )
         self.catalog: ModelCatalog = ModelCatalog()
+        self.handovers: HandoverBook = HandoverBook()
+        self.agents: AgentBook = AgentBook(manager.store)
         self.profile_maker: ProfileMaker = ProfileMaker(manager)
         self.models_by_access: dict[tuple[str, str], list[ModelInfo]] = {}
         self.lists: ValueLists = ValueLists(self.folder / AI_LISTS_DIR)
@@ -1284,6 +1288,7 @@ class AiService:
         else:
             run.verdict = Verdict.FAILED
             run.verdict_reason = run.entries[-1].text
+            run.is_reason_by_ai = run.entries[-1].kind is EntryKind.RESULT
         self._save_run(run)
         self._keep_path(run=run, agent=agent, is_new=is_new)
         agent.notes = self.task_by_id[run.task_id].notes
@@ -2083,6 +2088,7 @@ class AiService:
         run.model = model
         run.verdict = None
         run.verdict_reason = ''
+        run.is_reason_by_ai = False
         run.is_verdict_by_person = False
         run.is_planned = False
         run.entries.append(RunEntry(kind=EntryKind.PERSON, text=text))

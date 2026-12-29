@@ -260,6 +260,7 @@ class PageElement(NamedTuple):
     box: Box
     placeholder: str = ''
     is_framed: bool = False
+    url: str = ''
 
     @property
     def title(self) -> str:
@@ -705,6 +706,8 @@ class AiRun(StoredModel):
     is_broken_off: bool = False
     verdict: Verdict | None = None
     verdict_reason: str = ''
+    # The window translates the words of the program and leaves those of a model as they are.
+    is_reason_by_ai: bool = False
     is_verdict_by_person: bool = False
     source_by_name: dict[str, ValueSource] = Field(default_factory=dict)
     number: NumberChoice = Field(default_factory=NumberChoice)
@@ -1034,6 +1037,8 @@ class ConfigExtension(BaseModel):
     """
     title: str
     is_shared: bool
+    tags: list[str] = Field(default_factory=list)
+    updates_itself: bool = False
     archive: Base64Bytes = Field(repr=False)
 
 

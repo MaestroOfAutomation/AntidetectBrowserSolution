@@ -24,6 +24,7 @@ from antidetect.ai.structures import AfterRun
 from antidetect.constants import TOKEN_ENV
 
 DEFAULT_ADDRESS = 'http://127.0.0.1:8188'
+FILE_CONTENT_TYPES: frozenset[str] = frozenset({'application/octet-stream', 'image/jpeg'})
 
 
 class AiTaskError(RuntimeError):
@@ -70,8 +71,8 @@ class AiTasks:
         """
         Raise the refusal of the app: {'detail': 'No run 1f3c9a7e: …', 'code': 'run_not_found'}.
         """
-        is_json: bool = answer.content_type in ('application/json', 'application/octet-stream')
-        if answer.ok and is_json:
+        is_json: bool = answer.content_type == 'application/json'
+        if answer.ok and (is_json or answer.content_type in FILE_CONTENT_TYPES):
             return
 
         refusal: dict[str, JsonValue] = await answer.json() if is_json else {}

@@ -113,6 +113,7 @@ NATIVE_WINDOW_PLATFORMS: frozenset[str] = frozenset({
 PROFILES_DIR = 'profiles'
 FOLDER_LOCK_FILE = 'folder.lock'
 APP_LOCK_FILE = 'app.lock'
+AGENT_FILES_DIR = 'files'
 SCHEDULE_LOCK_FILE = 'schedule.lock'
 WARM_UP_SCHEDULES_FILE = 'warm-up-schedules.json'
 PROFILE_FILE = 'profile.json'
@@ -136,6 +137,7 @@ IMPORT_MARK_FILE = 'importing'
 CUT_IMPORT_PREFIX = 'cut-'
 PROFILES_LOCK_FILE = 'profiles.lock'
 EXTENSIONS_LOCK_FILE = 'extensions.lock'
+EXTENSIONS_FILE = 'extensions.json'
 PROXIES_FILE = 'proxies.json'
 PROXIES_LOCK_FILE = 'proxies.lock'
 SETTINGS_LOCK_FILE = 'settings.lock'
@@ -148,6 +150,8 @@ LOCAL_SETTINGS_FIELDS: frozenset[str] = frozenset({
     'gui_port',
     'legacy_converted',
     'is_chromium_automatic',
+    'agent_folders',
+    'agents_open_network',
 })
 BACKUPS_DIR = 'backups'
 BACKUP_README_FILE = 'README.txt'
@@ -417,6 +421,9 @@ PACKED_LINE_TEXT = (
     'It is not clear what the name is here. Put the values into columns with the titles Name and '
     'Proxy'
 )
+PACKED_WORDS_PATTERN = r'[^\W\d_]+(?: (?:[^\W\d_]+|\d+))+'
+PACKED_WORDS_TEXT = 'Are these names? Write Name in the first line'
+UNTITLED_PROXY_TEXT = 'There is a proxy in "{title}". Give this column the title Proxy'
 PACKED_REST_TEXT = 'The password and the rest of this line are not taken'
 UNREADABLE_LINE_COOKIES_TEXT = 'Its cookies cannot be read. {reason}'
 NO_PROXY_TYPES: frozenset[str] = frozenset({'noproxy', 'no', 'none', 'direct', 'local', 'off'})
@@ -701,6 +708,11 @@ NEW_TAB_URL = 'chrome://newtab/'
 EXTENSIONS_DIR = 'extensions'
 PICKED_EXTENSIONS_DIR = 'picked_extensions'
 NEW_EXTENSION_PREFIX = '.new-'
+# Version 5.4 skips the folders of this prefix too: '.new-previous-sample-wallet'.
+PREVIOUS_EXTENSION_PREFIX = f'{NEW_EXTENSION_PREFIX}previous-'
+# 'background/sw.js' -> 'background/sw.1f3a9c2b.js', the usual name of a bundle.
+WORKER_LOADER_PATTERN = r'(?P<stem>.+)\.[0-9a-f]{8}(?P<suffix>\.[^./]+)'
+EXTENSION_UPDATES_DIR = 'extension_updates'
 MANIFEST_FILE = 'manifest.json'
 CRX_MAGIC = b'Cr24'
 CRX_VERSION = 3
@@ -709,6 +721,8 @@ LEFT_OUT_FILE_NAMES: frozenset[str] = frozenset({'.DS_Store', '.git', '__MACOSX'
 JSON_PART_PATTERN = r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/'
 # '<all_urls>', '*://*/*', 'https://shop.example/*' among the permissions of Manifest V2.
 PAGE_PATTERN = r'<all_urls>|[a-z*]+://'
+# '<all_urls>', '*://*/*', 'https://*/' in the permissions of an extension.
+EVERY_PAGE_PATTERN = r'<all_urls>|(\*|https?)://\*/.*'
 NO_MANIFEST_TEXT = (
     'There is no manifest.json in it: take the folder or the archive of the extension itself.'
 )
@@ -729,6 +743,14 @@ WEB_STORE_URL = (
     'https://clients2.google.com/service/update2/crx?response=redirect&acceptformat=crx3'
     '&prodversion={version}&x=id%3D{extension_id}%26uc'
 )
+WEB_STORE_ID_PATTERN = r'[a-p]{32}'
+WEB_STORE_CHECK_URL = (
+    'https://clients2.google.com/service/update2/crx?response=updatecheck&acceptformat=crx3'
+    '&prodversion={version}'
+)
+# "update_url" of an extension that comes from the Chrome Web Store.
+WEB_STORE_PAGE_URL = 'https://chromewebstore.google.com/category/extensions'
+WEB_STORE_UPDATE_HOST = 'clients2.google.com'
 WEB_STORE_FAILED_TEXT = (
     'The Chrome Web Store does not answer: {reason}. Try again, or download the .crx yourself.'
 )
@@ -2322,6 +2344,28 @@ EXTENSION_WARNING_BY_PERMISSION: dict[str, str] = {
         'Take it out of the profile or start without extensions'
     ),
 }
+EVERY_PAGE_RIGHT_TEXT = 'Reads and changes every page'
+# Only what Chrome itself warns about: 'storage', 'alarms' or 'contextMenus' give no power.
+RIGHT_TEXT_BY_PERMISSION: dict[str, str] = {
+    EXTENSION_PROXY_PERMISSION: 'Can change the proxy',
+    EXTENSION_WEBRTC_PERMISSION: 'Can change the privacy settings',
+    'debugger': 'Controls the whole browser',
+    'cookies': 'Reads and changes cookies',
+    'history': 'Sees the browsing history',
+    'tabs': 'Sees the open tabs',
+    'webNavigation': 'Sees the open tabs',
+    'topSites': 'Sees the browsing history',
+    'clipboardRead': 'Reads what you copy',
+    'nativeMessaging': 'Talks to programs of this computer',
+    'management': 'Manages other extensions',
+    'downloads': 'Manages downloads',
+    'bookmarks': 'Reads and changes bookmarks',
+    'declarativeNetRequest': 'Blocks parts of pages',
+    'contentSettings': 'Changes what sites may do',
+    'desktopCapture': 'Can record the screen',
+    'tabCapture': 'Can record the screen',
+    'geolocation': 'Knows where you are',
+}
 EXTENSION_FAILED_WARNING = (
     'The extension {name} did not load, fix its folder or delete it. Chrome says: {reason}'
 )
@@ -2339,6 +2383,10 @@ PERSON_EXTENSION_LOCATIONS: frozenset[int] = frozenset({1, 4})
 # "creation_flags" of an extension that came with Extensions.loadUnpacked, its "location" is 4 too.
 DEVTOOLS_EXTENSION_FLAG: int = 1 << 15
 EXTENSIONS_EXCEPT_FEATURE = 'DisableDisableExtensionsExceptCommandLineSwitch'
+# {"pmpfpnafgoajehacekmnpibboiphcaml": {"version": "1.2.0", "urls": ["https://wallet.example/hi"]}}
+INSTALL_PAGES_FILE = 'install-pages.json'
+INSTALL_PAGE_PREFIXES: tuple[str, ...] = ('http://', 'https://', 'chrome-extension://')
+INSTALL_PAGE_FILE_SUFFIXES: frozenset[str] = frozenset({'.html', '.js', '.json', '.mjs'})
 # With this feature VideoFrame.timestamp of a camera or a WebRTC track is the uptime of the
 # computer, in microseconds: every profile gives a site the same time of the last boot.
 UPTIME_FEATURE = 'BreakoutBoxPreferCaptureTimestampInVideoFrames'
@@ -2718,6 +2766,10 @@ ABS_FONTS_VERSION: tuple[int, ...] = (159, 0, 8154, 59, 7)
 # From this build abs has the behaviour of the identity's OS by itself and shows another Mac on a
 # Mac. Without the number of the build, 159.0.8154.113-1: the Info.plist of an own abs has none.
 ABS_IDENTITY_VERSION: tuple[int, ...] = (159, 0, 8154, 113)
+ABS_FEATURES_VERSION: tuple[int, ...] = (160,)
+# Chrome installs the extensions of --load-extension again at each start, abs with this ability does
+# not: 'abs --fingerprint-capabilities --version' -> '{"features": ["extensions_stay"]}'.
+EXTENSIONS_STAY_FEATURE = 'extensions_stay'
 # Google does not release every build for every system: the stable Chrome for Linux stayed
 # 159.0.8154.112 when Windows and macOS got 159.0.8154.113.
 LINUX_VERSION_BY_ABS_VERSION: dict[tuple[int, ...], str] = {
@@ -3802,6 +3854,7 @@ CLONED_PROFILE_FIELDS: frozenset[str] = frozenset({
     'cdp',
     'extension_names',
     'extensions',
+    'extensions_left_out',
     'fingerprint_platform',
     'geolocation',
     'language',
@@ -3859,6 +3912,7 @@ RESTART_FIELDS: tuple[str, ...] = (
     'webrtc',
     'extensions',
     'extension_names',
+    'extensions_left_out',
     'cdp',
     'lean',
 )

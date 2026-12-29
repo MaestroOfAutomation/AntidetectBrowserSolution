@@ -509,6 +509,7 @@ class LibraryLaunch:
         profile = self.sticky.claim_session(profile)
         self._warn_about_sticky(self.sticky.determine_login(profile))
         proxy, last_geo = self.sticky.determine_proxy(profile)
+        ExtensionCatalog(self.store).renew_workers(profile)
 
         return LaunchTarget(
             profile=profile,

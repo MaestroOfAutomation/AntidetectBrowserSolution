@@ -186,7 +186,11 @@ class ProfileWriter:
         )
         if 'extension_names' in fields.model_fields_set:
             changes = self.extensions.choose(fields.extension_names) | changes
-        elif fields.extensions and profile.extension_names == []:
+        elif (
+                fields.extensions
+                and profile.extension_names == []
+                and profile.extensions_left_out is None
+        ):
             # A script for the API of 3.0.1 has only the switch: it loads the shared ones again.
             changes['extension_names'] = None
         if 'window' in fields.model_fields_set:

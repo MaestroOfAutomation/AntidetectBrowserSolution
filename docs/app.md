@@ -13,6 +13,7 @@
   [start from a script](#start-from-a-script), [watch and answer](#watch-and-answer),
   [results](#compare-the-results), [what it learns](#what-it-learns), [share an automation](#share-an-automation),
   [codes by SMS](#codes-by-sms), [what the AI gets](#what-the-ai-gets)
+- [Use with Claude Code, Codex or Cursor](#use-with-claude-code-codex-or-cursor)
 - [Proxies](#proxies), [proxy formats](#proxy-formats), [links of your own VPN server](#links-of-your-own-vpn-server)
 - [One proxy for many profiles](#one-proxy-for-many-profiles), [new IP](#new-ip), [keep one IP](#keep-one-ip)
 - [Start over with a profile](#start-over-with-a-profile)
@@ -125,7 +126,8 @@ A switch in Settings → Behaviour turns it off, the text about the versions the
 - Every profile has a color in the table, on the wall and in the frame of its browser, and the profile menu of the
   browser shows its name. **Color** in the editor changes it, the frame follows at the next start. Sites see neither.
 - `Ctrl+K`, on a Mac `⌘K`, or **Find** on the left finds a profile, a proxy, a task or an action by any word for it and
-  does it: `start shop 1`, `import`, `dark`. Without a word it shows what you did last.
+  does it: `start shop 1`, `import`, `dark`. Without a word it shows what you did last. `delete`, `stop`, `restart` and
+  `new ip` without the whole name of a profile ask first.
 - `/` searches, `N` adds a profile or proxies, `--native` opens an own window. There is a light and a
   dark theme and no warning bar about command-line flags.
 
@@ -147,7 +149,8 @@ front, or shows a large picture of one without a window. The search and the tags
 - **Arrange windows** puts the open windows in a grid or in a row. Their size stays, as sites see it: windows that do not
   fit lie over each other. A minimized or full screen window stays where it is.
 - The pictures renew every 5 seconds, every 20 seconds during a warm-up. Nothing is taken while you look at another tab.
-  A page that shows a message of its own, `alert()`, keeps its last picture until somebody closes the message.
+  A page that does not answer keeps its last picture and is asked again every 15 seconds: a message of its own,
+  `alert()`, holds it until somebody closes the message.
 
 ### Import profiles
 
@@ -191,7 +194,7 @@ what they are, the name of a file does not matter:
 - The first line has the titles: `name`, `proxy`, `tags`, `notes`, `cookies`, `start pages`. The titles of AdsPower fit.
   In AdsPower export as a text file: a table cuts long cookies.
 - Before anything is saved you see which profiles will be added, and which stay out with the reason. A profile whose
-  proxy cannot be read stays out, as it would show your own IP. One without readable cookies is added without them.
+  proxy cannot be read or has no title stays out, as it would show your own IP. One without readable cookies is added without them.
 - A profile whose name is taken stays out too, so after a stop you can import the same file again. A switch adds it with
   a number.
 - A list of accounts without titles works too: `login:password:203.0.113.31:8000:user:pass` gives the profile `login` with
@@ -406,22 +409,31 @@ A script does the same over [the local API](api.md#warm-up-a-profile), with [Pyt
 
 ### Extensions
 
-**More settings → Extensions** in the editor of a profile lists the unpacked extensions of the app. The
-checked ones load in this profile. **Add extension…** takes a link of the Chrome Web Store, a `.zip`, a `.crx` or
-a folder with a `manifest.json`, shows what the extension can do and asks who loads it: only this profile or every one.
+The page **Extensions** has each extension once, and every profile keeps its own data in it, such as a wallet or a
+login. **Add extension** opens the Chrome Web Store in a window of its own: press **Add to Chrome** there, and the
+app takes the extension. It takes a link of the store, a `.zip`, a `.crx` or a folder with a `manifest.json` too, and
+a file can be dropped on the page. Before it adds one, it shows what the extension can do.
 
-- As before, a folder that you put into `extensions` of the data folder loads in every profile. A profile
-  whose checkmarks you changed keeps to its own list and does not take new ones by itself.
-- An extension keeps its id, so its settings and logins stay in the profile. A `.crx` has the id of the
-  Chrome Web Store, one from a `.zip` gets an id of its own. Add a newer file and choose **Replace**: the
-  id and the data stay.
-- From a link the app downloads the extension over your own IP and checks that its author has signed it. It does not
-  update it later: paste the link again and choose **Replace**. A `.crx` whose signature does not match its files is
-  refused. A `.zip` and a folder have no signature, so the window warns before one replaces an extension.
+The button of an extension says where it loads: in every profile, in those with a tag, in those that you choose or
+in none. Later profiles with the tag load it too. **More settings → Extensions** in the editor of a profile turns
+each one on or off for this profile alone.
+
+**Updates.** The app asks the Chrome Web Store once a day, over your own IP and not through your proxies, and puts a
+new version in when no open profile uses the extension. It checks the signature and the id. A version that wants new
+rights waits for your answer, and when a browser does not open a new version, the old one comes back at the same
+start. The data of the extension stays. The menu of an extension stops its updates, and
+**Settings → Behaviour → Check for updates** stops all of them. An extension from a file or added before 6.0 does not
+update by itself: the page says when the store has a newer version, and its menu turns updates on.
+
+- A folder that you put into `extensions` of the data folder loads in every profile, as before.
+- An extension keeps its id. A `.crx` has the id of the Chrome Web Store, one from a `.zip` gets an id of its own. Add
+  a newer file and choose **Replace**: the id and the data stay.
+- A `.crx` whose signature does not match its files is refused. A `.zip` and a folder have no signature, so the
+  window warns before one replaces an extension.
 - ABS loads old extensions with Manifest V2 too, Google Chrome and Chromium only those with V3.
-- A site can notice an extension that changes its pages, and one that it sees in two profiles links them.
-  Load an extension only where you need it. **Settings → Folders** shows which profiles load each one and
-  deletes it.
+- Many extensions have files that any site can ask for, so a site can find out that they are installed. An extension
+  that few people have links the profiles that load it. Load it only where you need it.
+- Right after an update a menu that an extension adds to the right click can be missing until the next start.
 - In Google Chrome and Chromium an extension with the `proxy` permission can switch the proxy off, and one
   with `privacy` can open WebRTC past it: both show your real IP. Calls and other WebRTC in the own pages of any
   extension go past the proxy too, as Chrome limits only sites. The app warns about all three. ABS lets an
@@ -822,6 +834,37 @@ a copy of the 5sim API with its real prices, not with a paid number.
 An AI makes mistakes, and a page can try to mislead it. Do not give a task more than it needs, and look at the first
 runs before you start many. Follow the rules of the sites that you use it on.
 
+## Use with Claude Code, Codex or Cursor
+
+If you already have one of these programs, it can work in your profiles by itself: you write what you want there, and it
+opens the pages, reads them, clicks and types. No key of an AI in the app is needed.
+
+1. Press **For Claude Code…** on the left, then **Connect** beside your program. Not there yet? **Get it** opens its page.
+2. Close the program and start it again.
+3. Tell it what to do: «Make a profile "Test", open google.com in it and find the weather in Berlin.»
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-agents-dark.png">
+  <img alt="Programs with an AI agent on this computer: Claude Code can use the profiles, Claude Desktop, Codex and Cursor have the button Connect" src="screenshots/gui-agents-light.png">
+</picture>
+</p>
+
+- The table of profiles shows where it works now: **Claude Code works here**.
+- When it needs you, for a captcha or a code from an SMS, a line above the profiles says so. Do it in the browser and
+  press **Done, go on**.
+- **Disconnect** works at once, also in a program that is open.
+- It can do what you can in your profiles, also where you are logged in. It does not see cookies and proxy passwords.
+- Sites get files from it only out of the folder where you have started it and out of the folder in **Settings → AI
+  agents**, where you can add more. It opens websites and `localhost`, your router and disks only when you allow it
+  there.
+- What it downloads stays with the profile and is deleted with it: let it copy what you want to keep.
+- A page can try to mislead it, as any AI. Watch the first tasks, and keep logins that matter in a profile that it does
+  not need.
+
+Something does not work? `antidetect doctor` says what to repair. Any other program with MCP and an app on another
+computer: [the local API](api.md).
+
 ## Proxies
 
 **Add proxies** takes a list in any format. Each proxy is checked through itself: exit IP, country, city,
@@ -1017,7 +1060,7 @@ Windows or Linux and back. **Settings → Another computer → Import…** takes
 - Passwords that you have saved in the browser itself stay: each computer encrypts them with a key of its own. The app
   says how many there are, and the browser exports them at `chrome://password-manager/settings`. A site that ties a
   login to the computer asks to sign in again, and the app names those that it knows of.
-- An extension of the Chrome Web Store comes with its data, but it does not update by itself there.
+- An extension of the Chrome Web Store comes with its data and updates by itself there.
 - The browser on the other computer has to be as new as here, or newer: data of a newer one it cannot read.
 
 **Whoever has the file and its password gets into your accounts.** Nobody can open the file without the password, and
@@ -1047,6 +1090,8 @@ antidetect profiles export shops.absprofiles shop-1 shop-2   # with their logins
 antidetect profiles import shops.absprofiles   # on the other computer
 antidetect browsing-history import shop-2 places.sqlite   # pages of Firefox, or the file History of Chrome
 antidetect warm-up shop-1 shop-2 --headless  # search, read, watch YouTube for 10 minutes
+antidetect connect                           # let Claude Code, Codex, Cursor and Gemini CLI use the profiles
+antidetect doctor                            # what to repair when they do not get through
 antidetect start shop-1 --cdp                # print the CDP address of the browser, no filter
 antidetect list
 antidetect import dolphin --dry-run          # profiles of another antidetect browser, asks for the token

@@ -721,7 +721,8 @@ def test_no_get_changes_anything(client, manager, ai, warm_up, monkeypatch: pyte
         if 'get' in operations
     ]
     assert len(paths) >= 3
-    assert {client.get(path).status_code for path in paths} == {200}
+    # У закрытого профиля страницы нет.
+    assert {(client.get(path).status_code, '/page' in path) for path in paths} == {(200, False), (409, True)}
     for path in ('/cdp?os=windows&start=true&proxy=203.0.113.20:1080:bob:pw', '/cdp/shop-1?start=true'):
         assert client.get(path).status_code == 426
     assert {path: path.read_bytes() for path in tmp_path.rglob('*') if path.is_file()} == before
@@ -1006,14 +1007,16 @@ def test_taken_name_says_what_to_do(client):
     assert 'PUT /api/profiles/<name>' in answer.json()['detail']
 
 
-def test_guide_has_address_of_app(manager, tmp_path: Path):
-    """/llms.txt отдаёт гайд обычным текстом с тем адресом, по которому приложение открыли."""
+@pytest.mark.parametrize(('path', 'name'), [('/llms.txt', 'index_path'), ('/llms-full.txt', 'guide_path')])
+def test_guide_has_address_of_app(manager, tmp_path: Path, path: str, name: str):
+    """Короткая страница и весь гайд идут обычным текстом с тем адресом, по которому приложение открыли."""
     api = LocalApi(manager=manager, ai=AiService(manager), warm_up=WarmUpService(manager))
-    api.guide_path = tmp_path / 'agents.md'
-    api.guide_path.write_text('# Guide — start\nhttp://127.0.0.1:8188/api/info\n', encoding='utf-8')
+    text_path = tmp_path / 'agents.md'
+    text_path.write_text('# Guide — start\nhttp://127.0.0.1:8188/api/info\n', encoding='utf-8')
+    setattr(api, name, text_path)
     app = FastAPI()
     api.register(app=app, token=None)
-    answer = TestClient(app, base_url='http://localhost:9000').get('/llms.txt')
+    answer = TestClient(app, base_url='http://localhost:9000').get(path)
     assert answer.text == '# Guide — start\nhttp://localhost:9000/api/info\n'
     assert answer.headers['content-type'] == 'text/plain; charset=utf-8'
 

@@ -84,6 +84,7 @@ class ProfileFormMapper:
             window_height=profile.window_height or 900,
             extensions=profile.extensions,
             extension_names=profile.extension_names,
+            extensions_left_out=profile.extensions_left_out,
             cdp=profile.cdp,
             lean=profile.lean,
         )
@@ -218,6 +219,7 @@ class ProfileFormMapper:
             'replaces_session': form.replaces_session,
             'extensions': form.extensions,
             'extension_names': form.extension_names,
+            'extensions_left_out': form.extensions_left_out,
             'cdp': form.cdp,
             'lean': form.lean,
             **self._generate_identity(config_problem),

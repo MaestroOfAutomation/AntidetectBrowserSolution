@@ -55,10 +55,6 @@
     "one": "{number} visit",
     "other": "{number} visits"
   },
-  "{count} cookies imported": {
-    "one": "{count} cookie imported",
-    "other": "{count} cookies imported"
-  },
   "{count} tasks did not start by their schedule: {names}.": {
     "one": "{count} task did not start by its schedule: {names}.",
     "other": "{count} tasks did not start by their schedule: {names}."
@@ -375,6 +371,14 @@
     "one": "{count} profile is added.",
     "other": "{count} profiles are added."
   },
+  "It loads in {count} profiles.": {
+    "one": "It loads in {count} profile.",
+    "other": "It loads in {count} profiles."
+  },
+  "Type a name to see the other {count}.": {
+    "one": "Type a name to see the other one.",
+    "other": "Type a name to see the other {count}."
+  },
   "{count} profiles found": {
     "one": "{count} profile found",
     "other": "{count} profiles found"
@@ -406,6 +410,10 @@
   "Next time: {moment}, all are done within {count} hours. ABS has to be open then.": {
     "one": "Next time: {moment}, all are done within {count} hour. ABS has to be open then.",
     "other": "Next time: {moment}, all are done within {count} hours. ABS has to be open then."
+  },
+  "{number} cookies imported": {
+    "one": "{number} cookie imported",
+    "other": "{number} cookies imported"
   },
   "{host}: added {count} servers.": {
     "one": "{host}: added {count} server.",

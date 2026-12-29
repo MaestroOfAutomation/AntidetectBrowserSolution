@@ -2,6 +2,7 @@ import asyncio
 import json
 import re
 import sys
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -19,7 +20,14 @@ from antidetect.abs_install import AbsInstallError
 from antidetect.ai.actions import ActionError
 from antidetect.ai.agent import RefusedError
 from antidetect.ai.catalog import ModelCatalog
-from antidetect.ai.constants import BROKEN_OFF_TEXT, TALK_FILE, TASK_FILE
+from antidetect.ai.constants import (
+    ASK_FILE_TEXT,
+    BROKEN_OFF_TEXT,
+    FILE_ANSWERS,
+    NO_CHECK_TEXT,
+    TALK_FILE,
+    TASK_FILE,
+)
 from antidetect.ai.five_sim import FiveSimClient, FiveSimError
 from antidetect.ai.model import ModelError
 from antidetect.ai.path import PathBook
@@ -64,8 +72,10 @@ from antidetect.gui.constants import (
     TRIAL_FAILED_TEXT,
 )
 from antidetect.gui.experience import ExperienceView
+from antidetect.gui.language import LANGUAGE
 from antidetect.gui.number_panel import NumberPanel
 from antidetect.gui.profiles import ProfilesPage
+from antidetect.gui.run_words import RunWords
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import TaskExample
 from antidetect.gui.tasks import TasksPage
@@ -2447,6 +2457,54 @@ async def test_question_has_buttons(state: GuiState):
             page.open_task(run.task_id)
         user.find('Yes, type it').click()
     assert said == ['Yes, type it']
+
+
+@pytest.fixture
+def russian_window() -> Iterator[None]:
+    """Окно на русском до конца теста."""
+    LANGUAGE.choose('ru')
+    yield
+
+    LANGUAGE.choose('en')
+
+
+async def test_question_of_program_speaks_language_of_window(state: GuiState, russian_window: None):
+    """Вопрос программы и нажатый ответ на языке окна, в прогоне и у модели они английские. Слова модели и свои не меняются."""
+    question = ASK_FILE_TEXT.format(host='shop.example', path='price.pdf')
+    run = save_run(state, status=RunStatus.DONE, verdict=Verdict.UNCLEAR, verdict_reason='No answer', is_reason_by_ai=True)
+    run.entries += [
+        RunEntry(kind=EntryKind.QUESTION, text=question, answers=FILE_ANSWERS),
+        RunEntry(kind=EntryKind.PERSON, text='Yes, give it'),
+        RunEntry(kind=EntryKind.QUESTION, text='Settings'),
+        RunEntry(kind=EntryKind.PERSON, text='No'),
+    ]
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_task(run.task_id)
+        for text in ('shop.example просит файл price.pdf. Отдать?', 'Да, отдать', 'Settings', 'No', 'No answer'):
+            await user.should_see(text)
+        await user.should_not_see(question)
+    assert [entry.text for entry in run.entries[-4:]] == [question, 'Yes, give it', 'Settings', 'No']
+
+
+@pytest.mark.parametrize(('is_reason_by_ai', 'text'), [(True, 'The check gave no answer'), (False, 'Проверка не дала ответа')])
+def test_reason_of_run_speaks_language_of_window(
+    state: GuiState,
+    russian_window: None,
+    is_reason_by_ai: bool,
+    text: str,
+):
+    """Причину, которую написала программа, окно переводит, а слова модели показывает как есть."""
+    run = save_run(
+        state,
+        status=RunStatus.DONE,
+        verdict=Verdict.UNCLEAR,
+        verdict_reason=NO_CHECK_TEXT,
+        is_reason_by_ai=is_reason_by_ai,
+    )
+    assert RunWords(state.ai).generate_text(run) == text
 
 
 async def test_answer_waits_for_person(state: GuiState):

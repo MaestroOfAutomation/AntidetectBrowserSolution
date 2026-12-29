@@ -308,6 +308,7 @@ async def test_new_fingerprint_asks_about_ip(
     assert manager.store.has_browser_data(saved) is not is_reset
 
 
+@needs_posix
 @pytest.mark.parametrize(('config', 'text'), [
     ({'screen_width': 2560, 'screen_height': 1440, 'battery': '0.82,charging', 'fonts': 'all'}, 'Also goes back to Auto: screen, battery.'),
     ({'hardware_concurrency': 8, 'webgl_parameters': None}, 'Also goes back to Auto: graphics card, CPU cores.'),

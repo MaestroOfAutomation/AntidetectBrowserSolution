@@ -30,8 +30,11 @@ from antidetect.constants import (
     NO_PROXY_TYPES,
     PACKED_LINE_TEXT,
     PACKED_REST_TEXT,
+    PACKED_WORDS_PATTERN,
+    PACKED_WORDS_TEXT,
     PROXY_TITLE_PATTERN,
     UNREADABLE_LINE_COOKIES_TEXT,
+    UNTITLED_PROXY_TEXT,
 )
 from antidetect.cookie_files import CookieFileParser, CookieFormatError
 from antidetect.import_folders import ImportFolders
@@ -184,6 +187,14 @@ class ProfileListParser:
         )
         if has_titles:
             rows = rows[1:]
+            width: int = max((len(line) for _, line in rows), default=0)
+            titles = [
+                title.strip() or f'column {column}'
+                for column, title in enumerate(
+                    titles + [''] * (width - len(titles)),
+                    1,
+                )
+            ]
         else:
             titles = self._guess_titles([line for _, line in rows])
 
@@ -408,6 +419,10 @@ class ProfileListParser:
         if not has_parts and (not name or self.accounts.is_login(name)):
             return record
 
+        # 'Shop Berlin' or 'Shop 2' alone in its line.
+        if len(text_by_title) == 1 and re.fullmatch(PACKED_WORDS_PATTERN, name):
+            raise PackedLineError(PACKED_WORDS_TEXT)
+
         account: PackedAccount = self.accounts.parse(
             '|'.join(cells) if has_parts else name,
         )
@@ -449,6 +464,27 @@ class ProfileListParser:
             if re.search(PROXY_TITLE_PATTERN, self._fold(title))
         )
 
+    def _find_untitled_proxy(self, record: TableLine) -> str | None:
+        """
+        Find the column with a proxy whose title the app does not know: 'column 2'.
+        """
+        text_by_field: dict[str, str] = self._extract_fields(
+            record.text_by_title,
+        )
+        if text_by_field.keys() & {'proxy', 'proxy_host', 'proxy_type'}:
+            return None
+
+        return next(
+            (
+                title
+                for title, text in record.text_by_title.items()
+                if self._fold(title) not in IMPORT_FIELD_BY_TITLE
+                and len(text) <= self.max_cell_length
+                and self.accounts.is_proxy(text)
+            ),
+            None,
+        )
+
     def _parse_record(
         self,
         record: TableLine,
@@ -462,6 +498,14 @@ class ProfileListParser:
         )
         name: str = text_by_field.get('name') or text_by_field.get('number', '')
         name = ' '.join(name.split())[:self.max_name_length]
+        untitled_proxy: str | None = self._find_untitled_proxy(record)
+        if untitled_proxy:
+            return LeftOutProfile(
+                line=line,
+                name=name,
+                reason=UNTITLED_PROXY_TEXT.format(title=untitled_proxy),
+            )
+
         try:
             proxy_text, shown_proxy = self._parse_proxy(text_by_field)
 

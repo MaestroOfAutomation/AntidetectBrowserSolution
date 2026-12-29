@@ -85,6 +85,7 @@ class ErrorCode(StrEnum):
     RUN_NOT_FOUND = 'run_not_found'
     WARM_UP_NOT_FOUND = 'warm_up_not_found'
     FILE_NOT_FOUND = 'file_not_found'
+    ELEMENT_NOT_FOUND = 'element_not_found'
     PATH_NOT_FOUND = 'path_not_found'
     METHOD_NOT_ALLOWED = 'method_not_allowed'
     PROFILE_NOT_RUNNING = 'profile_not_running'
@@ -92,6 +93,8 @@ class ErrorCode(StrEnum):
     NEEDS_RESTART = 'needs_restart'
     PROFILE_OPEN = 'profile_open'
     PROFILE_BUSY = 'profile_busy'
+    PERSON_HAS_PAGE = 'person_has_page'
+    AGENT_DISCONNECTED = 'agent_disconnected'
     PROFILE_DAMAGED = 'profile_damaged'
     OPEN_ELSEWHERE = 'open_elsewhere'
     START_CANCELLED = 'start_cancelled'
@@ -728,6 +731,17 @@ class ExtensionSummary(BaseModel):
     )
     every_profile: bool = Field(
         description='It loads in each profile whose extension_names is null.',
+    )
+    tags: list[str] = Field(
+        description='It loads in the profiles with one of these tags too.',
+        examples=[['shop']],
+    )
+    is_visible_to_sites: bool = Field(
+        description='Any site can ask for one of its files and find out that it is there.',
+    )
+    new_version: str | None = Field(
+        description='Version of the Chrome Web Store that is not in the app yet.',
+        examples=['1.3.0'],
     )
     profile_ids: list[str] = Field(
         description='Profiles that load it.',

@@ -19,6 +19,7 @@ from loguru import logger
 from patchright._impl._driver import get_driver_env
 from patchright.async_api import Error as PlaywrightError
 
+from antidetect.abs_features import AbsFeatures
 from antidetect.abs_install import AbsInstallation
 from antidetect.browser import (
     BrowserUnavailableError,
@@ -31,6 +32,7 @@ from antidetect.constants import (
     BROWSER_DIR,
     DRIVER_ERROR_PATTERN,
     EXIT_TEXT_BY_FAILURE,
+    EXTENSIONS_STAY_FEATURE,
     OFFLINE_ERROR_PATTERN,
     OPEN_ELSEWHERE_TEXT,
     OPEN_PROFILE_EXPORT_TEXT,
@@ -44,8 +46,10 @@ from antidetect.cookie_files import CookieFileParser
 from antidetect.cookie_jar import CookieJar, CookiesLockedError, SiteFilter
 from antidetect.display import VirtualDisplay
 from antidetect.exit_renewal import ExitRenewal
+from antidetect.extension_updates import ExtensionUpdater
 from antidetect.geo import GeoLocator, GeoLookupError
 from antidetect.history import ProfileHistory
+from antidetect.install_pages import InstallPageGuard
 from antidetect.launcher import BrowserSession, ExitMovedError, Launcher
 from antidetect.leftovers import Leftovers
 from antidetect.legacy import LegacyConverter
@@ -179,6 +183,7 @@ class ProfileManager:
         self.browsing_history: BrowsingHistory = BrowsingHistory(self.store)
         self.writer: ProfileWriter = ProfileWriter(self.store)
         self.leftovers: Leftovers = Leftovers(self.store)
+        self.extension_updater: ExtensionUpdater = ExtensionUpdater(self.store)
         self.trash: Trash = Trash(self.store)
         self.jobs: set[asyncio.Task[object]] = set()
         self.importing_ids: list[str] = []
@@ -800,6 +805,17 @@ class ProfileManager:
                 started_at=session.started_at,
             )
 
+    def _has_lasting_extensions(self, profile: Profile) -> bool:
+        """
+        Check if the browser of a profile installs its extensions only once.
+        """
+        features: AbsFeatures = AbsFeatures(self.store.settings)
+
+        return (
+            profile.browser is BrowserKind.ABS
+            and EXTENSIONS_STAY_FEATURE in features.list_names()
+        )
+
     async def _launch(
         self,
         profile: Profile,
@@ -823,6 +839,14 @@ class ProfileManager:
         headless = VirtualDisplay.determine_mode(headless)
         browser_path: Path = self.store.determine_browser_path(profile)
         await asyncio.to_thread(self.leftovers.delete_cookies_copy, profile)
+        await asyncio.to_thread(self.extension_updater.install_ready, profile)
+        await asyncio.to_thread(
+            self.extension_updater.catalog.renew_workers,
+            profile,
+        )
+        extension_paths: list[str] = []
+        if profile.extensions:
+            extension_paths = self.store.list_extension_paths(profile)
         try:
             session: BrowserSession = await launcher.launch(
                 profile=profile,
@@ -831,7 +855,7 @@ class ProfileManager:
                 last_geo=last_geo,
                 headless=headless,
                 cdp=cdp,
-                extension_paths=self.store.list_extension_paths(profile),
+                extension_paths=extension_paths,
                 waits_for_person=headless is False,
                 known_geo=known_geo,
                 keeps_ip=self.sticky.keeps_ip(profile),
@@ -866,12 +890,38 @@ class ProfileManager:
 
             raise
 
+        is_old_back: bool = await asyncio.to_thread(
+            self.extension_updater.settle,
+            paths=extension_paths,
+            opened_paths=session.plan.extension_paths,
+        )
+        if is_old_back:
+            # Google Chrome keeps an extension of DevTools off beside those of its switch.
+            await Launcher.close(session)
+            return await self._launch(
+                profile=profile,
+                headless=headless,
+                cdp=cdp,
+                restore_tabs=restore_tabs,
+                opens_pages=opens_pages,
+                known_geo=known_geo,
+                allow_own_ip=allow_own_ip,
+                muted=muted,
+                allow_older_browser=allow_older_browser,
+            )
+
         for warning in session.warnings:
             logger.warning(
                 'Sites can notice the browser',
                 profile=profile.name,
                 warning=warning,
             )
+        if not await asyncio.to_thread(self._has_lasting_extensions, profile):
+            InstallPageGuard(
+                context=session.context,
+                user_data_dir=browser_path,
+                extension_paths=session.plan.extension_paths,
+            ).attach()
         tabs: list[str] = []
         if restore_tabs and self.store.settings.restore_tabs:
             tabs = profile.tabs

@@ -89,8 +89,7 @@ class ProfileRoutes:
 
         return f'{scheme}://{request.url.netloc}/cdp/{profile.profile_id}'
 
-    @staticmethod
-    def _generate_settings(profile: Profile) -> ProfileSettings:
+    def _generate_settings(self, profile: Profile) -> ProfileSettings:
         """
         Generate the saved settings of a profile under the names that PATCH takes.
         """
@@ -101,10 +100,16 @@ class ProfileRoutes:
                 height=profile.window_height,
             )
 
-        return ProfileSettings.model_construct(
-            **profile.model_dump(include=set(ProfileSettings.model_fields)),
-            window=window,
+        fields: dict[str, object] = profile.model_dump(
+            include=set(ProfileSettings.model_fields),
         )
+        if profile.extensions_left_out is not None:
+            fields['extension_names'] = [
+                folder.name
+                for folder in self.store.list_loaded_folders(profile)
+            ]
+
+        return ProfileSettings.model_construct(**fields, window=window)
 
     def _find_proxy_address(self, profile: Profile) -> str | None:
         """

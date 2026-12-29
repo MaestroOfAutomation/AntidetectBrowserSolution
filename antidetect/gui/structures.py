@@ -9,6 +9,8 @@ from antidetect.constants import DEVICE_TABLE
 from antidetect.launcher import BrowserSession
 from antidetect.structures import (
     BrowserKind,
+    Extension,
+    ExtensionRecord,
     GuiTheme,
     StartPageKind,
     WebRtcPolicy,
@@ -70,6 +72,27 @@ class TaskExample(NamedTuple):
     needs_own_profiles: bool = False
 
 
+class ShelfEntry(NamedTuple):
+    """
+    Known extension of the Chrome Web Store, its icon says what it is for.
+    """
+    extension_id: str
+    title: str
+    text: str
+    icon: str
+
+
+class ExtensionRow(NamedTuple):
+    """
+    Extension on its page with what the app keeps about it.
+    """
+    extension: Extension
+    record: ExtensionRecord
+    place_text: str
+    user_names: tuple[str, ...]
+    waiting_names: tuple[str, ...]
+
+
 class RunNotice(NamedTuple):
     """
     Message about a run, one with the tag of an earlier message replaces it.
@@ -123,6 +146,7 @@ class ProfileForm:
     window_height: int = 900
     extensions: bool = True
     extension_names: list[str] | None = None
+    extensions_left_out: list[str] | None = None
     lean: bool = False
     cdp: bool = False
     problem_by_field: dict[str, str] = field(default_factory=dict)
@@ -351,6 +375,14 @@ class ScheduleLine(NamedTuple):
     is_on: bool
 
 
+class SilentPage(NamedTuple):
+    """
+    Page of a running profile that did not answer when its picture was due.
+    """
+    started_at: datetime
+    asked_at: float
+
+
 class LivePicture(NamedTuple):
     """
     Picture of the page that a running profile shows.
@@ -372,13 +404,17 @@ class Worker(NamedTuple):
 
 class Command(NamedTuple):
     """
-    Line of the palette, 'words' are found too and 'copied_path' goes to the clipboard.
+    Line of the palette, 'words' are found too and 'copied_path' goes to the clipboard. 'ask' works
+    in place of 'run' until the query has the whole 'name', a note only says why nothing fits.
     """
     key: str
     title: str
     icon: str
     words: str
     run: Callable[[], object] | None = None
+    ask: Callable[[], object] | None = None
+    name: str = ''
+    is_note: bool = False
     hint: str = ''
     color: str = ''
     bonus: float = 0.0
@@ -392,6 +428,7 @@ class SideMenu(NamedTuple):
     open_help: Callable[[], None]
     show_news: Callable[[], None]
     show_config: Callable[[], None]
+    show_agents: Callable[[], object]
     choose_theme: Callable[[GuiTheme], None]
     quit_app: Callable[[], None] | None
 
