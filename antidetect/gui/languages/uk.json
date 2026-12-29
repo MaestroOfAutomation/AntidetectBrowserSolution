@@ -448,12 +448,6 @@
   "Use for profiles…": "Призначити профілям…",
   "The provider": "Провайдер",
   "Each profile gets a proxy of its own.": "Кожен профіль отримає власний проксі.",
-  "{profile_count} profiles share {count} proxies.": {
-    "one": "Профілів: {profile_count}, проксі на них: {count}.",
-    "few": "Профілів: {profile_count}, проксі на них: {count}.",
-    "many": "Профілів: {profile_count}, проксі на них: {count}.",
-    "other": "Профілів: {profile_count}, проксі на них: {count}."
-  },
   "Keep one IP": "Тримати один IP",
   "No other profile fits.": "Інших відповідних профілів немає.",
   "Use for {count} profiles": {
@@ -1107,7 +1101,7 @@
   },
   "{visits} of another browser imported": "Імпортовано з іншого браузера: {visits}",
   "Warmed up: {warm_up}": "Прогрів: {warm_up}",
-  "History of {name}": "Історія {name}",
+  "History of {name}": "Журнал запусків {name}",
   "{name} was deleted.": "{name} видалено.",
   "Switch {name} to ABS?": "Перевести {name} на ABS?",
   "Switch to ABS": "Перейти на ABS",
@@ -1351,7 +1345,6 @@
   "More actions for {name}": "Інші дії з {name}",
   "Edit": "Змінити",
   "Check…": "Перевірити…",
-  "History…": "Історія…",
   "Change proxy…": "Змінити проксі…",
   "Copy proxy": "Копіювати проксі",
   "Connect a script…": "Підключити скрипт…",
@@ -1639,7 +1632,6 @@
   "Only the noise of canvas and WebGL changes, the device stays the real one. Sites can still link the two.": "Зміниться лише шум canvas і WebGL, пристрій залишиться справжнім. Сайти все одно можуть пов’язати старе й нове.",
   "Picks a PC close to yours. If it has as many CPU cores as the one before, sites can link the two on one IP: pick another one in the profile.": "Візьме ПК, близький до вашого. Якщо в нього стільки ж ядер, як у попереднього, на одному IP сайти можуть їх пов’язати: тоді виберіть у профілі інший.",
   "Picks a Mac close to yours. If it is the same model as before, sites can link the two: pick another model in the profile.": "Візьме Mac, близький до вашого. Якщо це та сама модель, що й раніше, сайти можуть їх пов’язати: тоді виберіть у профілі іншу модель.",
-  "Cookies, logins, visited pages, saved tabs and what extensions keep, such as a wallet, are deleted. Settings, proxy, tags and history stay.": "Видаляться файли cookie, входи на сайти, відвідані сторінки, збережені вкладки й те, що зберігають розширення, наприклад гаманець. Налаштування, проксі, теги та історія залишаться.",
   "Their cookies, logins and what extensions keep, such as a wallet, are deleted from this computer. There is no undo.": "Файли cookie цих профілів, входи на сайти й те, що зберігають їхні розширення, наприклад гаманець, видаляться з цього комп’ютера. Повернути їх не можна.",
   "Its cookies, logins and what extensions keep, such as a wallet, are deleted from this computer. There is no undo.": "Файли cookie цього профілю, входи на сайти й те, що зберігають його розширення, наприклад гаманець, видаляться з цього комп’ютера. Повернути їх не можна.",
   "Its open browser closes.": "Його відкритий браузер закриється.",
@@ -1720,7 +1712,7 @@
   "ABS is closed. You can close this tab.": "ABS закрито. Цю вкладку можна закрити.",
   "ABS updates itself. This page opens again in a minute.": "ABS оновлюється. Ця сторінка відкриється знову за хвилину.",
   "What sites saw at each start. After a change they often ask to confirm a login.": "Що бачили сайти під час кожного запуску. Після змін вони часто просять підтвердити вхід.",
-  "The history begins with the next start of this profile.": "Історія почнеться з наступного запуску цього профілю.",
+  "The history begins with the next start of this profile.": "Записи з’являться після наступного запуску цього профілю.",
   "The app or the script quit before the browser closed.": "Застосунок або скрипт завершив роботу раніше за браузер.",
   "The IP changed while the browser was open": "IP змінився, поки браузер був відкритий",
   "Browser data deleted: cookies, logins and tabs": "Дані браузера видалено: файли cookie, входи та вкладки",
@@ -2330,5 +2322,13 @@
   "{list_name}: use letters, digits, spaces, - and _": "{list_name}: можна літери, цифри, пробіли, - та _",
   "{list_name}: Windows keeps this name for itself, use another": "{list_name}: цю назву Windows тримає для себе, візьміть іншу",
   "The letters of the list {list_name} cannot be read: save its file as UTF-8": "Літери списку {list_name} не вдалося прочитати: збережіть його файл як UTF-8",
-  "{model} made no values for {names}": "{model} не придумала значень для {names}"
+  "{model} made no values for {names}": "{model} не придумала значень для {names}",
+  "History of starts…": "Журнал запусків…",
+  "Cookies, logins, visited pages, saved tabs and what extensions keep, such as a wallet, are deleted. Settings, proxy, tags and the history of starts stay.": "Видаляться файли cookie, входи на сайти, відвідані сторінки, збережені вкладки й те, що зберігають розширення, наприклад гаманець. Налаштування, проксі, теги та журнал запусків залишаться.",
+  "{count} profiles on {proxy_count} proxies: several of them get the same IP, and sites can link them.": {
+    "one": "{count} профіль на {proxy_count} проксі: кілька з них отримають однаковий IP, і сайти зможуть їх пов’язати.",
+    "few": "{count} профілі на {proxy_count} проксі: кілька з них отримають однаковий IP, і сайти зможуть їх пов’язати.",
+    "many": "{count} профілів на {proxy_count} проксі: кілька з них отримають однаковий IP, і сайти зможуть їх пов’язати.",
+    "other": "{count} профілів на {proxy_count} проксі: кілька з них отримають однаковий IP, і сайти зможуть їх пов’язати."
+  }
 }

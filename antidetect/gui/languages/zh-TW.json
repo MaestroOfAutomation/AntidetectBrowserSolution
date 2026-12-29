@@ -1411,9 +1411,9 @@
   "It has the old Manifest V2: only ABS loads it.": "它用的是舊版 Manifest V2，只有 ABS 能載入。",
   "The file is older: {new_version}. An older version may not read the data of {old_version}.": "檔案裡的版本比較舊：{new_version}。舊版可能讀不了 {old_version} 的資料。",
   "Its folder is gone: add it again or take it out.": "它的資料夾不見了，請重新新增或移除。",
-  "Each profile without a choice of its own loads the extensions from that folder.": "沒有自己選擇的設定檔，都會載入這個資料夾裡的擴充功能。",
+  "Each profile without a choice of its own loads the extensions from that folder.": "沒有個別選擇擴充功能的設定檔，都會載入這個資料夾裡的擴充功能。",
   "It {users}.\nThe app deletes its folder {path}. What it saved in the profiles, such as a wallet or a login, can be lost.": "這個擴充功能{users}。\n本程式會刪除它的資料夾 {path}。它在設定檔裡儲存的資料，例如錢包或登入狀態，可能會遺失。",
-  "Each profile without a choice of its own loads it. A site that sees the same extension in two profiles can link them.": "沒有自己選擇的設定檔都會載入它。網站如果在兩個設定檔看到同一個擴充功能，可能會把它們關聯起來。",
+  "Each profile without a choice of its own loads it. A site that sees the same extension in two profiles can link them.": "沒有個別選擇擴充功能的設定檔都會載入它。網站如果在兩個設定檔看到同一個擴充功能，可能會把它們關聯起來。",
   "Check the balance": "查詢餘額",
   "It starts the task with its own profiles and values. Give others with profiles and values: the task here stays as it is.": "它會用任務自己的設定檔和值來啟動。想換別的，可用 profiles 和 values 傳入：這裡的任務不會改變。",
   "ABS is not downloaded: get it in Settings or run antidetect abs install": "尚未下載 ABS：請到「設定」下載，或執行 antidetect abs install",
@@ -1837,5 +1837,8 @@
   "{list_name}: use letters, digits, spaces, - and _": "{list_name}：請只用字母、數字、空格、- 和 _",
   "{list_name}: Windows keeps this name for itself, use another": "{list_name}：這個名稱是 Windows 保留的，請換一個",
   "The letters of the list {list_name} cannot be read: save its file as UTF-8": "無法讀取清單 {list_name} 的文字：請把檔案存成 UTF-8",
-  "{model} made no values for {names}": "{model} 沒有為 {names} 產生值"
+  "{model} made no values for {names}": "{model} 沒有為 {names} 產生值",
+  "History of starts…": "啟動記錄…",
+  "Cookies, logins, visited pages, saved tabs and what extensions keep, such as a wallet, are deleted. Settings, proxy, tags and the history of starts stay.": "會刪除 Cookie、登入狀態、造訪過的網頁、儲存的分頁，以及擴充功能儲存的資料（例如錢包）。設定、Proxy、標籤和啟動記錄會保留。",
+  "{count} profiles on {proxy_count} proxies: several of them get the same IP, and sites can link them.": "{count} 個設定檔只有 {proxy_count} 個 Proxy：其中幾個會用到同一個 IP，網站可能會把它們關聯起來。"
 }
