@@ -155,6 +155,8 @@ settings are gone: it does not go into the trash either. Files that you download
 - With saved proxies the first click asks which one to take, the next ones take the same. The arrow beside the button
   changes the proxy and the [template](#templates).
 - **Keep** in the row of an open one makes it a usual profile with everything that is in it.
+- A script that works in it over [`/cdp/<name>`](api.md) leaves it open. **Quit** closes it: the question names what
+  vanishes.
 - One that did not start, or that a crash has left, goes by itself after 10 minutes.
 
 ### Templates

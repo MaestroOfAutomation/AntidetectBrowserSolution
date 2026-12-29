@@ -272,6 +272,58 @@ async def test_killed_deletion_loses_nothing(tmp_path: Path, step: str, is_moved
     assert (manager.store.determine_browser_path(profile) / 'Default/Cookies').exists()
 
 
+@pytest.mark.parametrize('step', ['before the move', 'in the caches'])
+async def test_killed_throwaway_leaves_no_logins(tmp_path: Path, step: str):
+    """Процесс убит, пока стирал одноразовый профиль: следующий запуск приложения стирает и остаток."""
+    manager = ProfileManager(tmp_path)
+    profile = add_profile(manager, throwaway=True)
+    killed = subprocess.run([sys.executable, '-c', KILLED_DELETION, str(tmp_path), step], check=False)
+    assert killed.returncode == 9
+    assert list(tmp_path.rglob('Cookies'))
+    manager = ProfileManager(tmp_path)
+    manager.trash.clean()
+    manager.determine_state(profile.profile_id).changed_at = utc_now() - timedelta(minutes=10)
+    await manager._delete_idle_throwaways()
+    assert manager.store.list_profiles() == manager.trash.list_profiles() == []
+    assert not list(tmp_path.rglob('Cookies'))
+
+
+async def test_undeleted_files_are_logged(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, logs: list[str]):
+    """Файл не удаляется: журнал называет папку, а следующая очистка пробует снова."""
+    manager = ProfileManager(tmp_path)
+    profile = add_profile(manager, throwaway=True)
+    with monkeypatch.context() as patch:
+        patch.setattr('antidetect.trash.shutil.rmtree', lambda *_, **__: None)
+        await manager.delete_profile(profile.profile_id)
+    [left_path] = manager.trash.path.iterdir()
+    assert manager.store.list_profiles() == manager.trash.list_profiles() == []
+    assert any('Deleted profile is still on the disk' in line and left_path.name in line for line in logs)
+    manager.trash.clean()
+    assert not left_path.exists()
+
+
+async def test_busy_throwaway_goes_later(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Windows не отдала папку одноразового профиля после закрытия: уборка пробует снова сама."""
+    manager = ProfileManager(tmp_path)
+    manager.folder_wait_s = 0.0
+    profile = add_profile(manager, throwaway=True)
+    state = manager.determine_state(profile.profile_id)
+    state.is_opened_by_person = True
+
+    def refuse(*_: object):
+        raise PermissionError('[WinError 5] Access is denied')
+
+    monkeypatch.setattr(MetalCache, 'delete', lambda _: None)
+    monkeypatch.setattr('antidetect.manager.sys.platform', 'win32')
+    with monkeypatch.context() as patch:
+        patch.setattr(Path, 'rename', refuse)
+        await manager._delete_throwaway(profile)
+    assert manager.store.list_profiles() == [profile]
+    state.changed_at = utc_now() - timedelta(minutes=10)
+    await manager._delete_idle_throwaways()
+    assert manager.store.list_profiles() == []
+
+
 @pytest.mark.parametrize('busy_count', [3, 1000])
 async def test_busy_folder_on_windows(
     tmp_path: Path,

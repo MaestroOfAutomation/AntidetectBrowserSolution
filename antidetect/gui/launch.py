@@ -32,6 +32,7 @@ from antidetect.launcher import LAUNCH_ERRORS, BrowserSession, ExitMovedError
 from antidetect.manager import (
     ProfileAlreadyRunningError,
     ProfileStartCancelledError,
+    RuntimeState,
 )
 from antidetect.store import ProfileNotFoundError, Store
 from antidetect.structures import (
@@ -179,6 +180,8 @@ class ProfileStarter:
         known_geo: GeoInfo | None = None
         if StartRisk.COUNTRY not in agreed_risks:
             known_geo = self.state.manager.find_known_geo(profile)
+        state: RuntimeState = self.state.manager.determine_state(profile_id)
+        state.is_opened_by_person = True
         try:
             session: BrowserSession = await self.state.manager.start(
                 profile_id=profile_id,

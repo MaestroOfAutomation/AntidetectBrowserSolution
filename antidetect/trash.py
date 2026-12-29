@@ -310,22 +310,49 @@ class Trash:
 
         return RestoredProfile(profile=restored, changes=reasons)
 
+    def _generate_deleted_path(self) -> Path:
+        """
+        Generate the place of a folder that is deleted now, `clean()` ends what a kill has cut.
+        """
+        return self.path / f'{DELETED_DIR_PREFIX}{generate_short_id()}'
+
+    def take_out(self, profile: Profile) -> Path:
+        """
+        Take the folder of a profile away from the others for `remove()`.
+        """
+        self.path.mkdir(parents=True, exist_ok=True)
+        deleted_path: Path = self._generate_deleted_path()
+        self.store.move_profile_out(
+            profile_id=profile.profile_id,
+            new_path=deleted_path,
+        )
+
+        return deleted_path
+
+    @staticmethod
+    def remove(deleted_path: Path):
+        """
+        Delete a folder that nobody can take back.
+        """
+        shutil.rmtree(deleted_path, ignore_errors=True)
+        # Windows keeps a file that a virus scanner reads: 'WinError 32'.
+        if deleted_path.exists():
+            logger.warning('Deleted profile is still on the disk', path=str(deleted_path))
+
     def delete(self, trash_id: str):
         """
         Delete a profile of the trash for good.
         """
         path: Path = self.path / trash_id
         # Half of a profile must not come back after a deletion that was killed.
-        deleted_path: Path = path.with_name(
-            f'{DELETED_DIR_PREFIX}{generate_short_id()}',
-        )
+        deleted_path: Path = self._generate_deleted_path()
         try:
             path.rename(deleted_path)
 
         except FileNotFoundError as error:
             raise NotInTrashError(f'No deleted profile {trash_id}') from error
 
-        shutil.rmtree(deleted_path, ignore_errors=True)
+        self.remove(deleted_path)
 
     def delete_all(self) -> int:
         """
@@ -342,7 +369,7 @@ class Trash:
         Delete the profiles whose days are over and finish what a killed process has begun.
         """
         for path in self.path.glob(f'{DELETED_DIR_PREFIX}*'):
-            shutil.rmtree(path, ignore_errors=True)
+            self.remove(path)
         deleted_count: int = 0
         for trashed in self.list_profiles():
             if trashed.expires_at <= utc_now():

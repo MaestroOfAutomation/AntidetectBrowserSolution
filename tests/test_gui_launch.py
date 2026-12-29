@@ -529,6 +529,27 @@ async def test_quit_counts_every_open_browser(state: GuiState):
     assert shell._generate_running_text() == '2 open browsers will close.'
 
 
+async def test_quit_names_vanishing_profiles(state: GuiState):
+    """Открытый одноразовый профиль исчезнет вместе с окном: вопрос о выходе называет его."""
+    shell = GuiShell(state=state, api_port=8188, api_token=None)
+    profiles = [add_profile(state, name=f'One-time {index}', throwaway=True) for index in range(1, 4)]
+    open_browser(state, profiles[0])
+    assert shell._generate_running_text() == (
+        '1 open browser will close. One-time 1 vanishes with everything in it.'
+    )
+    open_browser(state, profiles[1])
+    assert shell._generate_running_text() == (
+        '2 open browsers will close. One-time 1, One-time 2 vanish with everything in them.'
+    )
+
+
+async def test_window_marks_its_starts(state: GuiState, ready_abs: None):
+    """Профиль, который открыл человек, не закрывается вместе со скриптом."""
+    profile = add_profile(state, throwaway=True)
+    await ProfileStarter(state).start(profile.profile_id)
+    assert state.manager.determine_state(profile.profile_id).is_opened_by_person
+
+
 async def test_quit_names_running_import(state: GuiState):
     """Выход обрывает импорт cookies или истории: вопрос называет профиль, а когда их несколько, говорит сколько."""
     shell = GuiShell(state=state, api_port=8188, api_token=None)
