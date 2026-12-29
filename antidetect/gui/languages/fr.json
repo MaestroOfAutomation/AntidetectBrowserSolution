@@ -2629,7 +2629,7 @@
   "One-time profile": "Profil jetable",
   "Several new profiles": "Plusieurs nouveaux profils",
   "Shared bookmarks": "Favoris partagés",
-  "Add login": "Ajouter",
+  "Add login": "Nouvel identifiant",
   "Import logins": "Importer des identifiants",
   "Keep {name}": "Garder {name}",
   "Sign in as {login}": "Se connecter avec {login}",
@@ -2896,7 +2896,7 @@
   "The trash is empty. A deleted profile or login waits here for {days} days and can come back.": "La corbeille est vide. Un profil ou un identifiant supprimé attend ici {days} jours et peut revenir.",
   "New profiles can take these settings, but not the cookies, the proxy and the notes. Each one gets a device of its own.": "Les nouveaux profils peuvent reprendre ces réglages, mais pas les cookies, le proxy ni les notes. Chacun reçoit son propre appareil.",
   "A new tab shows a folder with these sites on the bookmarks bar. A profile keeps its own bookmarks. Change the shared ones only here: each start of a profile brings them back.": "Un nouvel onglet affiche un dossier avec ces sites dans la barre de favoris. Chaque profil garde ses propres favoris. Modifiez les favoris partagés seulement ici : à chaque lancement d’un profil, ils redeviennent comme ici.",
-  "One link per line. A line without a link starts a folder.": "Un lien par ligne. Une ligne sans lien ouvre un dossier.",
+  "One link per line. A line without a link starts a folder.": "Un lien par ligne. Une ligne sans lien crée un dossier.",
   "Mail https://mail.example\n\nShops:\nAmazon https://amazon.example\nhttps://ebay.example": "E-mail https://mail.example\n\nBoutiques :\nAmazon https://amazon.example\nhttps://ebay.example",
   "Up to 1000 bookmarks and folders.": "Jusqu’à 1000 favoris et dossiers.",
   "{count} lines are not understood: {numbers}. The first one: {line}": {

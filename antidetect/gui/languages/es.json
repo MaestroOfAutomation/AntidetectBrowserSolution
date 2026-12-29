@@ -2905,7 +2905,7 @@
   "The trash is empty. A deleted profile or login waits here for {days} days and can come back.": "La papelera está vacía. Un perfil o una credencial que elimines espera aquí {days} días y puede volver.",
   "New profiles can take these settings, but not the cookies, the proxy and the notes. Each one gets a device of its own.": "Los perfiles nuevos pueden tomar estos ajustes, pero no las cookies, el proxy ni las notas. Cada uno recibe su propio dispositivo.",
   "A new tab shows a folder with these sites on the bookmarks bar. A profile keeps its own bookmarks. Change the shared ones only here: each start of a profile brings them back.": "Una pestaña nueva muestra una carpeta con estos sitios en la barra de marcadores. Cada perfil conserva sus propios marcadores. Cambia los compartidos solo aquí: con cada inicio del perfil vuelven a estar como aquí.",
-  "One link per line. A line without a link starts a folder.": "Un enlace por línea. Una línea sin enlace abre una carpeta.",
+  "One link per line. A line without a link starts a folder.": "Un enlace por línea. Una línea sin enlace crea una carpeta.",
   "Mail https://mail.example\n\nShops:\nAmazon https://amazon.example\nhttps://ebay.example": "Correo https://mail.example\n\nTiendas:\nAmazon https://amazon.example\nhttps://ebay.example",
   "Up to 1000 bookmarks and folders.": "Máximo 1000 marcadores y carpetas.",
   "{count} lines are not understood: {numbers}. The first one: {line}": {
