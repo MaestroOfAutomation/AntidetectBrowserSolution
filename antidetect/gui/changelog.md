@@ -92,6 +92,8 @@ work in every profile. Developers get ABS in their own code with five lines.
 - **An extension kept running its old background code after Replace.** Extensions that you replaced in earlier versions
   run their new code from the next start.
 - An extension showed its "Thank you for installing" page at every start.
+- One deleted profile stopped the schedule of an AI task for all its profiles. The others go on now, and a deleted
+  profile ends its own unfinished tasks.
 - A script that a throwaway profile on `/cdp` had refused could erase it.
 - A profile of version 1.x with a proxy of an unsupported type, such as socks4, opened with your own IP after the
   upgrade.
