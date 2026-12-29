@@ -1250,6 +1250,8 @@ docker stop -t 60 antidetect && docker rm antidetect
 ```
 
 An ABS that the app downloads inside the container goes away with the container, a new image has the newer one.
+Mihomo, for [links of your own VPN server](#links-of-your-own-vpn-server), stays in the volume. The app offers it on the
+Proxies page, a script gets it with `docker exec antidetect python -m antidetect tunnel install`.
 
 `docker stop` closes the browsers first: they write their last cookies. One profile opens in one
 container at a time, a second container on the same volume gets an error with the name of the first.
