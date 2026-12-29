@@ -1621,7 +1621,7 @@
   "the page was left before it opened": "開く前に別のページへ移動しました",
   "something blocks this address": "このアドレスは何かにブロックされています",
   "the site has an error of its own": "サイト側でエラーが起きました",
-  "wrong login or password": "ユーザー名かパスワードが違います",
+  "wrong login or password": "パスワードかIDが違います",
   "ABS has no build for this computer yet": "このパソコンで動くABSはまだありません",
   "{name} is not abs-<version>{suffix}": "{name}はabs-<version>{suffix}ではありません",
   "{name} has no version of ABS in its name": "{name}の名前にABSのバージョンがありません",
