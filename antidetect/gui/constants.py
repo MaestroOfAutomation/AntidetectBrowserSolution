@@ -1642,6 +1642,16 @@ document.addEventListener('keydown', (event) => {
   const index = items.indexOf(document.activeElement);
   items.at((Math.max(index, step > 0 ? -1 : 0) + step) % items.length)?.focus();
 });
+let openedItem = null;
+document.addEventListener('click', (event) => {
+  openedItem = event.target.closest('.submenu-item') ?? openedItem;
+}, true);
+document.addEventListener('keydown', (event) => {
+  const isOpened = event.code === 'ArrowRight' && event.target.matches('.submenu-item');
+  const isClosed = event.code === 'ArrowLeft' && event.target.closest('.submenu');
+  if (isOpened) event.target.click();
+  if (isClosed) openedItem?.click();
+});
 document.addEventListener('keydown', (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
   if (document.querySelector('.q-dialog, .q-menu')) return;

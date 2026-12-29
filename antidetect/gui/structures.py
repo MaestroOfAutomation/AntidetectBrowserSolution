@@ -464,6 +464,8 @@ class Command(NamedTuple):
     ask: Callable[[], object] | None = None
     name: str = ''
     is_note: bool = False
+    copied_text: str = ''
+    copied_note: str = ''
     hint: str = ''
     color: str = ''
     bonus: float = 0.0

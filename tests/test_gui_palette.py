@@ -19,7 +19,6 @@ from antidetect.gui.language import LANGUAGE
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.palette_search import CommandSearch, RecentCommands
 from antidetect.gui.profiles import ProfilesPage
-from antidetect.gui.session_text import SessionText
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import Command
 from antidetect.manager import ProfileManager
@@ -256,7 +255,8 @@ async def test_unnamed_change_asks(
     done = AsyncMock()
     monkeypatch.setattr(ProfilesPage, 'run_action', done)
     monkeypatch.setattr(ProfileStarter, 'stop', done)
-    monkeypatch.setattr(SessionText, 'can_renew', lambda self, profile: profile.profile_id == 'shop0001')
+    [entry] = shell.store.list_proxies()
+    shell.store.update_profile(profile_id='shop0001', changes={'proxy_id': entry.proxy_id})
     async with user_simulation(shell.render) as user:
         await user.open('/')
         await type_query(user, shell, query)
