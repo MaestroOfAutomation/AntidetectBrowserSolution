@@ -16,7 +16,7 @@ from aiohttp import web
 from aiohttp_socks import ProxyConnectionError, ProxyConnector
 
 from antidetect import tunnel, tunnel_engine
-from antidetect.constants import ENGINE_VERSION
+from antidetect.constants import ENGINE_VERSION, TUNNEL_GUARD_SCRIPT
 from antidetect.geo import GeoLocator, GeoLookupError
 from antidetect.launcher import Launcher
 from antidetect.manager import ProfileManager
@@ -235,6 +235,51 @@ async def test_killed_app_leaves_no_engine():
         writer.close()
         await asyncio.sleep(0.05)
     pytest.fail('the program of the tunnel outlives the app')
+
+
+async def test_same_program_of_person_stays(engine: list, site: int):
+    """У человека работает своя VPN-программа на том же движке: конец туннеля её не трогает."""
+    program = subprocess.Popen([sys.executable, str(FAKE_ENGINE)], stdin=subprocess.PIPE)
+    try:
+        taken = await TunnelPool.current().take(make_proxy())
+        assert await open_site(taken.local, port=site) == 200
+        await taken.release()
+        await TunnelPool.close_all()
+        await asyncio.wait_for(engine[0].wait(), 10)
+        assert program.poll() is None
+
+    finally:
+        program.stdin.close()
+        program.kill()
+        program.wait()
+
+
+@pytest.mark.skipif(sys.platform == 'win32', reason='сторож движка только в POSIX')
+async def test_guard_ends_with_fallen_engine():
+    """Движок упал сам: сторож кончается с ним и не останавливает потом чужую программу под тем же номером."""
+    guarded = subprocess.Popen(
+        ['/bin/sh', '-c', TUNNEL_GUARD_SCRIPT, 'tunnel', sys.executable, '-c', 'print(input())'],
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        start_new_session=True,
+    )
+    guarded.stdin.write(b'ready\n')
+    guarded.stdin.flush()
+    assert await asyncio.to_thread(guarded.stdout.read) == b'ready\n'
+    await asyncio.to_thread(guarded.wait)
+
+    def is_group_gone() -> bool:
+        try:
+            os.killpg(guarded.pid, 0)
+
+        except (ProcessLookupError, PermissionError):
+            return True
+
+        return False
+
+    await wait_until(is_group_gone, 'сторож пережил движок')
+    guarded.stdin.close()
+    guarded.stdout.close()
 
 
 async def test_launch_goes_through_tunnel(engine: list, site: int, monkeypatch: pytest.MonkeyPatch):

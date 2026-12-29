@@ -994,8 +994,10 @@ exec 3<&0
 printf '%s' "$config" | "$@" 3<&- &
 engine=$!
 { read -r _ <&3; kill "$engine"; } >/dev/null 2>&1 &
+guard=$!
 exec 3<&-
 wait "$engine"
+kill "$guard" 2>/dev/null
 """
 # time="2026-12-29T03:04:16+02:00" level=warning msg="[TCP] dial server (match Match/)
 # 127.0.0.1:6083 --> site.example:80 error: 203.0.113.7:443 connect error: dial tcp: i/o timeout"
