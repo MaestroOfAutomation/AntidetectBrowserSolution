@@ -2239,7 +2239,7 @@
   "A connected agent can do in your profiles what you can, also where you are logged in. It does not see cookies and proxy passwords. Disconnect works at once.": "接続したエージェントは、あなたのプロファイルで、あなたと同じことができます。ログイン中のサイトでも同じです。Cookieとプロキシのパスワードは見えません。「接続を解除」はすぐに効きます。",
   "Sites get files from an AI agent only from here, from the folder where you have started the agent and from the downloads of the same profile. Those are deleted with the profile.": "AIエージェントがサイトに渡せるのは、ここのファイル、エージェントを起動したフォルダのファイル、同じプロファイルでダウンロードしたファイルだけです。ダウンロードしたファイルは、プロファイルと一緒に削除されます。",
   "Such as a router or a disk at home. Without this they open only websites and localhost.": "たとえば自宅のルーターやディスクです。オフのときに開けるのは、Webサイトとlocalhostだけです。",
-  "ai agent claude code codex cursor gemini desktop vs code mcp connect automation": "ai エージェント アシスタント ボット 人工知能 接続 連携 自動化",
+  "ai agent claude code codex cursor opencode gemini desktop vs code mcp connect automation": "ai エージェント アシスタント ボット 人工知能 接続 連携 自動化",
   "{path} has an unknown form, nothing was changed": "{path}の形式がわからないため、何も変更していません",
   "{path} writes its servers in a form that the app does not change. Change it by hand": "{path}のサーバーの書き方は、アプリでは変更できません。自分で編集してください",
   "\"claude mcp {value}\" did not work: {reason}": "「claude mcp {value}」が失敗しました：{reason}",

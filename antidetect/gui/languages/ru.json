@@ -2809,7 +2809,7 @@
   "A connected agent can do in your profiles what you can, also where you are logged in. It does not see cookies and proxy passwords. Disconnect works at once.": "Подключённый агент может в ваших профилях то же, что и вы, в том числе там, где вы вошли в аккаунт. Cookies и пароли прокси он не видит. Отключение действует сразу.",
   "Sites get files from an AI agent only from here, from the folder where you have started the agent and from the downloads of the same profile. Those are deleted with the profile.": "ИИ-агент может отдать сайту файл только отсюда, из папки, где вы его запустили, и из загрузок того же профиля. Загрузки удаляются вместе с профилем.",
   "Such as a router or a disk at home. Without this they open only websites and localhost.": "Например, роутер или домашний диск. Без этого агенты открывают только сайты и localhost.",
-  "ai agent claude code codex cursor gemini desktop vs code mcp connect automation": "ии ai агент claude клод code codex cursor gemini desktop vs code mcp подключить автоматизация",
+  "ai agent claude code codex cursor opencode gemini desktop vs code mcp connect automation": "ии ai агент claude клод code codex cursor gemini desktop vs code mcp подключить автоматизация",
   "{path} has an unknown form, nothing was changed": "{path}: незнакомый формат, ничего не изменено",
   "{path} writes its servers in a form that the app does not change. Change it by hand": "В {path} серверы записаны так, что приложение их не трогает. Поправьте файл сами",
   "\"claude mcp {value}\" did not work: {reason}": "Команда «claude mcp {value}» не сработала: {reason}",

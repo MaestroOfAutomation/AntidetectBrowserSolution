@@ -2239,7 +2239,7 @@
   "A connected agent can do in your profiles what you can, also where you are logged in. It does not see cookies and proxy passwords. Disconnect works at once.": "Bağlı bir ajan, profillerinizde sizin yapabildiğiniz her şeyi yapabilir, oturumunuzun açık olduğu yerlerde de. Çerezleri ve proxy şifrelerini görmez. “Bağlantıyı kes” hemen etkili olur.",
   "Sites get files from an AI agent only from here, from the folder where you have started the agent and from the downloads of the same profile. Those are deleted with the profile.": "Bir AI ajanı sitelere yalnızca buradaki, ajanı başlattığınız klasördeki ve aynı profilin indirilenlerindeki dosyaları verebilir. İndirilenler profille birlikte silinir.",
   "Such as a router or a disk at home. Without this they open only websites and localhost.": "Örneğin evdeki modem veya ağ diski. Bu kapalıyken yalnızca web sitelerini ve localhost’u açarlar.",
-  "ai agent claude code codex cursor gemini desktop vs code mcp connect automation": "ajan ajanlar yapay zeka zekâ ai claude code codex cursor gemini desktop vs code mcp bağla bagla otomasyon",
+  "ai agent claude code codex cursor opencode gemini desktop vs code mcp connect automation": "ajan ajanlar yapay zeka zekâ ai claude code codex cursor gemini desktop vs code mcp bağla bagla otomasyon",
   "{path} has an unknown form, nothing was changed": "{path} dosyasının biçimi bilinmiyor, hiçbir şey değiştirilmedi",
   "{path} writes its servers in a form that the app does not change. Change it by hand": "{path} sunucularını uygulamanın değiştirmediği bir biçimde yazıyor. Elle değiştirin",
   "\"claude mcp {value}\" did not work: {reason}": "“claude mcp {value}” çalışmadı: {reason}",

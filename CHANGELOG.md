@@ -14,7 +14,7 @@ work in every profile. Developers get ABS in their own code with five lines.
 - **The app speaks your language**: English, Russian, Ukrainian, Chinese (simplified and traditional), Spanish,
   Portuguese (Brazil), French, German, Vietnamese, Turkish, Japanese and Korean. It takes the language of your computer,
   **Settings** has the others. The local API, the command line and the log stay in English, so scripts go on working.
-- **Claude Code, Codex, Cursor and other AI agents work in your profiles.** Press **For Claude Code…**, then
+- **Claude Code, Codex, Cursor, OpenCode and other AI agents work in your profiles.** Press **For Claude Code…**, then
   **Connect**. The agent makes profiles, starts them, reads pages, clicks and types, and you see its name on the
   profile. For a captcha or a code it hands the page to you and goes on after **Done, go on**. Sites get files only out
   of folders that you have opened to the agent. **Disconnect** works at once. The app is an MCP server with 13 tools:

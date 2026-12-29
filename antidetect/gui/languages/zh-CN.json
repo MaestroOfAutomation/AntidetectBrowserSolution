@@ -2239,7 +2239,7 @@
   "A connected agent can do in your profiles what you can, also where you are logged in. It does not see cookies and proxy passwords. Disconnect works at once.": "已接入的智能体能在你的环境中做你能做的一切，包括已登录的网站。它看不到 Cookies 和代理密码。断开后立即生效。",
   "Sites get files from an AI agent only from here, from the folder where you have started the agent and from the downloads of the same profile. Those are deleted with the profile.": "AI 智能体只能把这些地方的文件交给网站：这里、启动智能体的文件夹、同一环境的下载内容。下载内容会随环境一起删除。",
   "Such as a router or a disk at home. Without this they open only websites and localhost.": "例如家里的路由器或硬盘。不开启时，它们只能打开网站和 localhost。",
-  "ai agent claude code codex cursor gemini desktop vs code mcp connect automation": "ai 智能体 claude code codex cursor gemini desktop vs code mcp 接入 连接 自动化",
+  "ai agent claude code codex cursor opencode gemini desktop vs code mcp connect automation": "ai 智能体 claude code codex cursor gemini desktop vs code mcp 接入 连接 自动化",
   "{path} has an unknown form, nothing was changed": "{path} 的格式无法识别，没有做任何更改",
   "{path} writes its servers in a form that the app does not change. Change it by hand": "{path} 中服务器的写法应用不会改动。请手动修改",
   "\"claude mcp {value}\" did not work: {reason}": "“claude mcp {value}”没有成功：{reason}",

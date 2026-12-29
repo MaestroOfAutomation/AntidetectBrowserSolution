@@ -613,14 +613,14 @@ class Cli:
         """
         connect: argparse.ArgumentParser = commands.add_parser(
             'connect',
-            help='let Claude Code, Codex, Cursor and Gemini CLI use your profiles',
+            help='let Claude Code, Codex, Cursor, OpenCode and Gemini CLI use your profiles',
         )
         connect.add_argument(
             'agents',
             nargs='*',
             metavar='agent',
             type=self._parse_agent,
-            help='claude, codex, cursor or gemini, default: all on this computer',
+            help='claude, codex, cursor, opencode or gemini, default: all on this computer',
         )
         connect.add_argument(
             '--show',
@@ -647,7 +647,7 @@ class Cli:
             nargs='*',
             metavar='agent',
             type=self._parse_agent,
-            help='claude, codex, cursor or gemini, default: all on this computer',
+            help='claude, codex, cursor, opencode or gemini, default: all on this computer',
         )
         disconnect.set_defaults(show=False, mcpb=None, port=None)
         mcp: argparse.ArgumentParser = commands.add_parser(

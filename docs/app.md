@@ -977,14 +977,15 @@ runs before you start many. Follow the rules of the sites that you use it on.
 If you already have one of these programs, it can work in your profiles by itself: you write what you want there, and it
 opens the pages, reads them, clicks and types. No key of an AI in the app is needed.
 
-1. Press **For Claude Code…** on the left, then **Connect** beside your program. Not there yet? **Get it** opens its page.
+1. Press **For Claude Code…** on the left, then **Connect** beside your program: Claude Desktop, Claude Code, Codex,
+   Cursor, OpenCode or Gemini CLI. Not there yet? **Get it** opens its page.
 2. Close the program and start it again.
 3. Tell it what to do: «Make a profile "Test", open google.com in it and find the weather in Berlin.»
 
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-agents-dark.png">
-  <img alt="Programs with an AI agent on this computer: Claude Code can use the profiles, Claude Desktop, Codex and Cursor have the button Connect" src="screenshots/gui-agents-light.png">
+  <img alt="Programs with an AI agent on this computer: Claude Code can use the profiles, Claude Desktop, Codex, Cursor and OpenCode have the button Connect" src="screenshots/gui-agents-light.png">
 </picture>
 </p>
 
@@ -1231,7 +1232,7 @@ antidetect logins import passwords.csv       # of Chrome or a password manager, 
 antidetect logins export all.json            # every login of the page Logins, asks for a password
 antidetect browsing-history import shop-2 places.sqlite   # pages of Firefox, or the file History of Chrome
 antidetect warm-up shop-1 shop-2 --headless  # search, read, watch YouTube for 10 minutes
-antidetect connect                           # let Claude Code, Codex, Cursor and Gemini CLI use the profiles
+antidetect connect                           # let Claude Code, Codex, Cursor, OpenCode and Gemini CLI use the profiles
 antidetect doctor                            # what to repair when they do not get through
 antidetect start shop-1 --cdp                # print the CDP address of the browser, no filter
 antidetect list

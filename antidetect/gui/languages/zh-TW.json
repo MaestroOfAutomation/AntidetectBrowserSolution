@@ -2239,7 +2239,7 @@
   "A connected agent can do in your profiles what you can, also where you are logged in. It does not see cookies and proxy passwords. Disconnect works at once.": "已連接的 Agent 可以在你的設定檔裡做你能做的一切，包括在你已登入的網站上。它看不到 Cookie 和 Proxy 密碼。按「中斷連接」會立即生效。",
   "Sites get files from an AI agent only from here, from the folder where you have started the agent and from the downloads of the same profile. Those are deleted with the profile.": "網站只能從這幾個地方取得 AI Agent 給的檔案：這裡、你啟動 Agent 的資料夾，以及同一個設定檔的下載檔案。下載檔案會隨設定檔一起刪除。",
   "Such as a router or a disk at home. Without this they open only websites and localhost.": "例如家裡的路由器或網路硬碟。不開啟時，它們只能開啟網站和 localhost。",
-  "ai agent claude code codex cursor gemini desktop vs code mcp connect automation": "ai agent 代理程式 智慧體 助理 機器人 連接 串接 自動化",
+  "ai agent claude code codex cursor opencode gemini desktop vs code mcp connect automation": "ai agent 代理程式 智慧體 助理 機器人 連接 串接 自動化",
   "{path} has an unknown form, nothing was changed": "不認得 {path} 的格式，沒有做任何變更",
   "{path} writes its servers in a form that the app does not change. Change it by hand": "{path} 裡伺服器的寫法，本程式不會修改。請自己修改這個檔案",
   "\"claude mcp {value}\" did not work: {reason}": "「claude mcp {value}」沒有成功：{reason}",

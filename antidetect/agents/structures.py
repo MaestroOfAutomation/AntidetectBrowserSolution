@@ -246,6 +246,7 @@ class AgentKind(StrEnum):
     CLAUDE = 'claude'
     CODEX = 'codex'
     CURSOR = 'cursor'
+    OPENCODE = 'opencode'
     GEMINI = 'gemini'
 
 
@@ -267,6 +268,7 @@ class AgentPlace(NamedTuple):
     folder_env: str
     config_file: str
     skills_folder: str
+    servers_key: str = 'mcpServers'
 
 
 class InstallKind(StrEnum):

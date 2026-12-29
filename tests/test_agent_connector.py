@@ -1,4 +1,4 @@
-"""Подключение к Claude Code, Codex, Cursor и Gemini CLI: чужие настройки целы, битый файл не тронут, всё обратимо."""
+"""Подключение к Claude Code, Codex, Cursor, OpenCode и Gemini CLI: чужие настройки целы, битый файл не тронут, всё обратимо."""
 import json
 import shlex
 import sys
@@ -12,6 +12,7 @@ import pytest
 
 from antidetect import __version__
 from antidetect.agents.app_client import AppClient
+from antidetect.agents.commented_json import CommentedJson
 from antidetect.agents.connector import AgentConnector, ConnectError
 from antidetect.agents.constants import COPY_SUFFIX
 from antidetect.agents.doctor import AgentDoctor
@@ -27,12 +28,14 @@ FILE_BY_KIND = {
     AgentKind.CLAUDE: '.claude.json',
     AgentKind.CODEX: '.codex/config.toml',
     AgentKind.CURSOR: '.cursor/mcp.json',
+    AgentKind.OPENCODE: '.config/opencode/opencode.json',
     AgentKind.GEMINI: '.gemini/settings.json',
 }
 SKILL_BY_KIND = {
     AgentKind.CLAUDE: '.claude/skills/antidetect/SKILL.md',
     AgentKind.CODEX: '.agents/skills/antidetect/SKILL.md',
     AgentKind.CURSOR: '.cursor/skills/antidetect/SKILL.md',
+    AgentKind.OPENCODE: '.config/opencode/skills/antidetect/SKILL.md',
     AgentKind.GEMINI: '.gemini/skills/antidetect/SKILL.md',
 }
 FOREIGN_JSON = '{\n\t"theme": "тёмная",\n\t"mcpServers": {\n\t\t"docs": {"url": "https://docs.example/mcp"}\n\t}\n}\n'
@@ -46,6 +49,15 @@ url = "https://docs.example/mcp"
 [projects."/home/ann/shop"]
 trust_level = "trusted"
 """
+FOREIGN_OPENCODE = """\
+{
+    // мои настройки
+    "theme": "тёмная", /* ночь */
+    "mcp": {
+        "docs": {"type": "remote", "url": "https://docs.example/mcp"}, // справка
+    },
+}
+"""
 Make = Callable[..., AgentConnector]
 
 
@@ -53,14 +65,14 @@ Make = Callable[..., AgentConnector]
 def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Чужая домашняя папка: настоящие настройки этого компьютера тест не видит, программ на нём нет."""
     home = tmp_path / 'home'
-    for name in ('.claude', '.codex', '.cursor', '.gemini'):
+    for name in ('.claude', '.codex', '.cursor', '.config/opencode', '.gemini'):
         (home / name).mkdir(parents=True)
     monkeypatch.setattr(Path, 'home', lambda: home)
     monkeypatch.setattr('antidetect.agents.connector.PROGRAM_FOLDERS', ('~/bin',))
     monkeypatch.setenv('PATH', str(home / 'bin'))
     monkeypatch.setattr(Installation, 'determine_command', lambda _: [COMMAND])
     monkeypatch.setattr(Store, 'determine_usual_path', staticmethod(lambda: home / 'app-data'))
-    for name in ('CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'ANTIDETECT_HOME', 'ANTIDETECT_TOKEN'):
+    for name in ('CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'XDG_CONFIG_HOME', 'ANTIDETECT_HOME', 'ANTIDETECT_TOKEN'):
         monkeypatch.delenv(name, raising=False)
 
     return home
@@ -78,7 +90,7 @@ def make_connector(home: Path) -> Make:
 
 def write_foreign(path: Path) -> str:
     """Настройки программы, в которых уже есть чужое."""
-    text = FOREIGN_TOML if path.suffix == '.toml' else FOREIGN_JSON
+    text = {'config': FOREIGN_TOML, 'opencode': FOREIGN_OPENCODE}.get(path.stem, FOREIGN_JSON)
     path.write_text(text, encoding='utf-8')
 
     return text
@@ -88,7 +100,15 @@ def read_servers(path: Path) -> dict[str, dict]:
     """Серверы MCP из настроек программы."""
     text = path.read_text(encoding='utf-8')
 
+    if path.stem == 'opencode':
+        return CommentedJson(text).read()['mcp']
+
     return tomllib.loads(text)['mcp_servers'] if path.suffix == '.toml' else json.loads(text)['mcpServers']
+
+
+def read_command(entry: dict) -> list[str]:
+    """Команда записи: у OpenCode она одним списком, у остальных программа и доводы отдельно."""
+    return entry['command'] if isinstance(entry['command'], list) else [entry['command'], *entry['args']]
 
 
 @pytest.mark.parametrize('kind', AgentKind)
@@ -101,9 +121,8 @@ def test_connect_and_back(make_connector: Make, home: Path, kind: AgentKind, is_
     assert not any(state.is_connected for state in connector.list_states())
     connector.connect(kind)
     servers = read_servers(path)
-    assert servers['antidetect']['command'] == COMMAND
     key = connector.book.find_access(kind).key
-    assert servers['antidetect']['args'] == ['mcp', '--agent', key]
+    assert read_command(servers['antidetect']) == [COMMAND, 'mcp', '--agent', key]
     assert [state.kind for state in connector.list_states() if state.is_connected] == [kind]
     skill_path = home / SKILL_BY_KIND[kind]
     assert skill_path.read_text(encoding='utf-8').startswith('---\nname: antidetect\n')
@@ -116,7 +135,7 @@ def test_connect_and_back(make_connector: Make, home: Path, kind: AgentKind, is_
     assert connector.book.find_program(key) is None
     if is_empty:
         assert 'antidetect' not in path.read_text(encoding='utf-8')
-    elif kind is AgentKind.CODEX:
+    elif kind in {AgentKind.CODEX, AgentKind.OPENCODE}:
         assert path.read_text(encoding='utf-8') == text
     else:
         assert json.loads(path.read_text(encoding='utf-8')) == json.loads(text)
@@ -137,12 +156,13 @@ def test_second_connect_changes_nothing(make_connector: Make, home: Path, kind: 
     assert not any(state.is_connected for state in moved.list_states())
     moved.connect(kind)
     servers = read_servers(path)
-    assert list(servers) == ['docs', 'antidetect']
+    assert set(servers) == {'docs', 'antidetect'}
     key = moved.book.find_access(kind).key
-    assert servers['antidetect']['args'] == ['mcp', '--agent', key, '--port', '9000']
-    assert servers['antidetect']['env'] == {'ANTIDETECT_TOKEN': 's3cret'}
+    entry = servers['antidetect']
+    assert read_command(entry)[1:] == ['mcp', '--agent', key, '--port', '9000']
+    assert entry.get('env', entry.get('environment')) == {'ANTIDETECT_TOKEN': 's3cret'}
     copy_text = path.with_name(f'{path.name}{COPY_SUFFIX}').read_text(encoding='utf-8')
-    assert copy_text in (FOREIGN_JSON, FOREIGN_TOML)
+    assert copy_text in (FOREIGN_JSON, FOREIGN_TOML, FOREIGN_OPENCODE)
     assert key in text
     moved.disconnect(kind)
     assert list(read_servers(path)) == ['docs']
@@ -153,6 +173,8 @@ def test_second_connect_changes_nothing(make_connector: Make, home: Path, kind: 
     (AgentKind.CURSOR, '{"mcpServers": {}} // мои серверы', 'has a mistake'),
     (AgentKind.CURSOR, '[]', 'unknown form'),
     (AgentKind.CURSOR, '{"mcpServers": []}', 'unknown form'),
+    (AgentKind.OPENCODE, '{"mcp": {', 'has a mistake'),
+    (AgentKind.OPENCODE, '{"mcp": []}', 'unknown form'),
     (AgentKind.CODEX, 'model = ', 'has a mistake'),
     (AgentKind.CODEX, 'mcp_servers = {docs = {url = "https://docs.example"}}\n', 'form that the app does not change'),
     (AgentKind.CODEX, 'mcp_servers.antidetect.command = "old"\n', 'form that the app does not change'),
@@ -186,6 +208,67 @@ def test_old_table_of_codex_is_replaced(make_connector: Make, home: Path):
         'tool_timeout_sec': 180,
     }
     assert '# про другое' in path.read_text(encoding='utf-8')
+
+
+def test_entry_of_opencode(make_connector: Make, home: Path):
+    """Форма, которую читают и первая, и вторая версия OpenCode. Без timeout первая ждёт ответа пять секунд."""
+    make_connector().connect(AgentKind.OPENCODE)
+    key = make_connector().book.find_access(AgentKind.OPENCODE).key
+    assert json.loads((home / FILE_BY_KIND[AgentKind.OPENCODE]).read_text(encoding='utf-8')) == {'mcp': {'antidetect': {
+        'type': 'local', 'command': [COMMAND, 'mcp', '--agent', key], 'timeout': 180_000,
+    }}}
+
+
+@pytest.mark.parametrize(('names', 'changed'), [
+    ([], 'opencode.json'),
+    (['opencode.jsonc'], 'opencode.jsonc'),
+    (['opencode.json', 'opencode.jsonc'], 'opencode.json'),
+])
+def test_file_of_opencode(
+    make_connector: Make, home: Path, monkeypatch: pytest.MonkeyPatch, names: list[str], changed: str,
+):
+    """OpenCode складывает оба файла: запись одна, второй файл не тронут. Папку человек мог перенести."""
+    folder = home / 'settings' / 'opencode'
+    folder.mkdir(parents=True)
+    monkeypatch.setenv('XDG_CONFIG_HOME', str(folder.parent))
+    for name in names:
+        write_foreign(folder / name)
+    connector = make_connector()
+    connector.connect(AgentKind.OPENCODE)
+    assert [path.name for path in folder.glob('opencode.json*') if '"antidetect"' in path.read_text(encoding='utf-8')] == [changed]
+    assert (folder / 'skills' / 'antidetect' / 'SKILL.md').exists()
+    connector.disconnect(AgentKind.OPENCODE)
+    assert all((folder / name).read_text(encoding='utf-8') == FOREIGN_OPENCODE for name in names)
+
+
+@pytest.mark.parametrize('text', [
+    '', '{}', '{ }\n', '{"mcp": {}}', '{"mcp":{"docs":{"url":"https://docs.example//mcp"}}}',
+    '{\n  "a": "\\" // не комментарий", // комментарий\n  "mcp": { // тут\n    /* {"antidetect": 1} */\n  }\n}\n',
+    '{"a": [1, 2,], "mcp": {"servers": {"docs": {"type": "local"},},},}',
+])
+def test_text_around_entry_stays(text: str):
+    """Строка с //, запятая в конце, запись в комментарии: добавить, заменить и убрать, чужое байт в байт."""
+    before = CommentedJson(text).read()
+    added = CommentedJson(text).change(section='mcp', name='antidetect', value={'command': ['a'], 'b': {'c': 1}})
+    assert CommentedJson(added).read() == before | {
+        'mcp': before.get('mcp', {}) | {'antidetect': {'command': ['a'], 'b': {'c': 1}}},
+    }
+    changed = CommentedJson(added).change(section='mcp', name='antidetect', value={'command': ['b']})
+    assert CommentedJson(changed).read()['mcp']['antidetect'] == {'command': ['b']}
+    removed = CommentedJson(changed).change(section='mcp', name='antidetect', value=None)
+    assert CommentedJson(removed).read() == {'mcp': {}} | before
+    if '"mcp"' in text:
+        assert ''.join(removed.split()) == ''.join(text.split())
+
+
+@pytest.mark.parametrize(('text', 'left'), [
+    ('{"mcp": {"docs": 1, "antidetect": 2}}', '{"mcp": {"docs": 1 }}'),
+    ('{"mcp": {"antidetect": 2, "docs": 1}}', '{"mcp": { "docs": 1}}'),
+    ('{"mcp": {"docs": 1, // один\n  "antidetect": 2 // два\n}}', '{"mcp": {"docs": 1 // один\n   // два\n}}'),
+])
+def test_entry_leaves_with_one_comma(text: str, left: str):
+    """Запись стояла последней, первой или рядом с комментарием: файл без комментариев остаётся строгим JSON."""
+    assert CommentedJson(text).change(section='mcp', name='antidetect', value=None) == left
 
 
 def test_own_skill_of_person_stays(make_connector: Make, home: Path):
@@ -285,10 +368,10 @@ def test_programs_that_add_app_themselves(make_connector: Make, home: Path):
 
 def test_rare_programs_are_hidden(make_connector: Make, home: Path):
     """Ничего не установлено: окно предлагает известные программы со ссылками, редкие не показывает."""
-    for name in ('.claude', '.codex', '.cursor', '.gemini'):
+    for name in ('.claude', '.codex', '.cursor', '.config/opencode', '.gemini'):
         (home / name).rmdir()
     states = make_connector().list_shown_states()
-    assert {state.title for state in states} == {'Claude Code', 'Codex', 'Cursor', 'Claude Desktop'}
+    assert {state.title for state in states} == {'Claude Code', 'Codex', 'Cursor', 'OpenCode', 'Claude Desktop'}
     assert all(state.download_url.startswith('https://') for state in states)
 
 
@@ -334,7 +417,7 @@ def test_program_that_is_missing(make_connector: Make, home: Path):
     """Программы нет на компьютере: её папку приложение не заводит."""
     (home / '.cursor').rmdir()
     connector = make_connector()
-    assert [state.is_found for state in connector.list_states()] == [True, True, False, True]
+    assert [state.is_found for state in connector.list_states()] == [True, True, False, True, True]
     with pytest.raises(ConnectError, match='Cursor is not on this computer'):
         connector.connect(AgentKind.CURSOR)
     connector.disconnect(AgentKind.CURSOR)
@@ -401,7 +484,7 @@ def test_commands_for_agents(home: Path, tmp_path: Path, capsys: pytest.CaptureF
     data = ('--data', str(tmp_path / 'data'))
     code, output, errors = run_cli(capsys, *data, 'connect')
     assert code == 1
-    assert [line.partition(' can')[0] for line in output.splitlines()] == ['Claude Code', 'Cursor', 'Gemini CLI']
+    assert [line.partition(' can')[0] for line in output.splitlines()] == ['Claude Code', 'Cursor', 'OpenCode', 'Gemini CLI']
     assert 'config.toml has a mistake in line 2' in errors
     code, output, _ = run_cli(capsys, *data, 'disconnect', 'cursor')
     assert (code, output) == (0, 'Cursor has no access any more\n')

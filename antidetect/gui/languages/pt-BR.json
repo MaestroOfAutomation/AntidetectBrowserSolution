@@ -2605,7 +2605,7 @@
   "A connected agent can do in your profiles what you can, also where you are logged in. It does not see cookies and proxy passwords. Disconnect works at once.": "Um agente conectado pode fazer nos seus perfis o mesmo que você, inclusive onde seu login está ativo. Ele não vê os cookies nem as senhas dos proxies. “Desconectar” funciona na hora.",
   "Sites get files from an AI agent only from here, from the folder where you have started the agent and from the downloads of the same profile. Those are deleted with the profile.": "Um agente de IA só pode enviar a sites arquivos daqui, da pasta onde você iniciou o agente e dos downloads do mesmo perfil. Esses downloads são excluídos junto com o perfil.",
   "Such as a router or a disk at home. Without this they open only websites and localhost.": "Por exemplo, um roteador ou um disco em casa. Sem isto eles abrem apenas sites da internet e localhost.",
-  "ai agent claude code codex cursor gemini desktop vs code mcp connect automation": "agente agentes ia inteligência inteligencia artificial claude code codex cursor gemini desktop vs code mcp conectar automação automacao",
+  "ai agent claude code codex cursor opencode gemini desktop vs code mcp connect automation": "agente agentes ia inteligência inteligencia artificial claude code codex cursor gemini desktop vs code mcp conectar automação automacao",
   "{path} has an unknown form, nothing was changed": "{path} tem um formato desconhecido, nada foi alterado",
   "{path} writes its servers in a form that the app does not change. Change it by hand": "{path} define os servidores de um jeito que o app não altera. Mude à mão",
   "\"claude mcp {value}\" did not work: {reason}": "“claude mcp {value}” não funcionou: {reason}",

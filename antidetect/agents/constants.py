@@ -102,6 +102,7 @@ PLACE_BY_AGENT: dict[AgentKind, AgentPlace] = {
         folder_env='CODEX_HOME',
         config_file='config.toml',
         skills_folder='.agents/skills',
+        servers_key='mcp_servers',
     ),
     AgentKind.CURSOR: AgentPlace(
         title='Cursor',
@@ -110,6 +111,15 @@ PLACE_BY_AGENT: dict[AgentKind, AgentPlace] = {
         folder_env='',
         config_file='mcp.json',
         skills_folder='.cursor/skills',
+    ),
+    AgentKind.OPENCODE: AgentPlace(
+        title='OpenCode',
+        download_url='https://opencode.ai/download',
+        folder='.config/opencode',
+        folder_env='',
+        config_file='opencode.json',
+        skills_folder='.config/opencode/skills',
+        servers_key='mcp',
     ),
     AgentKind.GEMINI: AgentPlace(
         title='Gemini CLI',
@@ -124,11 +134,12 @@ PLACE_BY_AGENT: dict[AgentKind, AgentPlace] = {
 PROGRAM_FOLDERS: tuple[str, ...] = (
     '~/.local/bin',
     '~/.claude/local',
+    '~/.opencode/bin',
     '/opt/homebrew/bin',
     '/usr/local/bin',
 )
 NO_AGENTS_TEXT = (
-    'There is no Claude Code, Codex or Cursor on this computer. For another program: '
+    'There is no Claude Code, Codex, Cursor or OpenCode on this computer. For another program: '
     'antidetect connect --show'
 )
 COPY_SUFFIX = '.before-antidetect'
@@ -162,8 +173,16 @@ BUNDLE_SCHEMA_VERSION = '0.3'
 TOKEN_INPUT_ID = 'antidetect-token'
 TOKEN_TEXT = 'Token of the app, the one after --token or in ANTIDETECT_TOKEN'
 SKILL_MARK = 'installed-by: antidetect connect'
+# '"a//b"' stays, '// comment', '/* comment */' and the comma of '[1, 2,]' do not.
+JSON_EXTRA_PATTERN: re.Pattern[str] = re.compile(
+    r'("(?:[^"\\]|\\.)*")|//[^\n]*|/\*.*?\*/|,(?=\s*[}\]])',
+    flags=re.DOTALL,
+)
 # Codex ends a tool after 60 seconds, the check of a slow proxy at a start takes 45 alone.
 CODEX_TOOL_TIMEOUT_S = 180
+# 'Timeout in ms for MCP server requests. Defaults to 5000 (5 seconds)': OpenCode 1. OpenCode 2
+# waits 12 hours without a number.
+OPENCODE_TOOL_TIMEOUT_MS = 180_000
 
 # Trap: Claude Code shows a model 'structuredContent' and drops the text and the picture beside it.
 TOOL_CARDS: tuple[ToolCard, ...] = (

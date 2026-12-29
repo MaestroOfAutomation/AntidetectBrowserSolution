@@ -927,9 +927,9 @@ A refused step has the reason in `refusal`: `file_closed`, `address_closed` or `
 
 ### Give the profiles to an AI agent
 
-`antidetect connect` adds the app to Claude Code, Codex, Cursor and Gemini CLI. **For Claude Code…** in the window
-does the same. Only the entry `antidetect` changes in the settings of the program, the file of before stays beside it
-as `….before-antidetect` until you disconnect. A file with a mistake is left alone.
+`antidetect connect` adds the app to Claude Code, Codex, Cursor, OpenCode and Gemini CLI. **For Claude Code…** in the
+window does the same. Only the entry `antidetect` changes in the settings of the program, the file of before stays
+beside it as `….before-antidetect` until you disconnect. A file with a mistake is left alone.
 
 `antidetect disconnect` works at once: every program has a key of its own in its entry, and the app refuses this key
 from now on, also to a program that is still open. The key is a name and no lock: a program of this computer can use

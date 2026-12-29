@@ -1835,7 +1835,9 @@ PALETTE_WORDS: dict[str, str] = {
     'arrange-windows': 'arrange order tile grid windows',
     'help': 'help support guide manual question how docs telegram contact',
     'news': 'news what is new changelog version release update',
-    'agents': 'ai agent claude code codex cursor gemini desktop vs code mcp connect automation',
+    'agents': (
+        'ai agent claude code codex cursor opencode gemini desktop vs code mcp connect automation'
+    ),
     'quit': 'quit exit close app',
     'theme': 'theme dark light night black white colors look',
     'profiles': 'profiles accounts browsers',

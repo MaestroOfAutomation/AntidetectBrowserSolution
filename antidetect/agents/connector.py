@@ -11,10 +11,12 @@ from pathlib import Path
 from pydantic import JsonValue
 
 from antidetect.agents.agent_book import AgentAccess, AgentBook
+from antidetect.agents.commented_json import CommentedJson
 from antidetect.agents.constants import (
     CODEX_TOOL_TIMEOUT_S,
     COPY_SUFFIX,
     INSTALL_PLACES,
+    OPENCODE_TOOL_TIMEOUT_MS,
     PLACE_BY_AGENT,
     PROGRAM_FOLDERS,
     RARE_PROGRAMS,
@@ -58,7 +60,7 @@ class BrokenSettingsError(ConnectError):
 
 class AgentConnector:
     """
-    Settings of Claude Code, Codex, Cursor and Gemini CLI with the entry of the app.
+    Settings of Claude Code, Codex, Cursor, OpenCode and Gemini CLI with the entry of the app.
     """
 
     def __init__(self, store: Store, port: int | None, token: str | None):
@@ -125,6 +127,25 @@ class AgentConnector:
             entry['env'] = {TOKEN_ENV: self.token}
 
         return entry
+
+    def _generate_agent_entry(self, kind: AgentKind, agent_key: str) -> Config:
+        """
+        Generate the entry of the app in the form of a program.
+        """
+        entry: Config = self.generate_entry(agent_key)
+        if kind is not AgentKind.OPENCODE:
+            return entry
+
+        # OpenCode 2 writes its own entries into {'mcp': {'servers': {}}} and reads both places.
+        opencode_entry: Config = {
+            'type': 'local',
+            'command': [entry['command'], *entry['args']],
+            'timeout': OPENCODE_TOOL_TIMEOUT_MS,
+        }
+        if 'env' in entry:
+            opencode_entry['environment'] = entry['env']
+
+        return opencode_entry
 
     def _generate_address_entry(self, address: str) -> Config:
         """
@@ -197,6 +218,8 @@ class AgentConnector:
             config: JsonValue = {}
             if path.suffix == '.toml':
                 config = tomllib.loads(text)
+            elif path.stem == 'opencode':
+                config = CommentedJson(text).read()
             elif text.strip():
                 config = json.loads(text)
 
@@ -215,14 +238,17 @@ class AgentConnector:
         return text, config
 
     @staticmethod
-    def _find_servers(path: Path, config: JsonValue) -> Config:
+    def _find_servers(
+        kind: AgentKind,
+        path: Path,
+        config: JsonValue,
+    ) -> Config:
         """
         Return the servers of the settings of a program.
         """
-        key: str = 'mcp_servers' if path.suffix == '.toml' else 'mcpServers'
         servers: JsonValue = None
         if isinstance(config, dict):
-            servers = config.get(key, {})
+            servers = config.setdefault(PLACE_BY_AGENT[kind].servers_key, {})
         if not isinstance(servers, dict):
             raise ConnectError(f'{path} has an unknown form, nothing was changed')
 
@@ -274,17 +300,25 @@ class AgentConnector:
 
         return text
 
-    def _change_json(self, path: Path, entry: Config | None):
+    def _change_json(
+        self,
+        kind: AgentKind,
+        path: Path,
+        entry: Config | None,
+    ):
         """
         Put the entry of the app into settings in JSON or take it out.
         """
         text, config = self._read(path)
-        servers: Config = self._find_servers(path=path, config=config)
+        servers: Config = self._find_servers(
+            kind=kind,
+            path=path,
+            config=config,
+        )
         if entry:
             servers[SERVER_NAME] = entry
         else:
             servers.pop(SERVER_NAME, None)
-        config['mcpServers'] = servers
         indent: re.Match[str] | None = re.search(r'\n([ \t]+)\S', text)
         changed_text: str = self._generate_json(
             config=config,
@@ -293,6 +327,33 @@ class AgentConnector:
         self._write(
             path=path,
             text=f'{changed_text}\n',
+            old_text=text,
+        )
+
+    def _change_commented(self, path: Path, entry: Config | None):
+        """
+        Put the entry of the app into settings with comments or take it out.
+        """
+        text, config = self._read(path)
+        servers: Config = self._find_servers(
+            kind=AgentKind.OPENCODE,
+            path=path,
+            config=config,
+        )
+        changed_text: str = CommentedJson(text).change(
+            section=PLACE_BY_AGENT[AgentKind.OPENCODE].servers_key,
+            name=SERVER_NAME,
+            value=entry,
+        )
+        servers.pop(SERVER_NAME, None)
+        if entry:
+            servers[SERVER_NAME] = entry
+        if CommentedJson(changed_text).read() != config:
+            raise ConnectError(f'{path} has an unknown form, nothing was changed')
+
+        self._write(
+            path=path,
+            text=changed_text,
             old_text=text,
         )
 
@@ -343,7 +404,11 @@ class AgentConnector:
         if entry:
             parts.append(self._generate_table(entry))
         changed_text: str = '\n\n'.join(filter(None, parts))
-        servers: Config = self._find_servers(path=path, config=config)
+        servers: Config = self._find_servers(
+            kind=AgentKind.CODEX,
+            path=path,
+            config=config,
+        )
         servers.pop(SERVER_NAME, None)
         try:
             changed: Config = tomllib.loads(changed_text)
@@ -399,11 +464,16 @@ class AgentConnector:
         program: str | None = self._find_program(AgentKind.CLAUDE)
         # Trap: 'ps' shows the words of a command, a token too, to every program of the computer.
         if not program or self.token:
-            self._change_json(path=path, entry=entry)
+            self._change_json(kind=AgentKind.CLAUDE, path=path, entry=entry)
             return
 
         _, config = self._read(path)
-        if SERVER_NAME in self._find_servers(path=path, config=config):
+        servers: Config = self._find_servers(
+            kind=AgentKind.CLAUDE,
+            path=path,
+            config=config,
+        )
+        if SERVER_NAME in servers:
             self._run_claude(
                 program=program,
                 words=['remove', '--scope', 'user', SERVER_NAME],
@@ -422,10 +492,42 @@ class AgentConnector:
                 ],
             )
 
+    def _determine_opencode_folder(self) -> Path:
+        """
+        Return the folder with the settings of OpenCode, on Windows it is the same one.
+        """
+        config_folder: str | None = os.environ.get('XDG_CONFIG_HOME')
+        if config_folder:
+            return Path(config_folder) / 'opencode'
+
+        return self.home_path / PLACE_BY_AGENT[AgentKind.OPENCODE].folder
+
+    def _determine_opencode_path(self) -> Path:
+        """
+        Return 'opencode.json' or 'opencode.jsonc', OpenCode puts both together.
+        """
+        path: Path = (
+            self._determine_opencode_folder()
+            / PLACE_BY_AGENT[AgentKind.OPENCODE].config_file
+        )
+        commented_path: Path = path.with_suffix('.jsonc')
+        if not commented_path.exists():
+            return path
+
+        if not path.exists():
+            return commented_path
+
+        text: str = commented_path.read_text(encoding='utf-8', errors='replace')
+
+        return commented_path if f'"{SERVER_NAME}"' in text else path
+
     def _determine_config_path(self, kind: AgentKind) -> Path:
         """
         Return the file with the tools of a program.
         """
+        if kind is AgentKind.OPENCODE:
+            return self._determine_opencode_path()
+
         place: AgentPlace = PLACE_BY_AGENT[kind]
         own_folder: str | None = os.environ.get(place.folder_env)
         if own_folder:
@@ -446,6 +548,8 @@ class AgentConnector:
         own_folder: str | None = os.environ.get(place.folder_env)
         if own_folder and kind is AgentKind.CLAUDE:
             skills_path = Path(own_folder) / 'skills'
+        if kind is AgentKind.OPENCODE:
+            skills_path = self._determine_opencode_folder() / 'skills'
 
         return skills_path / SERVER_NAME
 
@@ -458,8 +562,10 @@ class AgentConnector:
             self._change_claude(path=path, entry=entry)
         elif kind is AgentKind.CODEX:
             self._change_toml(path=path, entry=entry)
+        elif kind is AgentKind.OPENCODE:
+            self._change_commented(path=path, entry=entry)
         else:
-            self._change_json(path=path, entry=entry)
+            self._change_json(kind=kind, path=path, entry=entry)
 
     @staticmethod
     def _is_own_skill(path: Path) -> bool:
@@ -525,8 +631,15 @@ class AgentConnector:
         access: AgentAccess | None = self.book.find_access(kind.value)
         try:
             _, config = self._read(path)
-            servers: Config = self._find_servers(path=path, config=config)
-            wanted: Config = self.generate_entry(access.key if access else '')
+            servers: Config = self._find_servers(
+                kind=kind,
+                path=path,
+                config=config,
+            )
+            wanted: Config = self._generate_agent_entry(
+                kind=kind,
+                agent_key=access.key if access else '',
+            )
 
         except BrokenSettingsError as error:
             return state._replace(
@@ -610,7 +723,11 @@ class AgentConnector:
 
         if not state.is_connected:
             agent_key: str = self.book.give_key(kind.value)
-            self._change(kind=kind, entry=self.generate_entry(agent_key))
+            entry: Config = self._generate_agent_entry(
+                kind=kind,
+                agent_key=agent_key,
+            )
+            self._change(kind=kind, entry=entry)
         skill_path: Path = self._determine_skill_path(kind)
         try:
             self._write_skill(skill_path)
@@ -640,7 +757,12 @@ class AgentConnector:
 
         path: Path = self._determine_config_path(kind)
         _, config = self._read(path)
-        if SERVER_NAME in self._find_servers(path=path, config=config):
+        servers: Config = self._find_servers(
+            kind=kind,
+            path=path,
+            config=config,
+        )
+        if SERVER_NAME in servers:
             self._change(kind=kind, entry=None)
         self._delete_copy(path)
         skill_path: Path = self._determine_skill_path(kind)

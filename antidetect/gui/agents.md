@@ -9,7 +9,7 @@ The app serves it at `http://127.0.0.1:8188/llms-full.txt`, a short page with li
 
 | Situation | Use |
 |---|---|
-| You are an agent such as Claude Code, Codex or Cursor | The tools of the app: [Tools for agents](#tools-for-agents) |
+| You are an agent such as Claude Code, Codex, Cursor or OpenCode | The tools of the app: [Tools for agents](#tools-for-agents) |
 | The app runs. Any language | Playwright or Puppeteer over the app: [Connect](#connect) |
 | A task in plain words, done by the AI of the app | `POST /api/runs`: [AI tasks](#ai-tasks) |
 | Python, and the app does not run | The library `antidetect`: [Python library](#python-library) |
@@ -23,8 +23,8 @@ The app is an MCP server with 13 tools. If you have `list_profiles` and `do_step
 page. If not, ask the person to press **For Claude Code…** in the app, or to run the command, and to start you again:
 
 ```bash
-antidetect connect          # Claude Code, Codex, Cursor and Gemini CLI of this computer
-antidetect connect codex    # only one of them: claude, codex, cursor or gemini
+antidetect connect          # Claude Code, Codex, Cursor, OpenCode and Gemini CLI of this computer
+antidetect connect codex    # only one of them: claude, codex, cursor, opencode or gemini
 antidetect connect --show   # settings for any other program with MCP, links for Cursor and VS Code
 antidetect disconnect       # take it back, it works at once
 antidetect doctor           # what is wrong when the tools do not come

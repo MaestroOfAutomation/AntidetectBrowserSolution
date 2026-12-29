@@ -139,8 +139,8 @@ Find a new iPhone 17 with 256 GB at {shop} and write down its price.
 
 ## Claude Code in your profiles
 
-Press **For Claude Code…**, then **Connect**. Claude Code, Codex, Cursor or Claude Desktop opens your profiles, reads pages,
-clicks and types.
+Press **For Claude Code…**, then **Connect**. Claude Code, Codex, Cursor, OpenCode or Claude Desktop
+opens your profiles, reads pages, clicks and types.
 
 <p>
 <picture>

@@ -2239,7 +2239,7 @@
   "A connected agent can do in your profiles what you can, also where you are logged in. It does not see cookies and proxy passwords. Disconnect works at once.": "Agent đã kết nối làm được trong profile mọi việc mà bạn làm được, kể cả ở những trang bạn đang đăng nhập. Nó không thấy cookie và mật khẩu proxy. “Ngắt kết nối” có hiệu lực ngay.",
   "Sites get files from an AI agent only from here, from the folder where you have started the agent and from the downloads of the same profile. Those are deleted with the profile.": "AI agent chỉ có thể đưa cho trang web những tệp ở đây, trong thư mục nơi bạn khởi động agent và trong phần tải xuống của chính profile đó. Tệp tải xuống sẽ bị xóa cùng profile.",
   "Such as a router or a disk at home. Without this they open only websites and localhost.": "Ví dụ router hoặc ổ đĩa mạng ở nhà. Nếu không bật, chúng chỉ mở trang web và localhost.",
-  "ai agent claude code codex cursor gemini desktop vs code mcp connect automation": "agent ai trí tuệ nhân tạo claude code codex cursor gemini desktop vs code mcp kết nối tự động hóa tri tue nhan tao ket noi tu dong hoa",
+  "ai agent claude code codex cursor opencode gemini desktop vs code mcp connect automation": "agent ai trí tuệ nhân tạo claude code codex cursor gemini desktop vs code mcp kết nối tự động hóa tri tue nhan tao ket noi tu dong hoa",
   "{path} has an unknown form, nothing was changed": "{path} có định dạng lạ, chưa có gì bị thay đổi",
   "{path} writes its servers in a form that the app does not change. Change it by hand": "{path} ghi các máy chủ theo cách mà ứng dụng không sửa. Hãy tự sửa bằng tay",
   "\"claude mcp {value}\" did not work: {reason}": "“claude mcp {value}” không chạy được: {reason}",
