@@ -17,6 +17,7 @@ from antidetect.gui.api import LocalApi
 from antidetect.gui.constants import ALLOWS_OWN_IP_TITLE
 from antidetect.gui.editor import ProfileEditor
 from antidetect.gui.launch import ProfileStarter
+from antidetect.gui.rows import RowGenerator
 from antidetect.gui.state import GuiState
 from antidetect.launcher import Launcher
 from antidetect.manager import ProfileManager
@@ -267,7 +268,7 @@ async def test_window_start(
     is_asked: bool,
     error_text: str,
 ):
-    """Окно спрашивает как раньше, под выключателем вопроса нет, а в строке профиля стоит, что делать."""
+    """Окно спрашивает как раньше, под выключателем вопроса нет, а в строке профиля стоит, что делать, и кнопка выбора прокси."""
     if is_forbidden:
         stand.forbid()
     state = GuiState(stand.manager)
@@ -285,6 +286,9 @@ async def test_window_start(
             assert Launcher.open_route.await_count == 0
             user.find(kind=ui.button, content='Start').click()
         await wait_until(lambda: error_text in state.find_problem(profile_id), 'В строке нет причины')
+        profile = stand.manager.store.get_profile(name)
+        row = RowGenerator(state).generate_profile_row(profile=profile, new_profile_id=None)
+        assert row['is_proxy_offered'] is error_text.startswith('Settings')
 
 
 @pytest.mark.parametrize(('is_forbidden', 'has_proxy', 'is_shown'), [

@@ -11,9 +11,9 @@ from antidetect.gui.constants import (
     MIXED_PLATFORMS,
     MIXED_SYSTEMS,
     NEW_SYSTEM_TITLE_BY_NAME,
-    PROXY_ADD_HINT,
     PROXY_CHILD_EVENTS,
     PROXY_LINES_PLACEHOLDER,
+    PROXY_LINKS_HINT,
     PROXY_ROW_EVENTS,
     SERVERS_LEFT_TEXT,
     SYSTEM_HINT,
@@ -682,7 +682,12 @@ class ProxiesPage(TablePage):
                     label=say('Close'),
                     on_click=self.add_dialog.close,
                 )
-            ui.label(say(PROXY_ADD_HINT)).classes('hint')
+            ui.label(
+                Formatter.sentences([
+                    say('One per line, any format.'),
+                    say(PROXY_LINKS_HINT),
+                ]),
+            ).classes('hint')
             ProxyPaste(self).render()
         self.add_dialog.open()
 
@@ -1134,7 +1139,8 @@ class ProxiesPage(TablePage):
             with ui.element('div').classes('first-run'):
                 with ui.element('div'):
                     ui.label(say('No proxies yet')).classes('page-title')
-                    ui.label(say(PROXY_ADD_HINT))
+                    ui.label(say('Paste a list in any format, one proxy per line.'))
+                    ui.label(say(PROXY_LINKS_HINT)).classes('hint')
                 ProxyPaste(self).render()
 
     def render(self):

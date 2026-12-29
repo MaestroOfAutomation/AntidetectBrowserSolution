@@ -344,7 +344,14 @@ class RowGenerator:
         if is_running and self._is_proxy_dead(profile) and not is_proxy_changed:
             reason = say(DEAD_PROXY_TEXT)
 
-        return {'reason': reason, 'reason_class': 'bad', 'reason_title': reason}
+        return {
+            'reason': reason,
+            'reason_class': 'bad',
+            'reason_title': reason,
+            'is_proxy_offered': (
+                bool(reason) and self.state.manager.own_ip.is_forbidden(profile)
+            ),
+        }
 
     @staticmethod
     def generate_alike_text(alike: AlikeProfiles) -> str:

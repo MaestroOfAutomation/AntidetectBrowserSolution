@@ -1481,10 +1481,7 @@ PROXY_LINES_PLACEHOLDER = (
     'socks5://user:pass@203.0.113.7:1080\n203.0.113.8:8080:user:pass\n'
     '203.0.113.9:10000-10099:user:pass\nvless://…\nhttps://provider.example/sub/…'
 )
-PROXY_ADD_HINT = (
-    'Proxies one per line, links of VPN servers (vless, vmess, trojan, ss, hysteria2), WireGuard '
-    'files or the address of a subscription.'
-)
+PROXY_LINKS_HINT = 'VPN links, WireGuard files and subscriptions work too.'
 TUNNEL_NEEDED_TEXT = 'Links of VPN servers need Mihomo, a free program.'
 TUNNEL_SOURCE_TEXT = (
     'The app gets it from the page of its authors on GitHub and checks the file. It runs only '
