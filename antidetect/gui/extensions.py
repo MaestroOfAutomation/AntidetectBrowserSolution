@@ -311,20 +311,17 @@ class AddExtensionDialog:
                 ui.label(
                     say('It loads in {names}.', names=Formatter.names(users)),
                 ).classes('path')
-            new_rights: list[str] = ExtensionFace.list_rights(
-                tuple(
-                    ExtensionRights().list_new(
-                        old=self.old_extension,
-                        new=self.new_extension,
-                    ),
+            new_rights: tuple[str, ...] = tuple(
+                ExtensionRights().list_new(
+                    old=self.old_extension,
+                    new=self.new_extension,
                 ),
             )
             if new_rights and not is_older:
                 ExtensionFace.add_warning(
-                    say(
-                        'Version {version} asks for more: {rights}.',
+                    ExtensionFace.describe_new_rights(
                         version=new_version,
-                        rights=Formatter.join(new_rights),
+                        permissions=new_rights,
                     ),
                 )
             other_count: int = len(users) - int(self.is_library)
