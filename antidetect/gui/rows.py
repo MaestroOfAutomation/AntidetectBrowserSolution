@@ -324,7 +324,7 @@ class RowGenerator:
             return {
                 'reason': sentences[0],
                 'reason_class': 'bad' if is_stuck else 'warn',
-                'reason_title': ' '.join(sentences),
+                'reason_title': Formatter.sentences(sentences),
                 'is_restart_offered': news.needs_restart or (
                     is_stuck
                     and is_proxy_changed
@@ -528,15 +528,12 @@ class RowGenerator:
         """
         Generate a table row of a profile, with whose device it shows when there is no other news.
         """
-        notes: str = profile.notes
-        if profile.throwaway:
-            notes = f'{say(THROWAWAY_NOTE)} {notes}'.rstrip()
         row: dict = {
             'profile_id': profile.profile_id,
             'name': profile.name,
             'name_sort': self.formatter.sort_name(profile.name),
             'color': ProfileColors().determine_hex(profile),
-            'notes': notes,
+            'notes': profile.notes,
             'browser_title': self._generate_browser_title(profile),
             'can_renew': profile.browser is BrowserKind.ABS,
             **self._generate_tag_cells(tags=profile.tags, limit=2),
@@ -565,8 +562,10 @@ class RowGenerator:
             row |= {'reason': row['status_text'], 'reason_class': 'muted'}
         if not row['reason']:
             row |= self._generate_schedule_cells(profile.profile_id)
+        if profile.throwaway:
+            row['vanish_text'] = say(THROWAWAY_NOTE)
         row_classes: list[str] = []
-        if row['reason']:
+        if row['reason'] or profile.throwaway:
             row_classes.append('row-tall')
         if profile.profile_id == new_profile_id:
             row_classes.append('row-new')

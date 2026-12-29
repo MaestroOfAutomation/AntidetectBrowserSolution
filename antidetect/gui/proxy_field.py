@@ -3,12 +3,11 @@ from functools import partial
 
 from nicegui import Client, background_tasks, ui
 
-from antidetect.constants import OWN_EXIT_KINDS
+from antidetect.constants import OWN_EXIT_KINDS, PROXY_FORMAT_ERROR
 from antidetect.gui.autosave import Autosave
 from antidetect.gui.constants import (
     NO_PROXY_TEXT,
     PROXY_DELETED_TEXT,
-    PROXY_FORMAT_ERROR,
     PROXY_LIST_ERROR,
     PROXY_PASTE_PLACEHOLDER,
     SESSIONS_REFUSED_TEXT,

@@ -66,6 +66,7 @@ from antidetect.constants import (
     EXTENSION_WARNING_BY_PERMISSION,
     EXTENSIONS_EXCEPT_FEATURE,
     FIELD_TRIALS,
+    FILE_PAGE_PATTERNS,
     FINGERPRINT_FILE,
     FINGERPRINT_KEYS,
     FINGERPRINT_PLATFORM_BY_SYSTEM,
@@ -113,6 +114,7 @@ from antidetect.constants import (
     REMOVED_DEFAULT_ARGS,
     RESOLVER_RULES_ARG,
     RESTORE_ON_STARTUP_LAST,
+    SAFE_PAGE_PATTERNS,
     SANDBOX_HINT,
     SANDBOX_REFUSED_PATTERN,
     SCREEN_INFO_ARG,
@@ -607,12 +609,24 @@ class ChromeSetup:
 
         return AbsInstallation.parse_version(str(app_info['CFBundleShortVersionString']))
 
+    def _find_abs_build(self) -> AbsBuild | None:
+        """
+        Return the unpacked build of a launch, None for an abs outside the folder of the app.
+        """
+        installation: AbsInstallation = AbsInstallation(
+            own_path=self.settings.abs_path,
+        )
+        if self.settings.abs_path:
+            return installation.find_own_build()
+
+        return installation.find_newest_build()
+
     def _find_abs_version(self) -> tuple[int, ...] | None:
         """
         Find the version of the abs of a launch, None when it is not known.
         """
-        build: AbsBuild | None = AbsInstallation().find_newest_build()
-        if build and not self.settings.abs_path:
+        build: AbsBuild | None = self._find_abs_build()
+        if build:
             return AbsInstallation.parse_version(build.version)
 
         abs_path: str | None = self.find_abs_path()
@@ -631,8 +645,8 @@ class ChromeSetup:
 
             return '.'.join(map(str, version)) if version else None
 
-        build: AbsBuild | None = AbsInstallation().find_newest_build()
-        if build and not self.settings.abs_path:
+        build: AbsBuild | None = self._find_abs_build()
+        if build:
             return build.version
 
         abs_path: str | None = self.find_abs_path()
@@ -1575,6 +1589,7 @@ class ChromeSetup:
         real_focus: bool | None = None,
         is_virtual: bool = False,
         muted: bool = False,
+        hides_files: bool = False,
     ) -> LaunchPlan:
         """
         Generate the plan of one launch from the profile and the location of its exit IP.
@@ -1682,6 +1697,7 @@ class ChromeSetup:
             abs_build=abs_build,
             host_display=host_display,
             muted=muted,
+            hides_files=hides_files,
         )
 
     @staticmethod
@@ -2338,6 +2354,24 @@ class ChromeSetup:
         if color:
             theme_preferences['user_color2'] = ProfileColors.parse_chrome_color(color)
 
+    @staticmethod
+    def _write_page_limits(preferences: dict, hides_files: bool):
+        """
+        Close the files of this computer and the pages of the browser, or open them again.
+        """
+        # Chrome takes this list of company policies from the settings of a profile too, and answers
+        # 'net::ERR_BLOCKED_BY_ADMINISTRATOR' to a tab, a frame, a redirect and its developer tools.
+        if hides_files:
+            preferences['policy'] = {
+                **preferences.get('policy', {}),
+                'url_blocklist': list(FILE_PAGE_PATTERNS),
+                'url_allowlist': list(SAFE_PAGE_PATTERNS),
+            }
+            return
+
+        for name in ('url_blocklist', 'url_allowlist'):
+            preferences.get('policy', {}).pop(name, None)
+
     def write_preferences(self, plan: LaunchPlan):
         """
         Write languages and the WebRTC policy into Default/Preferences the way Chrome keeps them.
@@ -2400,6 +2434,10 @@ class ChromeSetup:
                 plan=plan,
                 saved=placement,
             )
+        self._write_page_limits(
+            preferences=preferences,
+            hides_files=plan.hides_files,
+        )
         # Without a clean exit Chrome greets the next start with "Restore pages?".
         profile_preferences: dict = preferences.setdefault('profile', {})
         profile_preferences['exit_type'] = 'Normal'

@@ -209,6 +209,25 @@ async def test_delete_names_what_it_breaks(
     assert 'By hand' not in text
 
 
+@pytest.mark.parametrize(('names', 'text'), [
+    (['One-time 1'], 'One-time 1 vanishes with everything in it.'),
+    (
+        ['One-time 1', 'Shop'],
+        'The profiles go to the trash. They can come back from there for 30 days, with their cookies and '
+        'logins. One-time 1 does not go there: it vanishes with everything in it.',
+    ),
+    (['Shop'], ''),
+])
+async def test_delete_warns_about_one_time(tmp_path: Path, names: list[str], text: str):
+    """Одноразовый профиль в корзину не попадает: вопрос говорит это и не обещает вернуть."""
+    state = GuiState(ProfileManager(tmp_path))
+    state.manager.store.save_profile(Profile(name='One-time 1', throwaway=True))
+    state.manager.store.save_profile(Profile(name='Shop'))
+    page = ProfilesPage(state=state, open_proxies=print, connect_script=print, open_run=print, open_logins=print)
+    profile_ids = [state.manager.store.get_profile(name).profile_id for name in names]
+    assert page._generate_delete_text(profile_ids=profile_ids, is_question_due=False) == text
+
+
 async def test_delete_many_asks_and_comes_back(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Пять профилей удаляются после вопроса с числом, Undo возвращает их все."""
     undos: list[Callable] = []

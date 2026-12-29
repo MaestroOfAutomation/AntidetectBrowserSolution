@@ -223,7 +223,7 @@ class ValueTable:
                 say('Left out: {names}.', names=Formatter.names(report.left_columns)),
             )
 
-        return ' '.join(parts)
+        return Formatter.sentences(parts)
 
     def take_cells(
         self,

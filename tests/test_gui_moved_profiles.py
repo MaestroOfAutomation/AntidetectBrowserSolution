@@ -169,6 +169,18 @@ async def test_open_profile_is_not_exported(state: GuiState, monkeypatch: pytest
     assert not list_kept(state)
 
 
+@pytest.mark.parametrize('profile_ids', [['0000cccc'], ['0000aaaa', '0000cccc']])
+async def test_one_time_profile_is_not_exported(state: GuiState, profile_ids: list[str]):
+    """Одноразовый профиль не уходит в файл, и окно не советует закрыть его: он бы исчез."""
+    state.manager.store.save_profile(Profile(profile_id='0000cccc', name='One-time 1', throwaway=True))
+    dialog = partial(ExportDialog, state=state, profile_ids=profile_ids)
+    async with open_page(lambda: ui.button('Open', on_click=lambda: dialog().show())) as user:
+        press_button(user, title='Open')
+        await user.should_see('One-time 1 vanishes when it closes. Press Keep beside its name first.')
+        await user.should_not_see('New password')
+    assert not list_kept(state)
+
+
 async def test_failed_export_is_named(state: GuiState, monkeypatch: pytest.MonkeyPatch):
     """Диск полон: причина в окне, недописанного файла нет."""
     monkeypatch.setattr('antidetect.profile_parts.shutil.disk_usage', lambda _: SimpleNamespace(free=0))

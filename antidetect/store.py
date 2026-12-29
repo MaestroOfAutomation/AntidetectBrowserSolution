@@ -57,6 +57,7 @@ from antidetect.constants import (
     SCHEDULE_LOCK_FILE,
     SETTINGS_FILE,
     SETTINGS_LOCK_FILE,
+    TEMPLATES_LOCK_FILE,
     TRASH_DIR,
     VERSION_FILE,
     VISITS_FILE,
@@ -1302,6 +1303,14 @@ class Store:
         """
         self.data_path.mkdir(parents=True, exist_ok=True)
         with self._lock(LOGINS_LOCK_FILE):
+            yield
+
+    @contextmanager
+    def lock_templates(self) -> Iterator[None]:
+        """
+        Hold the templates of profiles for this process.
+        """
+        with self._lock(TEMPLATES_LOCK_FILE):
             yield
 
     @contextmanager

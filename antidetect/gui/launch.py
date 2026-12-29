@@ -43,6 +43,7 @@ from antidetect.launcher import LAUNCH_ERRORS, BrowserSession, ExitMovedError
 from antidetect.manager import (
     ProfileAlreadyRunningError,
     ProfileStartCancelledError,
+    RuntimeState,
 )
 from antidetect.store import ProfileNotFoundError, Store
 from antidetect.structures import (
@@ -194,6 +195,8 @@ class ProfileStarter:
         known_geo: GeoInfo | None = None
         if StartRisk.COUNTRY not in agreed_risks:
             known_geo = self.state.manager.find_known_geo(profile)
+        state: RuntimeState = self.state.manager.determine_state(profile_id)
+        state.is_opened_by_person = True
         try:
             session: BrowserSession = await self.state.manager.start(
                 profile_id=profile_id,
@@ -672,7 +675,10 @@ class ProfileStarter:
         self.state.restarting_profile_ids.add(profile_id)
         self.state.mark_changed()
         try:
-            await self.state.manager.stop(profile_id)
+            await self.state.manager.stop(
+                profile_id=profile_id,
+                is_restarting=True,
+            )
 
         finally:
             is_wanted: bool = profile_id in self.state.restarting_profile_ids
@@ -768,7 +774,7 @@ class ProfileStarter:
         if failed_count:
             sentences.append(say('{count} failed, see Problems.', count=failed_count))
         if count > 1:
-            Toast.show(' '.join(sentences))
+            Toast.show(Formatter.sentences(sentences))
         self.ask(
             change_by_profile=change_by_profile,
             wish=self._generate_wish(headless),

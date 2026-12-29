@@ -285,17 +285,19 @@ class LoginImport:
             ui.label(say('What is in these columns?')).classes('dialog-title')
             with ui.element('div').classes('import-columns'):
                 for index, column in enumerate(self.reader.guess_columns(self.table)):
-                    with ui.element('div').classes('import-column'):
-                        select: ui.select = ui.select(titles, value=column or '')
-                        select.props('outlined dense options-dense')
-                        PropertySheet.name_control(
-                            select,
-                            say('Column {number}', number=index + 1),
-                        )
-                        selects.append(select)
-                        for _, cells in self.table.rows[:self.sample_count]:
-                            cell: str = cells[index] if index < len(cells) else ''
-                            ui.label(cell or '—').classes('hint cut')
+                    samples: list[str] = [
+                        cells[index]
+                        for _, cells in self.table.rows[:self.sample_count]
+                        if index < len(cells) and cells[index]
+                    ]
+                    ui.label(', '.join(dict.fromkeys(samples))).classes('cut')
+                    select: ui.select = ui.select(titles, value=column or '')
+                    select.props('outlined dense options-dense')
+                    PropertySheet.name_control(
+                        select,
+                        say('Column {number}', number=index + 1),
+                    )
+                    selects.append(select)
             with ui.element('div').classes('dialog-buttons'):
                 Buttons.quiet(say('Back'), on_click=self._show_question)
                 Buttons.primary(

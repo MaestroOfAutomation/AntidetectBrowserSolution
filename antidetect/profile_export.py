@@ -22,6 +22,7 @@ from antidetect.constants import (
     PASSWORD_COUNT_QUERY,
     PASSWORDS_FILE,
     PERSON_EXTENSION_LOCATIONS,
+    THROWAWAY_EXPORT_TEXT,
 )
 from antidetect.cookie_jar import UnreadableCookiesError
 from antidetect.extension_files import (
@@ -408,6 +409,11 @@ class ProfileExport:
             for profile_id in profile_ids
         ]
         for profile in profiles:
+            if profile.throwaway:
+                raise TransferError(
+                    THROWAWAY_EXPORT_TEXT.format(profile=profile.name),
+                )
+
             if self.manager.is_open(profile.profile_id):
                 raise ProfileOpenError(
                     OPEN_PROFILE_EXPORT_TEXT.format(profile=profile.name),

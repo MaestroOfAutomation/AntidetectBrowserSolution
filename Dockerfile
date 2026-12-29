@@ -70,7 +70,7 @@ RUN if [ "$(dpkg --print-architecture)" = amd64 ]; then \
 COPY antidetect ./antidetect
 COPY bench ./bench
 COPY tests ./tests
-COPY docs/openapi.json docs/agents.md docs/api.md ./docs/
+COPY docs/openapi.json docs/agents.md docs/api.md docs/code.md ./docs/
 COPY CHANGELOG.md ./
 COPY examples ./examples
 ENV PYTHONDONTWRITEBYTECODE=1

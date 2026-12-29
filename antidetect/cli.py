@@ -7,7 +7,9 @@ import io
 import json
 import locale
 import os
+import secrets
 import signal
+import socket
 import stat
 import sys
 from collections import Counter
@@ -19,11 +21,11 @@ from loguru import logger
 from pydantic import SecretStr, ValidationError
 
 from antidetect import __version__
+from antidetect.abs_fetch import AbsFetcher
 from antidetect.abs_install import AbsInstallation, AbsInstallError
 from antidetect.agents.app_client import AppClient
 from antidetect.agents.connector import AgentConnector, ConnectError
 from antidetect.agents.constants import NO_AGENTS_TEXT, PLACE_BY_AGENT
-from antidetect.agents.doctor import AgentDoctor, Finding
 from antidetect.agents.links import InstallLinks
 from antidetect.agents.protocol import McpServer
 from antidetect.agents.stdio import StdioTransport
@@ -32,11 +34,15 @@ from antidetect.agents.tools import AgentTools
 from antidetect.ai.text_decoder import TextDecoder
 from antidetect.browser import BrowserUnavailableError, ChromeSetup
 from antidetect.constants import (
+    ABS_MISSING_HINT,
+    ABS_VERSION,
+    ABS_VERSION_HINT,
     APP_CONTROL_WARNING,
     APP_TITLE,
     BOUND_LOGINS_TEXT,
     BROWSERS_PATH_ENV,
     CLOSED_DATA_TEXT,
+    COMMANDS_WITHOUT_DATA,
     CONTAINER_MARK_PATHS,
     GUI_LOG_FILE,
     IMPORT_TOKEN_ENV,
@@ -50,11 +56,13 @@ from antidetect.constants import (
     OWN_DEVICE_HINT,
     PASSWORDS_DIFFER_TEXT,
     PROXY_FORMATS_TEXT,
+    SERVER_PORT,
     STORAGE_LEFT_OUT_TEXT,
     TOKEN_ENV,
     TRANSFER_PASSWORD_ENV,
     TRASH_DAYS,
     TRASHED_PROFILE_HINT,
+    VERSION_FILE,
 )
 from antidetect.cookie_files import (
     CookieFileParser,
@@ -62,6 +70,7 @@ from antidetect.cookie_files import (
     CookieFormatError,
 )
 from antidetect.cookie_jar import CookieJar, UnreadableCookiesError
+from antidetect.doctor import Doctor
 from antidetect.gui.constants import (
     BROWSER_TITLE_BY_KIND,
     OTHER_SYSTEM_TEXT,
@@ -96,6 +105,7 @@ from antidetect.structures import (
     FingerprintPlatform,
     GeoInfo,
     GoogleParts,
+    HealthFact,
     LoginChange,
     ParsedCookies,
     ParsedLogin,
@@ -109,6 +119,7 @@ from antidetect.structures import (
     RestoredProfile,
     SavedCookies,
     SavedVisits,
+    Settings,
     SiteLogin,
     StickyStatus,
     TakenLogins,
@@ -483,6 +494,36 @@ class Cli:
             help='go on in another country than before, or without the proxy of before',
         )
 
+    def _add_code_commands(self, commands: argparse._SubParsersAction):
+        """
+        Add the commands for people who drive abs from their own code.
+        """
+        fetch: argparse.ArgumentParser = commands.add_parser(
+            'fetch',
+            help='download ABS for scripts unless it is here, and print the path of its program',
+        )
+        fetch.add_argument(
+            'version',
+            nargs='?',
+            help=f'default: {ABS_VERSION}, the one that fits this version of the package',
+        )
+        doctor: argparse.ArgumentParser = commands.add_parser(
+            'doctor',
+            help='check ABS, what a page sees of it, and the way of an AI agent to the profiles',
+        )
+        doctor.add_argument('--proxy', help='check this proxy too')
+        doctor.add_argument(
+            '--os',
+            choices=[platform.value for platform in FingerprintPlatform],
+            help='device to check, default: the system of this computer',
+        )
+        doctor.add_argument(
+            '--port',
+            type=self._parse_port,
+            help='port of the app for AI agents, default: the one in Settings',
+        )
+        doctor.add_argument('--json', action='store_true', help='answer for a program')
+
     @staticmethod
     def _parse_port(text: str) -> int:
         """
@@ -492,6 +533,59 @@ class Cli:
             raise argparse.ArgumentTypeError('a port is a number from 1 to 65535')
 
         return int(text)
+
+    @staticmethod
+    def _parse_count(text: str) -> int:
+        """
+        Parse a number of sessions, seconds or minutes: '20' -> 20.
+        """
+        if not text.isdecimal() or not int(text):
+            raise argparse.ArgumentTypeError('write a whole number from 1')
+
+        return int(text)
+
+    def _add_serve_command(self, commands: argparse._SubParsersAction):
+        """
+        Add the command that gives browsers to scripts of any language.
+        """
+        serve: argparse.ArgumentParser = commands.add_parser(
+            'serve',
+            help='browser server without a window: Playwright and Puppeteer connect to its address',
+        )
+        serve.add_argument(
+            '--host',
+            default='0.0.0.0' if self.is_in_container() else '127.0.0.1',
+            help='0.0.0.0 serves other computers and asks for a token, the default in a container',
+        )
+        serve.add_argument(
+            '--port',
+            type=self._parse_port,
+            default=SERVER_PORT,
+            help=f'default: {SERVER_PORT}',
+        )
+        serve.add_argument(
+            '--token',
+            default=os.environ.get(TOKEN_ENV),
+            help=f'access token, env {TOKEN_ENV}. Without it a server for others makes one up',
+        )
+        serve.add_argument(
+            '--max-sessions',
+            type=self._parse_count,
+            default=10,
+            help='browsers at once, default 10',
+        )
+        serve.add_argument(
+            '--idle-timeout',
+            type=self._parse_count,
+            default=300,
+            metavar='SECONDS',
+            help='close a browser whose client has not come back for this time, default 300',
+        )
+        serve.add_argument(
+            '--max-minutes',
+            type=self._parse_count,
+            help='close any browser after this time, default: never',
+        )
 
     @staticmethod
     def _parse_agent(text: str) -> AgentKind:
@@ -550,15 +644,6 @@ class Cli:
             help='claude, codex, cursor or gemini, default: all on this computer',
         )
         disconnect.set_defaults(show=False, mcpb=None, port=None)
-        doctor: argparse.ArgumentParser = commands.add_parser(
-            'doctor',
-            help='check the browsers, the app and the programs with an AI agent, change nothing',
-        )
-        doctor.add_argument(
-            '--port',
-            type=self._parse_port,
-            help='port of the app, default: the one in Settings',
-        )
         mcp: argparse.ArgumentParser = commands.add_parser(
             'mcp',
             help='MCP server for an AI agent, which starts it by itself',
@@ -742,6 +827,8 @@ class Cli:
             type=Path,
             help='install: a downloaded abs-<version>-<platform>.tar.xz, not the newest release',
         )
+        self._add_code_commands(commands)
+        self._add_serve_command(commands)
         shortcut = commands.add_parser(
             'shortcut',
             help='add the app to the Start menu, Applications or the app menu',
@@ -1679,6 +1766,54 @@ class Cli:
             state = 'run antidetect abs install'
         self.write(f'{"newest":<10} {release.version}, {state}')
 
+    async def _fetch_abs(self, version: str | None):
+        """
+        Download abs for scripts and write the path of its program.
+        """
+        if version and not AbsInstallation.parse_version(version):
+            raise AbsInstallError(ABS_VERSION_HINT.format(version=version))
+
+        build: AbsBuild = await AbsFetcher(
+            settings=Settings(),
+            version=version,
+        ).get_build()
+        self.write(str(build.binary_path))
+
+    async def _run_doctor(self, arguments: argparse.Namespace):
+        """
+        Check abs and the way of an AI agent to the profiles, end with 1 when something has failed.
+        """
+        platform: FingerprintPlatform | None = None
+        if arguments.os:
+            platform = FingerprintPlatform(arguments.os)
+        connector: AgentConnector | None = None
+        data_path: Path = arguments.data or Store.determine_data_path()
+        if (data_path / VERSION_FILE).exists():
+            self._open_data(arguments.data)
+            connector = AgentConnector(
+                store=self.manager.store,
+                port=arguments.port,
+                token=arguments.token,
+            )
+        doctor: Doctor = Doctor(
+            proxy=arguments.proxy,
+            fingerprint_platform=platform,
+            connector=connector,
+        )
+        facts: list[HealthFact] = await doctor.examine()
+        if arguments.json:
+            raw_facts: list[dict[str, str]] = [
+                fact.model_dump(mode='json')
+                for fact in facts
+            ]
+            self.write(json.dumps(raw_facts, indent=2))
+        else:
+            for fact in facts:
+                self.write(f'{fact.state.value:<8} {fact.name:<14} {fact.text}')
+        if not doctor.is_healthy:
+            self.flush_output()
+            raise SystemExit(1)
+
     def _make_shortcuts(self, arguments: argparse.Namespace):
         """
         Create or delete the shortcuts of the app and write their paths.
@@ -1759,22 +1894,6 @@ class Cli:
         if problems:
             raise ConnectError('\n'.join(problems))
 
-    async def _examine_install(self, arguments: argparse.Namespace):
-        """
-        Write what works between an AI agent and the profiles and what to repair.
-        """
-        doctor: AgentDoctor = AgentDoctor(AgentConnector(
-            store=self.manager.store,
-            port=arguments.port,
-            token=arguments.token,
-        ))
-        findings: list[Finding] = await doctor.examine()
-        for finding in findings:
-            mark: str = 'ok ' if finding.is_good else 'FIX'
-            self.write(f'{mark} {finding.title:<15} {finding.text}')
-        if not all(finding.is_good for finding in findings):
-            raise SystemExit(1)
-
     async def _serve_agent(self, arguments: argparse.Namespace):
         """
         Give the tools of the running app to the agent that has started this process.
@@ -1833,6 +1952,57 @@ class Cli:
             token=arguments.token,
         )
 
+    def _prepare_server_browser(self):
+        """
+        Download abs when this computer has none, refuse to serve without it.
+        """
+        settings: Settings = self.manager.store.settings
+        problem: str | None = ChromeSetup(settings).check_browser(
+            BrowserKind.ABS,
+        )
+        if problem == ABS_MISSING_HINT:
+            asyncio.run(AbsFetcher(settings).get_build())
+        elif problem:
+            raise BrowserUnavailableError(problem)
+
+    def _run_server(self, arguments: argparse.Namespace):
+        """
+        Serve browsers to scripts until stopped.
+        """
+        # Workaround: FastAPI imports for half a second, other commands skip it.
+        from antidetect.server.app import BrowserServer
+
+        token: str | None = arguments.token
+        address: str = f'http://127.0.0.1:{arguments.port}?os=windows'
+        if token:
+            address = f'{address}&token=<your token>'
+        elif arguments.host not in LOCAL_HOSTS:
+            token = secrets.token_urlsafe(16)
+            address = f'{address}&token={token}'
+        self.manager.hides_files = arguments.host not in LOCAL_HOSTS
+        self._prepare_server_browser()
+        try:
+            listener: socket.socket = socket.create_server(
+                (arguments.host, arguments.port),
+                family=socket.AF_INET6 if ':' in arguments.host else socket.AF_INET,
+            )
+
+        except OSError as error:
+            raise OSError(
+                f'Port {arguments.port} is not free, choose another --port: {error.strerror}',
+            ) from error
+
+        self.write(f'Browser server on {arguments.host}:{arguments.port}')
+        self.write(f"In a script: playwright.chromium.connect_over_cdp('{address}')")
+        self.flush_output()
+        BrowserServer(
+            manager=self.manager,
+            token=token,
+            limit=arguments.max_sessions,
+            idle_timeout_s=arguments.idle_timeout,
+            time_limit_s=arguments.max_minutes and arguments.max_minutes * 60,
+        ).run(listener)
+
     def _run_command(self, arguments: argparse.Namespace):
         """
         Run the command of the parsed arguments.
@@ -1885,14 +2055,35 @@ class Cli:
             asyncio.run(self._install_abs(arguments.archive))
         elif arguments.command == 'abs':
             asyncio.run(self._show_abs())
+        elif arguments.command == 'fetch':
+            asyncio.run(self._fetch_abs(arguments.version))
+        elif arguments.command == 'serve':
+            self._run_server(arguments)
+        elif arguments.command == 'doctor':
+            asyncio.run(self._run_doctor(arguments))
         elif arguments.command == 'shortcut':
             self._make_shortcuts(arguments)
         elif arguments.command in ('connect', 'disconnect'):
             self._connect_agents(arguments)
-        elif arguments.command == 'doctor':
-            asyncio.run(self._examine_install(arguments))
         elif arguments.command == 'mcp':
             asyncio.run(self._serve_agent(arguments))
+
+    def _open_data(self, data_path: Path | None):
+        """
+        Load the data folder with its profiles.
+        """
+        try:
+            self.manager = ProfileManager(data_path)
+
+        except OSError as error:
+            error_text: str = str(error)
+            if isinstance(error, PermissionError):
+                error_text = CLOSED_DATA_TEXT.format(error=error)
+            self.write_error(error_text)
+            raise SystemExit(1) from error
+
+        for profile in self.manager.converted_profiles:
+            self.write_note(f'Converted 1.x profile {profile.name}')
 
     def run(self, argv: list[str] | None = None):
         """
@@ -1919,18 +2110,8 @@ class Cli:
         )
         logger.enable('antidetect')
         arguments: argparse.Namespace = self._generate_parser().parse_args(argv)
-        try:
-            self.manager = ProfileManager(arguments.data)
-
-        except OSError as error:
-            error_text: str = str(error)
-            if isinstance(error, PermissionError):
-                error_text = CLOSED_DATA_TEXT.format(error=error)
-            self.write_error(error_text)
-            raise SystemExit(1) from error
-
-        for profile in self.manager.converted_profiles:
-            self.write_note(f'Converted 1.x profile {profile.name}')
+        if arguments.command not in COMMANDS_WITHOUT_DATA:
+            self._open_data(arguments.data)
         try:
             self._run_command(arguments)
             self.flush_output()

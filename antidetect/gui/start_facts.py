@@ -22,6 +22,7 @@ from antidetect.gui.constants import (
     START_SAME_TEXT,
     START_SILENT_NOTE,
     START_STOPPED_NOTE,
+    START_VANISH_NOTE,
     START_WEBRTC_NOTE,
 )
 from antidetect.gui.fingerprint import FingerprintSummarizer
@@ -202,7 +203,7 @@ class StartFactsGenerator:
 
             return SummaryNote(
                 title=say('The IP changed while the browser is open'),
-                text=' '.join(texts),
+                text=Formatter.sentences(texts),
                 tone='warn',
             )
 
@@ -272,7 +273,7 @@ class StartFactsGenerator:
 
         return SummaryNote(
             title=say(START_READY_TITLE),
-            text=' '.join(texts),
+            text=Formatter.sentences(texts),
             tone='ok',
         )
 
@@ -295,11 +296,14 @@ class StartFactsGenerator:
         ]
         if all(note.tone == 'hint' for note in notes):
             notes.insert(0, self._generate_ready_note())
-
-        return sorted(
-            notes,
-            key=lambda note: START_NOTE_TONES.index(note.tone),
+        notes.sort(key=lambda note: START_NOTE_TONES.index(note.tone))
+        saved_profile: Profile | None = self.manager.store.profile_by_id.get(
+            self.profile.profile_id,
         )
+        if saved_profile and saved_profile.throwaway:
+            notes.insert(0, self._say_note(START_VANISH_NOTE))
+
+        return notes
 
     def _generate_exit_lines(self) -> list[StartLine]:
         """

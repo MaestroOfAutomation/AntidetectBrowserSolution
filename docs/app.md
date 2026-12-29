@@ -4,10 +4,11 @@
   [updates](#updates)
 - [Profiles](#profiles), [wall](#wall-of-running-profiles), [from another browser or a file](#import-profiles),
   [trash](#deleted-profiles),
-  [check](#check-a-profile), [move cookies](#move-cookies), [2FA codes](#2fa-codes),
+  [check](#check-a-profile), [move cookies](#move-cookies),
   [browsing history](#import-browsing-history), [warm up](#warm-up-a-profile), [extensions](#extensions),
   [same device](#profiles-with-the-same-device), [without a window](#start-without-a-window),
   [questions before a start](#questions-before-a-start), [connect a script](#connect-a-script)
+- [Logins](#logins), [sign in](#sign-in), [passkeys](#passkeys), [where they are](#where-the-logins-are)
 - [AI automation](#ai-automation), [connect an AI](#connect-an-ai), [write a task](#write-a-task),
   [values for many runs](#values-for-many-runs), [schedule](#start-by-a-schedule),
   [start from a script](#start-from-a-script), [watch and answer](#watch-and-answer),
@@ -85,10 +86,10 @@ is older than four hours. Without an answer it shows the last text that it has.
 
 Before the first start of a new release the app copies profiles, proxies, settings and the tasks of AI automation with
 their lists, without the runs, into `backups/before-<version>` of the data folder. `README.txt` there says how to take
-them back. The copy has the passwords of your proxies, the keys of your AIs, the 2FA keys of the profiles and the values
-of your tasks, and no cookies: delete it when everything works. Versions before 3.0.2 do not know that profiles of one
-pasted login have session ids of their own: after a return to one of them they share one IP again. Update, and each
-profile gets its IP back.
+them back. The copy has the passwords of your proxies, the keys of your AIs and the values of your tasks, and no
+cookies and no [logins](#logins): delete it when everything works. Versions before 3.0.2 do not know that profiles of
+one pasted login have session ids of their own: after a return to one of them they share one IP again. Update, and
+each profile gets its IP back.
 
 The log is `logs/app.log` of the data folder. Versions before 3.0 could write proxy passwords into
 `logs/gui.log`: the app offers once to delete the old logs, and the **Logs** page does it later.
@@ -191,8 +192,9 @@ what they are, the name of a file does not matter:
 | Folder | All its files together. Cookies go to the profile of a table with the name of their file |
 
 - **Paste a table…** takes the cells that you have copied.
-- The first line has the titles: `name`, `proxy`, `tags`, `notes`, `cookies`, `start pages`. The titles of AdsPower fit.
-  In AdsPower export as a text file: a table cuts long cookies.
+- The first line has the titles: `name`, `proxy`, `tags`, `notes`, `cookies`, `start pages`. The titles of AdsPower fit,
+  and those in any language of the window. A proxy can also be in the columns `ip`, `port`, `login` and `password` side
+  by side. In AdsPower export as a text file: a table cuts long cookies.
 - Before anything is saved you see which profiles will be added, and which stay out with the reason. A profile whose
   proxy cannot be read or has no title stays out, as it would show your own IP. One without readable cookies is added without them.
 - A profile whose name is taken stays out too, so after a stop you can import the same file again. A switch adds it with
@@ -205,6 +207,44 @@ what they are, the name of a file does not matter:
 **⋮ → Save the list as CSV** writes the names, tags, proxies, countries and notes of all profiles for a spreadsheet,
 without passwords and cookies.
 
+### One-time profile
+
+**One-time** beside **New profile** opens a clean browser at once. When you close it, its cookies, logins, history and
+settings are gone: it does not go into the trash either. Files that you downloaded stay in your downloads folder.
+
+- With saved proxies the first click asks which one to take, the next ones take the same. The arrow beside the button
+  changes the proxy and the [template](#templates). When that proxy is deleted, the next click asks again.
+- **Keep** in the row of an open one makes it a usual profile with everything that is in it.
+- A script that works in it over [`/cdp/<name>`](api.md) leaves it open. **Quit** closes it: the question names what
+  vanishes.
+- One that did not start, or that a crash has left, goes by itself after 10 minutes.
+
+### Templates
+
+**Save as a template…** in the menu of a profile keeps its settings under a name: browser, system, tags, start
+pages, extensions, language, time zone, window size. Cookies, logins, notes and the proxy stay out of it, and each
+profile made from a template gets a device of its own.
+
+- **⋮ → Several new profiles…** makes up to 500 of them at once, with a template or without one, and then offers
+  proxies for them. It deletes a template too, the profiles made from it stay.
+- The panel **New profile**, **Create profiles** on the **Proxies** page and the import of a table offer the saved
+  templates. A line of a table keeps its own proxy, notes and start pages, and its tags join those of the template.
+- A login in the address of a start page stays out too: `https://shop.example/?lang=de&token=ab12` becomes
+  `https://shop.example/?lang=de`.
+
+### Shared bookmarks
+
+**⋮ → Shared bookmarks…** keeps one list of sites for all profiles, or for those with a tag. Each profile shows them in
+a folder on its bookmarks bar, from its next start.
+
+- One link per line, with a title before it if you like: `Amazon https://amazon.example`. A line without a link starts
+  a folder, `Shops / Germany` is a folder inside another one.
+- **Add from a browser file…** takes the page that **Export bookmarks** of Chrome or another browser saves.
+- Bookmarks that a profile already has stay as they are, also those that you put into the shared folder. A shared
+  bookmark that you change or delete in one profile comes back at its next start: change the list.
+- A line whose link is not understood stays in the window, which says its number, and nothing is saved until it is right.
+- An empty list takes the folder out of every profile.
+
 ### Deleted profiles
 
 **Delete** puts a profile into the trash with its cookies, logins, extensions and settings, and **Undo** in the notice
@@ -212,6 +252,8 @@ brings it back at once. **⋮ → Trash** beside **New profile** lists the delet
 **Restore** or **Delete forever**, and **Restore all** brings every one back. After 30 days the app deletes them for good.
 The cache of the browser goes at once, so a deleted profile takes little space. Before it deletes five profiles or more the
 app asks.
+
+Deleted logins and passkeys of the page [Logins](#logins) lie there too.
 
 When another profile has the name or the port of the proxy by then, the restored one gets the next free one, and the
 notice says so.
@@ -298,21 +340,6 @@ start shows it. Starts before version 3.0.2 are missing.
 Sites see a moved login from another device and IP and can ask to confirm it. A proxy in the old country helps.
 Some logins do not move with cookies: a site can keep them in localStorage, or tie them to the browser where you
 logged in. The export names the tied ones.
-
-### 2FA codes
-
-**2FA codes…** in the menu of a profile shows the codes that an authenticator app would show, with the seconds that
-each one lives and a button to copy it. Add the key once: a site shows it next to its QR code when you turn on 2FA, as
-letters and digits such as `JBSW Y3DP EHPK 3PXP` or as an `otpauth://` link. The site is part of the key, and an AI task
-types the code only there.
-
-- The app makes the codes itself, without a request to anybody. They depend on the clock of the computer: with a wrong
-  one the site refuses them.
-- The keys are in `two-factor.json` in the folder of the profile, readable for your user only, in plain text. No log, no
-  answer of the API and no copy of the profile by **Clone** has them. **Reset browser data…** keeps them, they go with
-  the profile when it is deleted for good. A copy stays in `backups/before-<version>`, which the app makes before a new
-  version: delete that folder too when the account must leave no trace.
-- Whoever has the password and the key gets into the account. Keep the backup codes of the site somewhere else.
 
 ### Import browsing history
 
@@ -515,6 +542,58 @@ Puppeteer or curl. More in [the local API](api.md).
 </picture>
 </p>
 
+## Logins
+
+The page **Logins** keeps the accounts of all profiles: site, login, password, 2FA key, backup codes and passkeys. One
+press copies any of them, and the 2FA code is there with the seconds that it lives. The key in the row of a profile
+copies its code at once.
+
+- **Add login** takes the site and the login, the rest is up to you. The 2FA key comes from its QR code: from a picture,
+  from the clipboard or from the open page of a profile, or as the letters beside it, such as `JBSW Y3DP EHPK 3PXP`.
+- **Import…** takes pasted lines, a table, the password file of Chrome, Firefox, Bitwarden, 1Password, KeePass or
+  AdsPower, and the QR codes that Google Authenticator shows for a move. Before anything changes it says what is new and
+  what replaces a login that is here. Lines like `login:password` get one question about their site, and a table with
+  other columns asks what is in them.
+- Every profile can use a login unless you name profiles or tags in it. The card says where it was used. A site can tie
+  two profiles together when both sign in to one account: the app says so once.
+- The codes depend on the clock of the computer, the page warns when it is wrong.
+
+### Sign in
+
+**Sign in** opens the site in a profile and types the login, the password and the 2FA code by the hand of that profile.
+It types only at the address of this login, over `https`, and each of them once: a refused password does not go in a second
+time, the app says what the site still asks for. A captcha, a code from a mail or an SMS and the last yes stay with you.
+
+### Passkeys
+
+Create a passkey on a site as usual: the app shows a window with the site and the account, and nothing happens until you
+press the button. The passkey then signs you in from every profile that may use the login. **Use a phone or a security
+key** in that window gives the site the usual window of the browser, on a Mac only for a security key.
+
+ABS 160 and newer have it on. In other browsers sites can notice that the browser keeps passkeys in its own way, so it
+is off there, and the switch at the end of the page Logins turns it on. A passkey of the app says what it is: made by
+software, without the name of another maker. A site that wants only keys of hardware refuses it.
+
+### Where the logins are
+
+They are encrypted in the folder `logins` of the data folder. The key is in the Keychain of macOS, in the data protection of
+Windows or in the keyring of the Linux desktop. Without a keyring, as on a server, the key lies in a file beside them, and
+the page says so.
+
+- **Set a recovery password.** Without it the logins open only on this computer: a copy of the data folder does not open on
+  another one, or after the system is installed again. Type the password there once.
+- In Docker and on a server the variable `ANTIDETECT_LOGINS_PASSWORD` sets and gives this password, and no key lies beside
+  the logins then.
+- A deleted login or passkey waits in the [trash](#deleted-profiles) for 30 days, encrypted as before. No site and no AI
+  task gets it there. **Delete forever** takes it out of the copies too.
+- The app keeps a copy of the last 14 days on which something changed. **More → Bring back a copy…** says when each was made
+  and how many logins it has. What is here now becomes a copy first, and logins that you have added later stay.
+- No log, no answer of the API and no copy in `backups/` has any of it. **Clone** and **Reset browser data…** leave the
+  logins alone.
+
+Whoever has your computer unlocked, or the exported file with its password, gets into the accounts. Keep the backup codes
+of important ones somewhere else too.
+
 ## AI automation
 
 **AI automation** in the menu on the left does a task that you write in plain words. An AI sees the page and its
@@ -568,8 +647,9 @@ click. Say what to do and what to write down. A word in {braces} is a value, and
 - **the AI makes it up** from your words, such as *a random home address in London*, another one for each run;
 - **a password**, a new one for each run. You set the shortest and the longest length and the symbols that it may have;
 - **a phone number from 5sim**, and **the code** that the site sends to it, see [codes by SMS](#codes-by-sms);
-- **a 2FA code** of an authenticator app: its key comes from the [keys of the profile](#2fa-codes), or from a part of a
-  line of a list. The code is made at the moment of typing. When it has only a few seconds left, the run waits for the
+- **a login of the page [Logins](#logins)**: its login, password or 2FA code. The task gets only the accounts that you
+  choose, or the one that each profile has used;
+- **a 2FA code** of an authenticator app: its key comes from a login of that page, or from a part of a line of a list. The code is made at the moment of typing. When it has only a few seconds left, the run waits for the
   next one.
 
 The AI only names a value, the app types it and then looks at the field. A word or a phone number that has lost a letter
@@ -666,6 +746,27 @@ still open. A file that a site gives stays in the folder of the run: **Open the 
 A task that finds a thing by its look, "my stolen bike: blue frame, flat handlebar", is decided by photos. The AI looks
 closer at the photo of each ad before it writes to somebody, and the step shows this photo with what the AI saw on it.
 It can still miss a mark that only a small photo shows, and a photo with several bikes can mislead it.
+
+Away from the computer? **Settings → Messages about AI tasks** takes the address of an incoming webhook: Slack, Discord,
+n8n or your own server. The app writes there when a task ends, fails, does not start by its schedule or waits for you.
+It sends the names of the profile and of the task and the state, never the question, the results, the sites or the
+pictures. A task without a name is "AI task" there: its text can have passwords. **Check** sends a message at once. The
+messages go from your computer with your own IP, not through the proxy of the profile. Slack and Discord get a line of
+text, any other address gets JSON:
+
+```json
+{
+  "event": "ended",
+  "task": "Check prices",
+  "profiles": [{"name": "Berlin", "state": "success"}],
+  "text": "Berlin, Check prices: Success"
+}
+```
+
+`event` is `question`, `paused` (the AI needs you: a key, money), `not_started`, `ended` or `check`. `state` is
+`success`, `failed`, `unclear`, `stopped`, `asking`, `waiting` or `working`. An address that is busy or silent gets two
+more tries. One that answers with a redirect gets nothing: write the address that it leads to. Keep the address to
+yourself: whoever has it can write to your chat. The file for another computer does not have it.
 
 The orange line on a screenshot is the way of the mouse, a ring is a click, and the arrow is where the mouse stands. In
 the window of a profile an orange dot moves with the mouse of the AI. Sites do not see it.
@@ -807,8 +908,9 @@ a copy of the 5sim API with its real prices, not with a paid number.
   secret.
 - **Payment cards are unsafe for now.** A card number can be typed wrong or reach the AI. Leave cards out of tasks, let
   the task stop before the payment and pay by hand.
-- A key of 2FA and its codes never go to the AI. A key of the profile gives codes only for its own site, the codes of a
-  key from a list follow the rule for passwords.
+- A 2FA key, its codes and the passwords of the page [Logins](#logins) never go to the AI, only their names. On another
+  site than their own the run asks you first. A passkey is used only after your press. The codes of a key from a list
+  follow the rule for passwords.
 - A password is typed only on a site that your task names. On another one, also in a frame of another site, the run
   asks you first. It remembers a yes for the task and a no to the end of the run. Into an address a password goes only
   when the task has that address.
@@ -1013,8 +1115,8 @@ file under a password. On the other computer **⋮ → Import profiles…** take
 Windows or Linux and back. **Settings → Another computer → Import…** takes it too.
 
 - The file has the settings of the profile, its device, proxy, tags, note, cookies, what sites keep in the browser
-  (localStorage, IndexedDB and files), extensions with their data, visited pages, bookmarks, open tabs and 2FA keys. It
-  has no caches.
+  (localStorage, IndexedDB and files), extensions with their data, visited pages, bookmarks, open tabs and its accounts of the page [Logins](#logins).
+  It has no caches. The window asks about the other logins, and has an export of the logins alone under **More**.
 - On ABS sites see the same device there. The picture that a page draws comes from the graphics card and the fonts of
   the computer: on another system or graphics card it can differ. A profile on Google Chrome or Chromium shows the new
   computer. Then a site can notice the change and ask you to confirm the login.
@@ -1049,6 +1151,8 @@ antidetect cookies export shop-1 shop.txt --site shop.example   # .txt: cookies.
 antidetect cookies import shop-2 shop.txt    # --replace deletes the old ones of these sites first
 antidetect profiles export shops.absprofiles shop-1 shop-2   # with their logins, asks for a password
 antidetect profiles import shops.absprofiles   # on the other computer
+antidetect logins import passwords.csv       # of Chrome or a password manager, --site for lines without one
+antidetect logins export all.json            # every login of the page Logins, asks for a password
 antidetect browsing-history import shop-2 places.sqlite   # pages of Firefox, or the file History of Chrome
 antidetect warm-up shop-1 shop-2 --headless  # search, read, watch YouTube for 10 minutes
 antidetect connect                           # let Claude Code, Codex, Cursor and Gemini CLI use the profiles
@@ -1100,6 +1204,7 @@ folder first, Docker would make it for root: `mkdir docker-data && sudo chown 10
 
 Each profile has a window on a virtual display of its own, as large as the screen that its sites see. The image
 has ABS, Google Chrome and Chromium. The published image is for amd64: on arm64 build it in a checkout, without ABS.
+For scripts without the window there is [a smaller image](code.md#docker) with ABS alone.
 
 Without a GPU Google Chrome and Chromium have no WebGL. ABS has the WebGL of its device and draws it on the
 processor, slower than a graphics card. A site that compares the picture or measures the speed can tell that no

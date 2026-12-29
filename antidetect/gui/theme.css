@@ -117,6 +117,10 @@ a:hover, .nicegui-link:hover { text-decoration: underline; opacity: 1; }
 .q-btn.btn-link:hover .block { text-decoration: underline; }
 .q-btn.btn-icon { width: 28px; min-width: 28px; min-height: 28px; padding: 0; }
 .q-btn .q-btn__content { flex-wrap: nowrap; }
+.split-button { flex: none; display: flex; }
+.split-button .q-btn.btn-default { border-right: 0; border-radius: 6px 0 0 6px; }
+.split-button .q-btn.btn-icon { min-height: 32px; border: 1px solid var(--line-control);
+                                border-radius: 0 6px 6px 0; }
 .q-btn.btn-row { min-height: 28px; border-color: var(--line); }
 tr.selected .q-btn.btn-row { border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
 tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line-control); }
@@ -273,6 +277,8 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
 }
 .import-text { width: 100%; }
 .import-text textarea { height: 132px; resize: vertical; white-space: pre; overflow: auto; }
+.bookmarks-text { width: 100%; }
+.bookmarks-text textarea { height: 200px; resize: vertical; white-space: pre; overflow: auto; }
 .trash-actions { display: flex; justify-content: flex-end; gap: 20px; }
 .trash-actions .q-btn.btn-link { min-height: 20px; }
 .trash-actions .q-btn.btn-link.bad { color: var(--bad); }
@@ -324,13 +330,12 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
 .backup-codes { width: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 0 16px; }
 .backup-codes .sheet-line { justify-content: space-between; }
 .passkey-bar { max-width: 960px; display: flex; flex-direction: column; gap: 2px; padding: 16px 0; margin-top: 16px; }
-.passkey-bar > .hint { padding-left: 42px; }
-.passkey-bar > .q-btn { align-self: flex-start; margin-left: 32px; }
+.passkey-bar > .hint { padding-left: 35px; }
+.passkey-bar > .q-btn { align-self: flex-start; margin-left: 25px; }
 .import-text textarea { min-height: 132px; font-family: var(--font-mono); font-size: 12px; line-height: 20px; }
-.import-columns { width: 100%; display: flex; gap: 12px; overflow-x: auto; padding-bottom: 8px; }
-.import-column { flex: 1 0 132px; min-width: 0; max-width: 220px; display: flex; flex-direction: column; gap: 6px; }
+.import-columns { width: 100%; display: grid; grid-template-columns: minmax(0, 1fr) 180px; gap: 8px 16px; align-items: center; }
 .import-lines { width: 100%; max-height: 46vh; overflow-y: auto; }
-.import-line { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.4fr) minmax(0, 1fr) 150px; align-items: center;
+.import-line { display: grid; grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.1fr) minmax(0, 1.4fr) max-content; align-items: center;
                gap: 12px; min-height: 36px; border-bottom: 1px solid var(--line); }
 .findings { width: 100%; border-bottom: 1px solid var(--line); }
 .finding { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: start;
@@ -763,6 +768,10 @@ body:has(.tasks:not(.one, .hidden, .hidden *)) .q-notification { max-width: 220p
 @media (max-width: 1439px) { .col-notes { display: none; } }
 @media (max-width: 1259px) { .col-label { display: none; } }
 @media (max-width: 1199px) { .col-browser { display: none; } }
+@media (max-width: 1199px) {
+  .split-button .on-left { margin: 0; }
+  @layer overrides { .split-button .block { display: none !important; } }
+}
 @media (max-width: 1099px) { .col-used { display: none; } }
 @media (max-width: 1059px) { .col-tags, .run-body > .run-page { display: none; } }
 @media (max-width: 999px) { .col-last { display: none; } }
@@ -807,6 +816,8 @@ body:has(.tasks:not(.one, .hidden, .hidden *)) .q-notification { max-width: 220p
 .text-line > * { display: inline; }
 .text-line .q-btn.btn-link { display: inline-flex; min-height: 16px; font-size: 12px; margin-left: 6px; vertical-align: baseline; }
 .row-reason .link { flex: none; color: var(--accent); font-size: 12px; line-height: 16px; }
+.row-reason .vanish { flex: none; }
+.row-reason > * + .vanish { padding-left: 6px; border-left: 1px solid var(--line-strong); }
 .dialog.news { width: 760px; height: calc(100vh - 48px); max-height: 880px !important; flex-wrap: nowrap; }
 .dialog.update { width: 680px; flex-wrap: nowrap; }
 .dialog.update > * { flex: none; }
