@@ -766,6 +766,33 @@ class ProfileTemplate(StoredModel):
     lean: bool = False
 
 
+class SharedLink(StoredModel):
+    """
+    Bookmark that profiles share, 'folder' is its way inside their folder: 'Shops / Germany'.
+    """
+    title: str
+    url: str
+    folder: str = ''
+
+
+class SharedBookmarks(StoredModel):
+    """
+    Folder of bookmarks for all profiles, or for those with one of the tags.
+    """
+    title: str = 'Shared'
+    links: list[SharedLink] = Field(default_factory=list)
+    tags: list[str] = Field(default_factory=list)
+
+
+class FoundFolder(NamedTuple):
+    """
+    Folder in the bookmarks of a profile and its place in the list of its parent.
+    """
+    siblings: list[dict[str, JsonValue]]
+    index: int
+    folder: dict[str, JsonValue]
+
+
 class TrashMark(StoredModel):
     """
     When a profile went into the trash and how much it takes there, None until that is counted.

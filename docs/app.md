@@ -158,6 +158,18 @@ profile made from a template gets a device of its own.
 - The panel **New profile**, **Create profiles** on the **Proxies** page and the import of a table offer the saved
   templates. A line of a table keeps its own proxy, notes and start pages, and its tags join those of the template.
 
+### Shared bookmarks
+
+**⋮ → Shared bookmarks…** keeps one list of sites for all profiles, or for those with a tag. Each profile shows them in
+a folder on its bookmarks bar, from its next start.
+
+- One link per line, with a title before it if you like: `Amazon https://amazon.example`. A line without a link starts
+  a folder, `Shops / Germany` is a folder inside another one.
+- **Add from a browser file…** takes the page that **Export bookmarks** of Chrome or another browser saves.
+- Bookmarks that a profile already has stay as they are, also those that you put into the shared folder. A shared
+  bookmark that you delete in one profile comes back at its next start: delete it from the list.
+- An empty list takes the folder out of every profile.
+
 ### Deleted profiles
 
 **Delete** puts a profile into the trash with its cookies, logins, extensions and settings, and **Undo** in the notice

@@ -37,6 +37,7 @@ from antidetect.gui.profile_import import ProfileImportDialog
 from antidetect.gui.proxy_dialog import ProxyDialog
 from antidetect.gui.proxy_field import ProxyActions, ProxyField
 from antidetect.gui.rows import RowGenerator
+from antidetect.gui.shared_bookmarks import SharedBookmarksDialog
 from antidetect.gui.slots import (
     BROWSER_SLOT,
     LAST_STARTED_SLOT,
@@ -251,6 +252,9 @@ class ProfilesPage(TablePage):
             state=state,
             warm_up_hint=self.warm_up_hint,
             on_created=self._show_created,
+        )
+        self.bookmarks_dialog: SharedBookmarksDialog = SharedBookmarksDialog(
+            state,
         )
         self.template_dialog: SaveTemplateDialog = SaveTemplateDialog(
             state=state,
@@ -914,6 +918,10 @@ class ProfilesPage(TablePage):
                 ui.menu_item(
                     say('Several new profiles…'),
                     on_click=lambda: self.several_dialog.show(),
+                )
+                ui.menu_item(
+                    say('Shared bookmarks…'),
+                    on_click=self.bookmarks_dialog.show,
                 )
                 ui.menu_item(
                     say('Import profiles…'),

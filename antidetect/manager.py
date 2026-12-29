@@ -51,6 +51,7 @@ from antidetect.legacy import LegacyConverter
 from antidetect.metal_cache import MetalCache
 from antidetect.profile_check import ProfileChecker
 from antidetect.profile_writer import ProfileWriter
+from antidetect.shared_bookmarks import SharedFolder
 from antidetect.sticky import (
     ExitUnavailableError,
     ExitWatcher,
@@ -180,6 +181,7 @@ class ProfileManager:
         self.importing_ids: list[str] = []
         self.warm_up_stop_by_id: dict[str, Callable[[], Awaitable[None]]] = {}
         self.history: ProfileHistory = ProfileHistory(self.store)
+        self.shared_folder: SharedFolder = SharedFolder(self.store)
         self.state_by_id: dict[str, RuntimeState] = {}
         self.listeners: list[Callable[[ProfileEvent], None]] = []
         self.tab_interval_s: float = 1.0
@@ -815,6 +817,7 @@ class ProfileManager:
         headless = VirtualDisplay.determine_mode(headless)
         browser_path: Path = self.store.determine_browser_path(profile)
         await asyncio.to_thread(self.leftovers.delete_cookies_copy, profile)
+        await asyncio.to_thread(self.shared_folder.apply, profile)
         try:
             session: BrowserSession = await launcher.launch(
                 profile=profile,

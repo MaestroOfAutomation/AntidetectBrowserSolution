@@ -121,6 +121,7 @@ SETTINGS_LOCK_FILE = 'settings.lock'
 SETTINGS_FILE = 'settings.json'
 TEMPLATES_FILE = 'templates.json'
 TEMPLATES_LOCK_FILE = 'templates.lock'
+BOOKMARKS_FILE = 'bookmarks.json'
 EXTRA_FILE_SUFFIX = '-extra.json'
 VERSION_FILE = 'version.json'
 LOCAL_SETTINGS_FIELDS: frozenset[str] = frozenset({
@@ -452,6 +453,22 @@ FROM moz_historyvisits JOIN moz_places ON moz_places.id = moz_historyvisits.plac
 WHERE moz_places.hidden = 0 AND moz_historyvisits.visit_type NOT IN (4, 7, 8, 9)
 """
 VISIT_BY_FIREFOX_TYPE: dict[int, int] = {2: TYPED_VISIT, 3: BOOKMARK_VISIT}
+PROFILE_BOOKMARKS_FILE = 'Default/Bookmarks'
+# Chrome writes both files, 159 reads the open one and 160 the encrypted one. Without the encrypted
+# file it takes the open one and encrypts it again.
+ENCRYPTED_BOOKMARKS_FILE = 'Default/EncryptedBookmarks2'
+BOOKMARK_ROOTS: tuple[tuple[str, str, str], ...] = (
+    ('bookmark_bar', 'Bookmarks bar', '0bc5d13f-2cba-5d74-951f-3f233fe6c908'),
+    ('other', 'Other bookmarks', '82b081ec-3dd3-529c-8475-ab6c344590dd'),
+    ('synced', 'Mobile bookmarks', '4cf2e351-0e85-532b-bb37-df045d8f8d0f'),
+)
+BOOKMARK_LIMIT = 1000
+# 'Amazon https://amazon.example/' or 'amazon.example'.
+BOOKMARK_LINE_PATTERN = r'(?:(?P<title>.*?)[\s—–|-]+)?(?P<url>(?:https?|chrome)://\S+)'
+BOOKMARK_HOST_PATTERN = (
+    r'(?:(?P<title>.*?)[\s—–|-]+)?(?P<url>(?:[\w-]+\.)+[a-z]{2,}(?:[:/?#]\S*)?)'
+)
+BOOKMARK_FOLDER_SEPARATOR = ' / '
 # 'https://shop.example/item?id=7': the scheme, the host with its port, the rest. Half of an emoji,
 # '\ud83d' in JSON, goes into no database.
 WEB_ADDRESS_PATTERN = r'(https?)://([^\s/?#\ud800-\udfff]+)([/?#][^\s\ud800-\udfff]*)?'

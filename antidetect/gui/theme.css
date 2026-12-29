@@ -221,6 +221,8 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
 .notice-text { white-space: pre-line; }
 .import-text { width: 100%; }
 .import-text textarea { height: 132px; resize: vertical; white-space: pre; overflow: auto; }
+.bookmarks-text { width: 100%; }
+.bookmarks-text textarea { height: 200px; resize: vertical; white-space: pre; overflow: auto; }
 .trash-actions { display: flex; justify-content: flex-end; gap: 20px; }
 .trash-actions .q-btn.btn-link { min-height: 20px; }
 .trash-actions .q-btn.btn-link.bad { color: var(--bad); }

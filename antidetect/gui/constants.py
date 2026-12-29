@@ -948,6 +948,20 @@ TEMPLATE_TEXT = (
     'New profiles can take these settings, but not the cookies, the proxy and the notes. Each one '
     'gets a device of its own.'
 )
+BOOKMARKS_TEXT = (
+    'A new tab shows a folder with these sites on the bookmarks bar. A profile keeps its own '
+    'bookmarks.'
+)
+BOOKMARKS_HINT = 'One link per line. A line without a link starts a folder.'
+BOOKMARKS_PLACEHOLDER = (
+    'Mail https://mail.example\n\nShops:\nAmazon https://amazon.example\n'
+    'https://ebay.example'
+)
+BOOKMARKS_LIMIT_ERROR = 'Up to 1000 bookmarks and folders.'
+BOOKMARKS_FILE_ERROR = (
+    'No bookmarks in this file. In the browser open the bookmark manager, choose “Export '
+    'bookmarks” and take that file.'
+)
 NO_TEMPLATES_TEXT = 'To make one, open the menu of a profile and choose “Save as a template…”.'
 TRASH_COLUMNS: tuple[dict[str, str], ...] = (
     {'name': 'name', 'label': 'Name', 'field': 'name', 'align': 'left'},
