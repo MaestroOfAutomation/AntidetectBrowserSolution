@@ -106,6 +106,18 @@ class ProfileStarter:
             ),
         )
 
+    def _keeps_proxy(self, profile: Profile) -> bool:
+        """
+        Check that nobody has taken the proxy of a profile away while a download went on.
+        """
+        saved_profile: Profile | None = self.store.profile_by_id.get(
+            profile.profile_id,
+        )
+
+        return not profile.proxy_id or bool(
+            saved_profile and saved_profile.proxy_id,
+        )
+
     async def wait_for_browser(self, profile: Profile) -> bool:
         """
         Download the missing browser of a profile first and return whether the start goes on.
@@ -135,7 +147,7 @@ class ProfileStarter:
             self.state.waiting_profile_ids.discard(profile.profile_id)
             self.state.mark_changed()
 
-        return is_wanted
+        return is_wanted and self._keeps_proxy(profile)
 
     async def wait_for_tunnel(self, profile: Profile) -> bool:
         """
@@ -157,7 +169,7 @@ class ProfileStarter:
             self.state.waiting_profile_ids.discard(profile.profile_id)
             self.state.mark_changed()
 
-        return is_wanted
+        return is_wanted and self._keeps_proxy(profile)
 
     def _save_dead_proxy(self, profile: Profile, error: GeoLookupError):
         """

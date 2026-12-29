@@ -36,7 +36,7 @@ from antidetect.warm_up.service import WarmUpService
 from antidetect.warm_up.structures import WarmUpPlan, WarmUpRequest, WarmUpRun
 from tests.conftest import serve
 
-MAIN_PATH = Path(__file__).parents[1] / 'main.py'
+REPO_PATH = Path(__file__).parents[1]
 NEWEST = '2026-07-28'
 META = {VERSION_KEY: NEWEST, 'io.modelcontextprotocol/clientCapabilities': {}}
 PROXY = 'socks5://ann:s3cret@203.0.113.10:1080'
@@ -497,7 +497,8 @@ def test_process_of_agent(tmp_path: Path):
     ]
     lines = [json.dumps(message) for message in messages]
     process = subprocess.run(
-        [sys.executable, str(MAIN_PATH), '--data', str(tmp_path), 'mcp', '--port', '1'],
+        [sys.executable, '-m', 'antidetect', '--data', str(tmp_path), 'mcp', '--port', '1'],
+        cwd=REPO_PATH,
         input='\n'.join([*lines, '', '{', '[]', '[' * 100000]).encode(),
         capture_output=True,
         timeout=60,

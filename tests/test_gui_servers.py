@@ -320,6 +320,32 @@ async def test_start_waits_for_running_download(state: GuiState, profiles: list[
     assert state.find_problem(mail.profile_id) == ''
 
 
+@pytest.mark.parametrize('is_browser', [False, True])
+async def test_proxy_taken_while_download_runs(
+    state: GuiState,
+    profiles: list[Profile],
+    install: Callable,
+    monkeypatch: pytest.MonkeyPatch,
+    is_browser: bool,
+):
+    """Прокси убрали, пока качается браузер или движок: после загрузки профиль не открывается сам со своим IP."""
+    shop, _ = profiles
+    finish = install()
+    if is_browser:
+        monkeypatch.setattr(state, 'is_download_needed', lambda _: True)
+        monkeypatch.setattr(state, 'ensure_browser', lambda _: finish.wait())
+    else:
+        state.tunnel.begin()
+    launch = AsyncMock()
+    monkeypatch.setattr(Launcher, 'launch', launch)
+    opening = asyncio.create_task(ProfileStarter(state).start(shop.profile_id))
+    await wait_for(lambda: shop.profile_id in state.waiting_profile_ids)
+    state.manager.store.update_profile(shop.profile_id, {'proxy_id': None})
+    finish.set()
+    await opening
+    launch.assert_not_awaited()
+
+
 async def test_row_repeats_failed_download(state: GuiState, profiles: list[Profile], install: Callable):
     """Загрузка не удалась: в строке причина, и кнопка снова на месте."""
     shop, _ = profiles
