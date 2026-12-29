@@ -127,10 +127,6 @@
     "one": "{count} profile has a new IP.",
     "other": "{count} profiles have a new IP."
   },
-  "{profile_count} profiles share {count} proxies.": {
-    "one": "{profile_count} profiles share {count} proxy.",
-    "other": "{profile_count} profiles share {count} proxies."
-  },
   "Use {count} proxies for profiles": {
     "one": "Use {count} proxy for profiles",
     "other": "Use {count} proxies for profiles"
