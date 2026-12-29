@@ -18,8 +18,8 @@ A password that you save in the browser goes to the page Logins by itself.
 
 ### Fixed
 
-- **Arrange windows → In a row** put all windows in one place when one of them was as wide as the screen. Now you see an
-  edge of each.
+- **Arrange windows → In a row** put all windows in one place when one of them was as wide as the screen. Now each
+  one stands a step lower and further to the right.
 - On Windows **Delete forever** in the trash says in plain words that another program holds a file of the profile, and
   what to do. **Empty trash…** deletes the other profiles and names the one that stays. The API answers 409
   `open_elsewhere` in this case.
