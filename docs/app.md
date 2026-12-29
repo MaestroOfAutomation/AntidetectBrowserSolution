@@ -142,6 +142,8 @@ The editor shows what sites see of a profile:
   proxy cannot be read stays out, as it would show your own IP. One without readable cookies is added without them.
 - A profile whose name is taken stays out too, so after a stop you can import the same file again. A switch adds it with
   a number.
+- A list of accounts without titles works too: `login:password:203.0.113.31:8000:user:pass` gives the profile `login` with
+  its proxy. A line that the app cannot take apart stays out, and its password is not shown.
 - Passwords of accounts are not taken, profiles have no place for them.
 
 **⋮ → Save the list as CSV** writes the names, tags, proxies, countries and notes of all profiles for a spreadsheet,

@@ -10,6 +10,8 @@ from antidetect.constants import (
     IMPORT_PROFILE_LIMIT,
     IMPORT_SAVED_PROXY_TEXT,
     IMPORT_TAKEN_TEXT,
+    PACKED_LINE_TEXT,
+    PACKED_REST_TEXT,
 )
 from antidetect.manager import ProfileManager
 from antidetect.profile_list import ProfileImporter, ProfileListParser
@@ -142,7 +144,7 @@ def test_parse_excel(parser):
 
 def test_parse_table_without_titles(parser):
     """Столбцы без заголовков узнаются по содержимому."""
-    text = f'Shop A\t203.0.113.5:80\t{COOKIES}\tshop.example\nShop B\t203.0.113.6:80\t\t\n'
+    text = f'Shop A\t203.0.113.5:80\t{COOKIES}\thttps://shop.example\nShop B\t203.0.113.6:80\t\t\n'
 
     profile_list = parser.parse_text(text)
 
@@ -157,6 +159,101 @@ def test_parse_table_without_titles(parser):
 def test_parse_names_only(parser, text):
     """Одних имён достаточно."""
     assert [listed.name for listed in parser.parse_text(text).profiles] == ['Shop A', 'Shop B']
+
+
+@pytest.mark.parametrize('line', [
+    'ann@mail.example:secret:203.0.113.5:80:bob:pw',
+    'ann@mail.example|secret|203.0.113.5|80|bob|pw',
+    'ann@mail.example:secret:bob:pw@203.0.113.5:80',
+    'ann@mail.example:secret:http://bob:pw@203.0.113.5:80',
+    'ann@mail.example:secret 203.0.113.5:80:bob:pw',
+    'ann@mail.example secret 203.0.113.5 80 bob pw',
+    'ann@mail.example;secret;203.0.113.5;80;bob;pw',
+    'ann@mail.example,secret,203.0.113.5,80,bob,pw',
+    'ann@mail.example:secret;203.0.113.5:80:bob:pw',
+    'ann@mail.example:secret:2FA:ann@mail.example:secret:203.0.113.5:80:bob:pw',
+])
+def test_parse_account_with_proxy(parser, line):
+    """Купленный аккаунт одной строкой: логин стал именем, прокси на месте, пароля нигде нет."""
+    profile_list = parser.parse_text(line)
+
+    [listed] = profile_list.profiles
+    assert (listed.name, listed.fields.proxy) == (
+        'ann@mail.example',
+        'http://bob:pw@203.0.113.5:80',
+    )
+    assert listed.warnings == [PACKED_REST_TEXT]
+    assert 'secret' not in str(profile_list)
+
+
+@pytest.mark.parametrize('line', [
+    'ann:secret',
+    'ann|secret|2FA|ann@mail.example|secret',
+    'ann:secret:ann@mail.example:secret',
+])
+def test_parse_account_without_proxy(parser, line):
+    """Логин с паролем без прокси: в имени остаётся только логин."""
+    profile_list = parser.parse_text(line)
+
+    assert profile_list.profiles[0].name == 'ann'
+    assert 'secret' not in str(profile_list)
+
+
+@pytest.mark.parametrize('line', [
+    # Порт больше 65535, прокси без порта и лишнее поле после прокси.
+    'ann:secret:203.0.113.5:99999:bob:secret',
+    'ann:secret:gw.example',
+    'ann:secret:203.0.113.5:80:bob:secret:2FA',
+    # Логин с паролем перед прокси могут быть и от прокси, и от почты.
+    'ann:secret:bob:secret:203.0.113.5:80',
+    'ann:secret:gateway:8000:bob:secret',
+    'ann:secret:[2001:db8::5]:80:bob:secret',
+    'ann;secret;gw.example;99999;bob;secret',
+    'ann,secret,socks4://bob:secret@203.0.113.5:80',
+    # Пароль из цифр похож на порт.
+    'ann:12345',
+    'ann;https://shop.example;203.0.113.5:99999:bob:secret',
+    'ann|secret|[{"name": "sid", "value": "secret"}]',
+    'ann:secret:sid=1;lang=secret',
+    'ann\tTRUE\t/\tFALSE\t0\tsid\tsecret',
+    'ann login: ann password: secret',
+])
+def test_parse_unclear_line(parser, line):
+    """Строка, в которой не нашлись части, остаётся за бортом, её пароль не виден."""
+    profile_list = parser.parse_text(line)
+
+    assert profile_list.profiles == []
+    [left_out] = profile_list.left_out
+    assert (left_out.name, left_out.reason) == ('ann', PACKED_LINE_TEXT)
+
+
+def test_parse_other_line_among_accounts(parser):
+    """Одна строка в другом порядке не мешает остальным и не показывает пароль в причине."""
+    profile_list = parser.parse_text(
+        '203.0.113.5:80:bob:pw,ann,secret\n'
+        '203.0.113.6:80:bob:pw,eva,secret\n'
+        'kim,secret,203.0.113.7:80:bob:pw\n',
+    )
+
+    assert [listed.name for listed in profile_list.profiles] == ['ann', 'eva']
+    assert profile_list.left_out[0].name == 'kim'
+    assert 'secret' not in str(profile_list)
+
+
+def test_parse_proxy_in_name_column(parser):
+    """Столбец Name с паролем прокси внутри не становится именем, двоеточие в имени остаётся."""
+    profile_list = parser.parse_text('name\nann:secret:203.0.113.5:80:bob:pw\nShop: Berlin\n')
+
+    assert [listed.name for listed in profile_list.profiles] == ['Shop: Berlin']
+    assert profile_list.left_out == [(2, 'ann', PACKED_LINE_TEXT, False)]
+
+
+def test_parse_bad_cookies_without_title(parser):
+    """Без заголовков нечитаемые cookies оставляют строку за бортом."""
+    profile_list = parser.parse_file(ExcelWriter().write([['Shop', '[{"name": "sid"']]))
+
+    assert profile_list.profiles == []
+    assert profile_list.left_out[0].reason.startswith('Its cookies cannot be read. ')
 
 
 @pytest.mark.parametrize(('row', 'reason'), [

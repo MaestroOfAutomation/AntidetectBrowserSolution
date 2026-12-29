@@ -1552,6 +1552,25 @@ class ParsedCookies(NamedTuple):
     storage_count: int = 0
 
 
+class TableLine(NamedTuple):
+    """
+    Cells of a profile in a table, a column without a title has one by what its cells have.
+    """
+    line: int
+    text_by_title: dict[str, str]
+    has_titles: bool = True
+    warnings: tuple[str, ...] = ()
+
+
+class PackedAccount(NamedTuple):
+    """
+    Login and proxy of a line with several values in one cell.
+    """
+    name: str
+    proxy: str
+    has_rest: bool
+
+
 class ListedProfile(NamedTuple):
     """
     Profile of a table or of another program that can be added, 'warnings' say what it loses.

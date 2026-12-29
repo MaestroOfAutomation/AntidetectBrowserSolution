@@ -4,6 +4,7 @@ from collections.abc import AsyncIterator
 
 from loguru import logger
 
+from antidetect.account_line import AccountLine, PackedLineError
 from antidetect.ai.cells import CellReader
 from antidetect.ai.result_files import FORMULA_PATTERN
 from antidetect.constants import (
@@ -24,6 +25,9 @@ from antidetect.constants import (
     IMPORT_TAKEN_TEXT,
     LARGE_IMPORT_TEXT,
     NO_PROXY_TYPES,
+    PACKED_LINE_TEXT,
+    PACKED_REST_TEXT,
+    UNREADABLE_LINE_COOKIES_TEXT,
 )
 from antidetect.cookie_files import CookieFileParser, CookieFormatError
 from antidetect.manager import ProfileManager
@@ -35,6 +39,7 @@ from antidetect.structures import (
     AddedProfile,
     LeftOutProfile,
     ListedProfile,
+    PackedAccount,
     ParsedCookies,
     PastedProxy,
     Profile,
@@ -42,6 +47,7 @@ from antidetect.structures import (
     ProfileList,
     Proxy,
     SavedCookies,
+    TableLine,
 )
 
 
@@ -54,6 +60,7 @@ class ProfileListParser:
         self.store: Store = store
         self.parser: ProxyParser = store.parser
         self.cookies: CookieFileParser = CookieFileParser()
+        self.accounts: AccountLine = AccountLine(self.parser)
         self.max_name_length: int = 200
         self.max_shown_length: int = 80
 
@@ -73,11 +80,11 @@ class ProfileListParser:
 
         return len(keys & IMPORT_BLOCK_KEYS) > 1
 
-    def _parse_blocks(self, text: str) -> list[tuple[int, dict[str, str]]]:
+    def _parse_blocks(self, text: str) -> list[TableLine]:
         """
         Parse the text file of AdsPower into the number of the first line and the fields of each.
         """
-        blocks: list[tuple[int, dict[str, str]]] = []
+        blocks: list[TableLine] = []
         text_by_key: dict[str, str] = {}
         last_key: str = ''
         for number, line in enumerate(text.splitlines(), 1):
@@ -93,7 +100,9 @@ class ProfileListParser:
                 text_by_key = {}
             if is_field and key not in text_by_key:
                 if not text_by_key:
-                    blocks.append((number, text_by_key))
+                    blocks.append(
+                        TableLine(line=number, text_by_title=text_by_key),
+                    )
                 text_by_key[key] = found['text']
                 last_key = key
             elif text_by_key:
@@ -107,17 +116,26 @@ class ProfileListParser:
         Return the title of a column of a table without titles by what its cells have.
         """
         sample: list[str] = [cell for cell in cells if cell][:20]
-        if sample and all(cell.startswith(('[', '{')) for cell in sample):
+        if not sample:
+            return ''
+
+        if all(cell.startswith(('[', '{')) for cell in sample):
             return 'cookies'
 
-        proxies, _ = self.parser.parse_lines('\n'.join(sample))
-        if len(proxies) * 2 > len(sample):
+        proxy_count: int = sum(map(self.accounts.is_proxy, sample))
+        if proxy_count * 2 > len(sample):
             return 'proxy'
 
-        if sample and all(IMPORT_HOST_PATTERN.match(cell) for cell in sample):
-            return 'pages' if has_name else 'name'
+        if not has_name:
+            return 'name'
 
-        return '' if has_name else 'name'
+        # 'Qwerty.abc' is a password as well as 'shop.example' is a page.
+        has_pages: bool = all(
+            re.match(r'https?://|www\.', cell)
+            for cell in sample
+        )
+
+        return 'pages' if has_pages else ''
 
     def _guess_titles(self, lines: list[list[str]]) -> list[str]:
         """
@@ -135,14 +153,12 @@ class ProfileListParser:
                 cells=cells,
                 has_name='name' in titles,
             )
-            titles.append(title or f'column {column + 1}')
+            is_new: bool = bool(title) and title not in titles
+            titles.append(title if is_new else f'column {column + 1}')
 
         return titles
 
-    def _parse_table(
-        self,
-        lines: list[list[str]],
-    ) -> list[tuple[int, dict[str, str]]]:
+    def _parse_table(self, lines: list[list[str]]) -> list[TableLine]:
         """
         Parse the lines of a table into the number of each line and its cells by their titles.
         """
@@ -165,18 +181,19 @@ class ProfileListParser:
             titles = self._guess_titles([line for _, line in rows])
 
         return [
-            (
-                number,
-                {
+            TableLine(
+                line=number,
+                text_by_title={
                     title: text
                     for title, text in zip(titles, line, strict=False)
                     if title and text
                 },
+                has_titles=has_titles,
             )
             for number, line in rows
         ]
 
-    def _parse_records(self, text: str) -> list[tuple[int, dict[str, str]]]:
+    def _parse_records(self, text: str) -> list[TableLine]:
         """
         Parse a file of AdsPower, copied cells or CSV into records.
         """
@@ -332,23 +349,82 @@ class ProfileListParser:
 
         return parsed
 
+    def _check_name(self, name: str):
+        """
+        Raise for a name with a proxy and its password in it.
+        """
+        found: PackedAccount | None = self.accounts.find_proxy(name)
+        if found and self.parser.parse_line(found.proxy).proxy.password:
+            raise PackedLineError(PACKED_LINE_TEXT)
+
+    def _unpack(self, record: TableLine) -> TableLine:
+        """
+        Find the login and the proxy of a line whose columns have no titles.
+        """
+        text_by_title: dict[str, str] = record.text_by_title
+        if record.has_titles:
+            self._check_name(self._extract_fields(text_by_title).get('name', ''))
+            return record
+
+        cells: list[str] = [
+            text
+            for title, text in text_by_title.items()
+            if title not in ('proxy', 'cookies')
+        ]
+        # 'ann,pass,1.2.3.4,80,bob,pw' has a column for each part of its proxy.
+        has_parts: bool = (
+            'proxy' not in text_by_title
+            and self.accounts.has_proxy_cells(cells)
+        )
+        has_parts |= self.accounts.has_cookie_signs('|'.join(cells))
+        name: str = text_by_title.get('name', '')
+        if not has_parts and not self.accounts.is_packed(name):
+            return record
+
+        account: PackedAccount = self.accounts.parse(
+            '|'.join(cells) if has_parts else name,
+        )
+        if account.proxy and 'proxy' in text_by_title:
+            raise PackedLineError(PACKED_LINE_TEXT)
+
+        taken_cells: dict[str, str] = {
+            title: text
+            for title, text in text_by_title.items()
+            if not has_parts or title in ('proxy', 'cookies')
+        }
+        taken_cells['name'] = account.name
+        if account.proxy:
+            taken_cells['proxy'] = account.proxy
+
+        return record._replace(
+            text_by_title=taken_cells,
+            warnings=(PACKED_REST_TEXT,) if account.has_rest else (),
+        )
+
     def _parse_record(
         self,
-        line: int,
-        text_by_field: dict[str, str],
+        record: TableLine,
     ) -> ListedProfile | LeftOutProfile:
         """
         Parse a record into a profile, one with an unknown proxy would show the IP of the person.
         """
+        line: int = record.line
+        text_by_field: dict[str, str] = self._extract_fields(
+            record.text_by_title,
+        )
         name: str = text_by_field.get('name') or text_by_field.get('number', '')
         name = ' '.join(name.split())[:self.max_name_length]
         try:
             proxy_text, shown_proxy = self._parse_proxy(text_by_field)
 
         except ProxyFormatError as error:
+            # Trap: 'kim,pass,1.2.3.4:80' below '1.2.3.4:80,ann,pass' has a password for its name.
+            if not record.has_titles:
+                raise PackedLineError(PACKED_LINE_TEXT) from error
+
             return LeftOutProfile(line=line, name=name, reason=str(error))
 
-        warnings: list[str] = []
+        warnings: list[str] = list(record.warnings)
         pages, wrong_pages = self._parse_pages(text_by_field)
         if wrong_pages:
             shown_pages: str = ', '.join(wrong_pages)[:self.max_shown_length]
@@ -358,6 +434,13 @@ class ProfileListParser:
             cookies = self._parse_cookies(text_by_field.get('cookies', ''))
 
         except CookieFormatError as error:
+            if not record.has_titles:
+                return LeftOutProfile(
+                    line=line,
+                    name=name,
+                    reason=UNREADABLE_LINE_COOKIES_TEXT.format(reason=error),
+                )
+
             warnings.append(IMPORT_COOKIES_TEXT.format(reason=error))
 
         return ListedProfile(
@@ -374,10 +457,17 @@ class ProfileListParser:
             warnings=warnings,
         )
 
-    def _parse_all(
-        self,
-        records: list[tuple[int, dict[str, str]]],
-    ) -> ProfileList:
+    def _generate_short_name(self, record: TableLine) -> str:
+        """
+        Return the start of a line that stays out, without a password.
+        """
+        text: str = next(iter(record.text_by_title.values()))
+        if record.has_titles:
+            text = self._extract_fields(record.text_by_title)['name']
+
+        return self.accounts.shorten(text)[:self.max_shown_length]
+
+    def _parse_all(self, records: list[TableLine]) -> ProfileList:
         """
         Parse the records of a file or of a pasted text.
         """
@@ -392,19 +482,29 @@ class ProfileListParser:
                 ),
             )
 
-        parsed: list[ListedProfile | LeftOutProfile] = [
-            self._parse_record(
-                line=line,
-                text_by_field=self._extract_fields(text_by_title),
-            )
-            for line, text_by_title in records
-        ]
-        titles: list[str] = [
-            title
-            for _, text_by_title in records
-            for title, text in text_by_title.items()
-            if text.strip() and self._fold(title) not in IMPORT_FIELD_BY_TITLE
-        ]
+        parsed: list[ListedProfile | LeftOutProfile] = []
+        titles: list[str] = []
+        for record in records:
+            try:
+                unpacked: TableLine = self._unpack(record)
+                parsed.append(self._parse_record(unpacked))
+
+            except PackedLineError as error:
+                parsed.append(
+                    LeftOutProfile(
+                        line=record.line,
+                        name=self._generate_short_name(record),
+                        reason=str(error),
+                    ),
+                )
+                continue
+
+            titles += [
+                title
+                for title, text in unpacked.text_by_title.items()
+                if text.strip()
+                and self._fold(title) not in IMPORT_FIELD_BY_TITLE
+            ]
 
         return ProfileList(
             profiles=[

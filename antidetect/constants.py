@@ -365,6 +365,32 @@ IMPORT_PAGE_PATTERN: re.Pattern = re.compile(r'[\s|]+|[,;]+(?=\s|https?://|www\.
 IMPORT_HOST_PATTERN: re.Pattern = re.compile(r'(?:https?://)?[\w-]+(?:\.[\w-]+)+(?:[:/?#]\S*)?')
 # AdsPower: 'Cookie is too long' in a table for cookies over the 32,767 letters of a cell.
 IMPORT_LONG_COOKIES_PATTERN: re.Pattern = re.compile(r'cookie is too long', re.IGNORECASE)
+# A line of a seller: 'ann:pass:1.2.3.4:80:bob:pw', 'ann|pass|2FA|ann@mail.example|pass'.
+PACKED_CELL_PATTERN = r'[:|;=]|,(?!\s)'
+PACKED_NAME_END_PATTERN = r'[:|;=,\s\[{"]'
+PACKED_SITE_PATTERN = r'(?:https?://)?[\w-]+(?:\.[\w-]+)+(?:/\S*)?'
+# '1.2.3.4', 'gateway:99999', 'gw.example' behind a login and a password, '[2001:db8::1]' and
+# 'socks4://'.
+PACKED_PROXY_PATTERN = (
+    r'(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])'
+    r'|[a-z][\w-]*[:|;]\d{2,5}(?!\w)'
+    r'|[:|;][^:|;]*[:|;][\w-]+(?:\.[\w-]+)*\.[a-z]{2,}(?:$|[:|;])'
+    r'|\[[0-9a-f.]*:[0-9a-f:.]*\]'
+    r'|\w://'
+)
+# '[{"name": "sid"', 'sid=1&lang=de' with any sign between them and '.shop.example|TRUE|/|FALSE'.
+PACKED_COOKIES_PATTERN = (
+    r'[\[{]\s*[\[{"]'
+    r'|=[^;|]*[;|]\s*[\w.-]+='
+    r'|\|(?:TRUE|FALSE)\|/'
+)
+PROXY_SCHEME_PATTERN = r'(.*)[:|;,\s]+((?:https?|socks[45]h?)://.+)'
+PACKED_LINE_TEXT = (
+    'This line has several values in one place. Put them into columns with the titles Name and '
+    'Proxy'
+)
+PACKED_REST_TEXT = 'The password and the rest of this line are not taken'
+UNREADABLE_LINE_COOKIES_TEXT = 'Its cookies cannot be read. {reason}'
 NO_PROXY_TYPES: frozenset[str] = frozenset({'noproxy', 'no', 'none', 'direct', 'local', 'off'})
 EMPTY_IMPORT_TEXT = 'There are no profiles here'
 LARGE_IMPORT_TEXT = (
