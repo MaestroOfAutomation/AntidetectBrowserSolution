@@ -14,6 +14,7 @@ from antidetect.moving.constants import ABSENT_TEXT
 from antidetect.moving.mover import SOURCE_BY_KIND, ProfileMover
 from antidetect.moving.source import SourceError
 from antidetect.moving.structures import SourceAccess, SourceKind
+from antidetect.store import Store
 from antidetect.structures import ProfileList
 
 
@@ -59,6 +60,17 @@ class ProfileMoveRoutes:
             ),
         ]
 
+    def _describe_proxy(self, profile_id: str) -> str:
+        """
+        Return the proxy of a new profile without its password, '' for a profile without one.
+        """
+        store: Store = self.manager.store
+        proxy_id: str | None = store.get_profile(profile_id).proxy_id
+        if not proxy_id:
+            return ''
+
+        return store.parse_proxy(store.get_proxy(proxy_id)).masked
+
     async def _add(
         self,
         mover: ProfileMover,
@@ -75,6 +87,7 @@ class ProfileMoveRoutes:
                         source_id=mover.profile_by_line[profile.line].source_id,
                         profile_id=profile.profile_id,
                         name=profile.name,
+                        proxy=self._describe_proxy(profile.profile_id),
                         cookie_count=profile.cookie_count,
                         warnings=profile.warnings,
                     )
@@ -111,6 +124,7 @@ class ProfileMoveRoutes:
             MovedLine(
                 source_id=mover.profile_by_line[listed.line].source_id,
                 name=listed.name,
+                proxy=listed.proxy,
                 warnings=listed.warnings,
             )
             for listed in plan.profiles

@@ -1111,8 +1111,15 @@ class Cli:
             source=SOURCE_BY_KIND[source](access),
         )
         mover.takes_cookies = not arguments.no_cookies
+        try:
+            found: ProfileList = await mover.find_profiles()
+
+        finally:
+            if mover.report_url:
+                self.write_note(f'Tell us about the answer: {mover.report_url}')
+
         plan: ProfileList = mover.choose(
-            plan=await mover.find_profiles(),
+            plan=found,
             source_ids=None,
             takes_without_proxy=arguments.without_proxy,
         )

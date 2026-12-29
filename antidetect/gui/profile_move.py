@@ -1,11 +1,10 @@
 from collections.abc import Callable
 from functools import partial
-from urllib.parse import urlencode
 
-from nicegui import background_tasks, ui
+from nicegui import Client, background_tasks, ui
 from pydantic import SecretStr
 
-from antidetect import __version__
+from antidetect.extensions import ExtensionCatalog
 from antidetect.gui.constants import (
     LOST_PROXIES_TEXT,
     MISSING_EXTENSIONS_TEXT,
@@ -15,17 +14,19 @@ from antidetect.gui.constants import (
     MOVE_NOTE_COLUMNS,
     MOVE_NOTHING_TEXT,
     REFRESH_INTERVAL_S,
-    REPORT_BODY,
-    REPORT_TITLE,
-    REPORT_URL,
     SOURCE_LOOK_BY_KIND,
 )
+from antidetect.gui.extensions import AddExtensionDialog
 from antidetect.gui.import_run import ProfileImportRun
 from antidetect.gui.language import say, say_columns, say_finished
 from antidetect.gui.slots import IMPORT_NAME_SLOT, IMPORT_NOTE_SLOT
 from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import Buttons, PropertySheet
-from antidetect.moving.constants import BETA_TEXT, SOURCE_INFO_BY_KIND
+from antidetect.moving.constants import (
+    BETA_TEXT,
+    OWN_IP_TEXT,
+    SOURCE_INFO_BY_KIND,
+)
 from antidetect.moving.installed import ProgramFinder
 from antidetect.moving.mover import SOURCE_BY_KIND, ProfileMover
 from antidetect.moving.source import SourceError, SourceStoppedError
@@ -35,7 +36,12 @@ from antidetect.moving.structures import (
     SourceInfo,
     SourceKind,
 )
-from antidetect.structures import ProfileList
+from antidetect.structures import (
+    Extension,
+    ExtensionPlace,
+    ListedProfile,
+    ProfileList,
+)
 
 
 class SourceTiles:
@@ -118,6 +124,10 @@ class ProfileMovePanel:
         self.problem_label: ui.label | None = None
         self.help_line: ui.element | None = None
         self.cookies_button: ui.button | None = None
+        self.extensions_box: ui.element | None = None
+        self.added_extensions: dict[SourceExtension, Extension] = {}
+        self.client: Client = ui.context.client
+        self.catalog: ExtensionCatalog = ExtensionCatalog(state.manager.store)
         self.progress_bar: ui.linear_progress | None = None
         self.table: ui.table | None = None
 
@@ -174,41 +184,73 @@ class ProfileMovePanel:
 
         return table
 
-    @staticmethod
-    def _add_extension(extension: SourceExtension):
+    def _take_extension(self, wanted: SourceExtension, extension: Extension):
         """
-        Add an extension that the app does not have with its page in the store.
+        Load a new extension in the profiles that had it in the other browser.
         """
-        title: str = extension.title or extension.extension_id
-        if extension.url:
-            ui.link(title, extension.url, new_tab=True)
-        else:
-            ui.label(title)
+        place: ExtensionPlace = self.catalog.find_place(extension)
+        profile_ids: list[str] = self.mover.missing_extensions[wanted]
+        if not place.every_profile:
+            self.catalog.place(
+                extension=extension,
+                place=place._replace(
+                    profile_ids=(*place.profile_ids, *profile_ids),
+                ),
+            )
+        self.state.mark_changed()
+        self.added_extensions[wanted] = extension
+        self._show_extensions()
 
-    def _add_extensions(self):
+    async def _open_extension(self, wanted: SourceExtension):
         """
-        Add the extensions of the profiles that the app does not have.
+        Ask for an extension that the app does not have, one without an id needs its link or file.
         """
-        ui.label(say(MISSING_EXTENSIONS_TEXT)).classes('hint')
-        with ui.element('div').classes('source-links'):
-            for extension in sorted(self.mover.missing_extensions):
-                self._add_extension(extension)
+        with self.client:
+            dialog: AddExtensionDialog = AddExtensionDialog(
+                state=self.state,
+                on_added=partial(self._take_extension, wanted),
+                one_title=say('The profiles that had it'),
+            )
+            if wanted.extension_id:
+                await dialog.show_known(wanted.extension_id)
+            else:
+                dialog.show()
 
-    def _generate_report_url(self) -> str:
+    def _add_extension(self, wanted: SourceExtension):
         """
-        Generate the link of a report, it has nothing of the person and of the profiles.
+        Add the row of an extension of the other browser.
         """
-        fields: list[str] = sorted(self.mover.missing_fields)
-        report: dict[str, str] = {
-            'title': REPORT_TITLE.format(title=self.title, field=fields[0]),
-            'body': REPORT_BODY.format(
-                version=__version__,
-                title=self.title,
-                fields=', '.join(fields),
-            ),
-        }
+        added: Extension | None = self.added_extensions.get(wanted)
+        title: str = wanted.title or wanted.extension_id
+        with ui.element('div').classes('source-extension'):
+            if added:
+                ui.label(added.title).classes('path')
+                count: int = len(self.catalog.list_users(added))
+                users_text: str = say('It loads in {count} profiles.', count=count)
+                ui.label(users_text).classes('hint ok')
+                return
 
-        return f'{REPORT_URL}?{urlencode(report)}'
+            if wanted.url:
+                ui.link(title, wanted.url, new_tab=True).classes('path')
+            else:
+                ui.label(title).classes('path')
+            add_button: ui.button = Buttons.default(
+                say('Add'),
+                on_click=partial(self._open_extension, wanted),
+            )
+            add_button.props['aria-label'] = say('Add {name}', name=title)
+
+    def _show_extensions(self):
+        """
+        Show the extensions of the profiles that the app does not have.
+        """
+        missing: list[SourceExtension] = sorted(self.mover.missing_extensions)
+        self.extensions_box.clear()
+        with self.extensions_box:
+            if len(self.added_extensions) < len(missing):
+                ui.label(say(MISSING_EXTENSIONS_TEXT)).classes('hint')
+            for wanted in missing:
+                self._add_extension(wanted)
 
     def _take_files(self):
         """
@@ -223,12 +265,12 @@ class ProfileMovePanel:
         """
         self.help_line.clear()
         with self.help_line:
-            ui.label(say('Does not work?'))
+            ui.label(say('Does not work?')).classes('hint')
             Buttons.link(say('Take a file instead'), on_click=self._take_files)
-            if self.mover and self.mover.missing_fields:
+            if self.mover and self.mover.report_url:
                 ui.link(
                     say('Tell us on GitHub'),
-                    self._generate_report_url(),
+                    self.mover.report_url,
                     new_tab=True,
                 )
 
@@ -236,7 +278,7 @@ class ProfileMovePanel:
         """
         Add the line with the way out of an import that does not work.
         """
-        self.help_line = ui.element('div').classes('sheet-line hint')
+        self.help_line = ui.element('div').classes('sheet-line long')
         self._show_help()
 
     def _show_end(self):
@@ -270,7 +312,7 @@ class ProfileMovePanel:
             self._add_title(title).props('role=status')
             if run.problem:
                 ui.label(say_finished(run.problem)).classes('bad')
-            if run.problem or self.mover.missing_fields:
+            if run.problem or self.mover.report_url:
                 self._add_help()
             if self.mover.left_out:
                 stay_text: str = say(
@@ -286,7 +328,8 @@ class ProfileMovePanel:
                     is_selectable=False,
                 )
             if self.mover.missing_extensions:
-                self._add_extensions()
+                self.extensions_box = ui.element('div').classes('source-extensions')
+                self._show_extensions()
             if run.added:
                 ui.label(say(MOVE_CHECK_TEXT, title=self.title))
             with ui.element('div').classes('dialog-buttons'):
@@ -387,6 +430,16 @@ class ProfileMovePanel:
                 Buttons.quiet(say('Back'), on_click=self.show_access)
                 Buttons.primary(say('Close'), on_click=self.dialog.close)
 
+    @staticmethod
+    def _describe_proxy(listed: ListedProfile) -> str:
+        """
+        Return the proxy of a found profile, one that cannot come is not the same as none.
+        """
+        if listed.needs_proxy:
+            return say('Its proxy does not come')
+
+        return say_finished(listed.proxy) or say('No proxy')
+
     def _show_found(self, plan: ProfileList):
         """
         Show the profiles of the browser, a person ticks those that come.
@@ -408,7 +461,7 @@ class ProfileMovePanel:
                 ui.label(known_text).classes('hint')
             if lost_count:
                 ui.label(say(LOST_PROXIES_TEXT, count=lost_count)).classes('warn')
-            if self.mover.missing_fields:
+            if self.mover.report_url:
                 self._add_help()
             search_input: ui.input = ui.input(placeholder=say('Search'))
             search_input.props('outlined dense clearable debounce=200')
@@ -419,8 +472,12 @@ class ProfileMovePanel:
                         'line': listed.line,
                         'name': listed.name,
                         'tags': ', '.join(filter(None, listed.fields.tags)),
-                        'proxy': say_finished(listed.proxy) or say('No proxy'),
-                        'note': '\n'.join(map(say_finished, listed.warnings)),
+                        'proxy': self._describe_proxy(listed),
+                        'note': '\n'.join(
+                            say_finished(warning)
+                            for warning in listed.warnings
+                            if warning != OWN_IP_TEXT
+                        ),
                         'is_bad': listed.needs_proxy,
                     }
                     for listed in plan.profiles

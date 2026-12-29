@@ -70,6 +70,12 @@ class DolphinSource(ProfileSource):
         """
         proxy: DolphinProxy | None = profile.proxy
         if not proxy or not proxy.host:
+            if profile.content.get('proxyId'):
+                return self._find_proxy_doubt(
+                    answer=profile,
+                    field_names=('proxyId',),
+                )
+
             # The documents do not promise the field to a profile without a proxy.
             if self.names_proxies and 'proxy' not in profile.content:
                 return None

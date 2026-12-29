@@ -36,7 +36,7 @@ class SourceKind(StrEnum):
 
 class SourceInfo(NamedTuple):
     """
-    Name of another browser and the steps of a person before its profiles come here.
+    Another browser and the steps of a person there, 'is_beta' until a real account has moved.
     """
     title: str
     need: str
@@ -45,7 +45,7 @@ class SourceInfo(NamedTuple):
     needs_token: bool = True
     port: int | None = None
     note: str = ''
-    is_beta: bool = False  # no real account has given its profiles yet
+    is_beta: bool = False
 
 
 class SourceAccess(NamedTuple):

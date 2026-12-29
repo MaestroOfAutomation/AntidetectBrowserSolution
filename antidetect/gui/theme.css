@@ -260,7 +260,8 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
 .source-header { display: flex; align-items: center; gap: 10px; }
 .source-steps { margin: 0; padding-left: 20px; list-style: decimal; display: flex; flex-direction: column; gap: 4px; }
 .source-port .q-field { width: 104px; }
-.source-links { display: flex; flex-wrap: wrap; gap: 4px 16px; overflow-wrap: anywhere; }
+.source-extensions { display: flex; flex-direction: column; gap: 6px; max-height: 220px; overflow-y: auto; }
+.source-extension { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 32px; }
 @media (max-width: 760px) { .source-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .import-note { white-space: pre-line; }
 .import-proxy, .import-note { display: none; }

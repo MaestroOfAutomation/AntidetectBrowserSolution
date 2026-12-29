@@ -1301,12 +1301,6 @@ MOVE_FINGERPRINT_TEXT = (
     'Each profile gets a new fingerprint here, the old one does not come. Some sites will ask you '
     'to sign in again.'
 )
-REPORT_TITLE = 'Import from {title}: no {field}'
-REPORT_BODY = (
-    'App {version}. {title} has answered without: {fields}\n\n'
-    'What I did and what I saw:\n'
-)
-REPORT_URL = f'{REPOSITORY_URL}/issues/new'
 MOVE_NOTHING_TEXT = '{title} shows no profiles to this account.'
 MOVE_CHECK_TEXT = (
     'Open a few of them and look at your sites before you delete anything in {title}.'
@@ -1316,8 +1310,7 @@ LOST_PROXIES_TEXT = (
     'not ticked.'
 )
 MISSING_EXTENSIONS_TEXT = (
-    'These extensions are not here yet. To add one, copy its link and paste it into More settings '
-    '→ Extensions of a profile:'
+    'These extensions are not here yet. Add one, and the profiles that had it load it here too.'
 )
 IMPORT_COLUMNS: tuple[dict[str, str], ...] = (
     {

@@ -163,6 +163,17 @@ ADSPOWER_ACCESS_PATTERN: re.Pattern = re.compile(r'api[-_ ]?key|unauthori[sz]ed'
 GOLOGIN_OWN_PROXY_KINDS: frozenset[str] = frozenset({'geolocation', 'gologin', 'tor'})
 # GoLogin and Octo can name a folder only by its id: '64f1c0a2b7d3e80012345678'.
 ENTRY_ID_PATTERN: re.Pattern = re.compile(r'[0-9a-f-]{24,36}')
+REPORT_HEAD = 'Import from {title}: no {field}'
+REPORT_BODY = (
+    'App {version}. {title} has answered without: {fields}\n\n'
+    'What I did and what I saw:\n'
+)
+ANSWER_ERRORS: tuple[type[Exception], ...] = (
+    AttributeError,
+    KeyError,
+    TypeError,
+    ValueError,
+)
 EMPTY_PROXY_VALUES: tuple[JsonValue, ...] = (None, 0, '', '0', 'none', {}, [])
 # 'https://chromewebstore.google.com/detail/google-translate/aapb…', an old link has no name.
 STORE_PAGE_PATTERN: re.Pattern = re.compile(
@@ -188,10 +199,7 @@ UNKNOWN_ANSWER_TEXT = (
 UNKNOWN_FIELD_TEXT = (
     '{title} has answered without the field {reason}. Update the app, or tell us about it'
 )
-UNCLEAR_PROXY_TEXT = (
-    'Its proxy cannot be read: the field {reason} in the answer of {title} is missing or has a '
-    'new form'
-)
+UNCLEAR_PROXY_TEXT = 'Its proxy cannot be read: {title} has changed the field {reason}'
 BETA_TEXT = (
     'Beta: this import is made by the documentation of {title}, nobody has tried it with a real '
     'account yet.'

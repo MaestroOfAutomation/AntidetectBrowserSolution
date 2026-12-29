@@ -1,4 +1,6 @@
+import re
 from collections import Counter
+from collections.abc import Callable
 from pathlib import Path
 
 from antidetect.constants import (
@@ -121,63 +123,84 @@ class ImportFileReader:
         )
 
     @staticmethod
-    def _fold(name: str) -> str:
+    def _simplify(name: str) -> str:
         """
-        Return a name for the search of the same one: ' Shop  7' -> 'shop 7'.
+        Return the words of a name alone: 'Shop_7 cookies' -> 'shop 7'.
         """
-        return ' '.join(name.split()).casefold()
+        words: list[str] = re.split(r'[\s_-]+', name.casefold())
+
+        return ' '.join(
+            word
+            for word in words
+            if word not in ('', 'cookie', 'cookies')
+        )
+
+    @staticmethod
+    def _has_only_cookies(found: ProfileList) -> bool:
+        """
+        Check if a file has cookies and no proxies.
+        """
+        has_cookies: bool = any(listed.cookies for listed in found.profiles)
+
+        return has_cookies and not any(
+            listed.proxy
+            for listed in found.profiles
+        )
 
     def _join_jars(
         self,
-        found_profiles: list[ListedProfile],
+        profiles: list[ListedProfile],
+        jars: list[ListedProfile],
     ) -> tuple[list[ListedProfile], list[ListedProfile]]:
         """
-        Give the profiles of tables the cookies of the files that are called like them.
+        Give the cookies of jars to the profiles that are called like them, return the rest too.
         """
-        jars: list[ListedProfile] = [
-            listed
-            for listed in found_profiles
-            if not listed.line
-        ]
-        joined: list[ListedProfile] = [
-            listed
-            for listed in found_profiles
-            if listed.line
-        ]
-        count_by_name: Counter[str] = Counter(
-            self._fold(listed.name)
-            for listed in joined
-        )
-        for simplify in (str, self._fold):
-            for index, listed in enumerate(joined):
-                jar: ListedProfile | None = next(
-                    (
-                        jar
-                        for jar in jars
-                        if simplify(jar.name) == simplify(listed.name)
-                    ),
-                    None,
-                )
+        joined: list[ListedProfile] = list(profiles)
+        rest: list[ListedProfile] = list(jars)
+        for is_exact in (True, False):
+            simplify: Callable[[str], str] = str if is_exact else self._simplify
+            names: list[str] = [simplify(listed.name) for listed in joined]
+            jar_names: list[str] = [simplify(jar.name) for jar in rest]
+            count_by_name: Counter[str] = Counter(names)
+            count_by_jar: Counter[str] = Counter(jar_names)
+            lonely: list[ListedProfile] = []
+            for jar, name in zip(rest, jar_names, strict=True):
                 # 'shop 7.json' says nothing between 'Shop 7' and 'SHOP 7'.
-                is_clear: bool = (
-                    simplify is str
-                    or count_by_name[self._fold(listed.name)] == 1
+                is_clear: bool = is_exact or (
+                    count_by_name[name] == count_by_jar[name] == 1
                 )
-                if jar and is_clear and not listed.cookies:
-                    jars.remove(jar)
-                    joined[index] = listed._replace(cookies=jar.cookies)
+                if not name or name not in count_by_name or not is_clear:
+                    lonely.append(jar)
+                    continue
 
-        return joined, jars
+                index: int = names.index(name)
+                if joined[index].cookies:
+                    lonely.append(jar)
+                    continue
+
+                joined[index] = joined[index]._replace(cookies=jar.cookies)
+            rest = lonely
+
+        return joined, rest
 
     def _join(self, lists: list[ProfileList]) -> ProfileList:
         """
         Join the profiles of files under new numbers.
         """
-        profiles, jars = self._join_jars([
-            listed
-            for profile_list in lists
-            for listed in profile_list.profiles
-        ])
+        profiles, lonely_jars = self._join_jars(
+            profiles=[
+                listed
+                for profile_list in lists
+                if not self._has_only_cookies(profile_list)
+                for listed in profile_list.profiles
+            ],
+            jars=[
+                listed
+                for profile_list in lists
+                if self._has_only_cookies(profile_list)
+                for listed in profile_list.profiles
+            ],
+        )
         left_out: list[LeftOutProfile] = [
             left_out
             for profile_list in lists
@@ -195,10 +218,10 @@ class ImportFileReader:
                     name=jar.name,
                     reason=LONELY_COOKIES_TEXT,
                 )
-                for jar in jars
+                for jar in lonely_jars
             ]
         else:
-            profiles += jars
+            profiles += lonely_jars
 
         return ProfileList(
             profiles=[

@@ -177,8 +177,8 @@ three steps on the screen:
 - A proxy that works only inside the other browser cannot come: one that it rents to you, SSH, SOCKS4. Such a profile is
   not ticked, as it would show your own IP. The same goes for a proxy that the app cannot read.
 - No cookies on the free plan of Dolphin{anty}: **Continue without cookies** takes the rest.
-- Extensions do not come. The end of the import lists those that you do not have here, with the links for
-  [**Add extension…**](#extensions).
+- Extensions that you have here come along. The end of the import lists the others: **Add** takes one from the Chrome Web
+  Store and loads it in the profiles that had it.
 - The token goes only to that browser, over its official API. The app forgets it with the window.
 - After a stop or a break run the import again: profiles that are here already are left alone, also under a new name.
 
@@ -194,8 +194,9 @@ what they are, the name of a file does not matter:
 | Folder | All its files together. Cookies go to the profile of a table with the name of their file, `shop 7.json` → Shop 7 |
 
 - **Paste text…** takes the cells that you have copied, or a list of accounts.
-- Beside a table with proxies a file with cookies that fits no line stays out: nobody knows its proxy, and without one it
-  would show your own IP. Choose this file alone to add it.
+- Upper and lower case, spaces, `_`, `-` and the word `cookies` in the name of a file do not matter. Beside a table with
+  proxies a file with cookies that fits no line stays out: nobody knows its proxy, and without one it would show your own
+  IP. Choose this file alone to add it.
 - The first line has the titles: `name`, `proxy`, `tags`, `notes`, `cookies`, `start pages`. The titles of AdsPower fit.
   In AdsPower export as a text file: a table cuts long cookies.
 - Before anything is saved you see which profiles will be added, and which stay out with the reason. A profile whose

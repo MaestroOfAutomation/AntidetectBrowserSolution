@@ -397,7 +397,7 @@ class ProfileSource:
         return SourceReply(
             status=status,
             content=content,
-            retry_after_s=float(retry_after)
+            retry_after_s=min(float(retry_after), 86400.0)  # 1 day
             if retry_after.isdecimal()
             else 0.0,
             is_app=is_app,

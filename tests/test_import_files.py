@@ -120,7 +120,9 @@ def test_folder_keeps_same_names(reader: ImportFileReader):
     assert [left_out.name for left_out in found.left_out] == ['News']
 
 
-@pytest.mark.parametrize('file_name', ['shop 7.json', 'SHOP 7.json', ' Shop 7 .json', 'Shop  7.json'])
+@pytest.mark.parametrize('file_name', [
+    'shop 7.json', 'SHOP 7.json', ' Shop 7 .json', 'Shop_7.json', 'shop-7 cookies.json', 'cookies_Shop 7.json',
+])
 def test_folder_joins_similar_names(file_name: str, reader: ImportFileReader):
     """Регистр и пробелы в имени файла не делают из него второй профиль со своим IP."""
     found = read(reader, {'all.csv': TABLE, file_name: COOKIES})
@@ -142,6 +144,24 @@ def test_folder_gives_login_to_its_own_name(reader: ImportFileReader):
     unclear = read(reader, {'all.csv': table, 'SHOP 7.json': COOKIES})
     assert not any(listed.cookies for listed in unclear.profiles)
     assert [left_out.name for left_out in unclear.left_out] == ['SHOP 7']
+
+
+def test_folder_keeps_unlike_name_out(reader: ImportFileReader):
+    """«Shop 77» не «Shop 7», а «cookies» не имя вовсе: чужой вход не попадает под чужой прокси."""
+    found = read(reader, {'all.csv': TABLE, 'Shop 77.json': COOKIES, 'cookies.json': COOKIES})
+    assert not any(listed.cookies for listed in found.profiles)
+    assert [left_out.name for left_out in found.left_out] == ['Shop 77', 'cookies']
+
+
+def test_folder_joins_two_tables(reader: ImportFileReader):
+    """В одной таблице cookies, в другой прокси: это один профиль, лишняя строка cookies остаётся за бортом."""
+    table = b'name\tcookies\nshop 7\t' + COOKIES + b'\nOld\t' + COOKIES
+    found = read(reader, {'logins.csv': table, 'all.csv': TABLE})
+    assert [(listed.name, bool(listed.proxy), bool(listed.cookies)) for listed in found.profiles] == [
+        ('Shop 7', True, True),
+        ('News', False, False),
+    ]
+    assert [left_out.name for left_out in found.left_out] == ['Old']
 
 
 def test_folder_without_proxies_keeps_cookies(reader: ImportFileReader):

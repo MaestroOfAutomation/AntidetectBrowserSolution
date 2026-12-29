@@ -1,5 +1,7 @@
 import asyncio
+import json
 from pathlib import Path
+from unittest.mock import AsyncMock
 from urllib.parse import unquote_plus
 
 import pytest
@@ -14,8 +16,11 @@ from antidetect.moving.installed import ProgramFinder
 from antidetect.moving.source import ProfileSource
 from antidetect.moving.structures import SourceKind
 from antidetect.structures import ParsedCookies, Profile, SavedCookies
+from antidetect.web_store import WebStore
 from tests.conftest import wait_until
 from tests.fake_antidetects import FAKE_BY_KIND, TOKEN, make_profiles
+from tests.test_extensions import make_zip
+from tests.test_gui_extension_page import press_last
 from tests.test_gui_profile_import import pick_tile
 
 
@@ -93,6 +98,30 @@ async def test_move_shows_refusal_and_keeps_token(state: GuiState, monkeypatch: 
         await user.should_see('1 profile found', retries=30)
         UserInteraction(user=user, elements={dialog.dialog}, target=None).trigger('hide')
         await wait_until(lambda: not dialog.panel.token, 'Токен остался после закрытия')
+
+
+async def test_missing_extension_comes_from_library(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """«Add» ставит расширение и сразу включает его у перенесённых профилей, а не у чужих."""
+    state.manager.store.save_profile(Profile(name='Mine'))
+    fake = FAKE_BY_KIND[SourceKind.DOLPHIN](make_profiles(2))
+    manifest = {'manifest_version': 3, 'name': 'MetaMask', 'version': '1.0'}
+    archive = make_zip({'manifest.json': json.dumps(manifest)})
+    monkeypatch.setattr(WebStore, 'fetch', AsyncMock(return_value=archive))
+    dialog = ProfileImportDialog(state)
+    async with fake.serve(monkeypatch), user_simulation(lambda: None) as user:
+        await open_browser(user, dialog, 'Dolphin{anty}')
+        await user.should_see('2 profiles found', retries=30)
+        user.find('Import 2 profiles').click()
+        await user.should_see('These extensions are not here yet', retries=50)
+        await user.should_see('Metamask')
+        press_last(user, 'Add')
+        await user.should_see('Add MetaMask 1.0?', retries=30)
+        press_last(user, 'Add')
+        await user.should_see('It loads in 2 profiles.', retries=30)
+
+    [extension] = dialog.panel.catalog.list_extensions()
+    users = dialog.panel.catalog.list_users(extension)
+    assert {profile.name for profile in users} == {'Shop 1', 'Shop 2'}
 
 
 async def test_free_plan_goes_on_without_cookies(state: GuiState, monkeypatch: pytest.MonkeyPatch):
