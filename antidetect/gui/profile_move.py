@@ -13,7 +13,7 @@ from antidetect.gui.constants import (
     MOVE_NOTE_COLUMNS,
     MOVE_NOTHING_TEXT,
     REFRESH_INTERVAL_S,
-    SOURCE_MARK_BY_KIND,
+    SOURCE_LOOK_BY_KIND,
 )
 from antidetect.gui.import_run import ProfileImportRun
 from antidetect.gui.language import say, say_finished
@@ -42,7 +42,7 @@ class SourceTiles:
         """
         Add the letters of a browser on its color.
         """
-        letters, color = SOURCE_MARK_BY_KIND[kind]
+        letters, color = SOURCE_LOOK_BY_KIND[kind]
         mark: ui.label = ui.label(letters).classes('source-mark')
         mark.style(f'background: {color}').props('aria-hidden=true')
 

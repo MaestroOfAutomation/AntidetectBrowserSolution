@@ -990,7 +990,7 @@ IMPORT_DROP_HINT = (
 )
 IMPORT_EMPTY_FOLDER_TEXT = 'This folder has no tables and no files with cookies'
 IMPORT_LARGE_FOLDER_TEXT = 'This folder has too many files: choose a smaller one inside it'
-IMPORT_FILE_FILTER = f"""(files) => {{
+IMPORT_FILTER_SCRIPT = f"""(files) => {{
   const size = files.reduce((sum, file) => sum + file.size, 0);
   const isSealed = files.length === 1 && /\\.absprofiles$/i.test(files[0].name);
   return isSealed || size <= {IMPORT_FILE_SIZE_LIMIT} ? files : [];
@@ -1054,7 +1054,7 @@ IMPORT_DROP_HANDLER = f"""async (event) => {{{IMPORT_ADD_SCRIPT}
 IMPORT_READING_HANDLER = f"""(info) => {{
   if (info.files.some((file) => file.size > {IMPORT_FILE_SIZE_LIMIT})) emit();
 }}"""
-SOURCE_MARK_BY_KIND: dict[SourceKind, tuple[str, str]] = {
+SOURCE_LOOK_BY_KIND: dict[SourceKind, tuple[str, str]] = {
     SourceKind.DOLPHIN: ('D', '#0f6f8f'),
     SourceKind.ADSPOWER: ('A', '#3a5fb8'),
     SourceKind.OCTO: ('O', '#7a4bb0'),

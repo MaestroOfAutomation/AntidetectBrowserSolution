@@ -18,8 +18,8 @@ from antidetect.gui.constants import (
     IMPORT_DROP_HINT,
     IMPORT_DROP_TEXT,
     IMPORT_EMPTY_FOLDER_TEXT,
-    IMPORT_FILE_FILTER,
     IMPORT_FILE_SIZE_ERROR,
+    IMPORT_FILTER_SCRIPT,
     IMPORT_FOLDER_HANDLER,
     IMPORT_LARGE_FOLDER_TEXT,
     IMPORT_PLACEHOLDER,
@@ -434,7 +434,7 @@ class ProfileImportDialog:
                 on_rejected=partial(Toast.error, say(IMPORT_FILE_SIZE_ERROR)),
                 auto_upload=True,
             )
-        self.upload.classes('hidden').props[':filter'] = IMPORT_FILE_FILTER
+        self.upload.classes('hidden').props[':filter'] = IMPORT_FILTER_SCRIPT
         self.upload.on(
             'uploading',
             handler=self._show_reading,
