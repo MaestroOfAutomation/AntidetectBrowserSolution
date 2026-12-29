@@ -5,6 +5,7 @@ from urllib.parse import quote
 from antidetect.constants import (
     CURL_LINE_END_PATTERN,
     CURL_PATTERN,
+    LABEL_LOGIN_PATTERN,
     PROXY_LABEL_PATTERN,
     PROXY_PART_BY_LABEL,
     PROXY_SCHEMES,
@@ -81,11 +82,13 @@ class CopiedProxy:
         """
         Parse a line with labels: 'Host: 1.2.3.4 Port: 80' -> {'host': '1.2.3.4', 'port': '80'}.
         """
-        # 'user:pass@1.2.3.4:80' has the name of a label for its login.
-        if re.fullmatch(r'\S+@\S+:\d+', line.strip()):
+        # 'user:pass@1.2.3.4:80' and 'host:pass:1.2.3.4:80' have the name of a label for a login.
+        if re.fullmatch(LABEL_LOGIN_PATTERN, line.strip()):
             return {}
 
-        labels: list[re.Match[str]] = list(re.finditer(PROXY_LABEL_PATTERN, line))
+        labels: list[re.Match[str]] = list(
+            re.finditer(PROXY_LABEL_PATTERN, line),
+        )
         if not labels or line[:labels[0].start()].strip():
             return {}
 

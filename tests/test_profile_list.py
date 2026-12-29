@@ -1,6 +1,8 @@
+import asyncio
 import csv
 import io
 import json
+from time import monotonic
 
 import pytest
 
@@ -10,6 +12,8 @@ from antidetect.constants import (
     IMPORT_PROFILE_LIMIT,
     IMPORT_SAVED_PROXY_TEXT,
     IMPORT_TAKEN_TEXT,
+    PACKED_LINE_TEXT,
+    PACKED_REST_TEXT,
 )
 from antidetect.manager import ProfileManager
 from antidetect.profile_list import ProfileImporter, ProfileListParser
@@ -142,7 +146,7 @@ def test_parse_excel(parser):
 
 def test_parse_table_without_titles(parser):
     """Столбцы без заголовков узнаются по содержимому."""
-    text = f'Shop A\t203.0.113.5:80\t{COOKIES}\tshop.example\nShop B\t203.0.113.6:80\t\t\n'
+    text = f'Shop A\t203.0.113.5:80\t{COOKIES}\thttps://shop.example\nShop B\t203.0.113.6:80\t\t\n'
 
     profile_list = parser.parse_text(text)
 
@@ -157,6 +161,101 @@ def test_parse_table_without_titles(parser):
 def test_parse_names_only(parser, text):
     """Одних имён достаточно."""
     assert [listed.name for listed in parser.parse_text(text).profiles] == ['Shop A', 'Shop B']
+
+
+@pytest.mark.parametrize('line', [
+    'ann@mail.example:secret:203.0.113.5:80:bob:pw',
+    'ann@mail.example|secret|203.0.113.5|80|bob|pw',
+    'ann@mail.example:secret:bob:pw@203.0.113.5:80',
+    'ann@mail.example:secret:http://bob:pw@203.0.113.5:80',
+    'ann@mail.example:secret 203.0.113.5:80:bob:pw',
+    'ann@mail.example secret 203.0.113.5 80 bob pw',
+    'ann@mail.example;secret;203.0.113.5;80;bob;pw',
+    'ann@mail.example,secret,203.0.113.5,80,bob,pw',
+    'ann@mail.example:secret;203.0.113.5:80:bob:pw',
+    'ann@mail.example:secret:2FA:ann@mail.example:secret:203.0.113.5:80:bob:pw',
+])
+def test_parse_account_with_proxy(parser, line):
+    """Купленный аккаунт одной строкой: логин стал именем, прокси на месте, пароля нигде нет."""
+    profile_list = parser.parse_text(line)
+
+    [listed] = profile_list.profiles
+    assert (listed.name, listed.fields.proxy) == (
+        'ann@mail.example',
+        'http://bob:pw@203.0.113.5:80',
+    )
+    assert listed.warnings == [PACKED_REST_TEXT]
+    assert 'secret' not in str(profile_list)
+
+
+@pytest.mark.parametrize('line', [
+    'ann:secret',
+    'ann|secret|2FA|ann@mail.example|secret',
+    'ann:secret:ann@mail.example:secret',
+])
+def test_parse_account_without_proxy(parser, line):
+    """Логин с паролем без прокси: в имени остаётся только логин."""
+    profile_list = parser.parse_text(line)
+
+    assert profile_list.profiles[0].name == 'ann'
+    assert 'secret' not in str(profile_list)
+
+
+@pytest.mark.parametrize('line', [
+    # Порт больше 65535, прокси без порта и лишнее поле после прокси.
+    'ann:secret:203.0.113.5:99999:bob:secret',
+    'ann:secret:gw.example',
+    'ann:secret:203.0.113.5:80:bob:secret:2FA',
+    # Логин с паролем перед прокси могут быть и от прокси, и от почты.
+    'ann:secret:bob:secret:203.0.113.5:80',
+    'ann:secret:gateway:8000:bob:secret',
+    'ann:secret:[2001:db8::5]:80:bob:secret',
+    'ann;secret;gw.example;99999;bob;secret',
+    'ann,secret,socks4://bob:secret@203.0.113.5:80',
+    # Пароль из цифр похож на порт.
+    'ann:12345',
+    'ann;https://shop.example;203.0.113.5:99999:bob:secret',
+    'ann|secret|[{"name": "sid", "value": "secret"}]',
+    'ann:secret:sid=1;lang=secret',
+    'ann\tTRUE\t/\tFALSE\t0\tsid\tsecret',
+    'ann login: ann password: secret',
+])
+def test_parse_unclear_line(parser, line):
+    """Строка, в которой не нашлись части, остаётся за бортом, её пароль не виден."""
+    profile_list = parser.parse_text(line)
+
+    assert profile_list.profiles == []
+    [left_out] = profile_list.left_out
+    assert (left_out.name, left_out.reason) == ('ann', PACKED_LINE_TEXT)
+
+
+def test_parse_other_line_among_accounts(parser):
+    """Одна строка в другом порядке не мешает остальным и не показывает пароль в причине."""
+    profile_list = parser.parse_text(
+        '203.0.113.5:80:bob:pw,ann,secret\n'
+        '203.0.113.6:80:bob:pw,eva,secret\n'
+        'kim,secret,203.0.113.7:80:bob:pw\n',
+    )
+
+    assert [listed.name for listed in profile_list.profiles] == ['ann', 'eva']
+    assert profile_list.left_out[0].name == 'kim'
+    assert 'secret' not in str(profile_list)
+
+
+def test_parse_proxy_in_name_column(parser):
+    """Столбец Name с паролем прокси внутри не становится именем, двоеточие в имени остаётся."""
+    profile_list = parser.parse_text('name\nann:secret:203.0.113.5:80:bob:pw\nShop: Berlin\n')
+
+    assert [listed.name for listed in profile_list.profiles] == ['Shop: Berlin']
+    assert profile_list.left_out == [(2, 'ann', PACKED_LINE_TEXT, False)]
+
+
+def test_parse_bad_cookies_without_title(parser):
+    """Без заголовков нечитаемые cookies оставляют строку за бортом."""
+    profile_list = parser.parse_file(ExcelWriter().write([['Shop', '[{"name": "sid"']]))
+
+    assert profile_list.profiles == []
+    assert profile_list.left_out[0].reason.startswith('Its cookies cannot be read. ')
 
 
 @pytest.mark.parametrize(('row', 'reason'), [
@@ -248,14 +347,14 @@ async def test_add_profiles(importer, monkeypatch):
     """Профили сохраняются с прокси, тегами и страницами, упавшие cookies не мешают следующему."""
     saved_ids = []
 
-    async def save_cookies(profile_id, parsed):
-        saved_ids.append(profile_id)
+    async def save_cookies(profile, session, parsed, replace):
+        saved_ids.append(profile.profile_id)
         if len(saved_ids) == 1:
             raise OSError('The disk is full')
 
         return SavedCookies(saved=len(parsed.cookies), skipped=[])
 
-    monkeypatch.setattr(importer.manager, 'save_cookies', save_cookies)
+    monkeypatch.setattr(importer.manager.cookie_jar, 'save', save_cookies)
     rows = [['name', 'proxy', 'tags', 'notes', 'tab', 'cookie']] + [
         [name, '203.0.113.5:80:bob:pw', 'shop', '=note', 'shop.example', COOKIES]
         for name in ('A', 'B')
@@ -270,6 +369,45 @@ async def test_add_profiles(importer, monkeypatch):
     assert first.proxy_id == second.proxy_id
     assert [(profile.name, profile.cookie_count) for profile in added] == [('A', 0), ('B', 1)]
     assert added[0].warnings == ['Without cookies. The disk is full']
+    assert [importer.manager.history.list_events(profile.profile_id)[0].cookie_count for profile in added[1:]] == [1]
+    assert not list(importer.store.profiles_path.glob('*/importing'))
+
+
+async def test_stopped_import_leaves_no_half(importer, monkeypatch):
+    """Пока cookies пишутся, профиля ещё нет, а прерванный импорт не оставляет ни профиля, ни папки."""
+    is_writing = asyncio.Event()
+
+    async def save_cookies(profile, session, parsed, replace):
+        path = importer.store.determine_browser_path(profile) / 'Default/Cookies'
+        path.parent.mkdir(parents=True)
+        path.write_text('cookies')
+        is_writing.set()
+        await asyncio.sleep(3600.0)
+
+    monkeypatch.setattr(importer.manager.cookie_jar, 'save', save_cookies)
+    table = ExcelWriter().write([['name', 'cookie'], ['A', COOKIES], ['B', COOKIES]])
+    planned = importer.plan(importer.parser.parse_file(table))
+    run = asyncio.create_task(anext(importer.add(planned.profiles)))
+    await is_writing.wait()
+    assert importer.store.list_profiles() == Store(importer.store.data_path).list_profiles() == []
+    assert len(list(importer.store.profiles_path.glob('*/importing'))) == 2
+    await importer.manager.stop_all()
+    with pytest.raises(asyncio.CancelledError):
+        await run
+    assert importer.store.list_profiles() == []
+    assert not list(importer.store.profiles_path.glob('*/browser'))
+
+
+async def test_group_gets_different_devices(importer, monkeypatch):
+    """Профили одной группы ещё не сохранены, но устройства у них разные."""
+    monkeypatch.setattr('sys.platform', 'darwin')
+    listed = importer.parser.parse_text('name;os\nA;\nB;\nC;').profiles
+    drafts = importer._generate_drafts([
+        profile._replace(fields=ProfileFields(os='windows', browser='abs'))
+        for profile in listed
+    ])
+    traits = [importer.store.catalog.determine_traits(draft) for draft in drafts]
+    assert len(set(map(str, traits))) == 3
 
 
 def test_write_table(store):
@@ -305,3 +443,21 @@ def test_write_table(store):
         tags=['a', 'b'],
         notes='=HYPERLINK("https://a.example")',
     )
+
+
+@pytest.mark.parametrize('piece', ['a', ':', '|', '-a', '[:', '1'])
+@pytest.mark.parametrize('table', ['ann {}\nkim', 'ann;{};x\nkim;b;c', 'name;proxy\n{};\nkim;', 'name;proxy\nann;{}\nkim;'])
+def test_huge_cell_stays_out(parser, table, piece):
+    """Ячейка в сотни тысяч букв не вешает программу: строка остаётся за бортом, соседняя на месте."""
+    started_at = monotonic()
+    found = parser.parse_text(table.format((piece * 200_000)[:200_000]))
+    assert ([profile.name for profile in found.profiles], len(found.left_out)) == (['kim'], 1)
+    assert monotonic() - started_at < 10.0
+
+
+def test_many_commas_in_pages(parser):
+    """Запятые без адресов между ними разбираются сразу, а не минуты."""
+    started_at = monotonic()
+    [profile] = parser.parse_text(f'name;url\nann;https://a.example/{"," * 200_000}').profiles
+    assert profile.name == 'ann'
+    assert monotonic() - started_at < 10.0

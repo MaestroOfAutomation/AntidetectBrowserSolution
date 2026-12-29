@@ -5,7 +5,8 @@ from functools import partial
 from pathlib import Path
 
 import aiohttp
-from nicegui import ui
+from nicegui import Client, ui
+from nicegui.events import ValueChangeEventArguments
 
 from antidetect import __version__
 from antidetect.abs_install import AbsInstallation, AbsInstallError
@@ -19,6 +20,8 @@ from antidetect.gui.config_files import ConfigSection
 from antidetect.gui.constants import (
     ABS_UNSUPPORTED_HINT,
     API_GUIDE_URL,
+    API_LOCAL_TEXT,
+    API_TOKEN_TEXT,
     BROWSER_PATH_FIELDS,
     BROWSER_TITLE_BY_KIND,
     CHANGELOG_BUTTON_TITLE,
@@ -39,6 +42,7 @@ from antidetect.gui.constants import (
 from antidetect.gui.device import DeviceFields
 from antidetect.gui.extensions import ExtensionList
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import LANGUAGE, say, say_finished, say_titles
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import FormValues, SettingsForm
 from antidetect.gui.widgets import (
@@ -92,9 +96,9 @@ class SettingsPage:
         self.chrome_input: ui.input | None = None
         self.abs_input: ui.input | None = None
         self.start_segments: Segments = Segments(
-            titles=START_PAGE_TITLE_BY_KIND,
+            titles=say_titles(START_PAGE_TITLE_BY_KIND),
             on_pick=self._pick_start_page,
-            label='A new window opens',
+            label=say('A new window opens'),
         )
         self.shown_start_page: StartPageKind | None = None
         self.start_hint: ui.label | None = None
@@ -121,9 +125,9 @@ class SettingsPage:
             return ''
 
         if Path(path_text).expanduser().is_dir():
-            return 'This folder has no browser that starts on this computer.'
+            return say('This folder has no browser that starts on this computer.')
 
-        return 'There is no such file.'
+        return say('There is no such file.')
 
     def _read(self) -> FormValues:
         """
@@ -199,7 +203,7 @@ class SettingsPage:
         Generate the name of abs with its version: 'abs 159.0.8154.59-7'.
         """
         if self.store.settings.abs_path:
-            return 'ABS, own build'
+            return say('ABS, own build')
 
         return f'ABS {build.version}' if build else 'ABS'
 
@@ -213,7 +217,7 @@ class SettingsPage:
             ) = await self.installation.fetch_latest_release()
 
         except AbsInstallError as error:
-            Toast.error(f'{error}.')
+            Toast.error(Formatter.sentence(say_finished(str(error))))
             return
 
         self.state.remember_abs_release(release)
@@ -230,7 +234,12 @@ class SettingsPage:
             await self.state.install_abs_release(self.state.abs_release)
 
         except (AbsInstallError, OSError) as error:
-            Toast.error(f'ABS was not updated: {Formatter.save_error(error)}.')
+            Toast.error(
+                say(
+                    'ABS was not updated: {reason}.',
+                    reason=Formatter.save_error(error),
+                ),
+            )
 
         self.state.mark_changed()
 
@@ -251,7 +260,7 @@ class SettingsPage:
                 release.size_bytes,
             )
             update_button: ui.button = Buttons.default(
-                f'Update, {size_text}',
+                say('Update, {size}', size=size_text),
                 on_click=self._update_abs,
             )
             update_button.bind_enabled_from(
@@ -263,8 +272,10 @@ class SettingsPage:
 
         if self.state.abs_checked_at:
             checked_at: str = time.strftime('%H:%M', time.localtime(self.state.abs_checked_at))
-            ui.label(f'Newest, checked at {checked_at}').classes('hint')
-        Buttons.default('Check for updates', on_click=self._check_abs)
+            ui.label(
+                say('Newest, checked at {time}', time=checked_at),
+            ).classes('hint')
+        Buttons.default(say('Check for updates'), on_click=self._check_abs)
 
     async def _add_google_parts(self, build: AbsBuild, chrome_path: str):
         """
@@ -279,7 +290,12 @@ class SettingsPage:
 
         except (AbsInstallError, OSError) as error:
             reason: str = Formatter.save_error(error)
-            Toast.error(f'The parts of Google Chrome were not added: {reason}.')
+            Toast.error(
+                say(
+                    'The parts of Google Chrome were not added: {reason}.',
+                    reason=reason,
+                ),
+            )
 
         self.state.google_parts_at = time.time()
 
@@ -292,11 +308,11 @@ class SettingsPage:
         )
         texts: list[str] = []
         if not parts.widevine_version:
-            texts.append(WIDEVINE_MISSING_TEXT)
+            texts.append(say(WIDEVINE_MISSING_TEXT))
         # The model library of Google Chrome fits abs on macOS only.
         if not parts.has_model_library and sys.platform == 'darwin':
             major: str = build.version.split('.', maxsplit=1)[0]
-            texts.append(MODEL_MISSING_TEXT.format(major=major))
+            texts.append(say(MODEL_MISSING_TEXT, major=major))
         if not texts:
             return
 
@@ -307,7 +323,7 @@ class SettingsPage:
             ui.label(' '.join(texts)).classes('hint warn')
             if chrome_path:
                 Buttons.link(
-                    'Add from Google Chrome',
+                    say('Add from Google Chrome'),
                     on_click=partial(
                         self._add_google_parts,
                         build,
@@ -345,12 +361,12 @@ class SettingsPage:
             choice.on('update:model-value', partial(self._pick_browser, browser))
             with ui.element('div').classes('sheet-line'):
                 if not missing:
-                    ui.label('Ready').classes('ok')
+                    ui.label(say('Ready')).classes('ok')
                 elif browser is BrowserKind.CHROME:
-                    ui.label('Not installed').classes('muted')
-                    ui.link('Get Chrome', CHROME_DOWNLOAD_URL, new_tab=True)
+                    ui.label(say('Not installed')).classes('muted')
+                    ui.link(say('Get Chrome'), CHROME_DOWNLOAD_URL, new_tab=True)
                 elif not self.state.can_download(browser):
-                    ui.label('Not found').classes('bad')
+                    ui.label(say('Not found')).classes('bad')
                 if is_abs:
                     self._add_abs_action(build)
                 elif missing and browser is BrowserKind.CHROMIUM:
@@ -358,7 +374,7 @@ class SettingsPage:
             hint: str = DeviceFields.generate_browser_hint(browser)
             ui.label(hint).classes('hint browser-hint')
             if is_abs and self.installation.is_app_control_on():
-                ui.label(APP_CONTROL_WARNING).classes('hint warn browser-hint')
+                ui.label(say(APP_CONTROL_WARNING)).classes('hint warn browser-hint')
             if build and sys.platform == 'darwin' and not self.store.settings.abs_path:
                 with ui.element('div').classes('browser-hint'):
                     self._add_missing_parts(build)
@@ -385,12 +401,18 @@ class SettingsPage:
         self.browsers_box.clear()
         with self.browsers_box:
             if not self.state.is_abs_available():
-                system: str = SYSTEM_TITLE_BY_PLATFORM.get(sys.platform, 'this computer')
+                system: str = SYSTEM_TITLE_BY_PLATFORM.get(
+                    sys.platform,
+                    say('this computer'),
+                )
                 browser: BrowserKind = self.state.determine_default_browser()
-                ui.label(ABS_UNSUPPORTED_HINT.format(
-                    system=system,
-                    browser=BROWSER_TITLE_BY_KIND[browser],
-                ))
+                ui.label(
+                    say(
+                        ABS_UNSUPPORTED_HINT,
+                        system=system,
+                        browser=BROWSER_TITLE_BY_KIND[browser],
+                    ),
+                )
             else:
                 self._add_browser_row(BrowserKind.ABS)
             self._add_browser_row(BrowserKind.CHROME)
@@ -434,26 +456,58 @@ class SettingsPage:
         if self.shown_start_page is not self.form.start_page:
             self._show_start_page()
 
+    def _pick_language(self, event: ValueChangeEventArguments):
+        """
+        Speak another language and load every open tab again, each keeps its place.
+        """
+        self.state.save_forms()
+        self.store.update_settings({'language': event.value})
+        for client in list(Client.instances.values()):
+            client.run_javascript('location.reload()')
+
+    def _add_language_section(self):
+        """
+        Add the language of the window, its English name is there in every language.
+        """
+        title: str = say('Language')
+        chosen: str = self.store.settings.language
+        if LANGUAGE.catalog.code != 'en':
+            title = f'{title} · Language'
+        with ui.element('div').classes('settings-section'):
+            with ui.element('div').classes('sheet-line'):
+                ui.icon('sym_o_translate', size='20px').classes('muted')
+                PropertySheet.add_title(title)
+            language_select: ui.select = ui.select(
+                {'': say('As on this computer'), **LANGUAGE.title_by_code},
+                value=chosen if chosen in LANGUAGE.title_by_code else '',
+                on_change=self._pick_language,
+            )
+            language_select.classes('language')
+            PropertySheet.name_control(control=language_select, title=title)
+
     def _add_path_rows(self):
         """
         Add the paths of other builds of the browsers, collapsed.
         """
         setup: ChromeSetup = ChromeSetup(Settings())
-        chrome_path: str = setup.find_chrome_path() or 'Not found'
-        abs_path: str = setup.find_abs_path() or 'Not found'
-        self.paths_expansion = ui.expansion('Use another binary').classes('w-full')
+        chrome_path: str = setup.find_chrome_path() or say('Not found')
+        abs_path: str = setup.find_abs_path() or say('Not found')
+        self.paths_expansion = ui.expansion(say('Use another binary')).classes('w-full')
         self.paths_expansion.props('dense expand-icon=sym_o_expand_more')
         with self.paths_expansion, ui.element('div').classes('sheet'):
             with PropertySheet.add_row('Google Chrome'):
                 self.chrome_input = ui.input(placeholder=chrome_path)
                 self.chrome_input.bind_value(self.form, 'chrome_path').classes('mono')
                 self.chrome_input.on('blur', self.autosave.flush)
-                PropertySheet.name_control(control=self.chrome_input, title='Path of Google Chrome')
+                PropertySheet.name_control(
+                    control=self.chrome_input,
+                    title=say('Path of Google Chrome'),
+                )
             with PropertySheet.add_row('ABS'):
                 self.abs_input = ui.input(placeholder=abs_path)
                 self.abs_input.bind_value(self.form, 'abs_path').classes('mono')
                 self.abs_input.on('blur', self.autosave.flush)
-                PropertySheet.name_control(control=self.abs_input, title='Path of ABS')
+                PropertySheet.name_control(control=self.abs_input, title=say('Path of ABS'))
 
     def _pick_start_page(self, kind: str):
         """
@@ -469,19 +523,24 @@ class SettingsPage:
         kind: StartPageKind = self.form.start_page
         self.shown_start_page = kind
         self.start_segments.press(kind)
-        self.start_hint.set_text(f'{START_PAGE_HINT_BY_KIND[kind]} {START_PAGE_ORDER_HINT}')
+        self.start_hint.set_text(
+            f'{say(START_PAGE_HINT_BY_KIND[kind])} {say(START_PAGE_ORDER_HINT)}',
+        )
         self.start_urls_input.set_visibility(kind is StartPageKind.ADDRESSES)
 
     def _add_start_page_row(self):
         """
         Add the choice of what a new window opens.
         """
-        with PropertySheet.add_row('New window'):
+        with PropertySheet.add_row(say('New window')):
             self.start_segments.render(self.form.start_page)
             self.start_urls_input = ui.textarea(placeholder='https://example.com')
             self.start_urls_input.bind_value(self.form, 'start_urls')
             self.start_urls_input.props('autogrow rows=1').on('blur', self.autosave.flush)
-            PropertySheet.name_control(control=self.start_urls_input, title='Pages of a new window')
+            PropertySheet.name_control(
+                control=self.start_urls_input,
+                title=say('Pages of a new window'),
+            )
             self.start_hint = ui.label().classes('hint')
 
     async def _check_version(self):
@@ -492,56 +551,68 @@ class SettingsPage:
             await self.state.check_version()
 
         except (aiohttp.ClientError, TimeoutError) as error:
-            Toast.error(f'PyPI does not answer: {type(error).__name__}.')
+            Toast.error(
+                say('PyPI does not answer: {reason}.', reason=type(error).__name__),
+            )
             return
 
         version: str | None = self.state.latest_version
         if version:
-            Toast.show(f'{version} is out: press “Update to {version}” in the menu on the left.')
+            Toast.show(
+                say(
+                    '{version} is out: press “Update to {version}” in the menu on the left.',
+                    version=version,
+                ),
+            )
             return
 
-        Toast.show(f'{__version__} is the newest version.')
+        Toast.show(say('{version} is the newest version.', version=__version__))
 
     def _add_behaviour_section(self):
         """
         Add the switches of the app.
         """
         with ui.element('div').classes('settings-section'):
-            PropertySheet.add_title('Behaviour')
+            PropertySheet.add_title(say('Behaviour'))
             self._add_start_page_row()
-            tabs_switch: ui.switch = ui.switch('Reopen the tabs of the last session')
+            tabs_switch: ui.switch = ui.switch(say('Reopen the tabs of the last session'))
             tabs_switch.bind_value(self.form, 'restore_tabs').props('dense')
             ip_switch: ui.switch = ui.switch(
-                'Stop the pages of a profile that keeps one IP when the IP changes',
+                say('Stop the pages of a profile that keeps one IP when the IP changes'),
             )
             ip_switch.bind_value(self.form, 'stops_pages_on_new_ip').props('dense')
             with ui.element('div').classes('sheet-line'):
                 updates_switch: ui.switch = ui.switch(
-                    'Check for updates and download new builds of ABS',
+                    say('Check for updates and download new builds of ABS'),
                 )
                 updates_switch.bind_value(self.form, 'check_updates').props('dense')
-                Buttons.link('Check now', on_click=self._check_version)
+                Buttons.link(say('Check now'), on_click=self._check_version)
 
     def _add_api_section(self):
         """
         Add how to drive profiles from code.
         """
-        access: str = 'only for programs on this computer'
+        access_text: str = API_LOCAL_TEXT
+        token_header: str = ''
         if self.api_token:
-            access = 'with the X-Token header'
-        token_header: str = ' -H "X-Token: $ANTIDETECT_TOKEN"' if self.api_token else ''
+            access_text = API_TOKEN_TEXT
+            token_header = ' -H "X-Token: $ANTIDETECT_TOKEN"'
         address: str = f'localhost:{self.api_port}'
         with ui.element('div').classes('settings-section'):
-            PropertySheet.add_title('Scripts and API')
-            ui.label(f'The local API runs on port {self.api_port}, {access}.')
-            ui.label('For a ready script pick Connect a script… in the menu of a profile.')
+            PropertySheet.add_title(say('Scripts and API'))
+            ui.label(say(access_text, port=self.api_port))
+            ui.label(
+                say(
+                    'For a ready script pick Connect a script… in the menu of a profile.',
+                ),
+            )
             CodeBlock.add(
                 f'curl -X POST{token_header} {address}/api/profiles/<name>/start\n'
                 '# then connect Playwright to the running profile through this port\n'
                 f"browser = await chromium.connect_over_cdp('ws://{address}/cdp/<name>')",
                 language='python',
             )
-            ui.label('Or run profiles from Python without this app.')
+            ui.label(say('Or run profiles from Python without this app.'))
             CodeBlock.add(
                 'from antidetect import AsyncAntidetect\n\n'
                 "async with AsyncAntidetect(profile='work') as context:\n"
@@ -549,25 +620,28 @@ class SettingsPage:
                 language='python',
             )
             with ui.element('div').classes('sheet-line'):
-                ui.link('API guide', API_GUIDE_URL, new_tab=True)
-                ui.link('OpenAPI document', '/api/openapi.json', new_tab=True)
+                ui.link(say('API guide'), API_GUIDE_URL, new_tab=True)
+                ui.link(say('OpenAPI document'), '/api/openapi.json', new_tab=True)
 
     def _add_folders_section(self):
         """
         Add where the data lives.
         """
         folders: list[tuple[str, Path]] = [
-            ('Data', self.store.data_path),
-            ('Extensions', self.store.extensions_path),
+            (say('Data'), self.store.data_path),
+            (say('Extensions'), self.store.extensions_path),
         ]
         with ui.element('div').classes('settings-section'):
-            PropertySheet.add_title('Folders')
+            PropertySheet.add_title(say('Folders'))
             for title, path in folders:
                 with PropertySheet.add_row(title), ui.element('div').classes('sheet-line'):
                     ui.label(str(path)).classes('mono path')
                     if self.state.is_local:
-                        Buttons.link('Open', on_click=partial(FolderOpener.open_folder, path))
-            ui.label(EXTENSIONS_FOLDER_HINT).classes('hint')
+                        Buttons.link(
+                            say('Open'),
+                            on_click=partial(FolderOpener.open_folder, path),
+                        )
+            ui.label(say(EXTENSIONS_FOLDER_HINT)).classes('hint')
             self.extension_list.render()
 
     def _add_about_section(self):
@@ -575,12 +649,17 @@ class SettingsPage:
         Add the version and the command that updates the app.
         """
         with ui.element('div').classes('settings-section'):
-            PropertySheet.add_title('About')
-            ui.label(f'Version {__version__}. Update it with this command.')
+            PropertySheet.add_title(say('About'))
+            ui.label(
+                say(
+                    'Version {version}. Update it with this command.',
+                    version=__version__,
+                ),
+            )
             CodeBlock.add(self.state.installation.update_command, language='bash')
             with ui.element('div').classes('sheet-line'):
                 Buttons.link(
-                    CHANGELOG_BUTTON_TITLE,
+                    say(CHANGELOG_BUTTON_TITLE),
                     on_click=self.changelog_dialog.show,
                 )
 
@@ -597,12 +676,13 @@ class SettingsPage:
             lambda: self.state.forget_form(self.autosave),
         )
         with ui.element('div').classes('page-header'):
-            ui.label('Settings').classes('page-title')
+            ui.label(say('Settings')).classes('page-title')
             with ui.element('div').classes('sheet-line hint'):
                 self.save_status.render()
         with ui.element('div').classes('page-body'), ui.element('div').classes('settings'):
+            self._add_language_section()
             with ui.element('div').classes('settings-section'):
-                PropertySheet.add_title('Browser of new profiles')
+                PropertySheet.add_title(say('Browser of new profiles'))
                 self.browsers_box = ui.element('div').classes('w-full')
                 self._add_path_rows()
             self._add_behaviour_section()
@@ -636,20 +716,25 @@ class LogsPage:
                 path.unlink(missing_ok=True)
 
         except OSError as error:
-            Toast.error(f'The old logs are not deleted: {Formatter.save_error(error)}')
+            Toast.error(
+                say(
+                    'The old logs are not deleted: {reason}',
+                    reason=Formatter.save_error(error),
+                ),
+            )
             return
 
         self.old_logs_bar.set_visibility(False)
-        Toast.show('Old logs deleted.')
+        Toast.show(say('Old logs deleted.'))
 
     def ask_delete(self):
         """
         Ask before deleting the old logs.
         """
         ConfirmDialog.show(
-            title='Delete the old logs?',
-            text=OLD_LOGS_CONFIRM_TEXT,
-            button_title='Delete',
+            title=say('Delete the old logs?'),
+            text=say(OLD_LOGS_CONFIRM_TEXT),
+            button_title=say('Delete'),
             on_confirm=self._delete_old_logs,
         )
 
@@ -672,12 +757,12 @@ class LogsPage:
         Add the page to the current container.
         """
         with ui.element('div').classes('page-header'):
-            ui.label('Logs').classes('page-title')
+            ui.label(say('Logs')).classes('page-title')
         with ui.element('div').classes('notice-bar') as self.old_logs_bar:
-            ui.label(OLD_LOGS_TEXT)
-            Buttons.link(DELETE_LOGS_TITLE, on_click=self.ask_delete)
+            ui.label(say(OLD_LOGS_TEXT))
+            Buttons.link(say(DELETE_LOGS_TITLE), on_click=self.ask_delete)
         self.old_logs_bar.set_visibility(bool(self.state.list_old_logs()))
-        self.empty_label = ui.label('Nothing logged yet.').classes('muted px-4')
+        self.empty_label = ui.label(say('Nothing logged yet.')).classes('muted px-4')
         self.log_view = ui.log(max_lines=LOG_LINES_LIMIT).classes('mono')
         self._pull_lines()
         ui.timer(1.0, self._pull_lines)

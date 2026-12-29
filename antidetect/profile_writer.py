@@ -266,7 +266,7 @@ class ProfileWriter:
             changes={'name': name},
         )
 
-    def create_profile(
+    def generate_profile(
         self,
         name: str | None,
         fields: ProfileFields,
@@ -274,7 +274,7 @@ class ProfileWriter:
         moved_from: str = '',
     ) -> Profile:
         """
-        Save a new profile with its proxy, one without a name is called by its id.
+        Generate a new profile and save only its proxy, one without a name is called by its id.
         """
         browser: BrowserKind | None = self._determine_browser(fields)
         setup: ChromeSetup = ChromeSetup(self.store.settings)
@@ -298,8 +298,23 @@ class ProfileWriter:
         given_fields: dict[str, object] = draft.model_dump(exclude_unset=True)
         given_fields['profile_id'] = draft.profile_id
 
+        return Profile.model_validate(given_fields | changes)
+
+    def create_profile(
+        self,
+        name: str | None,
+        fields: ProfileFields,
+        is_throwaway: bool = False,
+    ) -> Profile:
+        """
+        Save a new profile with its proxy.
+        """
         return self.store.save_profile(
-            Profile.model_validate(given_fields | changes),
+            self.generate_profile(
+                name=name,
+                fields=fields,
+                is_throwaway=is_throwaway,
+            ),
         )
 
     def change_profile(

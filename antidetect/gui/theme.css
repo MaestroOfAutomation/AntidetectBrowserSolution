@@ -16,6 +16,9 @@ body { --bg: #ffffff; --bg-side: #f4f6f6; --surface: #ffffff; --hover: #f2f5f5; 
               --float-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
               --q-primary: #7cc0da !important; --q-positive: #4cc26b !important;
               --q-negative: #ff8a7a !important; --q-warning: #e3b341 !important; }
+body { --start-width: 76px; --last-width: 100px; }
+body:not(:lang(en)) { --start-width: 108px; --last-width: 122px; }
+body:is(:lang(zh), :lang(ja), :lang(ko)) { --start-width: 76px; }
 .nicegui-content { padding: 0; }
 .q-ripple, .q-focus-helper { display: none; }
 /* Quasar hides outlines with !important in the last layer: only !important of an earlier one wins. */
@@ -61,6 +64,8 @@ a:hover, .nicegui-link:hover { text-decoration: underline; opacity: 1; }
 .side-item .q-btn__content { justify-content: flex-start; flex-wrap: nowrap; gap: 10px; }
 .side-item .q-icon { font-size: 18px; color: var(--text-2); }
 .side-item .side-count { margin-left: auto; font-size: 12px; color: var(--ok); white-space: nowrap; }
+.side-item .side-count.on:not(:empty)::before { content: ''; display: inline-block; width: 8px; height: 8px;
+                                               margin-right: 6px; border-radius: 4px; background: var(--ok); }
 .side-item.active { font-weight: 600; background: color-mix(in srgb, var(--text) 8%, transparent); }
 .side-item.q-btn.active:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
 .side-item.active::after { content: ''; position: absolute; left: 0; top: 6px; bottom: 6px;
@@ -241,6 +246,20 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
 .source-port .q-field { width: 104px; }
 .source-links { display: flex; flex-wrap: wrap; gap: 4px 16px; overflow-wrap: anywhere; }
 @media (max-width: 760px) { .source-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.import-note { white-space: pre-line; }
+.import-proxy, .import-note { display: none; }
+/* The rows that virtual scroll adds span the hidden columns too: these take what percents leave. */
+@media (max-width: 859px) {
+  .import-wide { display: none; }
+  .events .import-name { width: 58% !important; }
+  .events .import-middle { width: 42% !important; }
+  .import-note { display: block; }
+}
+@media (max-width: 599px) {
+  .events .import-name { width: 100% !important; }
+  .import-middle { display: none; }
+  .import-proxy { display: block; }
+}
 .import-text { width: 100%; }
 .import-text textarea { height: 132px; resize: vertical; white-space: pre; overflow: auto; }
 .trash-actions { display: flex; justify-content: flex-end; gap: 20px; }
@@ -274,6 +293,16 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
 .dialog-line { display: flex; align-items: center; gap: 8px; }
 .dialog-warning { display: grid; grid-template-columns: 26px minmax(0, 1fr); overflow-wrap: anywhere; }
 .dialog-warning .q-icon { padding-top: 1px; }
+.moved-profiles { max-height: 40vh; overflow: auto; }
+.code-lines { width: 100%; display: flex; flex-direction: column; gap: 4px; }
+.code-lines:empty { display: none; }
+.code-lines .hint { overflow-wrap: anywhere; }
+.code-line { display: grid; grid-template-columns: minmax(0, 1fr) auto 36px auto auto; align-items: center;
+             gap: 4px 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.code-site { min-width: 0; overflow-wrap: anywhere; }
+.code-digits { font-family: var(--font-mono); font-size: 18px; line-height: 24px; font-weight: 600;
+               font-variant-numeric: tabular-nums; white-space: nowrap; }
+.code-line .left { text-align: right; font-variant-numeric: tabular-nums; }
 .findings { width: 100%; border-bottom: 1px solid var(--line); }
 .finding { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: start;
            padding: 8px 0; border-top: 1px solid var(--line); }
@@ -408,7 +437,7 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
        font-size: 12px; line-height: 20px; }
 tr:hover .tag { background: var(--bg); }
 .row-actions { justify-content: flex-end; }
-.row-actions .btn-start { width: 76px; padding: 0; }
+.row-actions .btn-start { width: var(--start-width); padding: 0; }
 /* The word says what happens: it stays as readable as the other states. */
 @layer overrides {
   .q-btn.btn-stopping.disabled { opacity: 1 !important; color: var(--text-2) !important;
@@ -610,6 +639,9 @@ body:has(.tasks:not(.one, .hidden, .hidden *)) .q-notification { max-width: 220p
   .side { padding: 12px 6px; }
   .side-title, .side-item .side-word, .side-item .side-count { display: none; }
   .side-item .q-btn__content { justify-content: center; }
+}
+@media (max-width: 1159px) {
+  body:not(:lang(en), :lang(zh)) .page-header:not(.bulk) > .page-title { display: none; }
 }
 @media (max-width: 1079px) {
   .page-header { gap: 8px; }

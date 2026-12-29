@@ -265,7 +265,7 @@ for path in Path('old-browser').glob('*.json'):
 # Add the pages that another browser remembers. The profile has to be closed.
 print(profiles.import_browsing_history('shop-1', 'places.sqlite').saved)
 
-# Load an extension in one profile only: a folder, a .zip or a .crx.
+# Load an extension in one profile only: a folder, a .zip, a .crx or its link in the Chrome Web Store.
 wallet = profiles.add_extension('wallet.crx')
 profiles.save('shop-1', extension_names=[wallet.name])
 
@@ -288,7 +288,8 @@ print(restored.profile.name, restored.changes)
 - `import_browsing_history` takes `History` of Chrome, Edge, Brave or Opera, `places.sqlite` of Firefox, and
   the export of Google Takeout or Safari. `chrome://history` lists the pages and the address bar suggests them,
   sites cannot read them. More in [docs/api.md](api.md#import-browsing-history).
-- `add_extension` changes nothing when the app has the same files, a script can call it at each start. It
+- `add_extension` changes nothing when the app has the same files, a script can call it at each start. A link of
+  the Chrome Web Store is downloaded over your own IP each time, its signature is checked. It
   puts a new version in place of the old one: the id and the data in the profiles stay, but the profiles
   that load it have to be closed. An extension without a `key` in its manifest is a version of the one
   with the same name, an older one replaces it too. With `every_profile=True` each profile without

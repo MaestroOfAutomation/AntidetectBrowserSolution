@@ -55,7 +55,10 @@ class LocalApi:
     ):
         self.manager: ProfileManager = manager
         self.relay: CdpRelay = CdpRelay(manager)
-        profiles: ProfileRoutes = ProfileRoutes(manager=manager, warm_up=warm_up)
+        profiles: ProfileRoutes = ProfileRoutes(
+            manager=manager,
+            warm_up=warm_up,
+        )
         self.routers: list[APIRouter] = [
             profiles.generate_router(),
             ProfileListRoutes(manager).generate_router(),
