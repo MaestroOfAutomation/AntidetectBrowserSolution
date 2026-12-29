@@ -2733,5 +2733,6 @@
   "a length of codes": "驗證碼長度",
   "a period": "更換週期",
   "{name}: no free login is left for a new profile, choose more of them in the task.": "{name}：沒有可給新設定檔用的登入資料了，請在任務中多選幾筆。",
-  "message|2FA key": "2FA 金鑰"
+  "message|2FA key": "2FA 金鑰",
+  "Its proxy was deleted, so it goes without one": "它的 Proxy 已刪除，所以匯出時不含 Proxy"
 }

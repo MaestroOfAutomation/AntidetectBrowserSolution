@@ -2590,7 +2590,7 @@
   "Nothing typed: {site} shows no field for it. Open its login form in the profile and press Sign in again.": "何も入力していません。{site}に入力欄がありません。プロファイルでログインフォームを開き、もう一度「ログイン」を押してください。",
   "This login has only a passkey: press the button for passkeys on the site and pick the account.": "このログイン情報にはパスキーしかありません。サイトのパスキーのボタンを押し、アカウントを選んでください。",
   "there is no login and no password": "ログインIDもパスワードもありません",
-  "the line needs a login and a password": "この行にはログインIDとパスワードが必要です",
+  "the line needs a login and a password": "ログインIDとパスワードが必要です",
   "The key of the logins is not on this computer, and they have no recovery password.": "ログイン情報のキーがこのパソコンになく、復旧用パスワードも設定されていません。",
   "Take a password of {password_length} characters or more.": "パスワードは{password_length}文字以上にしてください。",
   "A newer version of the app has made this file: update the app first.": "このファイルは新しいバージョンのアプリで作られています。先にアプリを更新してください。",
@@ -2733,5 +2733,6 @@
   "a length of codes": "コードの桁数",
   "a period": "コードの更新間隔",
   "{name}: no free login is left for a new profile, choose more of them in the task.": "{name}：新しいプロファイルに使える空きのログイン情報がありません。タスクでもっと選んでください。",
-  "message|2FA key": "2FAキー"
+  "message|2FA key": "2FAキー",
+  "Its proxy was deleted, so it goes without one": "プロキシが削除されているため、プロキシなしで書き出されます"
 }

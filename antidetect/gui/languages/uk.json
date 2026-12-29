@@ -392,7 +392,7 @@
     "other": "Усі проксі вже збережено: {count}."
   },
   "Proxies, one per line": "Проксі, по одному в рядку",
-  "Check": "Перевірка",
+  "Check": "Перевірити",
   "Check after adding": "Перевірити після додавання",
   "Stop, {done_count} of {total} checked": "Зупинити, перевірено {done_count} з {total}",
   "Checked {count} proxies: {working_count} work, {failed_count} failed.": {
@@ -3404,7 +3404,7 @@
   "Reads and changes cookies": "Читає та змінює файли cookie",
   "Sees the browsing history": "Бачить історію перегляду",
   "Sees the open tabs": "Бачить відкриті вкладки",
-  "Reads what you copy": "Читає те, що ви копіюєте",
+  "Reads what you copy": "Читає скопійоване",
   "Talks to programs of this computer": "Обмінюється даними з програмами цього комп’ютера",
   "Can answer for your passkeys": "Може відповідати за ваші ключі доступу",
   "Can delete cookies and history": "Може видаляти файли cookie та історію",
@@ -3414,7 +3414,7 @@
   "Blocks parts of pages": "Блокує частини сторінок",
   "Changes what sites may do": "Змінює дозволи сайтів",
   "Can record the screen": "Може записувати екран",
-  "Knows where you are": "Знає, де ви",
+  "Knows where you are": "Знає ваше місцезнаходження",
   "Can be seen by any site": "Його може побачити будь-який сайт",
   "The key of this link is hidden behind ***: paste the whole link": "Ключ цього посилання приховано за ***: вставте посилання цілком",
   "{host} asks for {names}. It belongs to {site}. Type it there?": "{host} просить {names}. Це значення для {site}. Ввести туди?",
@@ -3433,5 +3433,6 @@
   "a length of codes": "довжина коду",
   "a period": "період",
   "{name}: no free login is left for a new profile, choose more of them in the task.": "{name}: вільного акаунта для нового профілю не лишилося, виберіть у завданні більше акаунтів.",
-  "message|2FA key": "ключ 2FA"
+  "message|2FA key": "ключ 2FA",
+  "Its proxy was deleted, so it goes without one": "Його проксі видалено, тож у файлі він буде без проксі"
 }
