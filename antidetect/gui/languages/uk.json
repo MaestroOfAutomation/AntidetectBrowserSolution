@@ -392,7 +392,7 @@
     "other": "Усі проксі вже збережено: {count}."
   },
   "Proxies, one per line": "Проксі, по одному в рядку",
-  "Check": "Перевірити",
+  "Check": "Перевірка",
   "Check after adding": "Перевірити після додавання",
   "Stop, {done_count} of {total} checked": "Зупинити, перевірено {done_count} з {total}",
   "Checked {count} proxies: {working_count} work, {failed_count} failed.": {

@@ -2922,8 +2922,8 @@
     "other": "{names} verschwinden mit allem, was darin ist."
   },
   "{names} do not go there: they vanish with everything in them.": {
-    "one": "{names} kommt nicht hinein und verschwindet mit allem, was darin ist.",
-    "other": "{names} kommen nicht hinein und verschwinden mit allem, was darin ist."
+    "one": "{names} kommt nicht in den Papierkorb, sondern verschwindet mit allem, was darin ist.",
+    "other": "{names} kommen nicht in den Papierkorb, sondern verschwinden mit allem, was darin ist."
   },
   "Paste a new proxy or a server link": "Neuer Proxy oder Serverlink",
   "VPN links, WireGuard files and subscriptions work too.": "VPN-Links, WireGuard-Dateien und Abos gehen auch.",
