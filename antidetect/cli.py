@@ -21,9 +21,10 @@ from antidetect.abs_install import AbsInstallation, AbsInstallError
 from antidetect.agents.app_client import AppClient
 from antidetect.agents.connector import AgentConnector, ConnectError
 from antidetect.agents.constants import NO_AGENTS_TEXT, PLACE_BY_AGENT
+from antidetect.agents.links import InstallLinks
 from antidetect.agents.protocol import McpServer
 from antidetect.agents.stdio import StdioTransport
-from antidetect.agents.structures import AgentKind
+from antidetect.agents.structures import AgentKind, InstallKind
 from antidetect.agents.tools import AgentTools
 from antidetect.browser import BrowserUnavailableError, ChromeSetup
 from antidetect.constants import (
@@ -323,19 +324,25 @@ class Cli:
         """
         connect: argparse.ArgumentParser = commands.add_parser(
             'connect',
-            help='let Claude Code, Codex and Cursor use your profiles',
+            help='let Claude Code, Codex, Cursor and Gemini CLI use your profiles',
         )
         connect.add_argument(
             'agents',
             nargs='*',
             metavar='agent',
             type=self._parse_agent,
-            help='claude, codex or cursor, default: all on this computer',
+            help='claude, codex, cursor or gemini, default: all on this computer',
         )
         connect.add_argument(
             '--show',
             action='store_true',
-            help='only print the settings for any other program with MCP',
+            help='only print the settings and the links for any other program with MCP',
+        )
+        connect.add_argument(
+            '--mcpb',
+            type=Path,
+            metavar='file',
+            help='only write an extension for Claude Desktop: antidetect.mcpb',
         )
         connect.add_argument(
             '--port',
@@ -344,19 +351,25 @@ class Cli:
         )
         disconnect: argparse.ArgumentParser = commands.add_parser(
             'disconnect',
-            help='take the app out of Claude Code, Codex and Cursor again',
+            help='refuse these programs from now on and take the app out of them',
         )
         disconnect.add_argument(
             'agents',
             nargs='*',
             metavar='agent',
             type=self._parse_agent,
-            help='claude, codex or cursor, default: all on this computer',
+            help='claude, codex, cursor or gemini, default: all on this computer',
         )
-        disconnect.set_defaults(show=False, port=None)
+        disconnect.set_defaults(show=False, mcpb=None, port=None)
         mcp: argparse.ArgumentParser = commands.add_parser(
             'mcp',
             help='MCP server for an AI agent, which starts it by itself',
+        )
+        mcp.add_argument(
+            '--agent',
+            default='',
+            metavar='key',
+            help='key that antidetect connect has written for this program',
         )
         mcp.add_argument(
             '--port',
@@ -1145,6 +1158,31 @@ class Cli:
         for path in paths:
             self.write(str(path))
 
+    def _write_install_ways(
+        self,
+        connector: AgentConnector,
+        bundle_path: Path | None,
+    ):
+        """
+        Write the extension for Claude Desktop, or print the settings and links for programs.
+        """
+        if bundle_path:
+            links: InstallLinks = connector.generate_links(InstallKind.CLAUDE_DESKTOP)
+            bundle_path.write_bytes(links.generate_bundle())
+            self.write(f'{bundle_path}: open it with Claude Desktop')
+            return
+
+        self.write(connector.generate_example())
+        cursor_link: str | None = (
+            connector.generate_links(AgentKind.CURSOR).generate_cursor_link()
+        )
+        if cursor_link:
+            self.write(f'\nCursor: {cursor_link}')
+        vscode_link: str = (
+            connector.generate_links(InstallKind.VSCODE).generate_vscode_link()
+        )
+        self.write(f'\nVS Code: {vscode_link}')
+
     def _connect_agents(self, arguments: argparse.Namespace):
         """
         Add the app to the programs with an AI agent or take it out of them.
@@ -1155,8 +1193,11 @@ class Cli:
             port=arguments.port,
             token=arguments.token,
         )
-        if arguments.show:
-            self.write(connector.generate_example())
+        if arguments.show or arguments.mcpb:
+            self._write_install_ways(
+                connector=connector,
+                bundle_path=arguments.mcpb,
+            )
             return
 
         kinds: list[AgentKind] = arguments.agents or [
@@ -1198,9 +1239,16 @@ class Cli:
                 AppClient,
                 address=f'http://127.0.0.1:{connector.port}',
                 token=arguments.token or '',
+                agent_key=arguments.agent,
+                agent_folder=str(Path.cwd()),
             ),
             start_command=connector.generate_start_command(),
         )
+        try:
+            connector.refresh_skills()
+
+        except OSError as error:
+            logger.warning('The skill of an agent is not written', error=str(error))
         await StdioTransport(McpServer(tools)).run()
 
     def _run_gui(self, arguments: argparse.Namespace):

@@ -5,7 +5,7 @@ from threading import Thread
 
 from pydantic import JsonValue
 
-from antidetect.agents.constants import INVALID_REQUEST, PARSE_ERROR
+from antidetect.agents.constants import PARSE_ERROR
 from antidetect.agents.protocol import McpError, McpServer, Message
 
 
@@ -25,7 +25,7 @@ class StdioTransport:
         Write a message.
         """
         # Windows would write '\r\n' and cp1252 through 'sys.stdout'.
-        sys.stdout.buffer.write(json.dumps(message, ensure_ascii=False).encode() + b'\n')
+        sys.stdout.buffer.write(json.dumps(message).encode() + b'\n')
         sys.stdout.buffer.flush()
 
     async def _answer(self, message: Message):
@@ -33,22 +33,24 @@ class StdioTransport:
         Answer one request, others go on meanwhile.
         """
         try:
-            answer, _ = await self.server.answer(message)
+            answer, _ = await self.server.answer(
+                message=message,
+                notify=self._write,
+            )
 
         finally:
             self.task_by_id.pop(message['id'], None)
         self._write(answer)
 
-    def _receive(self, message: JsonValue):
+    def _receive(self, raw_message: JsonValue):
         """
         Start a request or stop one that the agent has cancelled.
         """
-        if not isinstance(message, dict):
-            refusal: McpError = McpError(
-                code=INVALID_REQUEST,
-                text='A message has to be an object',
-            )
-            self._write(refusal.generate_answer(None))
+        try:
+            message: Message = self.server.parse_message(raw_message)
+
+        except McpError as error:
+            self._write(error.generate_answer(None))
             return
 
         if self.server.is_request(message):
@@ -57,12 +59,11 @@ class StdioTransport:
             )
             return
 
-        if message.get('method') == 'notifications/cancelled':
-            task: asyncio.Task[None] | None = self.task_by_id.get(
-                message['params']['requestId'],
-            )
-            if task:
-                task.cancel()
+        task: asyncio.Task[None] | None = self.task_by_id.get(
+            self.server.find_cancelled_id(message),
+        )
+        if task:
+            task.cancel()
 
     def _read_lines(self, loop: asyncio.AbstractEventLoop):
         """
@@ -91,7 +92,7 @@ class StdioTransport:
             try:
                 self._receive(json.loads(line))
 
-            except ValueError as error:
+            except (RecursionError, ValueError) as error:
                 refusal: McpError = McpError(
                     code=PARSE_ERROR,
                     text=f'This is not JSON: {error}',

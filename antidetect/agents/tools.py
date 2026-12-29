@@ -1,16 +1,30 @@
+import asyncio
 import base64
-import secrets
 from collections.abc import Awaitable, Callable
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote
 
 import aiohttp
-from pydantic import JsonValue, ValidationError
+from pydantic import BaseModel, JsonValue, ValidationError
 
 from antidetect.agents.app_client import AppClient
 from antidetect.agents.constants import (
+    API_PATH_PATTERN,
     CLOSED_APP_TEXT,
     LEFT_OUT_KEYS,
+    LOOK_BY_TOOL,
+    NEXT_STEP_BY_CODE,
+    STARTS_LONG_TEXT,
     TOOL_CARDS,
+)
+from antidetect.agents.outputs import (
+    DeletedProfileOutput,
+    ProfileOutput,
+    ProfilesOutput,
+    RunsOutput,
+    SavedProfileOutput,
+    ToolOutput,
+    WarmUpOutput,
+    mark_site_text,
 )
 from antidetect.agents.structures import (
     AnswerTaskArguments,
@@ -18,6 +32,7 @@ from antidetect.agents.structures import (
     DoStepsArguments,
     ListProfilesArguments,
     ProfileArguments,
+    ReadPageArguments,
     ReadTextArguments,
     SaveProfileArguments,
     ScreenshotArguments,
@@ -29,12 +44,12 @@ from antidetect.agents.structures import (
     WarmUpAction,
     WarmUpArguments,
 )
-from antidetect.ai.api_structures import RunState, TaskRun
+from antidetect.ai.api_structures import PageDetail, RunState, TaskRun
 from antidetect.ai.client import AiTaskError
-from antidetect.warm_up.structures import DeedCounts
 
 Json = dict[str, JsonValue]
-Handler = Callable[[AppClient, ToolArguments], Awaitable[str | ToolAnswer]]
+RawAnswer = str | ToolOutput | ToolAnswer
+Handler = Callable[[AppClient, ToolArguments], Awaitable[RawAnswer]]
 
 
 class AgentTools:
@@ -49,6 +64,8 @@ class AgentTools:
     ):
         self.generate_client: Callable[[], AppClient] = generate_client
         self.start_command: str = start_command
+        self.agent_name: str = ''
+        self.start_wait_s: float = 50.0
         self.card_by_name: dict[str, ToolCard] = {
             card.name: card
             for card in TOOL_CARDS
@@ -94,7 +111,8 @@ class AgentTools:
         if '$ref' in node:
             # '{"$ref": "#/$defs/StepKind", "description": "…"}'
             name: str = node['$ref'].rpartition('/')[2]
-            node = definition_by_name[name] | {
+            # Trap: Pydantic writes the docstring of a class into 'description'.
+            node = definition_by_name[name] | {'description': None} | {
                 key: value
                 for key, value in node.items()
                 if key != '$ref'
@@ -122,7 +140,7 @@ class AgentTools:
             )
             for key, value in node.items()
             if key not in LEFT_OUT_KEYS
-            and not (key == 'default' and value in (None, '', []))
+            and not (key in ('default', 'description') and value in (None, '', []))
         }
         if kinds:
             short['anyOf'] = kinds
@@ -130,11 +148,11 @@ class AgentTools:
         return short
 
     @classmethod
-    def _generate_schema(cls, card: ToolCard) -> Json:
+    def _generate_object_schema(cls, model: type[BaseModel]) -> Json:
         """
-        Generate a tool as a client gets it.
+        Generate the short schema of a model.
         """
-        schema: Json = card.arguments.model_json_schema()
+        schema: Json = model.model_json_schema()
         properties: Json = {
             name: cls._shorten_schema(
                 node=field_schema,
@@ -143,22 +161,37 @@ class AgentTools:
             for name, field_schema in schema['properties'].items()
         }
 
-        return {
+        short: Json = {'type': 'object', 'properties': properties}
+        if 'required' in schema:
+            short['required'] = schema['required']
+
+        return short
+
+    @classmethod
+    def _generate_schema(cls, card: ToolCard) -> Json:
+        """
+        Generate a tool as a client gets it.
+        """
+        schema: Json = {
             'name': card.name,
             'title': card.title,
             'description': card.description,
             'inputSchema': {
-                'type': 'object',
-                'properties': properties,
-                'required': schema.get('required', []),
+                **cls._generate_object_schema(card.arguments),
                 'additionalProperties': False,
             },
             'annotations': {
+                'title': card.title,
                 'readOnlyHint': card.hint.is_read_only,
                 'destructiveHint': card.hint.is_destructive,
+                'idempotentHint': card.hint.is_idempotent,
                 'openWorldHint': card.hint.is_open_world,
             },
         }
+        if card.output:
+            schema['outputSchema'] = cls._generate_object_schema(card.output)
+
+        return schema
 
     def generate_schemas(self) -> list[Json]:
         """
@@ -173,74 +206,13 @@ class AgentTools:
         """
         return f'/profiles/{quote(name, safe="")}{rest}'
 
-    @staticmethod
-    def _mark(text: str) -> str:
-        """
-        Put the text of a site between tags that the site cannot know.
-        """
-        tag: str = f'site-{secrets.token_hex(3)}'
-
-        return f'<{tag}>\n{text}\n</{tag}>'
-
-    @staticmethod
-    def _describe_profile(profile: Json) -> str:
-        """
-        Return a profile in a line: 'shop-1 | running | abs, windows | proxy 203.0.113.10:1080'.
-        """
-        parts: list[str] = [
-            profile['name'],
-            profile['status'],
-            ', '.join(filter(None, (profile['browser'], profile['os']))),
-            'no proxy',
-        ]
-        if profile['proxy']:
-            # 'socks5://user:***@203.0.113.10:1080': the login is nothing for an agent.
-            parts[-1] = f'proxy {urlsplit(profile["proxy"]).netloc.rpartition("@")[2]}'
-        if profile['exit_ip']:
-            parts.append(f'sites see {profile["exit_ip"]}, {profile["timezone"]}')
-        if profile['tags']:
-            parts.append(f'tags: {", ".join(profile["tags"])}')
-        if profile['error']:
-            parts.append(f'last start failed: {profile["error"]}')
-
-        return ' | '.join(parts)
-
-    def _describe_run(self, run: TaskRun) -> str:
-        """
-        Return a run in lines with its question and what it has found.
-        """
-        lines: list[str] = [f'run {run.run_id} | {run.profile} | {run.status.value}']
-        if run.status.is_working:
-            lines[0] += ', ask again with check_task'
-        if run.reason:
-            lines.append(f'reason: {self._mark(run.reason)}')
-        if run.question:
-            lines.append(f'it asks: {self._mark(run.question.text)}')
-        if run.question and run.question.answers:
-            lines.append(f'ready answers: {" | ".join(run.question.answers)}')
-        if run.result:
-            found: str = '\n'.join(f'{name}: {text}' for name, text in run.result.items())
-            lines.append(f'found: {self._mark(found)}')
-        if run.files:
-            lines.append(f'files: {", ".join(run.files)}')
-        if run.cost_usd:
-            lines.append(f'cost: {run.cost_usd:.4f} USD')
-
-        return '\n'.join(lines)
-
-    def _describe_page(self, page: Json) -> str:
-        """
-        Return a page between tags.
-        """
-        return self._mark(page['text'])
-
     async def _list_profiles(
         self,
         app: AppClient,
         arguments: ListProfilesArguments,
-    ) -> str:
+    ) -> ProfilesOutput:
         """
-        Return the profiles, one in a line.
+        Return the profiles.
         """
         query: list[tuple[str, str]] = []
         if arguments.running_only:
@@ -252,20 +224,23 @@ class AgentTools:
             for profile in profiles
             if words in ' '.join((profile['name'], *profile['tags'])).casefold()
         ]
-        lines: list[str] = [
-            self._describe_profile(profile)
-            for profile in found[:arguments.limit]
-        ]
-        if len(found) > len(lines):
-            lines.append(f'{len(found) - len(lines)} more: use find or limit')
 
-        return '\n'.join(lines) or 'No profiles'
+        return ProfilesOutput(
+            profiles=[
+                ProfileOutput.parse(
+                    profile=profile,
+                    has_details=arguments.details,
+                )
+                for profile in found[:arguments.limit]
+            ],
+            more=max(len(found) - arguments.limit, 0),
+        )
 
     async def _save_profile(
         self,
         app: AppClient,
         arguments: SaveProfileArguments,
-    ) -> str:
+    ) -> SavedProfileOutput:
         """
         Create a profile or change the given fields of a saved one.
         """
@@ -277,7 +252,7 @@ class AgentTools:
         )
         if fields.get('proxy', '').casefold() == 'none':
             fields['proxy'] = None
-        title: str = 'Changed'
+        is_new: bool = False
         try:
             await app.call(method='GET', path=path)
 
@@ -285,7 +260,7 @@ class AgentTools:
             if error.code != 'profile_not_found':
                 raise
 
-            title = 'New profile'
+            is_new = True
         profile: Json = await app.call(method='PUT', path=path, body=fields)
         if arguments.new_name:
             profile = await app.call(
@@ -293,11 +268,12 @@ class AgentTools:
                 path=path,
                 body={'name': arguments.new_name},
             )
-        text: str = f'{title}: {self._describe_profile(profile)}'
-        if profile['needs_restart']:
-            text += '\nIt runs with the old proxy: stop it and start it again.'
 
-        return text
+        return SavedProfileOutput(
+            profile=ProfileOutput.parse(profile=profile, has_details=False),
+            is_new=is_new,
+            needs_restart=profile['needs_restart'],
+        )
 
     @staticmethod
     def _describe_steps(done: Json) -> str:
@@ -310,6 +286,7 @@ class AgentTools:
         ]
         if done['left_out']:
             lines.append(done['left_out'])
+        lines += [f'file: {path}' for path in done['files']]
 
         return '\n'.join(lines)
 
@@ -322,23 +299,41 @@ class AgentTools:
         Start a profile and show its page.
         """
         headless: str = 'true' if arguments.headless else 'false'
-        profile: Json = await app.call(
-            method='POST',
-            path=self._generate_path(arguments.profile, '/start'),
-            query=[('headless', headless)],
+        try:
+            async with asyncio.timeout(self.start_wait_s):
+                profile: Json = await app.call(
+                    method='POST',
+                    path=self._generate_path(arguments.profile, '/start'),
+                    query=[('headless', headless)],
+                )
+
+        except TimeoutError:
+            # Some clients end a call after 60 s, the app goes on with the start.
+            return STARTS_LONG_TEXT.format(profile=arguments.profile)
+
+        output: ProfileOutput = ProfileOutput.parse(
+            profile=profile,
+            has_details=True,
         )
-        lines: list[str] = [self._describe_profile(profile), *profile['warnings']]
+        lines: list[str] = [output.describe(), *profile['warnings']]
         page_path: str = self._generate_path(profile['profile_id'], '/page')
         if arguments.url:
             done: Json = await app.call(
                 method='POST',
                 path=f'{page_path}/steps',
-                body={'steps': [{'do': 'open', 'text': arguments.url}]},
+                body={
+                    'steps': [{'do': 'open', 'text': arguments.url}],
+                    'detail': PageDetail.SHORT,
+                },
             )
-            lines += [self._describe_steps(done), self._describe_page(done['page'])]
+            lines += [self._describe_steps(done), mark_site_text(done['page']['text'])]
         else:
-            page: Json = await app.call(method='GET', path=page_path)
-            lines.append(self._describe_page(page))
+            page: Json = await app.call(
+                method='GET',
+                path=page_path,
+                query=[('detail', PageDetail.SHORT)],
+            )
+            lines.append(mark_site_text(page['text']))
 
         return '\n'.join(lines)
 
@@ -346,7 +341,7 @@ class AgentTools:
         self,
         app: AppClient,
         arguments: ProfileArguments,
-    ) -> str:
+    ) -> ProfileOutput:
         """
         Stop a profile.
         """
@@ -355,57 +350,19 @@ class AgentTools:
             path=self._generate_path(arguments.profile, '/stop'),
         )
 
-        return self._describe_profile(profile)
+        return ProfileOutput.parse(profile=profile, has_details=False)
 
     async def _delete_profile(
         self,
         app: AppClient,
         arguments: ProfileArguments,
-    ) -> str:
+    ) -> DeletedProfileOutput:
         """
         Delete a profile.
         """
         await app.call(method='DELETE', path=self._generate_path(arguments.profile))
 
-        return f'{arguments.profile} is deleted'
-
-    async def _do_steps(
-        self,
-        app: AppClient,
-        arguments: DoStepsArguments,
-    ) -> str:
-        """
-        Do steps on the page of a profile.
-        """
-        steps: list[Json] = [
-            step.model_dump(mode='json', exclude_none=True)
-            for step in arguments.steps
-        ]
-        done: Json = await app.call(
-            method='POST',
-            path=self._generate_path(arguments.profile, '/page/steps'),
-            body={'steps': steps, 'changes_only': True},
-        )
-
-        # '1. click button "Buy": the browser shows a window: Really?' has words of the site too.
-        text: str = '\n'.join((self._describe_steps(done), done['page']['text']))
-
-        return self._mark(text)
-
-    async def _read_page(
-        self,
-        app: AppClient,
-        arguments: ProfileArguments,
-    ) -> str:
-        """
-        Return the page of a profile.
-        """
-        page: Json = await app.call(
-            method='GET',
-            path=self._generate_path(arguments.profile, '/page'),
-        )
-
-        return self._describe_page(page)
+        return DeletedProfileOutput(deleted=arguments.profile)
 
     async def _read_text(
         self,
@@ -424,11 +381,62 @@ class AgentTools:
                 ('offset', str(arguments.offset)),
             ],
         )
-        text: str = self._mark(part['text'] or 'Nothing found')
+        text: str = mark_site_text(part['text'] or 'Nothing found')
         if part['next_offset']:
             text += f'\n{part["length"]} characters in all, go on with offset {part["next_offset"]}'
 
         return text
+
+    async def _do_steps(
+        self,
+        app: AppClient,
+        arguments: DoStepsArguments,
+    ) -> str:
+        """
+        Do steps on the page of a profile.
+        """
+        steps: list[Json] = [
+            step.model_dump(mode='json', exclude_none=True)
+            for step in arguments.steps
+        ]
+        done: Json = await app.call(
+            method='POST',
+            path=self._generate_path(arguments.profile, '/page/steps'),
+            body={
+                'steps': steps,
+                'detail': PageDetail.NONE if arguments.read_text else PageDetail.CHANGES,
+            },
+        )
+        if arguments.read_text:
+            words: str = await self._read_text(
+                app=app,
+                arguments=ReadTextArguments(profile=arguments.profile),
+            )
+            return f'{mark_site_text(self._describe_steps(done))}\n{words}'
+
+        # '1. click button "Buy": the browser shows a window: Really?' has words of the site too.
+        text: str = '\n'.join((self._describe_steps(done), done['page']['text']))
+
+        return mark_site_text(text)
+
+    async def _read_page(
+        self,
+        app: AppClient,
+        arguments: ReadPageArguments,
+    ) -> str:
+        """
+        Return the page of a profile.
+        """
+        detail: PageDetail = PageDetail.SHORT
+        if arguments.whole:
+            detail = PageDetail.WHOLE
+        page: Json = await app.call(
+            method='GET',
+            path=self._generate_path(arguments.profile, '/page'),
+            query=[('detail', detail)],
+        )
+
+        return mark_site_text(page['text'])
 
     async def _take_screenshot(
         self,
@@ -444,9 +452,9 @@ class AgentTools:
             page: Json = await app.call(
                 method='GET',
                 path=self._generate_path(arguments.profile, '/page'),
-                query=[('changes_only', 'true')],
+                query=[('detail', PageDetail.CHANGES)],
             )
-            content.append({'type': 'text', 'text': self._describe_page(page)})
+            content.append({'type': 'text', 'text': mark_site_text(page['text'])})
         else:
             query.append(('on', str(arguments.on)))
         picture: bytes = await app.fetch_picture(
@@ -465,7 +473,7 @@ class AgentTools:
         self,
         app: AppClient,
         arguments: StartTaskArguments,
-    ) -> str:
+    ) -> RunsOutput:
         """
         Start a task of AI automation.
         """
@@ -477,13 +485,13 @@ class AgentTools:
             headless=arguments.headless,
         )
 
-        return '\n'.join(map(self._describe_run, runs))
+        return RunsOutput.parse(runs)
 
     async def _check_task(
         self,
         app: AppClient,
         arguments: CheckTaskArguments,
-    ) -> str:
+    ) -> RunsOutput:
         """
         Return a run once it needs somebody or has ended, or the last runs.
         """
@@ -491,7 +499,7 @@ class AgentTools:
             runs: list[TaskRun] = await app.list_runs(
                 limit=self.max_listed_runs,
             )
-            return '\n'.join(map(self._describe_run, runs)) or 'No runs'
+            return RunsOutput.parse(runs)
 
         path: str = f'/runs/{quote(arguments.run_id, safe="")}'
         try:
@@ -507,20 +515,20 @@ class AgentTools:
 
             raw_run = await app.call(method='GET', path=path)
 
-        return self._describe_run(TaskRun.model_validate(raw_run))
+        return RunsOutput.parse([TaskRun.model_validate(raw_run)])
 
     async def _answer_task(
         self,
         app: AppClient,
         arguments: AnswerTaskArguments,
-    ) -> str:
+    ) -> RunsOutput:
         """
         Answer the question of a run or stop it.
         """
         path: str = f'/runs/{quote(arguments.run_id, safe="")}'
         if arguments.stop:
             raw_run: JsonValue = await app.call(method='POST', path=f'{path}/stop')
-            return self._describe_run(TaskRun.model_validate(raw_run))
+            return RunsOutput.parse([TaskRun.model_validate(raw_run)])
 
         run: TaskRun = TaskRun.model_validate(await app.call(method='GET', path=path))
         if run.status is RunState.ASKING or run.status.is_working:
@@ -528,9 +536,13 @@ class AgentTools:
         else:
             run = await app.go_on(run=run, text=arguments.text or 'Go on')
 
-        return self._describe_run(run)
+        return RunsOutput.parse([run])
 
-    async def _warm_up(self, app: AppClient, arguments: WarmUpArguments) -> str:
+    async def _warm_up(
+        self,
+        app: AppClient,
+        arguments: WarmUpArguments,
+    ) -> WarmUpOutput:
         """
         Start, show or stop the warm-up of a profile.
         """
@@ -546,19 +558,7 @@ class AgentTools:
         else:
             run = await app.call(method='GET', path=path)
 
-        deeds: DeedCounts = DeedCounts(
-            searches=run['search_count'],
-            sites=run['site_count'],
-            videos=run['video_count'],
-        )
-        parts: list[str] = [
-            run['profile_name'],
-            run['status'],
-            deeds.describe(cookie_count=run['new_cookie_count']),
-            run['reason'],
-        ]
-
-        return ' | '.join(filter(None, parts))
+        return WarmUpOutput.parse(run)
 
     @staticmethod
     def _describe_mistakes(error: ValidationError) -> str:
@@ -577,6 +577,36 @@ class AgentTools:
         """
         return ToolAnswer(content=[{'type': 'text', 'text': text}], is_error=True)
 
+    @staticmethod
+    def _describe_silence(name: str, error: Exception) -> str:
+        """
+        Return what to do when the app went away in the middle of a tool.
+        """
+        text: str = f'The app has not answered: {error or type(error).__name__}'
+        look: str | None = LOOK_BY_TOOL.get(name)
+        if not look:
+            return f'{text}. Call the tool again'
+
+        return f'{text}. It may have done this already. Look with {look} before you repeat it'
+
+    def _describe_refusal(self, name: str, error: AiTaskError) -> str:
+        """
+        Return the refusal of the app with the tool that helps.
+        """
+        if isinstance(error.__cause__, aiohttp.ClientConnectorError):
+            return CLOSED_APP_TEXT.format(
+                address=self.generate_client().address,
+                command=self.start_command,
+            )
+
+        if isinstance(error.__cause__, aiohttp.ClientConnectionError):
+            return self._describe_silence(name=name, error=error.__cause__)
+
+        text: str = API_PATH_PATTERN.sub('', str(error)).rstrip('.')
+        next_step: str | None = NEXT_STEP_BY_CODE.get(error.code)
+
+        return f'{text}. {next_step}.' if next_step else str(error)
+
     async def call(self, name: str, raw_arguments: Json) -> ToolAnswer:
         """
         Run a tool and return its answer, a refusal of the app too.
@@ -587,26 +617,31 @@ class AgentTools:
             arguments: ToolArguments = card.arguments.model_validate(
                 raw_arguments,
             )
-            async with self.generate_client() as app:
-                answer: str | ToolAnswer = await handler(app, arguments)
+            client: AppClient = self.generate_client()
+            client.agent_name = self.agent_name
+            async with client as app:
+                answer: RawAnswer = await handler(app, arguments)
 
         except ValidationError as error:
-            return self._refuse(f'Wrong arguments: {self._describe_mistakes(error)}')
-
-        except AiTaskError as error:
-            text: str = str(error)
-            if isinstance(error.__cause__, aiohttp.ClientConnectionError):
-                text = CLOSED_APP_TEXT.format(
-                    address=self.generate_client().address,
-                    command=self.start_command,
-                )
+            text: str = f'Wrong arguments: {self._describe_mistakes(error)}'
+            if card.example:
+                text += f'. Example: {card.example}'
 
             return self._refuse(text)
 
+        except AiTaskError as error:
+            return self._refuse(self._describe_refusal(name=name, error=error))
+
         except (aiohttp.ClientError, TimeoutError) as error:
-            return self._refuse(f'The app has not answered: {error or type(error).__name__}')
+            return self._refuse(self._describe_silence(name=name, error=error))
 
         if isinstance(answer, ToolAnswer):
             return answer
 
-        return ToolAnswer(content=[{'type': 'text', 'text': answer}])
+        if isinstance(answer, str):
+            return ToolAnswer(content=[{'type': 'text', 'text': answer}])
+
+        return ToolAnswer(
+            content=[{'type': 'text', 'text': answer.describe()}],
+            structured=answer.model_dump(mode='json', exclude_defaults=True),
+        )

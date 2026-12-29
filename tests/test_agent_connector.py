@@ -1,16 +1,17 @@
-"""Подключение к Claude Code, Codex и Cursor: чужие настройки целы, битый файл не тронут, всё обратимо."""
+"""Подключение к Claude Code, Codex, Cursor и Gemini CLI: чужие настройки целы, битый файл не тронут, всё обратимо."""
 import json
 import shlex
 import sys
 import tomllib
+import zipfile
 from collections.abc import Callable
 from pathlib import Path
 
 import pytest
 
 from antidetect.agents.connector import AgentConnector, ConnectError
-from antidetect.agents.constants import COPY_SUFFIX, SKILL_MARK
-from antidetect.agents.structures import AgentKind
+from antidetect.agents.constants import COPY_SUFFIX
+from antidetect.agents.structures import AgentKind, InstallKind
 from antidetect.cli import Cli
 from antidetect.install import Installation, ShortcutError
 from antidetect.store import Store
@@ -20,11 +21,13 @@ FILE_BY_KIND = {
     AgentKind.CLAUDE: '.claude.json',
     AgentKind.CODEX: '.codex/config.toml',
     AgentKind.CURSOR: '.cursor/mcp.json',
+    AgentKind.GEMINI: '.gemini/settings.json',
 }
 SKILL_BY_KIND = {
     AgentKind.CLAUDE: '.claude/skills/antidetect/SKILL.md',
     AgentKind.CODEX: '.agents/skills/antidetect/SKILL.md',
     AgentKind.CURSOR: '.cursor/skills/antidetect/SKILL.md',
+    AgentKind.GEMINI: '.gemini/skills/antidetect/SKILL.md',
 }
 FOREIGN_JSON = '{\n\t"theme": "тёмная",\n\t"mcpServers": {\n\t\t"docs": {"url": "https://docs.example/mcp"}\n\t}\n}\n'
 FOREIGN_TOML = """\
@@ -44,12 +47,13 @@ Make = Callable[..., AgentConnector]
 def home(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Path:
     """Чужая домашняя папка: настоящие настройки этого компьютера тест не видит, программ на нём нет."""
     home = tmp_path / 'home'
-    for name in ('.claude', '.codex', '.cursor'):
+    for name in ('.claude', '.codex', '.cursor', '.gemini'):
         (home / name).mkdir(parents=True)
     monkeypatch.setattr(Path, 'home', lambda: home)
     monkeypatch.setattr('antidetect.agents.connector.PROGRAM_FOLDERS', ('~/bin',))
     monkeypatch.setenv('PATH', str(home / 'bin'))
     monkeypatch.setattr(Installation, 'determine_command', lambda _: [COMMAND])
+    monkeypatch.setattr(Store, 'determine_usual_path', staticmethod(lambda: home / 'app-data'))
     for name in ('CLAUDE_CONFIG_DIR', 'CODEX_HOME', 'ANTIDETECT_HOME', 'ANTIDETECT_TOKEN'):
         monkeypatch.delenv(name, raising=False)
 
@@ -92,7 +96,8 @@ def test_connect_and_back(make_connector: Make, home: Path, kind: AgentKind, is_
     connector.connect(kind)
     servers = read_servers(path)
     assert servers['antidetect']['command'] == COMMAND
-    assert servers['antidetect']['args'] == ['mcp']
+    key = connector.book.find_access(kind).key
+    assert servers['antidetect']['args'] == ['mcp', '--agent', key]
     assert [state.kind for state in connector.list_states() if state.is_connected] == [kind]
     skill_path = home / SKILL_BY_KIND[kind]
     assert skill_path.read_text(encoding='utf-8').startswith('---\nname: antidetect\n')
@@ -101,6 +106,8 @@ def test_connect_and_back(make_connector: Make, home: Path, kind: AgentKind, is_
     connector.disconnect(kind)
     assert not any(state.is_connected for state in connector.list_states())
     assert not skill_path.parent.exists()
+    assert not path.with_name(f'{path.name}{COPY_SUFFIX}').exists()
+    assert connector.book.find_program(key) is None
     if is_empty:
         assert 'antidetect' not in path.read_text(encoding='utf-8')
     elif kind is AgentKind.CODEX:
@@ -119,13 +126,18 @@ def test_second_connect_changes_nothing(make_connector: Make, home: Path, kind: 
     written_at = path.stat().st_mtime_ns
     make_connector().connect(kind)
     assert path.stat().st_mtime_ns == written_at
+    text = path.read_text(encoding='utf-8')
     moved = make_connector(port=9000, token='s3cret')
     assert not any(state.is_connected for state in moved.list_states())
     moved.connect(kind)
     servers = read_servers(path)
     assert list(servers) == ['docs', 'antidetect']
-    assert servers['antidetect']['args'] == ['mcp', '--port', '9000']
+    key = moved.book.find_access(kind).key
+    assert servers['antidetect']['args'] == ['mcp', '--agent', key, '--port', '9000']
     assert servers['antidetect']['env'] == {'ANTIDETECT_TOKEN': 's3cret'}
+    copy_text = path.with_name(f'{path.name}{COPY_SUFFIX}').read_text(encoding='utf-8')
+    assert copy_text in (FOREIGN_JSON, FOREIGN_TOML)
+    assert key in text
     moved.disconnect(kind)
     assert list(read_servers(path)) == ['docs']
 
@@ -162,7 +174,11 @@ def test_old_table_of_codex_is_replaced(make_connector: Make, home: Path):
     make_connector().connect(AgentKind.CODEX)
     servers = read_servers(path)
     assert servers['antidetect2'] == {'command': 'other'}
-    assert servers['antidetect'] == {'command': COMMAND, 'args': ['mcp'], 'tool_timeout_sec': 180}
+    assert servers['antidetect'] == {
+        'command': COMMAND,
+        'args': ['mcp', '--agent', make_connector().book.find_access(AgentKind.CODEX).key],
+        'tool_timeout_sec': 180,
+    }
     assert '# про другое' in path.read_text(encoding='utf-8')
 
 
@@ -175,7 +191,74 @@ def test_own_skill_of_person_stays(make_connector: Make, home: Path):
     connector.connect(AgentKind.CURSOR)
     connector.disconnect(AgentKind.CURSOR)
     assert skill_path.read_text(encoding='utf-8') == 'моё'
-    assert SKILL_MARK not in connector.skill_path.read_text(encoding='utf-8')
+    assert [path.name for path in skill_path.parent.iterdir()] == ['SKILL.md']
+
+
+def test_cut_emoji_in_settings(make_connector: Make, home: Path):
+    """Claude Code обрезал запрос посреди эмодзи: подключение с токеном проходит, лишних файлов рядом нет."""
+    path = home / FILE_BY_KIND[AgentKind.CLAUDE]
+    path.write_text('{"history": [{"display": "ok \\ud83d"}], "theme": "тёмная"}', encoding='utf-8')
+    before = json.loads(path.read_text(encoding='utf-8'))
+    connector = make_connector(token='s3cret')
+    connector.connect(AgentKind.CLAUDE)
+    after = json.loads(path.read_text(encoding='utf-8'))
+    assert after.pop('mcpServers')['antidetect']['command'] == COMMAND
+    assert after == before
+    assert sorted(other.name for other in home.glob('.claude.json*')) == ['.claude.json', f'.claude.json{COPY_SUFFIX}']
+
+
+def test_change_in_between_is_kept(make_connector: Make, home: Path, monkeypatch: pytest.MonkeyPatch):
+    """Программа дописала свои настройки, пока приложение меняло прежние: её запись не теряется, человеку сказано закрыть её."""
+    path = home / FILE_BY_KIND[AgentKind.CURSOR]
+    write_foreign(path)
+    generate_json = AgentConnector._generate_json
+
+    def generate_late(**arguments) -> str:
+        path.write_text('{"history": ["new"]}', encoding='utf-8')
+
+        return generate_json(**arguments)
+
+    monkeypatch.setattr(AgentConnector, '_generate_json', staticmethod(generate_late))
+    with pytest.raises(ConnectError, match='close the program and try again'):
+        make_connector().connect(AgentKind.CURSOR)
+    assert json.loads(path.read_text(encoding='utf-8')) == {'history': ['new']}
+
+
+def test_old_skill_is_renewed(make_connector: Make, home: Path):
+    """Приложение обновилось: умение в подключённых программах становится новым, у остальных не появляется."""
+    connector = make_connector()
+    connector.connect(AgentKind.CURSOR)
+    skill_path = home / SKILL_BY_KIND[AgentKind.CURSOR]
+    text = skill_path.read_text(encoding='utf-8')
+    skill_path.write_text(f'{text}старое', encoding='utf-8')
+    connector.refresh_skills()
+    assert skill_path.read_text(encoding='utf-8') == text
+    assert not (home / SKILL_BY_KIND[AgentKind.CODEX]).exists()
+
+
+def test_programs_that_add_app_themselves(make_connector: Make, home: Path):
+    """VS Code спрашивает человека сам: «подключён» только после первого обращения, отключение действует сразу."""
+    (home / '.vscode').mkdir()
+    connector = make_connector()
+    states = {state.kind: state for state in connector.list_shown_states()}
+    assert states[InstallKind.VSCODE].is_found
+    assert AgentKind.GEMINI in states
+    key = connector.generate_links(InstallKind.VSCODE).command[-1]
+    assert not {state.kind: state for state in connector.list_shown_states()}[InstallKind.VSCODE].is_connected
+    assert connector.book.find_program(key) == InstallKind.VSCODE
+    assert {state.kind: state for state in connector.list_shown_states()}[InstallKind.VSCODE].is_connected
+    connector.disconnect(InstallKind.VSCODE)
+    assert connector.book.find_program(key) is None
+    assert connector.generate_links(InstallKind.VSCODE).command[-1] != key
+
+
+def test_rare_programs_are_hidden(make_connector: Make, home: Path):
+    """Ничего не установлено: окно предлагает известные программы со ссылками, редкие не показывает."""
+    for name in ('.claude', '.codex', '.cursor', '.gemini'):
+        (home / name).rmdir()
+    states = make_connector().list_shown_states()
+    assert {state.title for state in states} == {'Claude Code', 'Codex', 'Cursor', 'Claude Desktop'}
+    assert all(state.download_url.startswith('https://') for state in states)
 
 
 @pytest.mark.skipif(sys.platform == 'win32', reason='Windows needs rights for a link and has no file modes')
@@ -205,9 +288,10 @@ def test_claude_writes_its_file_itself(make_connector: Make, home: Path, token: 
     path.write_text('{"mcpServers": {"antidetect": {"command": "old"}}}', encoding='utf-8')
     make_connector(token=token).connect(AgentKind.CLAUDE)
     calls = log_path.read_text(encoding='utf-8').splitlines() if log_path.exists() else []
+    key = make_connector().book.find_access(AgentKind.CLAUDE).key
     assert calls == [
         'mcp remove --scope user antidetect',
-        f'mcp add --scope user antidetect -- {COMMAND} mcp',
+        f'mcp add --scope user antidetect -- {COMMAND} mcp --agent {key}',
     ] * is_called
     program.write_text('#!/bin/sh\necho "not logged in" >&2\nexit 1\n', encoding='utf-8')
     if is_called:
@@ -219,7 +303,7 @@ def test_program_that_is_missing(make_connector: Make, home: Path):
     """Программы нет на компьютере: её папку приложение не заводит."""
     (home / '.cursor').rmdir()
     connector = make_connector()
-    assert [state.is_found for state in connector.list_states()] == [True, True, False]
+    assert [state.is_found for state in connector.list_states()] == [True, True, False, True]
     with pytest.raises(ConnectError, match='Cursor is not on this computer'):
         connector.connect(AgentKind.CURSOR)
     connector.disconnect(AgentKind.CURSOR)
@@ -252,7 +336,7 @@ def test_settings_of_another_program(make_connector: Make):
     entry = json.loads(connector.generate_example())['mcpServers']['antidetect']
     assert entry == {'command': COMMAND, 'args': ['mcp'], 'env': {'ANTIDETECT_TOKEN': 's3cret'}}
     entry = json.loads(connector.generate_example('http://192.0.2.5:8188'))['mcpServers']['antidetect']
-    assert entry == {'url': 'http://192.0.2.5:8188/mcp', 'headers': {'X-Token': 's3cret'}}
+    assert entry == {'type': 'http', 'url': 'http://192.0.2.5:8188/mcp', 'headers': {'X-Token': 's3cret'}}
 
 
 def test_throwaway_install_is_refused(make_connector: Make, home: Path, monkeypatch: pytest.MonkeyPatch):
@@ -282,16 +366,22 @@ def run_cli(capsys: pytest.CaptureFixture, *argv: str) -> tuple[int, str, str]:
 
 def test_commands_for_agents(home: Path, tmp_path: Path, capsys: pytest.CaptureFixture):
     """Без имён подключаются все найденные программы. Одна не вышла — остальные подключены, код выхода не ноль."""
-    (home / '.codex' / 'config.toml').write_text('model = ', encoding='utf-8')
+    (home / '.codex' / 'config.toml').write_text('a = 1\nmodel = \n', encoding='utf-8')
     data = ('--data', str(tmp_path / 'data'))
     code, output, errors = run_cli(capsys, *data, 'connect')
     assert code == 1
-    assert [line.partition(' can')[0] for line in output.splitlines()] == ['Claude Code', 'Cursor']
-    assert 'config.toml has a mistake' in errors
+    assert [line.partition(' can')[0] for line in output.splitlines()] == ['Claude Code', 'Cursor', 'Gemini CLI']
+    assert 'config.toml has a mistake in line 2' in errors
     code, output, _ = run_cli(capsys, *data, 'disconnect', 'cursor')
     assert (code, output) == (0, 'Cursor has no access any more\n')
     code, output, _ = run_cli(capsys, *data, 'connect', '--show')
-    assert json.loads(output)['mcpServers']['antidetect']['command'] == COMMAND
+    settings, cursor_link, vscode_link = output.split('\n\n')
+    assert json.loads(settings)['mcpServers']['antidetect']['command'] == COMMAND
+    assert cursor_link.startswith('Cursor: cursor://')
+    assert vscode_link.startswith('VS Code: vscode:mcp/install?')
+    bundle_path = tmp_path / 'antidetect.mcpb'
+    assert run_cli(capsys, *data, 'connect', '--mcpb', str(bundle_path))[0] == 0
+    assert zipfile.is_zipfile(bundle_path)
     code, _, errors = run_cli(capsys, *data, 'connect', 'emacs')
     assert code == 2
     assert 'claude, codex, cursor' in errors

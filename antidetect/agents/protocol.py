@@ -1,5 +1,7 @@
+import asyncio
 from collections.abc import Awaitable, Callable
 from http import HTTPStatus
+from time import monotonic
 
 from loguru import logger
 from pydantic import JsonValue
@@ -7,12 +9,15 @@ from pydantic import JsonValue
 from antidetect import __version__
 from antidetect.agents.constants import (
     ABILITIES_KEY,
+    CLIENT_INFO_KEY,
     HANDSHAKE_VERSIONS,
     INTERNAL_ERROR,
     INVALID_PARAMS,
     INVALID_REQUEST,
     MCP_VERSIONS,
     METHOD_NOT_FOUND,
+    PROMPT_CARDS,
+    SERVER_ABOUT_TEXT,
     SERVER_INFO_KEY,
     SERVER_INSTRUCTIONS,
     SERVER_NAME,
@@ -21,12 +26,14 @@ from antidetect.agents.constants import (
     UNSUPPORTED_VERSION,
     VERSION_KEY,
 )
-from antidetect.agents.structures import ToolAnswer
+from antidetect.agents.structures import PromptCard, ToolAnswer
 from antidetect.agents.tools import AgentTools
 from antidetect.constants import APP_TITLE
+from antidetect.gui.constants import REPOSITORY_URL
 
 Message = dict[str, JsonValue]
 Handler = Callable[[Message], Awaitable[Message]]
+Notify = Callable[[Message], None]
 
 
 class McpError(Exception):
@@ -68,13 +75,23 @@ class McpServer:
             'name': SERVER_NAME,
             'title': APP_TITLE,
             'version': __version__,
+            'description': SERVER_ABOUT_TEXT,
+            'websiteUrl': REPOSITORY_URL,
         }
+        self.abilities: Message = {'tools': {}, 'prompts': {}}
+        self.prompt_by_name: dict[str, PromptCard] = {
+            card.name: card
+            for card in PROMPT_CARDS
+        }
+        self.progress_interval_s: float = 5.0
         self.handler_by_method: dict[str, Handler] = {
             'initialize': self._initialize,
             'ping': self._ping,
             'server/discover': self._discover,
             'tools/list': self._list_tools,
             'tools/call': self._call_tool,
+            'prompts/list': self._list_prompts,
+            'prompts/get': self._get_prompt,
         }
 
     @staticmethod
@@ -82,17 +99,62 @@ class McpServer:
         """
         Return the version that a newer client writes into each request, None for an older one.
         """
-        parameters: JsonValue = message.get('params')
-        meta: JsonValue = parameters.get('_meta') if isinstance(parameters, dict) else None
+        meta: JsonValue = message['params'].get('_meta')
 
         return meta.get(VERSION_KEY) if isinstance(meta, dict) else None
 
     @staticmethod
-    def is_request(message: JsonValue) -> bool:
+    def find_client_name(message: Message) -> str:
+        """
+        Return how a client calls itself: 'Claude Code'.
+        """
+        client: JsonValue = message['params'].get('clientInfo')
+        meta: JsonValue = message['params'].get('_meta')
+        if not client and isinstance(meta, dict):
+            client = meta.get(CLIENT_INFO_KEY)
+        if not isinstance(client, dict):
+            return ''
+
+        return str(client.get('title') or client.get('name') or '')
+
+    @staticmethod
+    def parse_message(raw_message: JsonValue) -> Message:
+        """
+        Return a message in the form of JSON-RPC, or refuse it.
+        """
+        problem: str = ''
+        if not isinstance(raw_message, dict):
+            problem = 'A message has to be an object'
+        elif not isinstance(raw_message.get('method', ''), str):
+            problem = 'method has to be a text'
+        elif not isinstance(raw_message.get('id', 0), (str, int)):
+            problem = 'id has to be a text or a number'
+        elif not isinstance(raw_message.get('params'), (dict, type(None))):
+            problem = 'params has to be an object'
+        if problem:
+            raise McpError(code=INVALID_REQUEST, text=problem)
+
+        # Clients send '"params": null' for a method without parameters too.
+        return raw_message | {'params': raw_message.get('params') or {}}
+
+    @staticmethod
+    def is_request(message: Message) -> bool:
         """
         Check if a message waits for an answer, a notification has no id.
         """
-        return isinstance(message, dict) and 'method' in message and 'id' in message
+        return 'method' in message and 'id' in message
+
+    @staticmethod
+    def find_cancelled_id(message: Message) -> JsonValue:
+        """
+        Return the id of the request that a message cancels.
+        """
+        if message.get('method') != 'notifications/cancelled':
+            return None
+
+        request_id: JsonValue = message['params'].get('requestId')
+
+        return request_id if isinstance(request_id, (str, int)) else None
 
     @staticmethod
     def is_stateless(message: Message) -> bool:
@@ -112,7 +174,7 @@ class McpServer:
 
         return {
             'protocolVersion': version if version in HANDSHAKE_VERSIONS else HANDSHAKE_VERSIONS[0],
-            'capabilities': {'tools': {}},
+            'capabilities': self.abilities,
             'serverInfo': self.server_info,
             'instructions': SERVER_INSTRUCTIONS,
         }
@@ -129,7 +191,7 @@ class McpServer:
         """
         return {
             'supportedVersions': list(MCP_VERSIONS),
-            'capabilities': {'tools': {}},
+            'capabilities': self.abilities,
             'instructions': SERVER_INSTRUCTIONS,
         }
 
@@ -148,8 +210,12 @@ class McpServer:
         arguments: JsonValue = parameters.get('arguments')
         if arguments is None:
             arguments = {}
-        if name not in self.tools.card_by_name:
-            raise McpError(code=INVALID_PARAMS, text=f'Unknown tool: {name}')
+        if not isinstance(name, str) or name not in self.tools.card_by_name:
+            names: str = ', '.join(self.tools.card_by_name)
+            raise McpError(
+                code=INVALID_PARAMS,
+                text=f'Unknown tool: {name}. There are {names}',
+            )
 
         if not isinstance(arguments, dict):
             raise McpError(code=INVALID_PARAMS, text='arguments has to be an object')
@@ -159,7 +225,63 @@ class McpServer:
             raw_arguments=arguments,
         )
 
-        return {'content': answer.content, 'isError': answer.is_error}
+        served: Message = {'content': answer.content, 'isError': answer.is_error}
+        if answer.structured is not None:
+            served['structuredContent'] = answer.structured
+
+        return served
+
+    async def _list_prompts(self, parameters: Message) -> Message:
+        """
+        Return the ready requests.
+        """
+        return {
+            'prompts': [
+                {
+                    'name': card.name,
+                    'title': card.title,
+                    'description': card.description,
+                    'arguments': [
+                        {
+                            'name': argument.name,
+                            'description': argument.description,
+                            'required': argument.is_required,
+                        }
+                        for argument in card.arguments
+                    ],
+                }
+                for card in PROMPT_CARDS
+            ],
+        }
+
+    async def _get_prompt(self, parameters: Message) -> Message:
+        """
+        Return a ready request with the words of the person.
+        """
+        name: JsonValue = parameters.get('name')
+        card: PromptCard | None = self.prompt_by_name.get(str(name))
+        if not card:
+            raise McpError(code=INVALID_PARAMS, text=f'Unknown prompt: {name}')
+
+        words: JsonValue = parameters.get('arguments')
+        if not isinstance(words, dict):
+            words = {}
+        for argument in card.arguments:
+            if argument.is_required and not words.get(argument.name):
+                raise McpError(
+                    code=INVALID_PARAMS,
+                    text=f'{argument.name} is missing: {argument.description}',
+                )
+
+        text: str = card.text.format(**{
+            argument.name: words.get(argument.name, '')
+            for argument in card.arguments
+        })
+
+        return {
+            'description': card.description,
+            'messages': [{'role': 'user', 'content': {'type': 'text', 'text': text}}],
+        }
 
     def _check_stateless(self, message: Message):
         """
@@ -179,19 +301,77 @@ class McpServer:
                 details={'supported': list(MCP_VERSIONS), 'requested': version},
             )
 
-    async def _serve(self, message: Message) -> Message:
+    @staticmethod
+    def find_progress_token(message: Message) -> JsonValue:
+        """
+        Return the token of a client that wants to hear how a tool goes on.
+        """
+        if message['method'] != 'tools/call':
+            return None
+
+        meta: JsonValue = message['params'].get('_meta')
+
+        return meta.get('progressToken') if isinstance(meta, dict) else None
+
+    async def _report_progress(
+        self,
+        token: JsonValue,
+        name: str,
+        notify: Notify,
+    ):
+        """
+        Say every few seconds that a tool still works.
+        """
+        started_at: float = monotonic()
+        while True:
+            # Claude Code gives up on a server over HTTP that is silent for 5 minutes.
+            await asyncio.sleep(self.progress_interval_s)
+            duration_s: float = monotonic() - started_at
+            notify({
+                'jsonrpc': '2.0',
+                'method': 'notifications/progress',
+                'params': {
+                    'progressToken': token,
+                    'progress': round(duration_s, 3),
+                    'message': f'{name}: {duration_s:.0f} s',
+                },
+            })
+
+    async def _handle(
+        self,
+        message: Message,
+        parameters: Message,
+        notify: Notify | None,
+    ) -> Message:
+        """
+        Run the method of a request, with news about it for a client that wants them.
+        """
+        handler: Handler = self.handler_by_method[message['method']]
+        token: JsonValue = self.find_progress_token(message)
+        if token is None or not notify:
+            return await handler(parameters)
+
+        reporter: asyncio.Task[None] = asyncio.create_task(
+            self._report_progress(
+                token=token,
+                name=str(parameters.get('name')),
+                notify=notify,
+            ),
+        )
+        try:
+            return await handler(parameters)
+
+        finally:
+            reporter.cancel()
+
+    async def _serve(self, message: Message, notify: Notify | None) -> Message:
         """
         Return the result of a request.
         """
-        # Clients send '"params": null' for a method without parameters too.
-        parameters: JsonValue = message.get('params')
-        if parameters is None:
-            parameters = {}
-        if not isinstance(parameters, dict):
-            raise McpError(code=INVALID_REQUEST, text='params has to be an object')
-
+        parameters: Message = message['params']
         method: JsonValue = message['method']
         is_stateless: bool = self.is_stateless(message)
+        self.tools.agent_name = self.find_client_name(message) or self.tools.agent_name
         if is_stateless:
             self._check_stateless(message)
         if method not in self.handler_by_method:
@@ -201,11 +381,15 @@ class McpServer:
                 status=HTTPStatus.NOT_FOUND if is_stateless else HTTPStatus.OK,
             )
 
-        answer: Message = await self.handler_by_method[method](parameters)
+        answer: Message = await self._handle(
+            message=message,
+            parameters=parameters,
+            notify=notify,
+        )
         if not is_stateless:
             return answer
 
-        if method != 'tools/call':
+        if method not in ('tools/call', 'prompts/get'):
             answer |= {'ttlMs': TOOLS_TTL_MS, 'cacheScope': 'public'}
 
         return {
@@ -214,12 +398,16 @@ class McpServer:
             '_meta': {SERVER_INFO_KEY: self.server_info},
         }
 
-    async def answer(self, message: Message) -> tuple[Message, HTTPStatus]:
+    async def answer(
+        self,
+        message: Message,
+        notify: Notify | None = None,
+    ) -> tuple[Message, HTTPStatus]:
         """
         Answer a request and return the HTTP status that goes with it.
         """
         try:
-            served: Message = await self._serve(message)
+            served: Message = await self._serve(message=message, notify=notify)
 
         except McpError as error:
             return error.generate_answer(message['id']), error.status

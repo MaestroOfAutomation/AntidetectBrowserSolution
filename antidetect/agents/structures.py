@@ -1,8 +1,11 @@
+from datetime import datetime
 from enum import StrEnum
+from pathlib import Path
 from typing import NamedTuple
 
 from pydantic import BaseModel, ConfigDict, Field, JsonValue
 
+from antidetect.agents.outputs import ToolOutput
 from antidetect.ai.api_structures import MAX_STEPS, PageStep
 from antidetect.structures import BrowserKind, FingerprintPlatform
 
@@ -20,6 +23,10 @@ class ListProfilesArguments(ToolArguments):
     """
     find: str = Field(default='', description='Part of a name or a tag.')
     running_only: bool = False
+    details: bool = Field(
+        default=False,
+        description='With the browser, address, time zone and language that sites see.',
+    )
     limit: int = Field(default=50, ge=1, le=500)
 
 
@@ -76,6 +83,23 @@ class DoStepsArguments(ProfileArguments):
     Arguments of do_steps.
     """
     steps: list[PageStep] = Field(min_length=1, max_length=MAX_STEPS)
+    read_text: bool = Field(
+        default=False,
+        description=(
+            'True: answers with the words of the page, as read_text does, and without numbers. For '
+            'data page by page.'
+        ),
+    )
+
+
+class ReadPageArguments(ProfileArguments):
+    """
+    Arguments of read_page.
+    """
+    whole: bool = Field(
+        default=False,
+        description='With all links and texts below the screen.',
+    )
 
 
 class ReadTextArguments(ProfileArguments):
@@ -169,6 +193,7 @@ class ToolHint(NamedTuple):
     """
     is_read_only: bool = False
     is_destructive: bool = False
+    is_idempotent: bool = False
     is_open_world: bool = False
 
 
@@ -181,6 +206,8 @@ class ToolCard(NamedTuple):
     description: str
     arguments: type[ToolArguments]
     hint: ToolHint
+    output: type[ToolOutput] | None = None
+    example: str = ''
 
 
 class ToolAnswer(NamedTuple):
@@ -188,7 +215,28 @@ class ToolAnswer(NamedTuple):
     Answer of a tool: parts of content, '{"type": "text", "text": "ok"}'.
     """
     content: list[dict[str, JsonValue]]
+    structured: dict[str, JsonValue] | None = None
     is_error: bool = False
+
+
+class PromptArgument(NamedTuple):
+    """
+    Word that a person gives to a ready request.
+    """
+    name: str
+    description: str
+    is_required: bool = True
+
+
+class PromptCard(NamedTuple):
+    """
+    Ready request that a client shows to its person, in Claude Code as a command.
+    """
+    name: str
+    title: str
+    description: str
+    text: str
+    arguments: tuple[PromptArgument, ...] = ()
 
 
 class AgentKind(StrEnum):
@@ -198,6 +246,15 @@ class AgentKind(StrEnum):
     CLAUDE = 'claude'
     CODEX = 'codex'
     CURSOR = 'cursor'
+    GEMINI = 'gemini'
+
+
+class AgentWork(NamedTuple):
+    """
+    Program that uses a profile, with the time of its last request.
+    """
+    title: str
+    at: datetime
 
 
 class AgentPlace(NamedTuple):
@@ -205,18 +262,40 @@ class AgentPlace(NamedTuple):
     Files of a program with its tools and skills, from the home folder.
     """
     title: str
+    download_url: str
     folder: str
     folder_env: str
     config_file: str
     skills_folder: str
 
 
+class InstallKind(StrEnum):
+    """
+    Program that adds the app itself, from a link or from a file.
+    """
+    VSCODE = 'vscode'
+    CLAUDE_DESKTOP = 'claude-desktop'
+
+
+class InstallPlace(NamedTuple):
+    """
+    Program with its own question before it adds the app, and folders that show it is here.
+    """
+    kind: InstallKind
+    title: str
+    download_url: str
+    folders: tuple[str, ...]
+
+
 class AgentState(NamedTuple):
     """
     Program on this computer, connected or not.
     """
-    kind: AgentKind
+    kind: AgentKind | InstallKind
     title: str
+    download_url: str
     is_found: bool
     is_connected: bool
     problem: str = ''
+    broken_path: Path | None = None
+    broken_line: int | None = None

@@ -10,15 +10,25 @@ from pathlib import Path
 
 from pydantic import JsonValue
 
+from antidetect.agents.agent_book import AgentAccess, AgentBook
 from antidetect.agents.constants import (
     CODEX_TOOL_TIMEOUT_S,
     COPY_SUFFIX,
+    INSTALL_PLACES,
     PLACE_BY_AGENT,
     PROGRAM_FOLDERS,
+    RARE_PROGRAMS,
     SERVER_NAME,
     SKILL_MARK,
 )
-from antidetect.agents.structures import AgentKind, AgentPlace, AgentState
+from antidetect.agents.links import InstallLinks
+from antidetect.agents.structures import (
+    AgentKind,
+    AgentPlace,
+    AgentState,
+    InstallKind,
+    InstallPlace,
+)
 from antidetect.constants import PACKAGE_NAME, TOKEN_ENV
 from antidetect.gui.api_constants import MCP_PATH
 from antidetect.install import Installation, ShortcutError
@@ -34,17 +44,30 @@ class ConnectError(Exception):
     """
 
 
+class BrokenSettingsError(ConnectError):
+    """
+    Settings of a program that nobody can read, with their file.
+    """
+
+    def __init__(self, path: Path, reason: str, line: int | None):
+        place: str = f' in line {line}' if line else ''
+        super().__init__(f'{path} has a mistake{place}, nothing was changed: {reason}')
+        self.path: Path = path
+        self.line: int | None = line
+
+
 class AgentConnector:
     """
-    Settings of Claude Code, Codex and Cursor with the entry of the app.
+    Settings of Claude Code, Codex, Cursor and Gemini CLI with the entry of the app.
     """
 
     def __init__(self, store: Store, port: int | None, token: str | None):
         self.store: Store = store
         self.port: int = port or store.settings.gui_port
         self.token: str | None = token
+        self.book: AgentBook = AgentBook(store)
         self.home_path: Path = Path.home()
-        self.skill_path: Path = Path(__file__).with_name('SKILL.md')
+        self.skill_path: Path = Path(__file__).with_name('skill')
         self.program_timeout_s: float = 30.0
 
     def _generate_command(self, *words: str) -> list[str]:
@@ -72,12 +95,15 @@ class AgentConnector:
 
         return subprocess.list2cmdline(command) if sys.platform == 'win32' else shlex.join(command)
 
-    def generate_entry(self) -> Config:
+    def generate_entry(self, agent_key: str = '') -> Config:
         """
         Generate what a program needs to start the tools: {'command': …, 'args': ['mcp']}.
         """
+        words: list[str] = ['mcp']
+        if agent_key:
+            words += ['--agent', agent_key]
         try:
-            command: list[str] = self._generate_command('mcp')
+            command: list[str] = self._generate_command(*words)
 
         except ShortcutError as error:
             raise ConnectError(str(error)) from error
@@ -90,9 +116,10 @@ class AgentConnector:
 
     def _generate_address_entry(self, address: str) -> Config:
         """
-        Generate what a program on another computer needs: {'url': 'http://192.0.2.5:8188/mcp'}.
+        Generate what a program on another computer needs: 'http://192.0.2.5:8188/mcp' as 'url'.
         """
-        entry: Config = {'url': f'{address}{MCP_PATH}'}
+        # Trap: Claude Code refuses an entry with 'url' and without 'type'.
+        entry: Config = {'type': 'http', 'url': f'{address}{MCP_PATH}'}
         if self.token:
             entry['headers'] = {'X-Token': self.token}
 
@@ -162,8 +189,12 @@ class AgentConnector:
                 config = json.loads(text)
 
         except ValueError as error:
-            raise ConnectError(
-                f'{path} has a mistake, nothing was changed. Fix it and try again: {error}',
+            # 'Expecting value: line 3 column 5 (char 40)', 'Invalid value (at line 1, column 9)'
+            place: re.Match[str] | None = re.search(r'line (\d+)', str(error))
+            raise BrokenSettingsError(
+                path=path,
+                reason=str(error),
+                line=int(place.group(1)) if place else None,
             ) from error
 
         except OSError as error:
@@ -185,8 +216,7 @@ class AgentConnector:
 
         return servers
 
-    @staticmethod
-    def _write(path: Path, text: str):
+    def _write(self, path: Path, text: str, old_text: str):
         """
         Write the settings of a program at once, with a copy of the old ones beside them.
         """
@@ -196,12 +226,41 @@ class AgentConnector:
             mode: int = 0o600
             if path.exists():
                 mode = path.stat().st_mode
-                shutil.copy2(path, path.with_name(f'{path.name}{COPY_SUFFIX}'))
+                copy_path: Path = path.with_name(f'{path.name}{COPY_SUFFIX}')
+                if not copy_path.exists():
+                    shutil.copy2(path, copy_path)
+            # Claude Code writes its history into '~/.claude.json' while it is open.
+            if self._read(path)[0] != old_text:
+                raise ConnectError(f'{path} has just changed: close the program and try again')
+
             Store.write_atomic(path=path, text=text)
             path.chmod(mode)
 
         except OSError as error:
             raise ConnectError(f'{path} cannot be written: {error.strerror}') from error
+
+    @staticmethod
+    def _delete_copy(path: Path):
+        """
+        Delete the copy of the settings before the first change.
+        """
+        path = path.resolve()
+        path.with_name(f'{path.name}{COPY_SUFFIX}').unlink(missing_ok=True)
+
+    @staticmethod
+    def _generate_json(config: Config, indent: str | int) -> str:
+        """
+        Generate settings in JSON as readable as they were.
+        """
+        text: str = json.dumps(config, ensure_ascii=False, indent=indent)
+        try:
+            text.encode()
+
+        except UnicodeEncodeError:
+            # Claude Code cuts a prompt in the middle of an emoji: '"display": "ok \\ud83d"'.
+            return json.dumps(config, indent=indent)
+
+        return text
 
     def _change_json(self, path: Path, entry: Config | None):
         """
@@ -215,12 +274,15 @@ class AgentConnector:
             servers.pop(SERVER_NAME, None)
         config['mcpServers'] = servers
         indent: re.Match[str] | None = re.search(r'\n([ \t]+)\S', text)
-        changed_text: str = json.dumps(
-            config,
-            ensure_ascii=False,
+        changed_text: str = self._generate_json(
+            config=config,
             indent=indent.group(1) if indent else 2,
         )
-        self._write(path=path, text=f'{changed_text}\n')
+        self._write(
+            path=path,
+            text=f'{changed_text}\n',
+            old_text=text,
+        )
 
     @staticmethod
     def _cut_table(text: str) -> str:
@@ -288,7 +350,11 @@ class AgentConnector:
                 'hand',
             )
 
-        self._write(path=path, text=f'{changed_text}\n')
+        self._write(
+            path=path,
+            text=f'{changed_text}\n',
+            old_text=text,
+        )
 
     def _run_claude(self, program: str, words: list[str]):
         """
@@ -361,7 +427,7 @@ class AgentConnector:
 
     def _determine_skill_path(self, kind: AgentKind) -> Path:
         """
-        Return the file with the skill of the app for a program.
+        Return the folder with the skill of the app for a program.
         """
         place: AgentPlace = PLACE_BY_AGENT[kind]
         skills_path: Path = self.home_path / place.skills_folder
@@ -369,7 +435,7 @@ class AgentConnector:
         if own_folder and kind is AgentKind.CLAUDE:
             skills_path = Path(own_folder) / 'skills'
 
-        return skills_path / SERVER_NAME / 'SKILL.md'
+        return skills_path / SERVER_NAME
 
     def _change(self, kind: AgentKind, entry: Config | None):
         """
@@ -388,28 +454,44 @@ class AgentConnector:
         """
         Check if a skill is the one of the app and not one that the person has written.
         """
-        return SKILL_MARK in path.read_text(encoding='utf-8', errors='replace')
+        text: str = (path / 'SKILL.md').read_text(encoding='utf-8', errors='replace')
+
+        return SKILL_MARK in text
+
+    def _list_skill_files(self) -> list[Path]:
+        """
+        Return the files of the skill: 'SKILL.md', 'references/pages.md'.
+        """
+        return [
+            path.relative_to(self.skill_path)
+            for path in sorted(self.skill_path.rglob('*.md'))
+        ]
 
     def _write_skill(self, path: Path):
         """
         Write the skill of the app, but not over one of the person.
         """
-        if path.exists() and not self._is_own_skill(path):
+        if (path / 'SKILL.md').exists() and not self._is_own_skill(path):
             return
 
-        text: str = self.skill_path.read_text(encoding='utf-8').rstrip()
-        Store.write_atomic(path=path, text=f'{text}\n\n{SKILL_MARK}\n')
+        for file_path in self._list_skill_files():
+            text: str = (self.skill_path / file_path).read_text(encoding='utf-8')
+            old_path: Path = path / file_path
+            if not old_path.exists() or old_path.read_text(encoding='utf-8') != text:
+                Store.write_atomic(path=old_path, text=text)
 
     def _delete_skill(self, path: Path):
         """
-        Delete the skill of the app with its empty folder.
+        Delete the skill of the app, files of the person beside it stay with their folder.
         """
-        if not path.exists() or not self._is_own_skill(path):
+        if not (path / 'SKILL.md').exists() or not self._is_own_skill(path):
             return
 
-        path.unlink()
-        if not any(path.parent.iterdir()):
-            path.parent.rmdir()
+        for file_path in self._list_skill_files():
+            (path / file_path).unlink(missing_ok=True)
+        for folder in (path / 'references', path):
+            if folder.is_dir() and not any(folder.iterdir()):
+                folder.rmdir()
 
     def _find_state(self, kind: AgentKind) -> AgentState:
         """
@@ -420,6 +502,7 @@ class AgentConnector:
         state: AgentState = AgentState(
             kind=kind,
             title=place.title,
+            download_url=place.download_url,
             is_found=(
                 path.exists()
                 or (self.home_path / place.folder).is_dir()
@@ -427,18 +510,27 @@ class AgentConnector:
             ),
             is_connected=False,
         )
+        access: AgentAccess | None = self.book.find_access(kind.value)
         try:
             _, config = self._read(path)
             servers: Config = self._find_servers(path=path, config=config)
-            wanted: Config = self.generate_entry()
+            wanted: Config = self.generate_entry(access.key if access else '')
+
+        except BrokenSettingsError as error:
+            return state._replace(
+                problem=str(error),
+                broken_path=error.path,
+                broken_line=error.line,
+            )
 
         except ConnectError as error:
             return state._replace(problem=str(error))
 
         entry: JsonValue = servers.get(SERVER_NAME)
-        is_connected: bool = isinstance(entry, dict) and all(
-            entry.get(key) == value
-            for key, value in wanted.items()
+        is_connected: bool = (
+            access is not None
+            and isinstance(entry, dict)
+            and all(entry.get(key) == value for key, value in wanted.items())
         )
 
         return state._replace(is_connected=is_connected)
@@ -448,6 +540,44 @@ class AgentConnector:
         Return the programs that the app knows and which of them have it.
         """
         return [self._find_state(kind) for kind in AgentKind]
+
+    def _find_install_state(self, place: InstallPlace) -> AgentState:
+        """
+        Find a program that adds the app itself, it is connected once its tools have come.
+        """
+        access: AgentAccess | None = self.book.find_access(place.kind.value)
+
+        return AgentState(
+            kind=place.kind,
+            title=place.title,
+            download_url=place.download_url,
+            is_found=any((self.home_path / folder).is_dir() for folder in place.folders),
+            is_connected=access is not None and access.is_used,
+        )
+
+    def list_shown_states(self) -> list[AgentState]:
+        """
+        Return the programs for the window, found ones first and rare ones only when found.
+        """
+        states: list[AgentState] = [
+            *map(self._find_install_state, INSTALL_PLACES),
+            *self.list_states(),
+        ]
+
+        return sorted(
+            (
+                state
+                for state in states
+                if state.is_found or state.kind not in RARE_PROGRAMS
+            ),
+            key=lambda state: not state.is_found,
+        )
+
+    def generate_links(self, kind: AgentKind | InstallKind) -> InstallLinks:
+        """
+        Generate the links that give a program the app with a key of its own.
+        """
+        return InstallLinks(self.generate_entry(self.book.give_key(kind.value)))
 
     def connect(self, kind: AgentKind):
         """
@@ -461,7 +591,8 @@ class AgentConnector:
             raise ConnectError(state.problem)
 
         if not state.is_connected:
-            self._change(kind=kind, entry=self.generate_entry())
+            agent_key: str = self.book.give_key(kind.value)
+            self._change(kind=kind, entry=self.generate_entry(agent_key))
         skill_path: Path = self._determine_skill_path(kind)
         try:
             self._write_skill(skill_path)
@@ -471,14 +602,29 @@ class AgentConnector:
                 f'{state.title} is connected, but {skill_path} cannot be written: {error.strerror}',
             ) from error
 
-    def disconnect(self, kind: AgentKind):
+    def refresh_skills(self):
         """
-        Take the app out of a program, with its skill.
+        Write the skill of this version of the app into the programs that have an older one.
         """
+        for kind in AgentKind:
+            skill_path: Path = self._determine_skill_path(kind)
+            if (skill_path / 'SKILL.md').exists():
+                self._write_skill(skill_path)
+
+    def disconnect(self, kind: AgentKind | InstallKind):
+        """
+        Refuse a program from now on and take the app out of its settings, with its skill.
+        """
+        # A program that is open goes on with the tools that it has started.
+        self.book.take_key(kind.value)
+        if isinstance(kind, InstallKind):
+            return
+
         path: Path = self._determine_config_path(kind)
         _, config = self._read(path)
         if SERVER_NAME in self._find_servers(path=path, config=config):
             self._change(kind=kind, entry=None)
+        self._delete_copy(path)
         skill_path: Path = self._determine_skill_path(kind)
         try:
             self._delete_skill(skill_path)
