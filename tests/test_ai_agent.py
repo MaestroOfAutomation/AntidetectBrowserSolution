@@ -1687,8 +1687,11 @@ async def test_thief_of_focus_waits_for_person():
 
 @pytest.mark.parametrize(('frame_urls', 'text', 'answers', 'given'), [
     ([], '{password}', [], [VALUES['password']]),
-    (['https://pay.shop.example/', 'about:srcdoc'], '{password}', [], [VALUES['password']]),
+    (['https://pay.shop.example/'], '{password}', [], [VALUES['password']]),
     (['https://ads.example/'], '{password}', ['No'], []),
+    (['blob:https://ads.example/2c037d10'], '{password}', ['No'], []),
+    (['data:text/html,Password'], '{password}', ['No'], []),
+    (['about:srcdoc'], '{password}', ['No'], []),
     (['https://ads.example/'], '{password}', ['Yes, type it'], [VALUES['password']]),
     (['https://ads.example/'], 'blue lamp', [], ['blue lamp']),
 ])
@@ -1699,7 +1702,7 @@ async def test_window_of_frame_gets_password_after_yes(
     answers: list[str],
     given: list[str],
 ):
-    """prompt() открывает любая рамка и не говорит какая: при чужой рамке пароль уходит только после «да»."""
+    """prompt() открывает любая рамка и не говорит какая: при чужой или безымянной пароль уходит только после «да»."""
     monkeypatch.setattr('antidetect.ai.actions.DIALOG_ANSWER_MAX_S', 0.0)
     monkeypatch.setattr('antidetect.ai.actions.DIALOG_ANSWER_MIN_S', 0.0)
     field = StubField(url='https://shop.example/')

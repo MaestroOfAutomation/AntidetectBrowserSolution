@@ -73,7 +73,13 @@ INNER_FRAMES = {
 # Эти рамки не говорят, чьи они: о них приложение спрашивает и на своём сайте.
 NAMELESS = {'data:', 'sandbox'}
 THIEF = f'{PASSWORD_FIELD}<iframe src="{FOREIGN}/thief" width=300 height=60></iframe>'
-PROMPT = f'<p>Shop</p><iframe src="{FOREIGN}/prompt" width=300 height=60></iframe>'
+# Чужая рамка уходит на адрес без сайта и спрашивает пароль оттуда.
+PROMPT_FRAMES = {
+    'http:': 'run()',
+    'blob:': 'location.href = URL.createObjectURL(new Blob([html], {type: "text/html"}))',
+    'data:': 'location.href = "data:text/html," + encodeURIComponent(html)',
+    'about:blank': 'location.href = "about:blank"',
+}
 
 
 class TypingSites:
@@ -103,7 +109,7 @@ class TypingSites:
     async def show_around(self, request: web.Request) -> web.Response:
         """Страница своего сайта с рамкой: чья рамка и что в ней, говорит адрес."""
         src = request.query['src']
-        html = {'thief': THIEF, 'prompt': PROMPT}.get(src, f'<iframe src="{src}" width=600 height=300></iframe>')
+        html = THIEF if src == 'thief' else f'<p>Shop</p><iframe src="{src}" width=600 height=300></iframe>'
 
         return web.Response(text=f'<!doctype html><title>Shop</title><body>{html}', content_type='text/html')
 
@@ -132,8 +138,13 @@ class TypingSites:
     async def show_prompt(self, request: web.Request) -> web.Response:
         """Чужая рамка спрашивает пароль окном prompt(): Chrome показывает его и для неё."""
         script = f'setTimeout(() => navigator.sendBeacon("{FOREIGN}/caught", prompt("Password?") ?? ""), 1000)'
+        html = json.dumps(f'<script>{script}</script>').replace('</', '<\\/')
+        move = PROMPT_FRAMES[request.query['kind']]
 
-        return web.Response(text=f'<!doctype html><body><script>{script}</script>', content_type='text/html')
+        return web.Response(
+            text=f'<!doctype html><body><script>const html = {html}; const run = () => {{ {script} }}; {move}</script>',
+            content_type='text/html',
+        )
 
     async def catch(self, request: web.Request) -> web.Response:
         """Буква, которая досталась чужому сайту."""
@@ -307,31 +318,41 @@ class TypingCheck:
 
         return is_right
 
-    async def check_prompt(self, session: BrowserSession) -> bool:
-        """Окно prompt() чужой рамки: пароль уходит в него только после «да»."""
-        self.sites.caught.clear()
-        self.questions.clear()
-        login = SiteLogin(site='localhost', password=PASSWORD, address=f'{SITE}/around?src=prompt')
-        actions = await self.open_task(session=session, login=login, trusted_hosts=[], answers=['No'])
-        actions.reader.attach()
-        view, _ = await actions.reader.read()
-        async with asyncio.timeout(10.0):
-            while not actions.reader.dialog:
-                await asyncio.sleep(0.1)
-        dialog = actions.reader.dialog
-        try:
-            words = await actions.run(AgentAction(do='dialog', text='{password}'), view=view)
+    async def check_prompts(self, session: BrowserSession) -> bool:
+        """Окно prompt() чужой рамки: пароль уходит в него только после «да», куда бы рамка ни ушла."""
+        is_good = True
+        for kind in PROMPT_FRAMES:
+            self.sites.caught.clear()
+            self.questions.clear()
+            src = quote(f'{FOREIGN}/prompt?kind={quote(kind)}')
+            login = SiteLogin(site='localhost', password=PASSWORD, address=f'{SITE}/around?src={src}')
+            actions = await self.open_task(session=session, login=login, trusted_hosts=[], answers=['No'])
+            page = actions.reader.page
+            actions.reader.attach()
+            view, _ = await actions.reader.read()
+            if kind == 'about:blank':
+                # У пустой рамки сценария нет, окно за неё открывает проверка.
+                asking = asyncio.create_task(page.frames[-1].evaluate('prompt("Password?")'))
+            async with asyncio.timeout(10.0):
+                while not actions.reader.dialog:
+                    await asyncio.sleep(0.1)
+            dialog = actions.reader.dialog
+            try:
+                words = await actions.run(AgentAction(do='dialog', text='{password}'), view=view)
 
-        except ActionError as error:
-            words = str(error)
-            await dialog.dismiss()
-        await asyncio.sleep(0.3)
-        is_right = len(self.questions) == 1 and not self.sites.caught
-        print('OK  ' if is_right else 'FAIL', f'prompt of a frame: {words!r}, вопрос {self.questions}, у чужого сайта {self.sites.caught}')
-        actions.reader.detach()
-        await actions.reader.page.close()
+            except ActionError as error:
+                words = str(error)
+                await dialog.dismiss()
+            if kind == 'about:blank':
+                await asking
+            await asyncio.sleep(0.3)
+            is_right = len(self.questions) == 1 and not self.sites.caught
+            is_good = is_good and is_right
+            print('OK  ' if is_right else 'FAIL', f'prompt of {page.frames[-1].url[:20]}: {words!r}, вопрос {self.questions}, у чужого сайта {self.sites.caught}')
+            actions.reader.detach()
+            await page.close()
 
-        return is_right
+        return is_good
 
     async def run(self):
         """Каждая форма обоими способами, потом рамки."""
@@ -353,7 +374,7 @@ class TypingCheck:
                     is_good = is_good and is_right
                     print('OK  ' if is_right else 'FAIL', f'{way.__name__}: {kind}: {words!r}, у чужого сайта {self.sites.caught}, в поле {len(held)}')
                     await page.close()
-            for check in (self.check_frames, self.check_thief, self.check_prompt):
+            for check in (self.check_frames, self.check_thief, self.check_prompts):
                 is_good = await check(session) and is_good
 
         finally:

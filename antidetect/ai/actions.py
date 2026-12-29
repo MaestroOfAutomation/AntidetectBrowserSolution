@@ -1634,7 +1634,8 @@ class ActionRunner:
         """
         Ask the person before a window of a page with frames of other sites gets a secret value.
         """
-        # Trap: Chrome opens prompt() of any frame, Playwright does not tell which one has asked.
+        # Trap: Chrome opens prompt() of any frame, Playwright does not tell which one has asked. An
+        # ad can move its own frame to 'blob:', 'data:' or 'about:blank' and ask from there.
         is_doubtful: bool = any(
             self.guard.list_foreign(
                 text=text,
@@ -1642,7 +1643,7 @@ class ActionRunner:
                 task_text=self.task_text,
             )
             for frame in page.frames
-            if frame.parent_frame and self._is_site(frame.url)
+            if frame.parent_frame
         )
         if not is_doubtful:
             return
