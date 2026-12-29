@@ -9,6 +9,7 @@ from pydantic import (
     ConfigDict,
     Field,
     JsonValue,
+    SecretStr,
     StringConstraints,
     ValidationInfo,
     field_validator,
@@ -16,11 +17,13 @@ from pydantic import (
 from pydantic_core import PydanticCustomError
 
 from antidetect.constants import (
+    EXTENSION_PAGE_URL,
     IMPORT_NUMBERED_TEXT,
     IMPORT_TAKEN_TEXT,
     RESTORED_NAME_TEXT,
 )
 from antidetect.cookie_files import CookieFileParser
+from antidetect.moving.constants import MOVED_TEXT, PHONE_TEXT
 from antidetect.structures import (
     BrowserKind,
     FingerprintPlatform,
@@ -69,6 +72,7 @@ class ErrorCode(StrEnum):
     BAD_HISTORY = 'bad_history'
     BAD_EXTENSION = 'bad_extension'
     BAD_LIST = 'bad_list'
+    SOURCE_REFUSED = 'source_refused'
     NAME_TAKEN = 'name_taken'
     PROXY_TAKEN = 'proxy_taken'
     NO_OTHER_EXIT = 'no_other_exit'
@@ -103,6 +107,7 @@ class ErrorCode(StrEnum):
     TOO_LARGE = 'too_large'
     INVALID_REQUEST = 'invalid_request'
     WEBSOCKET_ONLY = 'websocket_only'
+    SOURCE_FAILED = 'source_failed'
     PROXY_FAILED = 'proxy_failed'
     PROXY_GONE = 'proxy_gone'
     PROXY_PORTS_TAKEN = 'proxy_ports_taken'
@@ -506,6 +511,119 @@ class ImportedList(BaseModel):
     unknown_columns: list[str] = Field(
         description='Columns with something in them that a profile has no place for.',
         examples=[['username', 'password']],
+    )
+
+
+class MoveRequest(BaseModel):
+    """
+    Body of POST /api/profiles/move/{source}.
+    """
+    model_config = ConfigDict(extra='forbid')
+
+    token: SecretStr = Field(
+        default=SecretStr(''),
+        description=(
+            'Token or API key of your account in the other browser. It is used for this request '
+            'and saved nowhere.'
+        ),
+        examples=['<token>'],
+    )
+    port: int | None = Field(
+        default=None,
+        ge=1,
+        le=65535,
+        description='Port of its app on this computer, null for the usual one.',
+        examples=[50325],
+    )
+    source_ids: list[str] | None = Field(
+        default=None,
+        description='Ids of the profiles to add, from a dry run. Null adds all.',
+        examples=[['81234567', '81234568']],
+    )
+    cookies: bool = Field(
+        default=True,
+        description='Take the cookies too, they keep you signed in on sites.',
+    )
+    without_proxy: bool = Field(
+        default=False,
+        description=(
+            'Add a profile whose proxy cannot come too. Sites see your own IP until you give it '
+            'another proxy.'
+        ),
+    )
+    dry_run: bool = Field(
+        default=False,
+        description='Only show what would be added.',
+    )
+
+
+class MovedLine(BaseModel):
+    """
+    Profile of another browser that is added.
+    """
+    source_id: str = Field(
+        description='Id of the profile in the other browser.',
+        examples=['81234567'],
+    )
+    profile_id: str | None = Field(
+        default=None,
+        description='Id of the new profile, null in a dry run.',
+        examples=['3f9a1c02'],
+    )
+    name: str = Field(examples=['shop-1'])
+    cookie_count: int = Field(
+        default=0,
+        description='How many cookies the profile has got, 0 in a dry run.',
+        examples=[41],
+    )
+    warnings: list[str] = Field(
+        description='What the profile could not take, for a person.',
+        examples=[[PHONE_TEXT]],
+    )
+
+
+class StayedLine(BaseModel):
+    """
+    Profile of another browser that is not added.
+    """
+    source_id: str = Field(examples=['81234568'])
+    name: str = Field(examples=['shop-2'])
+    reason: str = Field(examples=[MOVED_TEXT.format(name='shop-2')])
+
+
+class MissingExtension(BaseModel):
+    """
+    Extension of the other browser that the app does not have.
+    """
+    title: str = Field(
+        description='Its name, empty when the other browser gives only the address.',
+        examples=[''],
+    )
+    url: str = Field(
+        description='Its page in the Chrome Web Store, empty when only the name is known.',
+        examples=[
+            EXTENSION_PAGE_URL.format(
+                extension_id='nkbihfbeogaeaoehlefnkodbefgpgknn',
+            ),
+        ],
+    )
+
+
+class MovedList(BaseModel):
+    """
+    Answer of POST /api/profiles/move/{source}.
+    """
+    profiles: list[MovedLine]
+    left_out: list[StayedLine]
+    missing_extensions: list[MissingExtension] = Field(
+        description='Add them in the app, then choose them in the profiles.',
+    )
+    problem: str = Field(
+        description=(
+            'Why the move ended early, for a person. The added profiles stay: send the request '
+            'again for the rest. Empty: it went to the end.'
+        ),
+        examples=[''],
     )
 
 

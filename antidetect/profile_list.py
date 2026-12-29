@@ -646,6 +646,7 @@ class ProfileImporter:
             draft: Profile = self.writer.generate_profile(
                 name=listed.name,
                 fields=listed.fields,
+                moved_from=listed.moved_from,
             )
             drafts.append(
                 self.store.complete_fingerprint(profile=draft, drafts=drafts),

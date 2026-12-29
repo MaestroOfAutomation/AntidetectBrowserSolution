@@ -708,6 +708,33 @@ with open('places.sqlite', 'rb') as file:
   opened often or in the last days. Sites cannot read any of it, they know a visitor by the
   [cookies](#move-cookies).
 
+### Import profiles from another antidetect browser
+
+The profiles of your account in Dolphin{anty}, AdsPower, Octo Browser, GoLogin, Multilogin, MoreLogin, Vision or
+Undetectable come with their proxies and cookies. The [guide of the app](app.md#import-profiles) says what each of them
+needs:
+
+```python
+options = {'token': os.environ['DOLPHIN_TOKEN'], 'dry_run': True}
+found = call('POST', '/profiles/move/dolphin', json=options)
+shops = [line['source_id'] for line in found['profiles'] if line['name'].startswith('shop')]
+
+options = {'token': os.environ['DOLPHIN_TOKEN'], 'source_ids': shops}
+answer = call('POST', '/profiles/move/dolphin', json=options)
+for line in answer['left_out']:
+    print(line['name'], line['reason'])  # shop-7 It is here already: shop-7
+```
+
+- The address ends with `dolphin`, `adspower`, `octo`, `gologin`, `multilogin`, `morelogin`, `vision` or
+  `undetectable`. The token is used for this request and saved nowhere.
+- Cookies take a few seconds for each profile, and each browser has a limit of requests a minute. Move hundreds in
+  parts with `source_ids`. `"cookies": false` takes the profiles alone.
+- A profile that is here already is in `left_out`, also when you have renamed it. The same request can be sent again.
+- A profile whose proxy cannot come is in `left_out` too: it would show your own IP. `"without_proxy": true` adds it.
+- `problem` says why the other browser gave no more in the middle. The profiles that came before stay.
+- `port` is for an app that does not use the usual port of its API: AdsPower 50325, Octo Browser 58888, MoreLogin 40000,
+  Undetectable 25325.
+
 ### Import profiles from a table
 
 An Excel or CSV file, or the text file that AdsPower exports, becomes profiles with one call. The body is the
@@ -916,6 +943,7 @@ without a body of its own can come as JSON too: `{"headless": true}`.
 | `GET /api/profiles/{reference}/sticky` | Show the [sticky session](#sticky-session-experimental). |
 | `PATCH /api/profiles/{reference}/sticky` | Switch it: `{"enabled": true}`. |
 | `POST /api/profiles/{reference}/sticky/renew` | Take a new exit IP. |
+| `POST /api/profiles/move/{source}` | [Add the profiles of another antidetect browser](#import-profiles-from-another-antidetect-browser). |
 | `POST /api/profiles/import` | [Add the profiles of a table](#import-profiles-from-a-table), the body is its file. |
 | `GET /api/trash` | List the deleted profiles: `trash_id`, `name`, `deleted_at`, `expires_at`, `size_bytes`. |
 | `POST /api/trash/{reference}/restore` | Take a deleted profile back, by its old `profile_id` or name. |
@@ -1272,6 +1300,8 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 | `bad_template` | 400 | The session template needs `{session}` and knows no other names than `{user}` and `{password}`. |
 | `bad_cookies` | 400 | The text has no cookies in a known format. `detail` says what is wrong with it. |
 | `bad_history` | 400 | The file has no browsing history in a known format. `detail` says what is wrong with it. |
+| `source_refused` | 400 | The other antidetect browser does not take the token, or your plan there has no API. |
+| `source_failed` | 502 | The other antidetect browser does not answer or gives no profiles. `detail` says what to do. |
 | `bad_list` | 400 | The file has no table of profiles, or it is damaged. `detail` says what to do. |
 | `bad_extension` | 400 | The app has no extension with this name. `detail` lists those that it has. |
 | `name_taken` | 400 | Another profile has this name. `PUT` takes it over. |

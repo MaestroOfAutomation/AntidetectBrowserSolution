@@ -99,6 +99,7 @@ VIRTUAL_SCREEN = '1920x1080x24'
 # :0, :1 and the next ones belong to the desktop and the VNC servers of the machine.
 DISPLAY_NUMBERS: range = range(100, 1000)
 TOKEN_ENV = 'ANTIDETECT_TOKEN'
+IMPORT_TOKEN_ENV = 'ANTIDETECT_IMPORT_TOKEN'
 LOGS_DIR = 'logs'
 GUI_LOG_FILE = 'app.log'
 # Version 2.10 wrote 'Proxy-Authorization: Basic ...' of proxies there.
@@ -290,6 +291,7 @@ OLD_SPREADSHEET_TEXT = (
 )
 UNKNOWN_SPREADSHEET_TEXT = 'This is no table: save it as .xlsx or CSV'
 
+EXTENSION_PAGE_URL = 'https://chromewebstore.google.com/detail/{extension_id}'
 IMPORT_PROFILE_LIMIT = 2_000
 # Titles of the columns of other programs without their case and signs, 'acc_id' is of AdsPower.
 IMPORT_FIELD_BY_TITLE: dict[str, str] = {
@@ -422,6 +424,14 @@ LARGE_IMPORT_TEXT = (
     'These are {count} profiles, at most {limit} fit into one import: split the file'
 )
 IMPORT_TAKEN_TEXT = 'You have a profile with this name'
+SEALED_FILE_TEXT = 'It has its own password: choose this file alone'
+UNKNOWN_FILE_TEXT = (
+    'The app does not know this file: it takes Excel, CSV, the text file of AdsPower and files '
+    'with cookies'
+)
+SETTINGS_FILE_TEXT = 'This file has the settings of a computer: import it in Settings'
+BAD_COOKIES_FILE_TEXT = 'No cookie of this file is good. The first one: {reason}'
+BARE_LIST_TEXT = 'The app finds no proxies and no cookies in it: choose this file alone'
 IMPORT_SAVED_PROXY_TEXT = (
     'Its proxy is saved in the other program and the file has only its number: put the address '
     'into the column proxy'
