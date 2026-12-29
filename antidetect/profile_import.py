@@ -1,0 +1,454 @@
+import asyncio
+import json
+import shutil
+from contextlib import closing
+from pathlib import Path
+from time import time
+
+from loguru import logger
+from pydantic import JsonValue
+
+from antidetect.browser import ChromeSetup, FingerprintConfigError
+from antidetect.constants import (
+    BROWSER_DIR,
+    BROWSER_SHORT_TITLE_BY_KIND,
+    IMPORT_MARK_FILE,
+    NEWER_BROWSER_TEXT,
+    NEWER_FILE_TEXT,
+    SHORT_ID_PATTERN,
+)
+from antidetect.extension_files import (
+    ExtensionFormatError,
+    ExtensionPackage,
+    ExtensionReader,
+)
+from antidetect.extensions import ExtensionCatalog, ExtensionInUseError
+from antidetect.launcher import LAUNCH_ERRORS
+from antidetect.leftovers import finish
+from antidetect.manager import ProfileManager
+from antidetect.profile_parts import (
+    MovedFiles,
+    PartReader,
+    TransferError,
+    TransferProgress,
+)
+from antidetect.proxy import ProxyFormatError
+from antidetect.sealed_file import NewerFileError, SealedReader
+from antidetect.shown_identity import MovedIdentity
+from antidetect.store import Store
+from antidetect.structures import (
+    CookieFormat,
+    Extension,
+    PackedContents,
+    PackedPart,
+    PackedProfile,
+    ParsedCookies,
+    PartKind,
+    Profile,
+    ProxyEntry,
+    SavedCookies,
+    SiteCookie,
+    TransferredProfile,
+    generate_short_id,
+)
+from antidetect.two_factor import TwoFactorBook
+
+
+EXTENSION_ERRORS: tuple[type[Exception], ...] = (
+    ExtensionFormatError,
+    ExtensionInUseError,
+    OSError,
+)
+
+
+class ProfileImport:
+    """
+    Profiles of a file from another computer, they come beside those that are here.
+    """
+
+    def __init__(self, manager: ProfileManager):
+        self.manager: ProfileManager = manager
+        self.store: Store = manager.store
+        self.catalog: ExtensionCatalog = ExtensionCatalog(self.store)
+        self.two_factor: TwoFactorBook = TwoFactorBook(self.store)
+
+    def _check_version(self, sealed: SealedReader):
+        """
+        Raise for a file of a newer version, this one does not know all of its fields.
+        """
+        version: str = sealed.read_head().version
+        if self.store.is_newer(version):
+            raise NewerFileError(NEWER_FILE_TEXT.format(version=version))
+
+    def _read_profile(
+        self,
+        reader: PartReader,
+        part: PackedPart,
+    ) -> PackedProfile:
+        """
+        Read the fields of a profile, refuse those that no app has written.
+        """
+        packed: PackedProfile = reader.read_model(
+            part=part,
+            model=PackedProfile,
+        )
+        keys: dict[str, JsonValue] = dict(packed.profile.fingerprint_config)
+        if packed.identity:
+            keys |= packed.identity.keys
+        try:
+            ChromeSetup.parse_fingerprint_config(keys)
+            if packed.proxy:
+                self.store.parse_proxy(packed.proxy)
+
+        except (FingerprintConfigError, ProxyFormatError):
+            raise reader.sealed.generate_damage() from None
+
+        return packed
+
+    def _check_file(
+        self,
+        reader: PartReader,
+        progress: TransferProgress,
+    ) -> PackedContents:
+        """
+        Read a whole file and write nothing, a damaged one raises an error.
+        """
+        head: PackedPart | None = reader.read_head()
+        if not head or head.kind is not PartKind.CONTENTS:
+            raise reader.sealed.generate_damage()
+
+        contents: PackedContents = reader.read_model(
+            part=head,
+            model=PackedContents,
+        )
+        profile_count: int = 0
+        file_names: set[str] = set()
+        while part := reader.read_head():
+            if part.kind is PartKind.PROFILE:
+                self._read_profile(reader=reader, part=part)
+                profile_count += 1
+                file_names.clear()
+            elif part.kind is PartKind.CONTENTS or not profile_count:
+                raise reader.sealed.generate_damage()
+            else:
+                reader.skip(part)
+            if part.kind is PartKind.FILE:
+                # Windows and macOS take 'Default/current' for the file 'Default/CURRENT'.
+                file_name: str = part.name.casefold()
+                if file_name in file_names:
+                    raise reader.sealed.generate_damage()
+
+                file_names.add(file_name)
+            progress.share = reader.sealed.passed_share * 0.3
+        if profile_count != len(contents.titles):
+            raise reader.sealed.generate_damage()
+
+        return contents
+
+    def _check_browsers(self, contents: PackedContents):
+        """
+        Raise when this computer has no browser for a profile, or an older one.
+        """
+        setup: ChromeSetup = ChromeSetup(self.store.settings)
+        for title in contents.titles:
+            problem: str | None = setup.check_browser(title.browser)
+            if problem:
+                raise TransferError(f'{title.name}: {problem}')
+
+            version_here: str = setup.find_browser_version(title.browser) or ''
+            major_here: str = version_here.partition('.')[0]
+            major_version: str = title.browser_version.partition('.')[0]
+            is_known: bool = major_here.isdigit() and major_version.isdigit()
+            # Chrome cannot read the IndexedDB of a newer Chrome and deletes it.
+            if is_known and int(major_version) > int(major_here):
+                raise NewerFileError(
+                    NEWER_BROWSER_TEXT.format(
+                        profile=title.name,
+                        browser=BROWSER_SHORT_TITLE_BY_KIND[title.browser],
+                        version=major_version,
+                        version_here=major_here,
+                    ),
+                )
+
+    def _generate_profile(self, profile: Profile) -> Profile:
+        """
+        Generate a moved profile with a free id and a free name.
+        """
+        profile_id: str = profile.profile_id
+        is_taken: bool = (
+            not SHORT_ID_PATTERN.fullmatch(profile_id)
+            or profile_id in self.store.profile_by_id
+            or (self.store.profiles_path / profile_id).exists()
+        )
+        if is_taken:
+            profile_id = generate_short_id()
+        name: str = profile.name.strip()[:200] or 'Profile'
+        if self.store.find_profile(name):
+            name = self.store.generate_name(base=name, first_index=2)
+
+        return profile.model_copy(update={
+            'profile_id': profile_id,
+            'name': name,
+            'proxy_id': None,
+            'data_dir': None,
+            'legacy': None,
+            'throwaway': False,
+        })
+
+    def _take_files(
+        self,
+        reader: PartReader,
+        folder: Path,
+        progress: TransferProgress,
+    ) -> tuple[list[tuple[str, bytes]], PackedPart | None]:
+        """
+        Write the files of a profile, return its extensions and the head of the next profile.
+        """
+        archives: list[tuple[str, bytes]] = []
+        while part := reader.read_head():
+            if part.kind is PartKind.PROFILE:
+                return archives, part
+
+            if part.kind is PartKind.EXTENSION:
+                archives.append((part.name, reader.read_content(part)))
+            else:
+                reader.copy_to(part=part, folder=folder)
+            progress.share = 0.3 + reader.sealed.passed_share * 0.7
+
+        return archives, None
+
+    def _take_extensions(
+        self,
+        profile: Profile,
+        archives: list[tuple[str, bytes]],
+    ) -> tuple[dict[str, object], list[str]]:
+        """
+        Add the extensions of a profile that the app does not have, return its fields for them.
+        """
+        names: list[str] = []
+        problems: list[str] = []
+        for title, archive in archives:
+            try:
+                package: ExtensionPackage = ExtensionReader().read_archive(
+                    archive,
+                )
+                extension: Extension | None = self.catalog.find_twin(package)
+                if not extension:
+                    extension = self.catalog.install(
+                        package=package,
+                        is_shared=False,
+                    )
+                names.append(extension.name)
+
+            except EXTENSION_ERRORS as error:
+                problems.append(f'The extension {title} is left out: {error}')
+        shared_names: list[str] = [
+            extension.name
+            for extension in self.catalog.list_extensions()
+            if extension.is_shared
+        ]
+        is_shared_alone: bool = set(names) == set(shared_names)
+        if profile.extension_names is None and is_shared_alone:
+            return {}, problems
+
+        return self.catalog.generate_changes(names), problems
+
+    async def _take_cookies(
+        self,
+        profile: Profile,
+        cookies: list[SiteCookie],
+    ) -> list[str]:
+        """
+        Give cookies to the browser of a new profile, return why some of them are not there.
+        """
+        living_cookies: list[SiteCookie] = [
+            cookie
+            for cookie in cookies
+            if cookie.expires <= 0 or cookie.expires > time()
+        ]
+        if not living_cookies:
+            return []
+
+        saved: SavedCookies = await self.manager.cookie_jar.save(
+            profile=profile,
+            session=None,
+            parsed=ParsedCookies(
+                cookie_format=CookieFormat.JSON,
+                cookies=living_cookies,
+                skipped=[],
+                item_by_key={
+                    cookie.key: number
+                    for number, cookie in enumerate(living_cookies, 1)
+                },
+            ),
+            replace=False,
+        )
+        if not saved.skipped:
+            return []
+
+        domains: set[str] = {skipped.domain for skipped in saved.skipped}
+        shown_domains: str = ', '.join(sorted(domains)[:5])
+
+        return [
+            f'The browser here does not take {len(saved.skipped)} of the cookies: {shown_domains}',
+        ]
+
+    async def _give_data(
+        self,
+        profile: Profile,
+        packed: PackedProfile,
+        folder: Path,
+    ) -> list[str]:
+        """
+        Save the site settings, 2FA keys and cookies of a new profile, return what is not there.
+        """
+        preferences: dict[str, JsonValue] = MovedFiles.narrow_preferences(
+            packed.preferences,
+        )
+        # Without this file the first start of ABS writes {"block_external_extensions": true}.
+        if preferences:
+            self.store.write_atomic(
+                path=folder / BROWSER_DIR / 'Default' / 'Preferences',
+                text=json.dumps(preferences),
+            )
+        self.two_factor.save_keys(
+            profile_id=profile.profile_id,
+            keys=packed.two_factor_keys,
+        )
+
+        return await self._take_cookies(
+            profile=profile,
+            cookies=packed.cookies,
+        )
+
+    def _take_proxy(self, entry: ProxyEntry) -> str:
+        """
+        Save a proxy that is not here yet and return its id.
+        """
+        # Trap: the same id can be a proxy with a newer password here.
+        entry = entry.model_copy(
+            update={'proxy_id': generate_short_id(), 'throwaway': False},
+        )
+        id_by_id: dict[str, str] = self.store.take_proxies([entry])
+
+        return id_by_id[entry.proxy_id]
+
+    async def _take_profile(
+        self,
+        reader: PartReader,
+        head: PackedPart,
+        progress: TransferProgress,
+    ) -> tuple[TransferredProfile, PackedPart | None]:
+        """
+        Save a profile of a file under a free name, return the head of the next one.
+        """
+        packed: PackedProfile = await finish(
+            asyncio.to_thread(self._read_profile, reader=reader, part=head),
+        )
+        profile: Profile = self._generate_profile(packed.profile)
+        notes: list[str] = []
+        if profile.name != packed.profile.name:
+            notes.append(
+                f'{packed.profile.name} is here already: the new profile is {profile.name}',
+            )
+        if packed.identity:
+            profile = MovedIdentity(self.store.settings).keep(
+                profile=profile,
+                identity=packed.identity,
+            )
+        else:
+            notes.append('The profile shows sites this computer itself')
+        folder: Path = self.store.determine_profile_path(profile)
+        mark_path: Path = folder / IMPORT_MARK_FILE
+        folder.mkdir(mode=0o700, parents=True)
+        try:
+            mark_path.touch()
+            archives, next_head = await finish(
+                asyncio.to_thread(
+                    self._take_files,
+                    reader=reader,
+                    folder=folder,
+                    progress=progress,
+                ),
+            )
+            notes += await self._give_data(
+                profile=profile,
+                packed=packed,
+                folder=folder,
+            )
+            changes, problems = await finish(
+                asyncio.to_thread(
+                    self._take_extensions,
+                    profile=profile,
+                    archives=archives,
+                ),
+            )
+            notes += problems
+            if packed.proxy:
+                changes['proxy_id'] = self._take_proxy(packed.proxy)
+            mark_path.unlink()
+            profile = self.store.save_profile(
+                profile.model_copy(update=changes),
+            )
+
+        except BaseException:
+            await finish(
+                asyncio.to_thread(shutil.rmtree, folder, ignore_errors=True),
+            )
+            raise
+
+        transferred: TransferredProfile = TransferredProfile(
+            name=profile.name,
+            notes=notes,
+            profile_id=profile.profile_id,
+        )
+
+        return transferred, next_head
+
+    async def take(
+        self,
+        path: Path,
+        password: str,
+        progress: TransferProgress,
+    ) -> list[TransferredProfile]:
+        """
+        Add the profiles of a file to those of this computer, no old one is changed.
+        """
+        transferred: list[TransferredProfile] = []
+        with self.manager.hold_job(), closing(SealedReader(path)) as sealed:
+            self._check_version(sealed)
+            await finish(asyncio.to_thread(sealed.unlock, password))
+            reader: PartReader = PartReader(sealed)
+            contents: PackedContents = await finish(
+                asyncio.to_thread(
+                    self._check_file,
+                    reader=reader,
+                    progress=progress,
+                ),
+            )
+            self._check_browsers(contents)
+            reader.check_space(folder=self.store.data_path, size=sealed.size)
+            sealed.rewind()
+            reader.skip(reader.read_head())
+            head: PackedPart | None = reader.read_head()
+            while head:
+                try:
+                    profile, head = await self._take_profile(
+                        reader=reader,
+                        head=head,
+                        progress=progress,
+                    )
+
+                except LAUNCH_ERRORS as error:
+                    if not transferred:
+                        raise
+
+                    names: str = ', '.join(profile.name for profile in transferred)
+                    raise TransferError(
+                        f'The import stopped after {names}: {error}',
+                    ) from error
+
+                transferred.append(profile)
+        logger.info('Profiles imported with logins', count=len(transferred))
+
+        return transferred

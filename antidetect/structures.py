@@ -1564,6 +1564,85 @@ class ProfileCookies(NamedTuple):
     unreadable_count: int = 0
 
 
+class SealedFileHead(BaseModel):
+    """
+    First line of a file under a password, the only one that everybody can read.
+    """
+    kind: str
+    format_number: int
+    version: str
+    salt: str
+    password_mark: str
+
+
+class ShownIdentity(BaseModel):
+    """
+    Device that ABS shows sites in a profile on this computer.
+    """
+    platform: FingerprintPlatform
+    keys: dict[str, JsonValue]
+
+
+class PackedProfile(BaseModel):
+    """
+    Profile on its way to another computer, its files and extensions follow it in the file.
+    """
+    profile: Profile
+    identity: ShownIdentity | None = None
+    proxy: ProxyEntry | None = None
+    # Without 'repr=False' logins go into every traceback with the model.
+    cookies: list[SiteCookie] = Field(default_factory=list, repr=False)
+    two_factor_keys: list[TwoFactorKey] = Field(
+        default_factory=list,
+        repr=False,
+    )
+    preferences: dict[str, JsonValue] = Field(default_factory=dict, repr=False)
+
+
+class PackedTitle(BaseModel):
+    """
+    Name and browser of a profile at the start of a file with profiles.
+    """
+    name: str
+    browser: BrowserKind
+    browser_version: str = ''
+
+
+class PackedContents(BaseModel):
+    """
+    First record of a file with profiles.
+    """
+    titles: list[PackedTitle]
+
+
+class PartKind(StrEnum):
+    """
+    Kind of a record in a file with profiles.
+    """
+    CONTENTS = 'contents'
+    PROFILE = 'profile'
+    EXTENSION = 'extension'
+    FILE = 'file'
+
+
+class PackedPart(BaseModel):
+    """
+    Head of a record in a file with profiles, its bytes follow.
+    """
+    kind: PartKind
+    size: int = Field(ge=0)
+    name: str = ''
+
+
+class TransferredProfile(NamedTuple):
+    """
+    Profile that went into a file or came out of it, with what the person has to know.
+    """
+    name: str
+    notes: list[str]
+    profile_id: str = ''
+
+
 class SiteVisit(NamedTuple):
     """
     Visit of a page that a browser remembers, `transition` as Chrome writes it.
