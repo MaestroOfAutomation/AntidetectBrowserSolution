@@ -29,7 +29,9 @@ from antidetect.gui.editor import ProfileEditor
 from antidetect.gui.fingerprint import FingerprintActions
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.history import HistoryDialog
+from antidetect.gui.language import say
 from antidetect.gui.launch import ProfileStarter
+from antidetect.gui.missed_warm_ups import MissedWarmUps
 from antidetect.gui.proxy_dialog import ProxyDialog
 from antidetect.gui.proxy_field import ProxyActions, ProxyField
 from antidetect.gui.rows import RowGenerator
@@ -50,9 +52,10 @@ from antidetect.gui.sticky_field import (
     SessionStateLine,
     StickyActions,
 )
-from antidetect.gui.structures import PagePlace, ProfileForm
+from antidetect.gui.structures import FirstWay, PagePlace, ProfileForm
 from antidetect.gui.table_page import TablePage
 from antidetect.gui.visits import VisitsDialog
+from antidetect.gui.wall import ViewSwitch, WallView
 from antidetect.gui.warm_up_bar import WarmUpBar
 from antidetect.gui.warm_up_dialog import WarmUpDialog
 from antidetect.gui.warm_up_hint import WarmUpHint
@@ -84,11 +87,32 @@ class FirstRun:
         state: GuiState,
         starter: ProfileStarter,
         open_proxies: Callable[[], None],
+        open_profile_import: Callable[[], None] | None = None,
+        open_agent_connection: Callable[[], None] | None = None,
     ):
         self.state: GuiState = state
         self.store: Store = state.manager.store
         self.starter: ProfileStarter = starter
-        self.open_proxies: Callable[[], None] = open_proxies
+        self.ways: list[FirstWay] = [
+            FirstWay(
+                title=say('Bring your profiles'),
+                text=say('From a table or another browser, with their proxies and cookies.'),
+                icon='sym_o_move_to_inbox',
+                open_way=open_profile_import,
+            ),
+            FirstWay(
+                title=say('Connect your AI agent'),
+                text=say('Claude Code, Codex or Cursor open profiles and work in them.'),
+                icon='sym_o_cable',
+                open_way=open_agent_connection,
+            ),
+            FirstWay(
+                title=say('Paste a list of proxies'),
+                text=say('Many accounts? Get a profile for each proxy at once.'),
+                icon='sym_o_playlist_add',
+                open_way=open_proxies,
+            ),
+        ]
         self.form: ProfileForm = ProfileForm(
             browser=state.determine_default_browser(),
         )
@@ -168,6 +192,23 @@ class FirstRun:
         self.state.mark_changed()
         await self.starter.start(profile.profile_id)
 
+    def _add_ways(self):
+        """
+        Add the other ways to begin, one that this window does not have is left out.
+        """
+        ui.label(say('Or begin another way')).classes('section-title')
+        with ui.element('div').classes('first-ways'):
+            for way in self.ways:
+                if not way.open_way:
+                    continue
+
+                button: ui.element = ui.element('button').classes('first-way')
+                button.props('type=button').on('click', way.open_way)
+                with button:
+                    ui.icon(way.icon)
+                    ui.label(way.title).classes('name')
+                    ui.label(way.text).classes('hint')
+
     def render(self):
         """
         Add the form to the current container.
@@ -189,12 +230,7 @@ class FirstRun:
                     self.session_line.render()
             self.create_button = Buttons.primary('Create and start', on_click=self._create)
             self.create_button.classes('self-start')
-            with ui.element('div').classes('sheet-line hint'):
-                ui.label('Many accounts?')
-                Buttons.link(
-                    'Add a list of proxies and make one profile for each',
-                    on_click=self.open_proxies,
-                )
+            self._add_ways()
         self.refresh()
 
 
@@ -209,6 +245,8 @@ class ProfilesPage(TablePage):
         open_proxies: Callable[[], None],
         connect_script: Callable[[str], None],
         open_run: Callable[[AiRun], None],
+        open_profile_import: Callable[[], None] | None = None,
+        open_agent_connection: Callable[[], None] | None = None,
     ):
         super().__init__(state=state, row_key='profile_id', noun='profile')
         self.connect_script: Callable[[str], None] = connect_script
@@ -232,6 +270,7 @@ class ProfilesPage(TablePage):
             state=state,
             starter=self.starter,
         )
+        self.missed_warm_ups: MissedWarmUps = MissedWarmUps(state)
         self.warm_up_bar: WarmUpBar = WarmUpBar(
             state=state,
             show_problems=self._show_problems,
@@ -240,11 +279,22 @@ class ProfilesPage(TablePage):
             state=state,
             starter=self.starter,
             open_proxies=open_proxies,
+            open_profile_import=open_profile_import,
+            open_agent_connection=open_agent_connection,
         )
         self.alike_dialog: AlikeDialog = AlikeDialog(
             state=state,
             actions=self.fingerprint,
         )
+        self.wall: WallView = WallView(
+            state=state,
+            starter=self.starter,
+            rows=self.rows,
+            on_edit=self.editor.show,
+            show_list=lambda: self.show_view('list'),
+        )
+        self.view: str = 'list'
+        self.view_switch: ViewSwitch = ViewSwitch(self.show_view)
         self.tag_filter: list[str] = []
         self.alike_by_id: dict[str, AlikeProfiles] = {}
         self.run_by_profile_id: dict[str, AiRun] = {}
@@ -255,17 +305,27 @@ class ProfilesPage(TablePage):
         self.seen_run_texts: dict[str, str] = {}
         self.header_tools: list[ui.element] = []
         self.tag_select: ui.select | None = None
+        self.filter_box: ui.element | None = None
         self.first_run_box: ui.element | None = None
         self.alike_bar: ui.element | None = None
         self.alike_label: ui.label | None = None
         self.devices_button: ui.button | None = None
         self.headless_item: ui.menu_item | None = None
 
+    def _is_found(self, profile: Profile) -> bool:
+        """
+        Check a profile against the tags and the search.
+        """
+        if self.tag_filter and not set(self.tag_filter) & set(profile.tags):
+            return False
+
+        return self.is_text_found(self.rows.generate_profile_text(profile))
+
     def _is_shown(self, profile: Profile) -> bool:
         """
         Check a profile against the filter, the tags and the search.
         """
-        if self.tag_filter and not set(self.tag_filter) & set(profile.tags):
+        if not self._is_found(profile):
             return False
 
         is_running: bool = self.state.manager.is_running(profile.profile_id)
@@ -275,10 +335,7 @@ class ProfilesPage(TablePage):
         if self.shown_filter == 'problems' and not self.rows.is_problem(profile):
             return False
 
-        if self.shown_filter == 'alike' and profile.profile_id not in self.alike_by_id:
-            return False
-
-        return self.is_text_found(self.rows.generate_profile_text(profile))
+        return self.shown_filter != 'alike' or profile.profile_id in self.alike_by_id
 
     def _can_start_headless(self, profile: Profile) -> bool:
         """
@@ -377,6 +434,22 @@ class ProfilesPage(TablePage):
         )
         self.devices_button.set_visibility(not is_chrome)
 
+    def _show_wall(self, profiles: list[Profile]):
+        """
+        Show the running profiles that fit the search and the tags in place of the table.
+        """
+        self.table.set_visibility(False)
+        self.alike_bar.set_visibility(False)
+        self.filter_box.set_visibility(False)
+        self.wall.show(
+            profiles=[
+                profile
+                for profile in profiles
+                if self._is_found(profile)
+            ],
+            has_filter=bool(self.tag_filter or self.search.strip()),
+        )
+
     def refresh(self):
         """
         Redraw the table, the counts and the tag filter, or the form of the first profile.
@@ -393,6 +466,11 @@ class ProfilesPage(TablePage):
         for tool in self.header_tools:
             tool.set_visibility(bool(profiles))
         self._show_tags(profiles)
+        if profiles and self.view == 'wall':
+            self._show_wall(profiles)
+            return
+
+        self.wall.hide()
         running_count: int = sum(
             self.state.manager.is_running(profile.profile_id)
             for profile in profiles
@@ -410,6 +488,15 @@ class ProfilesPage(TablePage):
         ])
         if not profiles:
             self.first_run.refresh()
+
+    def show_view(self, view: str):
+        """
+        Show the profiles as a list or as a wall of live pages.
+        """
+        self.view = view
+        self.view_switch.press(view)
+        self.clear_selection()
+        self.refresh()
 
     def _refresh_download(self):
         """
@@ -490,6 +577,7 @@ class ProfilesPage(TablePage):
         return super().read_place() | PagePlace(
             tags='\n'.join(self.tag_filter),
             profile_id=self.editor.opened_id,
+            view=self.view if self.view != 'list' else '',
         )
 
     def open_place(self, place: PagePlace):
@@ -502,6 +590,8 @@ class ProfilesPage(TablePage):
             if tag in self.tag_select.options
         ])
         super().open_place(place)
+        if place.get('view') == 'wall':
+            self.show_view('wall')
         self.editor.open_again(place.get('profile_id', ''))
 
     def _show_created(self, profile_id: str):
@@ -510,6 +600,8 @@ class ProfilesPage(TablePage):
         """
         self.new_profile_id = profile_id
         profile: Profile = self.store.get_profile(profile_id)
+        self.view = 'list'
+        self.view_switch.press('list')
         if not self._is_shown(profile):
             self.tag_filter = []
             self.tag_select.set_value([])
@@ -645,7 +737,7 @@ class ProfilesPage(TablePage):
                 run=run,
             ).show()
 
-    def _open_warm_up(self, profile_ids: list[str]):
+    def open_warm_up(self, profile_ids: list[str]):
         """
         Ask for the wishes for a warm-up, or show the one that goes on.
         """
@@ -789,7 +881,7 @@ class ProfilesPage(TablePage):
                 profile=self.store.get_profile(profile_id),
             ).show()
         elif event_name == 'warm_up':
-            self._open_warm_up([profile_id])
+            self.open_warm_up([profile_id])
         elif event_name == 'warm_up_journal':
             self._show_warm_up(profile_id)
         elif event_name == 'renew_ip':
@@ -818,7 +910,7 @@ class ProfilesPage(TablePage):
         """
         with ui.element('div').classes('page-header') as self.header:
             ui.label('Profiles').classes('page-title')
-            with ui.element('div') as filter_box:
+            with ui.element('div') as self.filter_box:
                 self.add_filters({
                     'all': 'All',
                     'running': 'Running',
@@ -835,6 +927,9 @@ class ProfilesPage(TablePage):
             self.tag_select.classes('tags')
             PropertySheet.name_control(control=self.tag_select, title='Filter by tags')
             ui.element('div').classes('space')
+            with ui.element('div').classes('view-tools') as view_tools:
+                self.wall.add_arrange_button()
+                self.view_switch.render(self.view)
             new_button: ui.button = Buttons.primary(
                 'New profile',
                 on_click=lambda: self.editor.show(None),
@@ -843,7 +938,12 @@ class ProfilesPage(TablePage):
             new_button.classes('page-main-action')
             new_button.props['aria-label'] = 'New profile'
             new_button.props['title'] = 'New profile, shortcut N'
-        self.header_tools = [filter_box, self.search_input, new_button]
+        self.header_tools = [
+            self.filter_box,
+            self.search_input,
+            view_tools,
+            new_button,
+        ]
 
     def _add_alike_bar(self):
         """
@@ -873,7 +973,7 @@ class ProfilesPage(TablePage):
             )
             ui.menu_item(
                 'Warm up…',
-                on_click=lambda: self._open_warm_up(self.list_selected_ids()),
+                on_click=lambda: self.open_warm_up(self.list_selected_ids()),
             )
             ui.menu_item(
                 'New fingerprint…',
@@ -923,6 +1023,7 @@ class ProfilesPage(TablePage):
         self._add_bulk_bar()
         self._add_alike_bar()
         self.warm_up_bar.render()
+        self.missed_warm_ups.render()
         with ui.element('div').classes('page-body') as self.first_run_box:
             self.first_run.render()
         self.add_table(
@@ -964,6 +1065,7 @@ class ProfilesPage(TablePage):
                 event_name,
                 partial(self._handle_row_event, event_name),
             )
+        self.wall.render()
         self.start_refresh()
         ui.timer(0.5, self._refresh_download)
         ui.timer(0.25, self._refresh_stopping)

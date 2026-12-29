@@ -2,5 +2,9 @@
   "{count} profiles": {
     "one": "{count} profile",
     "other": "{count} profiles"
+  },
+  "Next time: {moment} or up to {count} minutes later. ABS has to be open then.": {
+    "one": "Next time: {moment} or up to {count} minute later. ABS has to be open then.",
+    "other": "Next time: {moment} or up to {count} minutes later. ABS has to be open then."
   }
 }
