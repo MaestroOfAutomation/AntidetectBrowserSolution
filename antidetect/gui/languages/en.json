@@ -471,10 +471,6 @@
     "one": "{count} line has the same {name}.",
     "other": "All {count} lines have the same {name}."
   },
-  "{count} cookies imported": {
-    "one": "{count} cookie imported",
-    "other": "{count} cookies imported"
-  },
   "{count} logins of the page Logins go along.": {
     "one": "{count} login of the page Logins goes along.",
     "other": "{count} logins of the page Logins go along."

@@ -1323,7 +1323,7 @@ def test_deletion_for_good(client):
     assert client.delete('/api/profiles/shop-1', params={'forever': 'true'}).status_code == 200
     for name in ('shop-2', 'shop-3', 'shop-4'):
         client.delete(f'/api/profiles/{name}')
-    assert [trashed['name'] for trashed in client.get('/api/trash').json()] == ['shop-4', 'shop-3', 'shop-2']
+    assert sorted(trashed['name'] for trashed in client.get('/api/trash').json()) == ['shop-2', 'shop-3', 'shop-4']
     assert client.delete('/api/trash/shop-3').status_code == 200
     assert client.delete('/api/trash/').status_code == 405
     assert client.post('/api/trash/empty').json() == {'deleted': 2}

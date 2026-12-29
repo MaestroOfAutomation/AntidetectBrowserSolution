@@ -1597,6 +1597,40 @@ addEventListener('DOMContentLoaded', () => {
 });
 </script>
 """
+# Trap: '@media' does not know how long the words of a header are in the language of the window.
+HEADER_FIT_SCRIPT = """
+<script>
+(() => {
+  const steps = ['split', 'title', 'main', 'tags', 'counts', 'wrap'];
+  const isFull = (header) => {
+    const padding = parseFloat(getComputedStyle(header).paddingRight);
+    const right = header.getBoundingClientRect().right - padding;
+    const boxes = [...header.children].map((part) => part.getBoundingClientRect());
+    const shown = boxes.filter((box) => box.height);
+    // A header of a narrow window goes on in a second line.
+    return shown.some((box) => box.right > right + 1 || box.top >= shown[0].bottom);
+  };
+  const fit = (header) => {
+    if (!header.offsetParent) return;
+    for (let count = 0; count <= steps.length; count += 1) {
+      header.dataset.tight = steps.slice(0, count).join(' ');
+      if (!isFull(header)) return;
+    }
+  };
+  const sizes = new ResizeObserver((changes) => {
+    const headers = new Set(changes.map((change) => change.target.closest('.page-header')));
+    requestAnimationFrame(() => headers.forEach((header) => header && fit(header)));
+  });
+  new MutationObserver(() => {
+    for (const header of document.querySelectorAll('.page-header:not([data-tight])')) {
+      for (const part of [header, ...header.children]) sizes.observe(part);
+      header.dataset.tight = '';
+      fit(header);
+    }
+  }).observe(document.documentElement, {childList: true, subtree: true});
+})();
+</script>
+"""
 NOTICE_SCRIPT = """
 <script>
 function showNotice(notice) {

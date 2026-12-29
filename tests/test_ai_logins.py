@@ -96,7 +96,7 @@ async def test_password_is_in_no_file(ai: AiService):
     (['gone'], {}, 'Choose a login'),
     (['ann', 'bob'], {'profile_ids': ['one', 'two', 'three']}, 'no free login is left for three'),
     (['ann', 'bob'], {'profile_ids': [], 'uses_new_profiles': True}, None),
-    (['nothing'], {}, 'nothing@mail.example at shop.example has no password'),
+    (['nothing'], {}, r'shop.example \(nothing@mail.example\) has no password'),
 ])
 def test_missing_login_is_named_before_start(ai: AiService, login_ids: list[str], changes: dict, reason: str | None):
     """Аккаунтов не хватает или в них нет пароля: об этом сказано до запуска браузеров."""
