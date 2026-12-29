@@ -450,6 +450,9 @@ MISSING_EXTENSION_TEXT = 'The app has no extension "{name}". It has: {known_name
 EXTENSION_IN_USE_TEXT = 'Close {names} first: {title} is loaded there.'
 LEGACY_PICKLE_FILE = 'profiles.pkl'
 LEGACY_STATE_FILE = 'legacy.json'
+# No saved proxy has this id: a profile of 1.x with 'socks4://' asks for another proxy at its start
+# and does not open with the IP of the computer.
+UNCONVERTED_PROXY_ID = 'of-version-1'
 
 PROXY_SCHEMES: frozenset[str] = frozenset({
     'http',
