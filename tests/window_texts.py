@@ -15,6 +15,7 @@ import antidetect.gui.slots
 import antidetect.moving.constants
 import antidetect.warm_up.constants
 from antidetect.gui.constants import TEMPLATE_TEXT_PATTERN
+from antidetect.gui.language import LANGUAGE
 from antidetect.moving.constants import SOURCE_INFO_BY_KIND
 
 PACKAGE_PATH = Path(antidetect.__file__).parent
@@ -121,7 +122,7 @@ ENGLISH_CORE_CONSTANTS = frozenset({
     'ABS_COMMAND_HINT', 'ABS_FOLDER_HINT', 'ABS_OFFLINE_HINT', 'ABS_VERSION_HINT', 'ASKED_NAMES_TEXT',
     'BROWSER_SHORT_TITLE_BY_KIND', 'CDP_MISSING_NAME_HINT', 'CDP_NO_SCREENSHOT_TEXT',
     'CHANGED_LINES_TEXT', 'CLOSED_DATA_TEXT', 'CLOSED_FILE_TEXT', 'COMES_FROM_EXIT_HINT',
-    'COMES_FROM_PC_HINT', 'DRIVER_ENDED_TEXT', 'EXIT_FAILURE_BY_STATUS', 'HIDDEN_PASSWORD_TEXT',
+    'COMES_FROM_PC_HINT', 'DRIVER_ENDED_TEXT', 'ENGINE_COMMAND_HINT', 'EXIT_FAILURE_BY_STATUS', 'HIDDEN_PASSWORD_TEXT',
     'HINT_BY_FOREIGN_ARGUMENT', 'HTTP_IDENTITY_MISSING_HINT', 'HUMANIZE_MISSING_HINT',
     'LATER_WORDS_TEXT', 'LINK_TITLE_BY_SCHEME', 'LOOKS_TEXT', 'MISSING_EXECUTABLE_TEXT', 'MORE_LINES_TEXT',
     'NETWORK_WINDOW_TEXT', 'NO_INPUT_TEXT', 'ONLY_ABS_FINGERPRINT_TEXT', 'OPEN_HOST_HINT',
@@ -198,9 +199,9 @@ SYSTEM_TEXTS = (
     'timed out. Try again.',
 )
 
-# Английское внутри перевода: команда и ответ Google.
+# Английское внутри перевода: ответ Google.
 QUOTED_TEXTS = (
-    'antidetect abs install', 'antidetect tunnel install', 'Your data is encrypted and cannot be exported',
+    'Your data is encrypted and cannot be exported',
 )
 
 
@@ -568,7 +569,10 @@ def list_core_texts() -> list[ShownText]:
     for module in core_modules:
         for name, value in list_own_constants(module):
             if re.fullmatch(CORE_CONSTANT_PATTERN, name) and name not in ENGLISH_CORE_CONSTANTS:
-                shown += [ShownText(text=text, place=name) for text in list_values(value)]
+                shown += [
+                    ShownText(text=LANGUAGE.hide_commands(text), place=name)
+                    for text in list_values(value)
+                ]
     shown += [
         ShownText(text=probe.reason, place='SCHEME_PROBE_BY_SCHEME')
         for probe in antidetect.constants.SCHEME_PROBE_BY_SCHEME.values()

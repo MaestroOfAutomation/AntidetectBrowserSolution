@@ -48,7 +48,7 @@ class MissedStarts:
         title: str = Formatter.cut(text=tasks[0].title, limit=60)
         planned: PlannedStart = tasks[0].planned
         moment: str = Formatter.at(planned.missed_at)
-        problem: str = say_finished(Formatter.hide_command(planned.problem))
+        problem: str = say_finished(planned.problem)
 
         return say(
             '“{title}” did not start {moment}: {problem}.',

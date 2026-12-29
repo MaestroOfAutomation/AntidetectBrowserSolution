@@ -1049,8 +1049,9 @@ and location follow its exit IP, **Keep one IP** and the checks work, and each p
 | `https://sub.example/s/...` | The address of a subscription, on the Proxies page. The app loads all its servers |
 
 - The first link needs [Mihomo](https://github.com/MetaCubeX/mihomo), a free open source program of 23 to 25 MB. The app
-  offers it on the Proxies page and in the profile, downloads it from the releases on GitHub and checks its SHA-256. Or run
-  `antidetect tunnel install`. Without such links the app never asks for it.
+  offers it on the Proxies page, in the profile and in the row of one that did not start without it. It comes from the
+  releases on GitHub, and the app checks its SHA-256. Or run `antidetect tunnel install`. Without such links the app never
+  asks for it.
 - One Mihomo runs for each server that open profiles use, about 40 MB of memory, and ends with the last of them. It
   listens only on this computer, behind a password, and gets the keys of the link in no argument and no file.
 - **When the tunnel falls, sites do not open.** Nothing goes past it with your own IP, and the app starts it again.

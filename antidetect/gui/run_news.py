@@ -128,9 +128,7 @@ class RunNews:
         Generate the message about a task that did not start by its plan.
         """
         moment: str = Formatter.at(task.planned.missed_at)
-        problem: str = say_finished(
-            Formatter.hide_command(task.planned.problem),
-        )
+        problem: str = say_finished(task.planned.problem)
 
         return RunNotice(
             title=say(

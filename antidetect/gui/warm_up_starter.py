@@ -133,7 +133,10 @@ class WarmUpStarter:
         """
         try:
             profile: Profile = self.store.get_profile(profile_id)
-            if await self.starter.wait_for_browser(profile):
+            if (
+                await self.starter.wait_for_browser(profile)
+                and await self.starter.wait_for_tunnel(profile)
+            ):
                 self.service.start(profile_id=profile_id, request=request)
 
         except ProfileNotFoundError:

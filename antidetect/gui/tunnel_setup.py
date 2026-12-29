@@ -1,6 +1,7 @@
 import asyncio
 from collections.abc import Callable
 
+from antidetect.constants import ENGINE_MISSING_TEXT
 from antidetect.gui.language import say, say_finished
 from antidetect.store import Store
 from antidetect.structures import AbsProgress, ProxyEntry
@@ -34,11 +35,28 @@ class TunnelSetup:
         return round(self.engine.file.size_bytes / 1_000_000)
 
     @property
+    def missing_text(self) -> str:
+        """
+        Return the error of a start without the program.
+        """
+        return ENGINE_MISSING_TEXT.format(megabytes=self.megabytes)
+
+    @property
     def is_supported(self) -> bool:
         """
         Check if there is a build of the program for this computer.
         """
         return bool(self.engine.file)
+
+    def is_need_over(self, error: str) -> bool:
+        """
+        Check if an error asks for the program and it is there now.
+        """
+        return (
+            self.is_supported
+            and error == self.missing_text
+            and self.engine.is_installed
+        )
 
     def is_missing(self, proxy_id: str | None) -> bool:
         """
@@ -86,12 +104,18 @@ class TunnelSetup:
             self.download = None
             self.on_changed()
 
+    def begin(self):
+        """
+        Begin the download unless it runs already.
+        """
+        if not self.download:
+            self.download = asyncio.create_task(self._install())
+
     async def install(self) -> bool:
         """
         Download the program or wait for its running download, True when the program is there.
         """
-        if not self.download:
-            self.download = asyncio.create_task(self._install())
+        self.begin()
         await asyncio.wait([self.download])
 
         return self.engine.is_installed
