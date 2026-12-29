@@ -18,6 +18,9 @@ No sign-up, no subscription, no telemetry.
 
 <sub>An animated story with accounts that we made up, not a test at Instagram, which has nothing to do with this project.</sub>
 
+**New in 6.0:** Claude Code, Codex and Cursor work in your profiles, profiles move in from eight antidetect browsers, one place for
+logins and 2FA codes, 13 languages. [All changes](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/releases/tag/v6.0.0)
+
 [Install](#install) · [Move in](#move-in-from-another-browser) · [Detectors](#tests-against-detectors) · [AI automation](#ai-automation) · [AI agents](#ai-agents-in-your-profiles) · [Logins](#logins-2fa-codes-and-passkeys) · [Proxies](#proxies) · [Scripts](#playwright-puppeteer-and-python) · [Everything](#everything-in-it) · [Limits](#limits) · [Telegram](https://t.me/maestroofautomation)
 
 [![ABS](https://img.shields.io/github/v/release/MaestroOfAutomation/AntidetectBrowserSolution?filter=abs*&display_name=release&label=engine&style=flat-square&labelColor=566067&color=0f5c7a)](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/abs.md)
@@ -29,7 +32,7 @@ No sign-up, no subscription, no telemetry.
 <p>
 <picture>
   <source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/media/features-narrow.webp">
-  <img alt="AI runs your profiles: reply to every new comment, in five shops at once. Unlimited profiles for 0 dollars, no plans, no account. 14 of 14 detector sites and 5 of 5 bot protections passed, Cloudflare and Akamai among them. A separate PC for every account. Automatic profile warm-up: the profile googles things, reads sites and watches YouTube. Import of browsing history and cookies. SMS verification: the number is rented, the code is typed. Sticky IPs from one login, 36 providers. No leaks: DNS, WebRTC, time zone. Playwright and Puppeteer connect in one line. macOS, Windows, Linux, Docker" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/media/features.webp">
+  <img alt="AI runs your profiles: reply to every new comment, in five shops at once. Unlimited profiles for 0 dollars, no plans, no account. 14 of 14 detector sites and 5 of 5 bot protections passed, Cloudflare and Akamai among them. A separate PC for every account. Works with your AI agent: Claude Code, Codex, Cursor, OpenCode. 13 languages. Automatic profile warm-up: the profile googles things, reads sites and watches YouTube. Logins and 2FA codes, typed in any profile. Move in from Dolphin{anty}, AdsPower, Octo, GoLogin, Multilogin, MoreLogin, Vision and Undetectable, a beta. SMS verification: the number is rented, the code is typed. Sticky IPs from one login, 36 providers. A link of your VPN works as a proxy. No leaks: DNS, WebRTC, time zone. Playwright and Puppeteer connect in one line. macOS, Windows, Linux, Docker" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/media/features.webp">
 </picture>
 </p>
 
