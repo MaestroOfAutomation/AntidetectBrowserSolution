@@ -271,7 +271,7 @@ class GuiShell:
             names: str = Formatter.names([run.profile_name for run in warm_ups])
             sentences.append(say(WARM_UPS_STOP_TEXT, names=names))
 
-        return ' '.join(sentences)
+        return Formatter.sentences(sentences)
 
     def _show_closing(self, label: ui.label):
         """

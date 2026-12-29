@@ -768,7 +768,7 @@ class ProfileStarter:
         if failed_count:
             sentences.append(say('{count} failed, see Problems.', count=failed_count))
         if count > 1:
-            Toast.show(' '.join(sentences))
+            Toast.show(Formatter.sentences(sentences))
         self.ask(
             change_by_profile=change_by_profile,
             wish=self._generate_wish(headless),

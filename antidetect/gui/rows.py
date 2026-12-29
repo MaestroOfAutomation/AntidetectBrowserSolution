@@ -324,7 +324,7 @@ class RowGenerator:
             return {
                 'reason': sentences[0],
                 'reason_class': 'bad' if is_stuck else 'warn',
-                'reason_title': ' '.join(sentences),
+                'reason_title': Formatter.sentences(sentences),
                 'is_restart_offered': news.needs_restart or (
                     is_stuck
                     and is_proxy_changed

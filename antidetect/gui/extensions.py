@@ -529,7 +529,7 @@ class ExtensionField:
                 if permission in extension.permissions
             ]
 
-        return ' '.join(notes)
+        return Formatter.sentences(notes)
 
     def _add_row(self, name: str, title: str):
         """
