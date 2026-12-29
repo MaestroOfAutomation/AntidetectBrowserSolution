@@ -31,6 +31,7 @@ from antidetect.ai.service import AiService
 from antidetect.gui.api import LocalApi
 from antidetect.gui.guard import AccessGuard
 from antidetect.manager import ProfileManager
+from antidetect.structures import Profile
 from antidetect.warm_up.service import WarmUpService
 from antidetect.warm_up.structures import WarmUpPlan, WarmUpRequest, WarmUpRun
 from tests.conftest import serve
@@ -306,6 +307,18 @@ async def test_refusal_is_answer(call: Call, name: str, arguments: dict, words: 
     text, is_error = await call(name, **arguments)
     assert is_error
     assert words in text
+
+
+@pytest.mark.parametrize(('is_forbidden', 'words'), [
+    (False, 'ask the person for a proxy, or to start the profile in the app.'),
+    (True, 'No tool gets around it: ask the person for a proxy.'),
+])
+async def test_agent_does_not_agree_to_own_ip(call: Call, manager: ProfileManager, is_forbidden: bool, words: str):
+    """На свой IP соглашается только человек: агенту сказано спросить его, параметра для этого у инструмента нет."""
+    manager.store.save_profile(Profile(name='shop-1', needs_proxy=True))
+    manager.store.update_settings({'never_own_ip': is_forbidden})
+    text, is_error = await call('start_profile', profile='shop-1')
+    assert (is_error, text.endswith(words)) == (True, True)
 
 
 async def test_closed_app_is_named():

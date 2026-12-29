@@ -419,7 +419,6 @@ class ProxyParser:
             if not scheme:
                 return None
 
-            # The API and a table show a link without its key: 'vless://***@203.0.113.7:443'.
             if address.startswith(f'{address.partition("://")[0]}://***@'):
                 raise ProxyPartError(HIDDEN_KEY_TEXT)
 

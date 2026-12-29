@@ -3928,6 +3928,7 @@ OWN_DEVICE_HINT = (
     'All profiles on {browser} show this computer, so sites can link them. For new profiles with '
     'a device of their own run: antidetect abs install'
 )
+# The API and a table show a link without its key: 'vless://***@203.0.113.7:443'.
 HIDDEN_KEY_TEXT = 'The key of this link is hidden behind ***: paste the whole link'
 HIDDEN_PASSWORD_TEXT = (
     'The password of this proxy is hidden behind ***: send its proxy_id or the whole address.'

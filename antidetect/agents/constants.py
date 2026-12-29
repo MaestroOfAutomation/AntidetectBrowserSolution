@@ -346,6 +346,10 @@ NEXT_STEP_BY_CODE: dict[str, str] = {
     'task_not_ready': 'The person connects an AI in Settings, or do the work with do_steps',
     'browser_missing': 'The person installs it in Settings',
     'proxy_failed': 'Ask the person for another proxy, or try once more in a minute',
+    'lost_proxy': (
+        'No tool agrees to it: ask the person for a proxy, or to start the profile in the app'
+    ),
+    'own_ip_forbidden': 'No tool gets around it: ask the person for a proxy',
 }
 
 # Trap: Claude Code cuts the words after a command at each space, "/antidetect:new 3 my shop" has
