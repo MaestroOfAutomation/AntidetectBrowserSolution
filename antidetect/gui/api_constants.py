@@ -10,10 +10,13 @@ from antidetect.browser import (
 from antidetect.constants import (
     AI_WORKS_THERE_TEXT,
     EMPTY_IMPORT_TEXT,
+    ENGINE_MISSING_TEXT,
+    LOST_PROXY_TEXT,
     NO_PROXY_WARM_UP_TEXT,
     NO_VISITS_TEXT,
     OLDER_BROWSER_TEXT,
     OPEN_PROFILE_VISITS_TEXT,
+    OWN_IP_FORBIDDEN_TEXT,
     TOKEN_COOKIE,
     TOKEN_ENV,
     UNREADABLE_TRASH_TEXT,
@@ -32,6 +35,7 @@ from antidetect.manager import (
 )
 from antidetect.moving.constants import APP_CLOSED_TEXT, TOKEN_REFUSED_TEXT
 from antidetect.moving.source import SourceAccessError, SourceError
+from antidetect.own_ip import LostProxyError, OwnIpForbiddenError
 from antidetect.profile_writer import IdentityConflictError
 from antidetect.proxy import ProxyFormatError
 from antidetect.relay import RelayError
@@ -99,6 +103,8 @@ ERROR_CODE_BY_TYPE: tuple[tuple[type[Exception], ErrorCode], ...] = (
     (ProfileOpenError, ErrorCode.PROFILE_OPEN),
     (ProfileBusyError, ErrorCode.PROFILE_BUSY),
     (NewExitError, ErrorCode.NEW_EXIT),
+    (LostProxyError, ErrorCode.LOST_PROXY),
+    (OwnIpForbiddenError, ErrorCode.OWN_IP_FORBIDDEN),
     (ProfileAlreadyRunningError, ErrorCode.OPEN_ELSEWHERE),
     (OlderBrowserError, ErrorCode.OLDER_BROWSER),
     (BrowserUnavailableError, ErrorCode.BROWSER_MISSING),
@@ -118,6 +124,7 @@ ERROR_CODE_BY_EXIT_FAILURE: dict[ExitFailure, ErrorCode] = {
     ExitFailure.TAKEN: ErrorCode.EXIT_NOT_CHANGED,
     ExitFailure.NOT_CHANGED: ErrorCode.EXIT_NOT_CHANGED,
     ExitFailure.BUSY: ErrorCode.PROXY_BUSY,
+    ExitFailure.NO_TUNNEL: ErrorCode.TUNNEL_MISSING,
 }
 ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
     ErrorCode.BAD_PROXY: ErrorFact(
@@ -345,6 +352,22 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
         ),
         example=NO_PROXY_WARM_UP_TEXT.format(profile='shop-1', place='DE Berlin'),
     ),
+    ErrorCode.LOST_PROXY: ErrorFact(
+        status_code=409,
+        meaning=(
+            'The profile had a proxy before and has none now, sites would see the IP '
+            'of the computer. allow_own_ip=true starts it so.'
+        ),
+        example=LOST_PROXY_TEXT.format(profile='shop-1', place='DE Berlin'),
+    ),
+    ErrorCode.OWN_IP_FORBIDDEN: ErrorFact(
+        status_code=409,
+        meaning=(
+            'The profile has no proxy, and the settings of the app never open one with the IP of '
+            'the computer. Only a person can allow it in the window.'
+        ),
+        example=OWN_IP_FORBIDDEN_TEXT.format(profile='shop-1'),
+    ),
     ErrorCode.TASK_NOT_READY: ErrorFact(
         status_code=409,
         meaning=(
@@ -430,6 +453,11 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
         meaning='The browser of the profile is not installed.',
         example='ABS is not downloaded: get it in Settings or run antidetect abs install',
     ),
+    ErrorCode.TUNNEL_MISSING: ErrorFact(
+        status_code=500,
+        meaning='The proxy is a link of a VPN server, and the program for such links is not there.',
+        example=ENGINE_MISSING_TEXT.format(megabytes=23),
+    ),
     ErrorCode.LAUNCH_FAILED: ErrorFact(
         status_code=500,
         meaning='The browser did not start or does not answer.',
@@ -499,11 +527,14 @@ START_ERROR_CODES: tuple[ErrorCode, ...] = (
     ErrorCode.BAD_IDENTITY,
     ErrorCode.OPEN_ELSEWHERE,
     ErrorCode.START_CANCELLED,
+    ErrorCode.LOST_PROXY,
+    ErrorCode.OWN_IP_FORBIDDEN,
     ErrorCode.OLDER_BROWSER,
     ErrorCode.PROXY_FAILED,
     ErrorCode.PROXY_GONE,
     ErrorCode.PROXY_PORTS_TAKEN,
     ErrorCode.BROWSER_MISSING,
+    ErrorCode.TUNNEL_MISSING,
     ErrorCode.LAUNCH_FAILED,
     ErrorCode.DISK_ERROR,
 )

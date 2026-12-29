@@ -48,6 +48,7 @@ from antidetect.structures import (
     StickyState,
     StickyStatus,
 )
+from antidetect.subscription import Subscriptions
 from antidetect.warm_up.structures import (
     WarmUpRun,
     WarmUpSchedule,
@@ -348,7 +349,14 @@ class RowGenerator:
         if is_running and self._is_proxy_dead(profile) and not is_proxy_changed:
             reason = say(DEAD_PROXY_TEXT)
 
-        return {'reason': reason, 'reason_class': 'bad', 'reason_title': reason}
+        return {
+            'reason': reason,
+            'reason_class': 'bad',
+            'reason_title': reason,
+            'is_proxy_offered': (
+                bool(reason) and self.state.manager.own_ip.is_forbidden(profile)
+            ),
+        }
 
     @staticmethod
     def generate_alike_text(alike: AlikeProfiles) -> str:
@@ -997,6 +1005,16 @@ class RowGenerator:
 
         return [{'text': text, 'tone': tone} for text, tone in reasons]
 
+    @staticmethod
+    def _generate_copy_hint(proxy: Proxy) -> str:
+        """
+        Generate the hint of the copy button that says if a secret goes along.
+        """
+        if proxy.link:
+            return say('Copy the link with its key')
+
+        return say('Copy with the password') if proxy.password else say('Copy')
+
     def generate_proxy_row(
         self,
         entry: ProxyEntry,
@@ -1029,14 +1047,18 @@ class RowGenerator:
             'is_expandable': bool(profiles or kind is not FamilyKind.SINGLE),
             'details': ' · '.join(
                 part
-                for part in (proxy.scheme, proxy.username)
+                for part in (
+                    proxy.scheme,
+                    proxy.username,
+                    Subscriptions.get_host(entry.subscription_url or ''),
+                )
                 if part
             ),
             'address': self.formatter.address(proxy),
             'proxy_url': proxy.url,
             'copy_note': say('Copied {masked}', masked=proxy.masked),
             'has_password': bool(proxy.password),
-            'copy_hint': say('Copy with the password') if proxy.password else say('Copy'),
+            'copy_hint': self._generate_copy_hint(proxy),
             'label': entry.label,
             'rotate_url': entry.rotate_url or '',
             'first_user': profiles[0].name if profiles else '',

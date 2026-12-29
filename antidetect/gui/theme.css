@@ -421,6 +421,12 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
 .btn-toggle .q-icon { transition: transform 0.12s; }
 .btn-toggle.expanded .q-icon { transform: rotate(90deg); }
 .btn-toggle .on-left { margin: 0 2px 0 -4px; }
+.tunnel-offer { width: 100%; display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+                gap: 8px 16px; }
+.tunnel-offer > div { flex: 1 1 320px; }
+.tunnel-offer .hint { max-width: 640px; }
+.tunnel-offer .hint .nicegui-link { margin-left: 4px; }
+.tunnel-offer > .q-btn { flex: none; }
 .notice-bar { width: 100%; padding: 8px 12px; background: var(--selected); border-radius: 6px;
               display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
 .q-expansion-item .q-item { padding: 0; min-height: 32px; font-size: 13px; }

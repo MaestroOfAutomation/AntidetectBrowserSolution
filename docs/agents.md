@@ -159,6 +159,8 @@ curl -X PUT 127.0.0.1:8188/api/profiles/shop-1 -H 'content-type: application/jso
 - The proxy is enough. The timezone, languages and location come from its exit IP, and the app draws a
   device that no other profile has. A Mac can show from one to about ten other models, by its chip:
   further profiles repeat a model with another version of macOS.
+- `proxy` also takes a link of a VPN server, such as `vless://` or `trojan://`. The computer needs
+  `antidetect tunnel install` once for it.
 - `"os": "windows"`, `"macos"` or `"linux"` shows a computer of this kind, only on `abs`.
 - `browser` is `abs`, `chrome` or `chromium`. Without it a new profile gets the one from the settings of
   the app, else `abs` when it is installed, else Google Chrome.
@@ -333,8 +335,11 @@ whole message.
 | `no_other_exit` | The proxy has one IP or no `sticky_session`: turn it on or take another proxy |
 | `profile_open`, `profile_busy` | Stop the profile, or wait until its AI task, import or warm-up has ended |
 | `new_exit` | The profile has lost the proxy that sites know it by: give it one. `"allow_new_exit": true` goes on without it, ask the person first |
+| `lost_proxy` | The profile had a proxy before and has none now: give it one. `allow_own_ip=true` in the address shows sites the IP of this computer, ask the person first |
+| `own_ip_forbidden` | The settings of the app open no profile without a proxy, no parameter helps: give it a proxy |
 | `open_elsewhere` | Another program has the profile open: close it there |
 | `browser_missing` | Run `antidetect abs install` or install Google Chrome |
+| `tunnel_missing` | Run `antidetect tunnel install`: links like `vless://` need this program |
 | `token_required` | Set `ANTIDETECT_TOKEN` to the token of the app. Puppeteer shows only `401` |
 | `start_cancelled`, `wait_timeout` | Call again |
 

@@ -595,6 +595,13 @@ REPAIR_TEXT_BY_KIND: dict[BrowserRepairKind, str] = {
 }
 NO_REPAIR_TEXT = 'Give the profile the browser that it had, or update this one.'
 OWN_IP_PLACE = 'Your own IP and location'
+OLD_PROXY_PLACE = 'before|a proxy'
+NEVER_OWN_IP_TITLE = 'Never open a profile with my own IP'
+NEVER_OWN_IP_HINT = (
+    'Profiles without a proxy stay closed, also for scripts, AI tasks and the warm-up. One profile '
+    'can be an exception: turn on “Can use my own IP” below its proxy.'
+)
+ALLOWS_OWN_IP_TITLE = 'Can use my own IP'
 WINDOW_NEEDED_TEXT = (
     '{count} not started: sites can notice that their browser has no window. Start them with one.'
 )
@@ -1371,7 +1378,17 @@ WEBRTC_TITLE_BY_POLICY: dict[WebRtcPolicy, str] = {
     WebRtcPolicy.REAL: 'As is, can show your real IP',
     WebRtcPolicy.DISABLED: 'Off',
 }
-PROXY_PASTE_PLACEHOLDER = 'Paste a new proxy, any format'
+PROXY_PASTE_PLACEHOLDER = 'Paste a new proxy or a server link'
+# An input of one line joins the lines of a pasted WireGuard file, the server gets them whole.
+PROXY_PASTE_HANDLER = """(event) => {
+  const text = event.clipboardData.getData('text').trim();
+  if (/^\\[Interface\\]/im.test(text)) {
+    event.preventDefault();
+    emit(1, text);
+    return;
+  }
+  emit(text.split('\\n').length, '');
+}"""
 PROXY_LIST_ERROR = 'These are several proxies. Paste one here, or add the list on the Proxies page.'
 PROXY_DELETED_TEXT = (
     'This proxy was deleted. Pick another one, the profile does not start without it.'
@@ -1467,8 +1484,17 @@ PORTS_SHORT_TEXT = (
 )
 PROXY_LINES_PLACEHOLDER = (
     'socks5://user:pass@203.0.113.7:1080\n203.0.113.8:8080:user:pass\n'
-    '203.0.113.9:10000-10099:user:pass'
+    '203.0.113.9:10000-10099:user:pass\nvless://…\nhttps://provider.example/sub/…'
 )
+PROXY_LINKS_HINT = 'VPN links, WireGuard files and subscriptions work too.'
+TUNNEL_NEEDED_TEXT = 'Links of VPN servers need Mihomo, a free program.'
+TUNNEL_SOURCE_TEXT = (
+    'The app gets it from the page of its authors on GitHub and checks the file. It runs only '
+    'while a profile needs it and does not change the network of this computer.'
+)
+TUNNEL_SOURCE_URL = 'https://github.com/MetaCubeX/mihomo'
+TUNNEL_WAITS_TEXT = 'Download Mihomo first, this link needs it.'
+SERVERS_LEFT_TEXT = 'Not in the subscription any more, but profiles use them: {names}.'
 WIDEVINE_MISSING_TEXT = 'Widevine is missing: protected video does not play.'
 MODEL_MISSING_TEXT = (
     'A part of Google Chrome {major} is missing: sites see a browser unlike Chrome.'

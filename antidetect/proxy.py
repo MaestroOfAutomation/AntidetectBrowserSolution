@@ -5,9 +5,13 @@ from urllib.parse import unquote, urlsplit
 from patchright.sync_api import ProxySettings
 
 from antidetect.constants import (
+    FOREIGN_LINK_SCHEMES,
+    HIDDEN_KEY_TEXT,
     INVISIBLE_SIGNS,
+    LINK_TYPE_TEXT,
     LOCAL_HOSTS,
     LOGIN_SIGN_CODES,
+    NEXT_LINK_PATTERN,
     NOTED_PROXY_PATTERN,
     PLAIN_LOGIN_PATTERN,
     PORT_RANGE_PATTERN,
@@ -19,9 +23,13 @@ from antidetect.constants import (
     PROXY_SCHEMES,
     QUOTED_PROXY_PATTERN,
     ROTATE_LINK_PATTERN,
+    SUBSCRIPTION_ADDRESS_TEXT,
+    SUBSCRIPTION_PATTERN,
+    WIREGUARD_LINE_PATTERN,
 )
 from antidetect.copied_proxy import CopiedProxy
-from antidetect.structures import PastedProxy, Proxy
+from antidetect.links import LinkError, LinkParser
+from antidetect.structures import PastedProxy, Proxy, ServerLink
 
 
 class ProxyFormatError(ValueError):
@@ -99,10 +107,24 @@ class ProxyParser:
         return PROXY_SCHEME_BY_ALIAS.get(scheme, scheme)
 
     @staticmethod
+    def is_subscription(text: str) -> bool:
+        """
+        Check if a text is the address of a list of servers: 'https://sub.example/s/4f2c1b'.
+        """
+        return bool(re.fullmatch(SUBSCRIPTION_PATTERN, text.strip()))
+
+    @staticmethod
     def mask_line(line: str) -> str:
         """
         Cut a line that is no proxy where its password can start: 'http://bob:s3[@a' -> 'http://bob***'.
         """
+        # 'vless://<id>@…', 'ss://<all in base64>': the key of a server comes first.
+        if LinkParser.find_scheme(line):
+            return f'{line.partition("://")[0]}://***'
+
+        if re.fullmatch(SUBSCRIPTION_PATTERN, line.strip()):
+            return f'{"/".join(line.split("/")[:3])}/***'
+
         shown: str = re.match(PLAIN_LOGIN_PATTERN, line)[0]
 
         return line if shown == line else f'{shown}***'
@@ -133,6 +155,9 @@ class ProxyParser:
             raise ProxyFormatError(
                 f'Unknown proxy format: {self.mask_line(text)}',
             ) from None
+
+        if split.scheme.lower() in FOREIGN_LINK_SCHEMES:
+            raise ProxyPartError(LINK_TYPE_TEXT.format(scheme=split.scheme))
 
         # '{"server":"http://1.2.3.4:80"}' has '://' and no scheme.
         if split.scheme and split.scheme.lower() not in PROXY_SCHEMES:
@@ -367,18 +392,57 @@ class ProxyParser:
                 # '8080 US elite' is no port, and the port is not what is wrong.
                 raise error from None
 
-    @lru_cache(maxsize=4096)
-    def parse(self, text: str) -> Proxy:
+    @staticmethod
+    def _clean(text: str) -> str:
         """
-        Parse one proxy: '1.2.3.4:8080:user:pass' -> Proxy('http', '1.2.3.4', 8080, 'user', 'pass').
+        Take invisible signs and the quotes of a list away: '"http://1.2.3.4:80",' -> its address.
         """
         address: str = CopiedProxy.fold(text.translate(INVISIBLE_SIGNS)).strip()
         quoted: re.Match[str] | None = re.fullmatch(
             QUOTED_PROXY_PATTERN,
             address,
         )
-        if quoted:
-            address = quoted[2]
+
+        return quoted[2] if quoted else address
+
+    def find_link(self, text: str) -> ServerLink | None:
+        """
+        Parse the link or the WireGuard file of a server, None for the address of a proxy.
+        """
+        address: str = text.translate(INVISIBLE_SIGNS).strip()
+        try:
+            if LinkParser.is_wireguard_config(address):
+                address = LinkParser.generate_wireguard_link(address)
+            else:
+                address = self._clean(address)
+            scheme: str | None = LinkParser.find_scheme(address)
+            if not scheme:
+                return None
+
+            if address.startswith(f'{address.partition("://")[0]}://***@'):
+                raise ProxyPartError(HIDDEN_KEY_TEXT)
+
+            if re.search(NEXT_LINK_PATTERN, address):
+                raise ProxyListError('These are several proxies, one is needed here')
+
+            return LinkParser(scheme).parse(address)
+
+        except LinkError as error:
+            raise ProxyPartError(str(error)) from None
+
+    @lru_cache(maxsize=4096)
+    def parse(self, text: str) -> Proxy:
+        """
+        Parse one proxy: '1.2.3.4:8080:user:pass' -> Proxy('http', '1.2.3.4', 8080, 'user', 'pass').
+        """
+        link: ServerLink | None = self.find_link(text)
+        if link:
+            return link.proxy
+
+        address: str = self._clean(text)
+        if self.is_subscription(address):
+            raise ProxyPartError(SUBSCRIPTION_ADDRESS_TEXT)
+
         try:
             proxy: Proxy = self._parse_checked(address)
 
@@ -417,6 +481,11 @@ class ProxyParser:
         """
         Parse a proxy with the link that changes its IP: '1.2.3.4:80:user:pass https://a.example/x'.
         """
+        # The name of a server can have an address too: 'vless://…#News: https://a.example/news'.
+        server: ServerLink | None = self.find_link(line)
+        if server:
+            return PastedProxy(proxy=server.proxy, label=server.label)
+
         # Python refuses `int()` of over 4300 digits, and 16 000 colons take 2 s here.
         if len(line) > PROXY_LINE_LIMIT:
             raise ProxyFormatError(
@@ -433,13 +502,62 @@ class ProxyParser:
 
         return PastedProxy(proxy=self.parse(found[1]), rotate_url=found[2])
 
+    @staticmethod
+    def _cut_configs(text: str) -> tuple[list[str], list[str]]:
+        """
+        Return the WireGuard files in a pasted list and the lines that belong to none of them.
+        """
+        configs: list[list[str]] = []
+        other_lines: list[str] = []
+        is_inside: bool = False
+        for line in text.splitlines():
+            if LinkParser.is_wireguard_config(line):
+                configs.append([])
+                is_inside = True
+            elif not re.fullmatch(WIREGUARD_LINE_PATTERN, line):
+                is_inside = False
+            lines: list[str] = configs[-1] if is_inside else other_lines
+            lines.append(line.strip())
+
+        return ['\n'.join(lines) for lines in configs], other_lines
+
+    def split_subscriptions(self, text: str) -> tuple[list[str], str]:
+        """
+        Return the addresses of subscriptions in a pasted list, and the text of the other lines.
+        """
+        configs, plain_lines = self._cut_configs(text)
+        # The page behind a copied 'curl -x 1.2.3.4:80 https://a.example/ip' is no subscription.
+        lines: list[str] = CopiedProxy.fold('\n'.join(plain_lines)).splitlines()
+        urls: list[str] = [
+            self._clean(line)
+            for line in lines
+            if self.is_subscription(self._clean(line))
+        ]
+        other_lines: list[str] = [
+            line
+            for line in lines
+            if self._clean(line) not in urls
+        ]
+
+        return list(dict.fromkeys(urls)), '\n'.join([*other_lines, *configs])
+
     def parse_lines(self, text: str) -> tuple[list[PastedProxy], list[str]]:
         """
         Parse a pasted list, skipping blank lines and # comments, and return proxies and bad lines.
         """
         pasted: list[PastedProxy] = []
         bad_lines: list[str] = []
-        for line in CopiedProxy.fold(text).splitlines():
+        configs, other_lines = self._cut_configs(text)
+        for config in configs:
+            try:
+                pasted.append(self.parse_line(config))
+
+            except ProxyFormatError:
+                bad_lines.append(config.splitlines()[0])
+                continue
+
+        list_text: str = CopiedProxy.fold('\n'.join(other_lines))
+        for line in list_text.splitlines():
             stripped: str = line.strip()
             if not stripped or stripped.startswith('#'):
                 continue

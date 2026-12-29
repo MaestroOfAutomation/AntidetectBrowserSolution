@@ -251,6 +251,15 @@ class AbsProgress:
     total_bytes: int = 0
 
 
+class EngineFile(NamedTuple):
+    """
+    Archive of the tunnel program for one system on its page of releases.
+    """
+    name: str
+    size_bytes: int
+    sha256: str
+
+
 class InstallKind(StrEnum):
     """
     Way the running app was installed.
@@ -395,6 +404,13 @@ class GeoInfo(StoredModel):
     source: str = ''
     checked_at: datetime = Field(default_factory=utc_now)
 
+    @property
+    def place(self) -> str:
+        """
+        Return the country and city: 'DE Berlin'.
+        """
+        return f'{self.country_code} {self.city or ""}'.strip()
+
     def is_moved_from(self, known_geo: 'GeoInfo') -> bool:
         """
         Check if an exit is in another country, two services can put one IP into two countries.
@@ -419,6 +435,8 @@ class ExitFailure(StrEnum):
     TAKEN = 'taken'
     NOT_CHANGED = 'not_changed'
     BUSY = 'busy'
+    # This computer has no program for the link of the server, nobody has asked the server.
+    NO_TUNNEL = 'no_tunnel'
 
 
 class ProxyCheck(StoredModel):
@@ -715,6 +733,7 @@ class ProxyEntry(StoredModel):
     tags: list[str] = Field(default_factory=list)
     rotate_url: str | None = None
     sticky_template: str | None = None
+    subscription_url: str | None = None
     check: ProxyCheck | None = None
     given_port: int | None = None
     throwaway: bool = False
@@ -747,6 +766,7 @@ class Profile(StoredModel):
     name: str
     browser: BrowserKind = BrowserKind.CHROME
     proxy_id: str | None = None
+    needs_proxy: bool = False
     tags: list[str] = Field(default_factory=list)
     notes: str = ''
     color: str | None = None
@@ -763,6 +783,7 @@ class Profile(StoredModel):
     timezone: str | None = None
     geolocation: bool = True
     webrtc: WebRtcPolicy = WebRtcPolicy.PROXY_ONLY
+    allows_own_ip: bool = False
     sticky_session: bool = False
     replaces_session: bool = False
     sticky_key: str = Field(default_factory=generate_sticky_key)
@@ -1488,6 +1509,7 @@ class Settings(StoredModel):
     renew_deletes_data: bool = False
     renew_takes_ip: bool = True
     stops_pages_on_new_ip: bool = False
+    never_own_ip: bool = False
     legacy_converted: int = 0
     is_warm_up_known: bool = False
     one_time: OneTimeChoice | None = None
@@ -1510,6 +1532,8 @@ class Proxy(NamedTuple):
     username: str | None = None
     password: str | None = None
     last_port: int | None = None
+    # 'vless://uuid@203.0.113.7:443?security=tls', a server behind a tunnel, see tunnel.py.
+    link: str | None = None
 
     @property
     def has_auth(self) -> bool:
@@ -1542,6 +1566,9 @@ class Proxy(NamedTuple):
         """
         Return the address with quoted credentials.
         """
+        if self.link:
+            return self.link
+
         if not self.has_auth:
             return self.server
 
@@ -1555,6 +1582,9 @@ class Proxy(NamedTuple):
         """
         Return the address with the password hidden.
         """
+        if self.link:
+            return self.server.replace('://', '://***@', 1)
+
         if not self.has_auth:
             return self.server
 
@@ -1565,6 +1595,26 @@ class Proxy(NamedTuple):
         Return the proxy on one port of its range.
         """
         return self._replace(port=port, last_port=None)
+
+
+class ServerLink(NamedTuple):
+    """
+    Link of a server, one text for all its spellings, with its name and what the tunnel needs of it.
+    """
+    proxy: Proxy
+    label: str
+    options: dict[str, JsonValue]
+
+
+class SubscriptionChange(NamedTuple):
+    """
+    Saved proxies that a new load of a subscription has changed.
+    """
+    added_ids: list[str]
+    changed_ids: list[str]
+    removed_count: int
+    left_ids: list[str]
+    skipped_count: int = 0
 
 
 class SchemeProbe(NamedTuple):
@@ -1978,10 +2028,11 @@ class FoundHistory(NamedTuple):
 
 class PastedProxy(NamedTuple):
     """
-    Line of a pasted list: a proxy and the link that changes its IP.
+    Line of a pasted list: a proxy, the link that changes its IP and the name that a server has.
     """
     proxy: Proxy
     rotate_url: str | None = None
+    label: str = ''
 
 
 class StickyLogin(NamedTuple):
@@ -2093,7 +2144,16 @@ class LaunchPlan(NamedTuple):
     host_display: HostDisplay | None = None
     client_hints: ClientHints | None = None
     muted: bool = False
+    local_proxy: Proxy | None = None
     hides_files: bool = False
+
+    @property
+    def reached_proxy(self) -> Proxy | None:
+        """
+        Return the proxy that programs of this computer log in to, for a server link the end of its
+        tunnel.
+        """
+        return self.local_proxy or self.proxy
 
 
 class KeyboardTable(BaseModel):

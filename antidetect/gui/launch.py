@@ -17,6 +17,7 @@ from antidetect.gui.constants import (
     BULK_START_CONCURRENCY,
     CHROME_DOWNLOAD_URL,
     NO_REPAIR_TEXT,
+    OLD_PROXY_PLACE,
     OWN_IP_PLACE,
     REPAIR_TEXT_BY_KIND,
     REPAIR_TITLE_BY_KIND,
@@ -45,9 +46,11 @@ from antidetect.manager import (
     ProfileStartCancelledError,
     RuntimeState,
 )
+from antidetect.own_ip import OwnIpGuard
 from antidetect.store import ProfileNotFoundError, Store
 from antidetect.structures import (
     BrowserKind,
+    ExitFailure,
     GeoInfo,
     HeadlessMode,
     Profile,
@@ -83,21 +86,23 @@ class ProfileStarter:
         """
         Find what sites would see another than at the last start, as far as it is known before it.
         """
-        if not self.store.has_browser_data(profile):
+        guard: OwnIpGuard = self.state.manager.own_ip
+        if StartRisk.OWN_IP in agreed_risks or guard.is_forbidden(profile):
             return None
 
-        known_geo: GeoInfo | None = self.state.manager.find_known_geo(profile)
-        if (
-                not known_geo
-                or profile.proxy_id
-                or StartRisk.OWN_IP in agreed_risks
-        ):
+        if not guard.has_lost_proxy(profile):
             return None
+
+        known_geo: GeoInfo | None = guard.find_known_geo(profile)
 
         return StartChange(
             risk=StartRisk.OWN_IP,
             now=say(OWN_IP_PLACE),
-            before=Formatter.place(known_geo),
+            before=(
+                Formatter.place(known_geo)
+                if known_geo
+                else say(OLD_PROXY_PLACE)
+            ),
         )
 
     async def wait_for_browser(self, profile: Profile) -> bool:
@@ -135,6 +140,9 @@ class ProfileStarter:
         """
         Save the failed check of a start, the proxy pages show it too.
         """
+        if error.failure is ExitFailure.NO_TUNNEL:
+            return
+
         login: StickyLogin = self.state.manager.sticky.determine_login(profile)
         # A session that ended says nothing about the proxy of the other profiles.
         if login.state in (StickyState.NO_PROXY, StickyState.ACTIVE):
@@ -194,7 +202,7 @@ class ProfileStarter:
 
         known_geo: GeoInfo | None = None
         if StartRisk.COUNTRY not in agreed_risks:
-            known_geo = self.state.manager.find_known_geo(profile)
+            known_geo = self.state.manager.own_ip.find_known_geo(profile)
         state: RuntimeState = self.state.manager.determine_state(profile_id)
         state.is_opened_by_person = True
         try:
@@ -202,6 +210,7 @@ class ProfileStarter:
                 profile_id=profile_id,
                 headless=headless,
                 known_geo=known_geo,
+                allow_own_ip=StartRisk.OWN_IP in agreed_risks,
                 allow_older_browser=StartRisk.OLDER_BROWSER in agreed_risks,
             )
             if headless is False and self.store.settings.stops_pages_on_new_ip:

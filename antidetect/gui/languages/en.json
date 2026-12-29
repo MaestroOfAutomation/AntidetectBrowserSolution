@@ -470,5 +470,9 @@
   "All {count} lines have the same {name}.": {
     "one": "{count} line has the same {name}.",
     "other": "All {count} lines have the same {name}."
+  },
+  "{host}: added {count} servers.": {
+    "one": "{host}: added {count} server.",
+    "other": "{host}: added {count} servers."
   }
 }

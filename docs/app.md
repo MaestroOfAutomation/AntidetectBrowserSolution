@@ -14,7 +14,7 @@
   [results](#compare-the-results), [what it learns](#what-it-learns), [share an automation](#share-an-automation),
   [codes by SMS](#codes-by-sms), [what the AI gets](#what-the-ai-gets)
 - [Use with Claude Code, Codex or Cursor](#use-with-claude-code-codex-or-cursor)
-- [Proxies](#proxies), [proxy formats](#proxy-formats)
+- [Proxies](#proxies), [proxy formats](#proxy-formats), [links of your own VPN server](#links-of-your-own-vpn-server)
 - [One proxy for many profiles](#one-proxy-for-many-profiles), [new IP](#new-ip), [keep one IP](#keep-one-ip)
 - [Start over with a profile](#start-over-with-a-profile)
 - [Move to another computer](#move-to-another-computer), [profiles with their logins](#profiles-with-their-logins)
@@ -176,6 +176,7 @@ three steps on the screen:
   again. The system of a profile comes along when you use ABS. A profile of a phone becomes a computer.
 - A proxy that works only inside the other browser cannot come: one that it rents to you, SSH, SOCKS4. Such a profile is
   not ticked, as it would show your own IP. The same goes for a proxy that the app cannot read.
+  When you take such a profile anyway, its first start asks you.
 - No cookies on the free plan of Dolphin{anty}: **Continue without cookies** takes the rest.
 - Extensions that you have here come along. The end of the import lists the others: **Add** takes one from the Chrome Web
   Store and loads it in the profiles that had it.
@@ -546,9 +547,18 @@ what keeps them: it opens the profile in a browser that is new enough, or update
 </p>
 
 Several selected profiles get one question for each reason. If you did not change the proxy, cancel and check
-it: sites can ask to log in again. The API, the command line and the library never ask:
-they start the browser, and refuse only a [warm-up](#warm-up-a-profile) until you allow the new exit, and an older
-browser until you add `allow_older_browser=true`, `--allow-older-browser` or `allow_older_browser=True`.
+it: sites can ask to log in again. The API, the command line and the library cannot ask. They refuse a profile
+that has lost its proxy until you add `allow_own_ip=true`, `--allow-own-ip` or `allow_own_ip=True`, an older browser
+until you add `allow_older_browser=true`, `--allow-older-browser` or `allow_older_browser=True`, and a
+[warm-up](#warm-up-a-profile) until you allow the new exit. A task that starts by the clock skips such a profile and
+its run says why. A profile from another program or a table that had a proxy there and has none here counts as one that
+has lost it. A profile that never had a proxy opens as it always did.
+
+### Never your own IP
+
+**Settings → Behaviour → Never open a profile with my own IP** keeps every profile without a proxy closed: in the
+window, in AI automation, in the warm-up, for the API, the command line and the library. No parameter of a script gets
+around it. One profile can be an exception: **Can use my own IP** below its proxy, only the window has that switch.
 
 ### Connect a script
 
@@ -964,6 +974,8 @@ Host: ... Port: ... Username: ... Password: ...       # on one line or on severa
 host:port:user:pass https://provider.example/rotate?key=...    # with a rotation link
 ```
 
+The same field takes a [link of a VPN server](#links-of-your-own-vpn-server), such as `vless://...`.
+
 Before a start the proxy is checked through itself. When it does not answer and its place is not known yet,
 the start stops. Otherwise the browser opens with the last known place, and its row says that pages will not
 load until the proxy answers. Google Chrome cannot log in to a SOCKS5 proxy, so a small local relay does it;
@@ -971,6 +983,32 @@ ABS logs in by itself.
 
 A new profile of Google Chrome downloads about 41 MB through its proxy in its first minute, models and
 components of Google. Chrome without the app does the same, ABS downloads none.
+
+### Links of your own VPN server
+
+Paste the link of a server where you paste a proxy. From then on it is a proxy like any other: the timezone, languages
+and location follow its exit IP, **Keep one IP** and the checks work, and each profile can have a server of its own.
+
+| Paste | What works |
+|---|---|
+| `vless://` | TLS and Reality, over TCP, WebSocket, gRPC, HTTPUpgrade and XHTTP |
+| `vmess://`, `trojan://` | TLS, over TCP, WebSocket and gRPC |
+| `ss://` | Shadowsocks, also 2022, with the plugins obfs and v2ray-plugin |
+| `hysteria2://`, `hy2://` | With obfs and a pinned certificate |
+| A WireGuard file | The whole text of the `.conf` file, also one of AmneziaWG. One server in a file |
+| `https://sub.example/s/...` | The address of a subscription, on the Proxies page. The app loads all its servers |
+
+- The first link needs [Mihomo](https://github.com/MetaCubeX/mihomo), a free open source program of 23 to 25 MB. The app
+  offers it on the Proxies page and in the profile, downloads it from the releases on GitHub and checks its SHA-256. Or run
+  `antidetect tunnel install`. Without such links the app never asks for it.
+- One Mihomo runs for each server that open profiles use, about 40 MB of memory, and ends with the last of them. It
+  listens only on this computer, behind a password, and gets the keys of the link in no argument and no file.
+- **When the tunnel falls, sites do not open.** Nothing goes past it with your own IP, and the app starts it again.
+- Your VPN app and the settings of the system stay as they are: only the profile goes through the server.
+- **Update servers** on the Proxies page loads the subscriptions again. A server that moved takes its profiles along, and
+  one that is gone stays while a profile uses it. The app asks the provider with the IP of this computer.
+- A subscription in the format of Clash or sing-box does not work: ask the provider for the link of v2rayN or a plain one.
+- The app shows the server and hides the key. The button at the end of its row copies the whole link.
 
 ### One proxy for many profiles
 
@@ -1107,6 +1145,8 @@ antidetect abs install                       # download ABS (Apple silicon, Wind
 antidetect browsers                          # which browsers are ready
 antidetect proxies add proxies.txt --tag mobile
 antidetect proxies check                     # exit IP, country, timezone of every proxy
+antidetect proxies update                    # load the subscriptions of VPN servers again
+antidetect tunnel install                    # Mihomo, for links of your own VPN server
 antidetect create shop-1 --proxy socks5://user:pass@1.2.3.4:1080 --tag shop
 antidetect create shop-2 --browser abs --proxy user:pass@1.2.3.4:8080 --sticky
 antidetect create shop-3 --os windows        # sites see a Windows PC, on ABS

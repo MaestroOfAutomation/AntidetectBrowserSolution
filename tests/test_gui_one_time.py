@@ -144,6 +144,22 @@ async def test_deleted_proxy_asks_again(state: GuiState, has_other_proxy: bool):
     assert button.starter.started[0].proxy_id is None
 
 
+async def test_own_ip_is_forbidden(state: GuiState):
+    """Настройки не открывают профили со своим IP: кнопка спрашивает прокси, пустого профиля в списке не остаётся."""
+    store = state.manager.store
+    store.update_settings({'never_own_ip': True})
+    button = make_button(state)
+    async with user_simulation(root=button.render) as user:
+        await user.open('/')
+        assert 'your own IP' not in button.button.props['title']
+        with user:
+            await button.start()
+        await user.should_see(ONE_TIME_TEXT)
+        user.find('Start').click()
+        await user.should_see('A throwaway profile without a proxy shows your own IP')
+    assert (store.list_profiles(), store.settings.one_time) == ([], None)
+
+
 async def test_deleted_template_is_no_obstacle(state: GuiState):
     """Шаблон удалили: профиль открывается с обычными настройками."""
     state.manager.store.update_settings({'one_time': OneTimeChoice(template='gone')})

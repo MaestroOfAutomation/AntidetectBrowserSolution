@@ -366,6 +366,8 @@ PROFILE_NAME_SLOT = """
             @click="() => $parent.$emit('go_on', props.row)">[[Go on with the new IP]]</button>
     <button v-else-if="props.row.is_renew_offered" type="button" class="text-button link"
             @click="() => $parent.$emit('renew_ip', props.row)">[[New IP]]</button>
+    <button v-else-if="props.row.is_proxy_offered" type="button" class="text-button link"
+            @click="() => $parent.$emit('proxy', props.row)">[[Choose a proxy…]]</button>
     <button v-else-if="props.row.run_title" type="button" class="text-button link"
             @click="() => $parent.$emit('open_run', props.row)">{{ props.row.run_title }}</button>
     <button v-else-if="props.row.has_warm_up" type="button" class="text-button link"

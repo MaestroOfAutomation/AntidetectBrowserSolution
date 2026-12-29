@@ -513,7 +513,10 @@ class ProfileMover:
             for extension in profile.extensions
             if not self._find_extension(extension)
         ]
-        whole = whole._replace(name=listed.name)
+        whole = whole._replace(
+            name=listed.name,
+            needs_proxy=listed.needs_proxy or whole.needs_proxy,
+        )
         if not self.takes_cookies or profile.cookie_problem:
             return whole
 
