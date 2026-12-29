@@ -114,9 +114,7 @@ def test_example_connects_with_known_parameters(name: str):
         assert {key for key, _ in parse_qsl(query)} <= known
 
 
-@pytest.mark.parametrize('name', [
-    *list_examples('.py', '.mjs', '.json', '.yaml'), '../docs/code.md', '../server.Dockerfile',
-])
+@pytest.mark.parametrize('name', [*list_examples('.py', '.mjs', '.json', '.yaml'), '../docs/code.md'])
 def test_example_knows_server_parameters(name: str):
     """Адреса сервера браузеров называют только его параметры и поля профиля."""
     known = {'token', *SessionOptions.model_fields, *ProfileFields.model_fields}

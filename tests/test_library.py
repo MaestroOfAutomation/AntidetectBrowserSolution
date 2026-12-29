@@ -172,12 +172,16 @@ def test_new_profile_browser(
     assert (saved.profile.browser, throwaway.profile.browser) == (browser, browser)
 
 
-def test_new_profile_without_chrome_uses_chromium(tmp_path: Path, abs_state, monkeypatch: pytest.MonkeyPatch):
-    """Без abs и Google Chrome новый профиль из кода открывается в Chromium."""
+@pytest.mark.parametrize(('has_chromium', 'browser'), [(True, BrowserKind.CHROMIUM), (False, BrowserKind.ABS)])
+def test_new_profile_without_chrome(
+    tmp_path: Path, abs_state, monkeypatch: pytest.MonkeyPatch, has_chromium: bool, browser: BrowserKind,
+):
+    """Без abs и Google Chrome новый профиль из кода берёт готовый Chromium, а на пустом компьютере abs."""
     abs_state(has_abs=False)
     monkeypatch.setattr('antidetect.browser.ChromeSetup.find_chrome_path', lambda self: None)
+    monkeypatch.setattr('antidetect.browser.ChromeSetup.is_chromium_ready', lambda self: has_chromium)
     target = LibraryLaunch(user_data_dir=tmp_path / 'browser').resolve_target()
-    assert target.profile.browser is BrowserKind.CHROMIUM
+    assert target.profile.browser is browser
 
 
 def test_proxy_dict_of_playwright_accepted(tmp_path: Path):

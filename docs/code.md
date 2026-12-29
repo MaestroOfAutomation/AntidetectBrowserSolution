@@ -145,7 +145,7 @@ server does all three. [What its filter changes for a script](api.md#cdp-relay).
 |---|---|
 | `os` | `windows`, `macos` or `linux`. Default: the system of the server |
 | `proxy` | [Any format](app.md#proxy-formats), URL-encoded: `socks5%3A%2F%2Fuser%3Apass%40203.0.113.10%3A1080`. Sets the time zone, the languages and the location too |
-| `profile` | Name of a profile that stays, made on its first use. Its cookies are in `browser.contexts[0]`, not in a page of `browser.new_page()` |
+| `profile` | Name of a profile that stays, made on its first use, or one of the app. Its cookies are in `browser.contexts[0]`, not in a page of `browser.new_page()` |
 | `headless` | `true` (default), `virtual`: a window on a screen that nobody sees, on Linux, `false`: a window |
 | `timezone`, `language`, `device`, `seed` and others | [The fields of a profile](api.md#profile-fields) |
 | `token` | The token of the server. The `X-Token` header does the same and stays out of logs |
@@ -191,7 +191,8 @@ the open ones, `GET /api/openapi.json` describes the requests for a generator of
 - The log has a line for every start and end with the client, the profile, the seconds and the reason. Tokens and
   passwords of proxies never get into it.
 
-Each browser takes about 430 MB of memory and has a start of 1 to 3 seconds: ten at once took 4.3 GB on a Mac.
+A browser starts in 1 to 2 seconds and takes up to 430 MB of memory. Ten at once started in 2 to 5 seconds and took
+4.3 GB together, on a Mac with an M chip that had other work to do.
 
 ## Docker
 
@@ -217,8 +218,8 @@ saved profiles and a restart.
   after 10 seconds otherwise.
 
 **On a Mac and on ARM servers** there is no ABS for Linux. On a Mac run `pip install antidetect && antidetect serve`
-without Docker: it takes ABS for the Mac and starts in 1 to 3 seconds. With `--platform linux/amd64` the image works in
-emulation, and a start took 16 to 25 seconds here.
+without Docker: it takes ABS for the Mac. With `--platform linux/amd64` the image works in emulation, where a start took
+10 to 25 seconds.
 
 ### An image for your script
 
@@ -327,5 +328,7 @@ ABS is not open source as a whole: the library, the server and the images are, [
 - A Linux server has no graphics card. ABS draws WebGL on the processor, and a site that measures the speed can tell.
 - On Linux take Windows or Linux PCs, sites see through a Mac there. [More limits of ABS](abs.md#limits).
 - Without the filter of the server or the library, on a plain CDP port, sites see Playwright.
+- [`humanize`](library.md#input-like-a-person) is a part of the Python library. A script that drives the server clicks and
+  types as Playwright does.
 - Downloads of a script that drives the server stay on the computer of the server.
 - Selenium does not work with the server: its ChromeDriver adds variables of its own to every page.
