@@ -2,7 +2,7 @@
 
 - [Install](#install), [the first profile](#the-first-profile), [other ways to install](#other-ways-to-install),
   [updates](#updates)
-- [Profiles](#profiles), [wall](#wall-of-running-profiles), [from a table or AdsPower](#import-profiles),
+- [Profiles](#profiles), [wall](#wall-of-running-profiles), [from another browser or a file](#import-profiles),
   [trash](#deleted-profiles),
   [check](#check-a-profile), [move cookies](#move-cookies), [2FA codes](#2fa-codes),
   [browsing history](#import-browsing-history), [warm up](#warm-up-a-profile), [extensions](#extensions),
@@ -153,13 +153,47 @@ front, or shows a large picture of one without a window. The search and the tags
 
 ### Import profiles
 
-**⋮ → Import profiles…** beside **New profile** makes a profile for each line of a table:
+**⋮ → Import profiles…** beside **New profile** takes profiles from everywhere: from another antidetect browser, from a
+file or from a folder. The browsers that are installed on this computer are the first. Pick yours and follow the two or
+three steps on the screen:
 
-- Choose an Excel or CSV file, or the text file that AdsPower exports, or copy the cells of a table and paste them.
+| Browser | What it needs | What comes |
+| --- | --- | --- |
+| Dolphin{anty} | A token, a paid plan for the cookies | Name, folder, tags, notes, proxy, start pages, cookies, system, language |
+| AdsPower | The open app, a paid plan | Name, group, notes, proxy, start page, cookies |
+| Octo Browser | A token and the open app | Name, folder, tags, notes, proxy, start pages, cookies, system, language |
+| GoLogin | A token, a paid plan | Name, folder, tags, notes, proxy, start page, cookies, system, language |
+| Multilogin | A token, the open app for the cookies | Name, folder, notes, proxy, start pages, cookies, system, language |
+| MoreLogin | The open app | Name, group, tags, notes, proxy, start pages, cookies, system |
+| Vision | A token | Name, folder, tags, notes, proxy, cookies, system |
+| Undetectable | The open app | Name, folder, tags, notes, proxy, cookies, system, language |
+
+- You see the profiles first and tick those that you want. Nothing changes in the other browser.
+- Folders and groups become tags. Every profile gets a new fingerprint of this app, so some sites ask you to sign in
+  again. The system of a profile comes along when you use ABS. A profile of a phone becomes a computer.
+- A proxy that works only inside the other browser cannot come: one that it rents to you, SSH, SOCKS4. Such a profile is
+  not ticked, as it would show your own IP.
+- Extensions do not come. The end of the import lists those that you do not have here, with the links for
+  [**Add extension…**](#extensions).
+- The token goes only to that browser, over its official API. The app forgets it with the window.
+- After a stop or a break run the import again: profiles that are here already are left alone, also under a new name.
+
+Another browser, or no token? Drop files or a folder into the same window, or choose them. The app sees by the content
+what they are, the name of a file does not matter:
+
+| File | What comes |
+| --- | --- |
+| Excel or CSV | A profile for each line |
+| Text file that AdsPower exports | A profile for each part |
+| JSON or cookies.txt with cookies | A profile that is called like the file: `Shop 7.json` → Shop 7 |
+| `.absprofiles` of this app | [Profiles with their logins](#profiles-with-their-logins) from another computer, it asks for the password |
+| Folder | All its files together. Cookies go to the profile of a table with the name of their file |
+
+- **Paste a table…** takes the cells that you have copied.
 - The first line has the titles: `name`, `proxy`, `tags`, `notes`, `cookies`, `start pages`. The titles of AdsPower fit.
   In AdsPower export as a text file: a table cuts long cookies.
 - Before anything is saved you see which profiles will be added, and which stay out with the reason. A profile whose
-  proxy cannot be read stays out, as it would show your own IP. One without readable cookies is added without them.
+  proxy cannot be read or has no title stays out, as it would show your own IP. One without readable cookies is added without them.
 - A profile whose name is taken stays out too, so after a stop you can import the same file again. A switch adds it with
   a number.
 - A list of accounts without titles works too: `login:password:203.0.113.31:8000:user:pass` gives the profile `login` with
@@ -934,8 +968,8 @@ This file has no profiles. They have a file of their own.
 ### Profiles with their logins
 
 **Export with logins…** in the menu of a closed profile, or under **More** for the selected ones, writes them into one
-file under a password. On the other computer **Settings → Another computer → Import…** takes it, also on another system:
-from a Mac to Windows or Linux and back. An app without profiles has the import on its first page.
+file under a password. On the other computer **⋮ → Import profiles…** takes it, also on another system: from a Mac to
+Windows or Linux and back. **Settings → Another computer → Import…** takes it too.
 
 - The file has the settings of the profile, its device, proxy, tags, note, cookies, what sites keep in the browser
   (localStorage, IndexedDB and files), extensions with their data, visited pages, bookmarks, open tabs and 2FA keys. It
@@ -978,6 +1012,7 @@ antidetect browsing-history import shop-2 places.sqlite   # pages of Firefox, or
 antidetect warm-up shop-1 shop-2 --headless  # search, read, watch YouTube for 10 minutes
 antidetect start shop-1 --cdp                # print the CDP address of the browser, no filter
 antidetect list
+antidetect import dolphin --dry-run          # profiles of another antidetect browser, asks for the token
 antidetect table import profiles.xlsx --dry-run   # Excel, CSV or the text file of AdsPower
 antidetect table export profiles.csv         # all profiles for a spreadsheet, without passwords
 antidetect delete shop-1                     # into the trash for 30 days, --forever: at once
