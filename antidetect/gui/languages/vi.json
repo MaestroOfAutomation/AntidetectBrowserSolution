@@ -2489,7 +2489,7 @@
   "If {title} can save its profiles or their cookies as files, give these files here. You can also copy the names and the proxies into a table by hand.": "Nếu {title} lưu được profile hoặc cookie ra tệp, hãy đưa các tệp đó vào đây. Bạn cũng có thể tự chép tên và proxy vào một bảng.",
   "These extensions are not here yet. Add one, and the profiles that had it load it here too.": "Các tiện ích này chưa có ở đây. Hãy thêm một tiện ích, những profile từng có nó cũng sẽ dùng nó ở đây.",
   "{names} vanish with everything in them.": "{names} sẽ bị xóa cùng mọi thứ bên trong.",
-  "{names} do not go there: they vanish with everything in them.": "{names} không vào đó: khi bị xóa, mọi thứ bên trong cũng mất.",
+  "{names} do not go there: they vanish with everything in them.": "{names} không vào thùng rác mà bị xóa hẳn cùng mọi thứ bên trong.",
   "Paste a new proxy or a server link": "Dán proxy mới hoặc link máy chủ",
   "VPN links, WireGuard files and subscriptions work too.": "Link VPN, tệp WireGuard và gói đăng ký (subscription) cũng dùng được.",
   "Links of VPN servers need Mihomo, a free program.": "Link máy chủ VPN cần Mihomo, một chương trình miễn phí.",
@@ -2669,7 +2669,7 @@
   "The file has logins. Open the page Logins first: {problem}": "Tệp có tài khoản. Hãy mở trang Tài khoản trước: {problem}",
   "The app does not understand its proxy, and without one sites see your own IP": "Ứng dụng không hiểu proxy của nó, và không có proxy thì trang web thấy IP của chính bạn",
   "No line of the tables fits it, so its proxy is not known. Without a proxy sites see your own IP: choose this file alone if this is right": "Không dòng nào trong các bảng khớp với nó, nên không biết proxy của nó. Không có proxy thì trang web thấy IP của chính bạn: nếu đúng ý bạn, hãy chỉ chọn riêng tệp này",
-  "The browser has crashed": "Trình duyệt đã bị lỗi và đóng",
+  "The browser has crashed": "Trình duyệt gặp sự cố và đã đóng",
   "{profile} vanishes when it closes: press Keep beside its name before the export": "{profile} sẽ tự xóa khi đóng: hãy bấm “Giữ lại” bên cạnh tên của nó trước khi xuất",
   "This {title} link is not complete: copy it again, whole": "Link {title} này không đầy đủ: hãy sao chép lại toàn bộ",
   "The app cannot use this {title} link: it does not know {name}={value}": "Ứng dụng không dùng được link {title} này: nó không biết {name}={value}",
@@ -2733,5 +2733,6 @@
   "a length of codes": "độ dài mã",
   "a period": "chu kỳ",
   "{name}: no free login is left for a new profile, choose more of them in the task.": "{name}: không còn tài khoản trống cho profile mới, hãy chọn thêm trong tác vụ.",
-  "message|2FA key": "khóa 2FA"
+  "message|2FA key": "khóa 2FA",
+  "Its proxy was deleted, so it goes without one": "Proxy của nó đã bị xóa nên nó được xuất mà không có proxy"
 }
