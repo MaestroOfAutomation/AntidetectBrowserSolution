@@ -519,6 +519,10 @@ class ImportedList(BaseModel):
         description='Columns with something in them that a profile has no place for.',
         examples=[['username', 'password']],
     )
+    without_proxy_count: int = Field(
+        description='How many of the profiles have no proxy, sites see your own IP in them.',
+        examples=[0],
+    )
 
 
 class MoveRequest(BaseModel):

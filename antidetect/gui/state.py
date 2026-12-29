@@ -635,6 +635,10 @@ class GuiState:
         Redraw tabs when a profile starts, stops or fails.
         """
         self.mark_changed()
+        if event.status is ProfileStatus.STARTING:
+            self.problem_by_profile.pop(event.profile_id, None)
+        if event.message and event.status is ProfileStatus.STOPPED:
+            self.problem_by_profile[event.profile_id] = event.message
         if event.message and event.status is ProfileStatus.FAILED:
             logger.warning(
                 'Profile failed to start',

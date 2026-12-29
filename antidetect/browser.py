@@ -49,6 +49,8 @@ from antidetect.constants import (
     CHROME_LOCK_FILE,
     CHROME_PATHS_BY_PLATFORM,
     CHROMIUM_MISSING_HINT,
+    CLEAN_EXIT_FILE,
+    CLEAN_EXIT_KEY,
     CLIENT_HINTS_ENV,
     CONTAINER_HOST_PATTERN,
     CONTAINER_MARK_PATHS,
@@ -409,6 +411,23 @@ class ChromeProcess:
         if is_container and any(path.exists() for path in CONTAINER_MARK_PATHS):
             lock_path.unlink(missing_ok=True)
             logger.info('Lock of a removed container deleted', container=host)
+
+    def has_crashed(self) -> bool:
+        """
+        Check if the last browser of the folder has ended without quitting.
+        """
+        try:
+            exit_mark: JsonValue = json.loads(
+                (self.browser_path / CLEAN_EXIT_FILE).read_text(encoding='utf-8'),
+            )
+
+        except (OSError, ValueError):
+            return False
+
+        return (
+            isinstance(exit_mark, dict)
+            and exit_mark.get(CLEAN_EXIT_KEY) is False
+        )
 
     def is_running(self) -> bool:
         """

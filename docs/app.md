@@ -201,8 +201,9 @@ what they are, the name of a file does not matter:
 - The first line has the titles: `name`, `proxy`, `tags`, `notes`, `cookies`, `start pages`. The titles of AdsPower fit,
   and those in any language of the window. A proxy can also be in the columns `ip`, `port`, `login` and `password` side
   by side. In AdsPower export as a text file: a table cuts long cookies.
-- Before anything is saved you see which profiles will be added, and which stay out with the reason. A profile whose
-  proxy cannot be read or has no title stays out, as it would show your own IP. One without readable cookies is added without them.
+- Before anything is saved you see which profiles will be added, how many of them have no proxy, and which stay out with
+  the reason. A profile whose proxy cannot be read or has no title stays out, as it would show your own IP. One without
+  readable cookies is added without them.
 - A profile whose name is taken stays out too, so after a stop you can import the same file again. A switch adds it with
   a number.
 - A list of accounts without titles works too: `login:password:203.0.113.31:8000:user:pass` gives the profile `login` with
@@ -223,7 +224,8 @@ settings are gone: it does not go into the trash either. Files that you download
 - **Keep** in the row of an open one makes it a usual profile with everything that is in it.
 - A script that works in it over [`/cdp/<name>`](api.md) leaves it open. **Quit** closes it: the question names what
   vanishes.
-- One that did not start, or that a crash has left, goes by itself after 10 minutes.
+- When its browser crashes, the profile stays for 10 minutes: the row says so, **Start** opens it again with its logins,
+  **Keep** leaves it for good. One that did not start, or that a crash of the app has left, goes after 10 minutes too.
 
 ### Templates
 

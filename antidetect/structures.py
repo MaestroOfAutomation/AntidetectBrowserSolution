@@ -1861,6 +1861,13 @@ class ProfileList(NamedTuple):
     unknown_columns: list[str]
     has_lines: bool = True
 
+    @property
+    def without_proxy_count(self) -> int:
+        """
+        Return how many profiles come without a proxy.
+        """
+        return sum(not listed.proxy for listed in self.profiles)
+
 
 class AddedProfile(NamedTuple):
     """

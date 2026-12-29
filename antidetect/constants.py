@@ -472,6 +472,11 @@ CONTAINER_HOST_PATTERN = r'[0-9a-f]{12}'
 DATABASE_LOCKS_PATTERN = 'Default/*/LOCK'
 # Chrome on Windows holds it open while it runs, and it disappears with the process.
 WINDOWS_CHROME_LOCK_FILE = 'lockfile'
+# Chrome writes {"user_experience_metrics.stability.exited_cleanly":false,…} into this file when it
+# starts and true when it quits. 'exit_type' in Preferences turns 'Crashed' 10 s after a start.
+CLEAN_EXIT_FILE = 'Variations'
+CLEAN_EXIT_KEY = 'user_experience_metrics.stability.exited_cleanly'
+BROWSER_CRASHED_TEXT = 'The browser has crashed'
 DEVTOOLS_PORT_FILE = 'DevToolsActivePort'
 # Chrome on macOS encrypts cookies and passwords. The switch --use-mock-keychain of patchright makes
 # the password of the keychain a constant. Since Chrome 158 a folder other than its default one has
