@@ -199,12 +199,18 @@ async def test_subscription_is_pasted_like_proxies(
     assert paste.add_button.enabled is bool(error)
 
 
+@pytest.mark.parametrize(('removed_count', 'text'), [
+    (0, 'The servers have not changed.'),
+    (2, 'Servers updated: 0 new, 0 changed, 2 removed.'),
+])
 async def test_update_says_what_changed(
     state: GuiState,
     opened: tuple[ProxiesPage, User],
     toasts: list[str],
     checked_ids: list[str],
     monkeypatch: pytest.MonkeyPatch,
+    removed_count: int,
+    text: str,
 ):
     """Обновление подписок одной кнопкой: сказано, что изменилось и какие занятые серверы пропали."""
     page, user = opened
@@ -213,13 +219,11 @@ async def test_update_says_what_changed(
     [paris] = store.take_subscription(url=SUBSCRIPTION_URL, servers=pasted, tags=[]).added_ids
     page.refresh()
     assert page.update_button.visible
-    change = SubscriptionChange(added_ids=[], changed_ids=[], removed_count=2, left_ids=[paris])
+    change = SubscriptionChange(added_ids=[], changed_ids=[], removed_count=removed_count, left_ids=[paris])
     monkeypatch.setattr(Subscriptions, 'load', AsyncMock(return_value=change))
     user.find('Update servers').click()
     await wait_for(lambda: toasts)
-    assert toasts == [
-        'Servers updated: 0 new, 0 changed, 2 removed. Not in the subscription any more, but profiles use them: Paris.',
-    ]
+    assert toasts == [f'{text} Not in the subscription any more, but profiles use them: Paris.']
 
 
 async def test_wireguard_file_goes_into_profile(state: GuiState, checked_ids: list[str]):

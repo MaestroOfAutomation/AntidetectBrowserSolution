@@ -613,12 +613,15 @@ class ProxiesPage(TablePage):
             for change in changes
             for proxy_id in change.left_ids
         ]
-        text: str = say(
-            'Servers updated: {added} new, {changed} changed, {removed} removed.',
-            added=len(added_ids),
-            changed=len(changed_ids),
-            removed=sum(change.removed_count for change in changes),
-        )
+        removed_count: int = sum(change.removed_count for change in changes)
+        text: str = say('The servers have not changed.')
+        if added_ids or changed_ids or removed_count:
+            text = say(
+                'Servers updated: {added} new, {changed} changed, {removed} removed.',
+                added=len(added_ids),
+                changed=len(changed_ids),
+                removed=removed_count,
+            )
         if left_ids:
             left_entries: list[ProxyEntry] = [
                 self.store.get_proxy(proxy_id)
