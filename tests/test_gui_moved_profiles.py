@@ -198,6 +198,22 @@ async def test_file_of_other_system_is_named(state: GuiState, monkeypatch: pytes
         await user.should_see(OTHER_SYSTEM_TEXT)
 
 
+@pytest.mark.parametrize('end', ['profiles', 'settings', 'failed'])
+async def test_notice_goes_with_reading(state: GuiState, monkeypatch: pytest.MonkeyPatch, end: str):
+    """«Reading the file…» уходит вместе с чтением: пришёл файл профилей, файл настроек или загрузка оборвалась."""
+    # Страница после dismiss() присылает событие, и элемента больше нет.
+    monkeypatch.setattr(ui.notification, 'dismiss', ui.notification.delete)
+    content = await make_file(state) if end == 'profiles' else b'{}'
+    async with open_page(lambda: ConfigSection(state).render()) as user:
+        user.find(ui.upload).trigger('uploading')
+        await user.should_see('Reading the file…')
+        if end == 'failed':
+            user.find(ui.upload).trigger('failed')
+        else:
+            await give_file(user, content=content)
+        await user.should_not_see('Reading the file…')
+
+
 async def test_closed_window_keeps_no_file(state: GuiState):
     """Окно с паролем закрыто: чужих входов в папке приложения не осталось."""
     content = await make_file(state)
