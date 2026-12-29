@@ -15,6 +15,7 @@ from antidetect.gui.constants import (
     SAME_EXIT_TEXT,
     SAME_EXITS_TEXT,
     SHARED_IP_TEXT_BY_KIND,
+    SHARED_PROXIES_TEXT,
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say
@@ -116,11 +117,7 @@ class IpPreview:
         if len(self.entries) >= count:
             return say('Each profile gets a proxy of its own.')
 
-        return say(
-            '{profile_count} profiles share {count} proxies.',
-            profile_count=count,
-            count=len(self.entries),
-        )
+        return say(SHARED_PROXIES_TEXT, count=count, proxy_count=len(self.entries))
 
     def _is_checked_exit_used(self, entry: ProxyEntry) -> bool:
         """

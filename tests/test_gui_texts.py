@@ -4,7 +4,7 @@ from collections.abc import Iterator
 
 import pytest
 
-from antidetect.gui.constants import LANGUAGE_TITLE_BY_CODE, TEMPLATE_TEXT_PATTERN, TEXT_HINT_MARK
+from antidetect.gui.constants import TEMPLATE_TEXT_PATTERN, TEXT_HINT_MARK
 from antidetect.gui.language import LANGUAGE, say_finished
 from tests.window_texts import (
     ENGLISH_FILES,
@@ -16,7 +16,7 @@ from tests.window_texts import (
 )
 
 WINDOW_FILES = sorted(path.name for path in GUI_PATH.glob('*.py') if path.name not in ENGLISH_FILES)
-OTHER_LANGUAGES = [code for code in LANGUAGE_TITLE_BY_CODE if code != 'en']
+OTHER_LANGUAGES = [code for code in LANGUAGE.title_by_code if code != 'en']
 # Строки кода окна, похожие на текст, которые остаются английскими.
 ENGLISH_TEXTS = frozenset({
     # Имена, которые одинаковы на всех языках.

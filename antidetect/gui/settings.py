@@ -28,7 +28,6 @@ from antidetect.gui.constants import (
     CHROME_DOWNLOAD_URL,
     DELETE_LOGS_TITLE,
     EXTENSIONS_FOLDER_HINT,
-    LANGUAGE_TITLE_BY_CODE,
     LOG_LINES_LIMIT,
     MODEL_MISSING_TEXT,
     OLD_LOGS_CONFIRM_TEXT,
@@ -471,6 +470,7 @@ class SettingsPage:
         Add the language of the window, its English name is there in every language.
         """
         title: str = say('Language')
+        chosen: str = self.store.settings.language
         if LANGUAGE.catalog.code != 'en':
             title = f'{title} · Language'
         with ui.element('div').classes('settings-section'):
@@ -478,8 +478,8 @@ class SettingsPage:
                 ui.icon('sym_o_translate', size='20px').classes('muted')
                 PropertySheet.add_title(title)
             language_select: ui.select = ui.select(
-                {'': say('As on this computer'), **LANGUAGE_TITLE_BY_CODE},
-                value=self.store.settings.language,
+                {'': say('As on this computer'), **LANGUAGE.title_by_code},
+                value=chosen if chosen in LANGUAGE.title_by_code else '',
                 on_change=self._pick_language,
             )
             language_select.classes('language')
