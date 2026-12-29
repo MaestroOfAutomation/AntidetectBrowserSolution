@@ -2323,6 +2323,11 @@ MAC_BASES: tuple[MacBase, ...] = tuple(
             DisplayShare(*share)
             for share in RAW_MAC_AXES['panels'].get(record['panel'], ())
         ),
+        first_macos=tuple(map(int, record['macos'].split('.'))),
+        unsold_memory={
+            int(cores): sizes
+            for cores, sizes in record.get('unsold', {}).items()
+        },
     )
     for record in RAW_MAC_AXES['bases']
 )
