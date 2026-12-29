@@ -29,8 +29,12 @@ from antidetect.constants import (
     REOPEN_ENV,
     UPDATED_TO_ENV,
 )
+from antidetect.extension_files import ExtensionFormatError
+from antidetect.extension_updates import ExtensionUpdater
+from antidetect.gui.agents_dialog import AgentsDialog
 from antidetect.gui.api import LocalApi
 from antidetect.gui.changelog_view import ChangelogDialog, ChangelogView
+from antidetect.gui.commands import CommandBook
 from antidetect.gui.connect import ConnectDialog
 from antidetect.gui.constants import (
     APP_CLOSED_TEXT,
@@ -55,10 +59,14 @@ from antidetect.gui.constants import (
     LIGHT_BAD_COLOR,
     LIGHT_OK_COLOR,
     LIGHT_WARN_COLOR,
+    LIVE_PICTURES_SCRIPT,
+    MAC_MENU_NAME_BY_ACTION,
+    MAC_MENU_TEXT_BY_NAME,
     NATIVE_WINDOW_SIZE,
     NOTICE_SCRIPT,
     OLD_LOGS_TEXT,
     PAGE_CLOSED_SCRIPT,
+    PALETTE_SCRIPT,
     QUASAR_LANGUAGE_BY_CODE,
     REFRESH_INTERVAL_S,
     SHORTCUTS_SCRIPT,
@@ -68,20 +76,26 @@ from antidetect.gui.constants import (
     WARM_UPS_STOP_TEXT,
     WINDOWS_THEME_KEY,
 )
+from antidetect.gui.extension_page import ExtensionsPage
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.guard import ChangeMarker
+from antidetect.gui.handover_bar import HandoverBar
 from antidetect.gui.language import LANGUAGE, say, say_template
 from antidetect.gui.launch import ProfileStarter
+from antidetect.gui.live_pictures import LivePictures
 from antidetect.gui.login_codes import CodeDesk
 from antidetect.gui.login_texts import CODE_SCRIPT
 from antidetect.gui.logins import LoginsPage
+from antidetect.gui.native_menu import set_menu_titles
+from antidetect.gui.palette import CommandPalette
+from antidetect.gui.palette_search import RecentCommands
 from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.proxies import ProxiesPage
 from antidetect.gui.run_news import RunNews, SystemNotice, WarmUpNews
 from antidetect.gui.run_pictures import RunPictures
 from antidetect.gui.settings import LogsPage, SettingsPage
 from antidetect.gui.state import GuiState
-from antidetect.gui.structures import PagePlace
+from antidetect.gui.structures import PagePlace, SideMenu
 from antidetect.gui.table_page import TablePage
 from antidetect.gui.tasks import TasksPage
 from antidetect.gui.widgets import Buttons, CodeBlock, ConfirmDialog, Toast
@@ -169,14 +183,25 @@ class GuiShell:
     def __init__(self, state: GuiState, api_port: int, api_token: str | None):
         self.state: GuiState = state
         self.store: Store = state.manager.store
+        self.palette: CommandPalette | None = None
         self.connect_dialog: ConnectDialog = ConnectDialog(
             state=state,
             has_token=bool(api_token),
         )
+        self.agents_dialog: AgentsDialog = AgentsDialog(
+            state=state,
+            api_port=api_port,
+            api_token=api_token,
+        )
         self.panels: ui.tab_panels | None = None
         self.proxies_page: ProxiesPage | None = None
         self.logins_page: LoginsPage = LoginsPage(state)
-        self.tasks_page: TasksPage = TasksPage(state)
+        self.extensions_page: ExtensionsPage = ExtensionsPage(state)
+        self.handover_bar: HandoverBar = HandoverBar(state)
+        self.tasks_page: TasksPage = TasksPage(
+            state=state,
+            on_connect_agent=self.agents_dialog.show,
+        )
         self.settings_page: SettingsPage = SettingsPage(
             state=state,
             api_port=api_port,
@@ -196,6 +221,7 @@ class GuiShell:
         self.running_label: ui.label | None = None
         self.asking_label: ui.label | None = None
         self.update_item: SideItem | None = None
+        self.help_menu: ui.menu | None = None
         self.theme_item: SideItem | None = None
         self.dark: ui.dark_mode | None = None
         self.update_pause_s: float = 1.0
@@ -564,6 +590,7 @@ class GuiShell:
             ui.page_title(f'({asking_count}) {BRAND_NAME}' if asking_count else BRAND_NAME)
         self.run_news.show()
         self.warm_up_news.show()
+        self.handover_bar.show()
         self.update_item.set_visibility(bool(self.state.latest_version))
         self.update_item.show_title(
             say('Update to {version}', version=self.state.latest_version),
@@ -576,10 +603,11 @@ class GuiShell:
         """
         self.panels.set_value(page)
         if page == 'settings':
-            self.settings_page.extension_list.show_rows()
             self.settings_page.ai_settings.show_sources()
         if page == 'logins':
             background_tasks.create(self.logins_page.show_opened())
+        if page == 'extensions':
+            self.extensions_page.show_rows()
         if page == 'tasks':
             background_tasks.create(self.tasks_page.show_opened())
         for name, item in self.item_by_page.items():
@@ -596,6 +624,13 @@ class GuiShell:
         self._open_page('proxies')
         self.proxies_page.open_add_dialog()
 
+    def _choose_theme(self, theme: GuiTheme):
+        """
+        Take a theme and remember it.
+        """
+        self.store.update_settings({'theme': theme})
+        self._show_theme()
+
     def _switch_theme(self):
         """
         Take the next theme and remember it.
@@ -604,8 +639,7 @@ class GuiShell:
         theme: GuiTheme = themes[
             (themes.index(self.store.settings.theme) + 1) % len(themes)
         ]
-        self.store.update_settings({'theme': theme})
-        self._show_theme()
+        self._choose_theme(theme)
 
     def _add_sidebar(self):
         """
@@ -615,6 +649,7 @@ class GuiShell:
             ('profiles', say('Profiles'), 'group'),
             ('proxies', say('Proxies'), 'dns'),
             ('logins', say('Logins'), 'key'),
+            ('extensions', say('Extensions'), 'extension'),
             ('tasks', say('AI automation'), 'smart_toy'),
             ('settings', say('Settings'), 'settings'),
             ('logs', say('Logs'), 'article'),
@@ -643,6 +678,18 @@ class GuiShell:
                 on_click=self._show_update,
             )
             self.update_item.classes('side-update')
+            with SideItem(
+                title=say('Find'),
+                icon='search',
+                on_click=lambda: self.palette.toggle(),
+            ):
+                is_mac: bool = 'Mac' in ui.context.client.request.headers.get('user-agent', '')
+                ui.label('⌘K' if is_mac else say('Ctrl+K')).classes('side-count side-keys')
+            SideItem(
+                title=say('For Claude Code…'),
+                icon='cable',
+                on_click=self.agents_dialog.show,
+            )
             self.dark = ui.dark_mode(
                 DARK_MODE_BY_THEME[self.store.settings.theme],
             )
@@ -651,7 +698,12 @@ class GuiShell:
                 icon='dark_mode',
                 on_click=self._switch_theme,
             )
-            with SideItem(title=say('Help'), icon='help', on_click=None), ui.menu():
+            help_item: SideItem = SideItem(
+                title=say('Help'),
+                icon='help',
+                on_click=None,
+            )
+            with help_item, ui.menu() as self.help_menu:
                 ui.menu_item(
                     say(CHANGELOG_BUTTON_TITLE),
                     on_click=self.changelog_dialog.show,
@@ -683,6 +735,13 @@ class GuiShell:
         self._open_page('logins')
         self.logins_page.open_for(profile_id)
 
+    def _show_config(self):
+        """
+        Show where the settings, proxies and tasks go to another computer.
+        """
+        self._open_page('settings')
+        self.settings_page.config_section.show()
+
     def _add_pages(self):
         """
         Add the pages, one shown at a time.
@@ -693,6 +752,7 @@ class GuiShell:
             connect_script=self.connect_dialog.show,
             open_run=self._open_run,
             open_logins=self._open_logins,
+            open_agent_connection=self.agents_dialog.show,
         )
         self.proxies_page = ProxiesPage(
             state=self.state,
@@ -705,6 +765,7 @@ class GuiShell:
             'tasks': self.tasks_page,
         }
         with ui.element('main').classes('main'):
+            self.handover_bar.render()
             self.panels = ui.tab_panels(value='profiles', animated=False, keep_alive=True)
         with self.panels:
             with ui.tab_panel('profiles').props('tabindex=-1'):
@@ -713,12 +774,37 @@ class GuiShell:
                 self.proxies_page.render()
             with ui.tab_panel('logins').props('tabindex=-1'):
                 self.logins_page.render()
+            with ui.tab_panel('extensions').props('tabindex=-1'):
+                self.extensions_page.render()
             with ui.tab_panel('tasks').props('tabindex=-1'):
                 self.tasks_page.render()
             with ui.tab_panel('settings').props('tabindex=-1'):
                 self.settings_page.render()
             with ui.tab_panel('logs').props('tabindex=-1'):
                 self.logs_page.render()
+        self.palette = CommandPalette(
+            recent=RecentCommands(self.store.data_path),
+            list_commands=CommandBook(
+                state=self.state,
+                profiles_page=profiles_page,
+                proxies_page=self.proxies_page,
+                tasks_page=self.tasks_page,
+                open_page=self._open_page,
+                menu=SideMenu(
+                    open_help=self.help_menu.open,
+                    show_news=self.changelog_dialog.show,
+                    show_config=self._show_config,
+                    show_agents=self.agents_dialog.show,
+                    choose_theme=self._choose_theme,
+                    quit_app=(
+                        self._confirm_quit
+                        if self.state.is_local
+                        else None
+                    ),
+                ),
+            ).list_commands,
+        )
+        self.palette.render()
 
     def _open_place(self):
         """
@@ -801,6 +887,7 @@ class GuiShell:
         ui.on('open_notice', self._open_notice)
         ui.on('system_notice', self._show_system_notice)
         ui.on('page_closed', self._forget_page)
+        ui.on('toggle_palette', lambda: self.palette.toggle())
         ui.add_body_html(say_template(COPY_SCRIPT))
         ui.add_body_html(say_template(NOTICE_SCRIPT))
         with ui.element('div').classes('shell'):
@@ -834,6 +921,7 @@ class GuiServer:
         self.api_port: int = manager.store.settings.gui_port
         self.api_token: str | None = None
         self.update_interval_s: float = 60 * 60 * 4  # 4 hours
+        self.extension_interval_s: float = 60 * 10  # 10 minutes
         self.folder_interval_s: float = 2.0
         self.dead_proxy_interval_s: float = 30.0
 
@@ -888,6 +976,30 @@ class GuiServer:
                     logger.warning('Failed to update ABS', error=str(error))
 
             await asyncio.sleep(self.update_interval_s)
+
+    async def extension_worker(self):
+        """
+        Ask the store for new versions of the extensions once a day, install them between starts.
+        """
+        updater: ExtensionUpdater = self.manager.extension_updater
+        await asyncio.to_thread(updater.catalog.return_lost)
+        while True:
+            try:
+                if await asyncio.to_thread(updater.install_ready):
+                    self.state.mark_changed()
+                is_due: bool = await asyncio.to_thread(updater.is_due)
+                if self.manager.store.settings.check_updates and is_due:
+                    await updater.check()
+                    await asyncio.to_thread(updater.install_ready)
+                    self.state.mark_changed()
+
+            except ExtensionFormatError as error:
+                logger.warning('New versions of extensions not found', error=str(error))
+
+            except Exception:
+                logger.exception('Extensions not updated')
+
+            await asyncio.sleep(self.extension_interval_s)
 
     async def folder_worker(self):
         """
@@ -994,6 +1106,42 @@ class GuiServer:
             # A Windows whose colors nobody has changed has no 'AppsUseLightTheme'.
             return False
 
+    def _choose_mac_language(self):
+        """
+        Speak the language that the page of the app window on macOS is going to ask for.
+        """
+        code: str = self.manager.store.settings.language
+        if code not in LANGUAGE.title_by_code:
+            # 'defaults' prints '("de-DE", "en-US")', the window asks for the first one.
+            completed: subprocess.CompletedProcess = subprocess.run(
+                ['/usr/bin/defaults', 'read', '-g', 'AppleLanguages'],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            codes: list[str] = re.findall(r'[\w-]+', completed.stdout)
+            code = LANGUAGE.find_code(codes[0]) if codes else 'en'
+        LANGUAGE.choose(code)
+
+    def _translate_mac_menu(self):
+        """
+        Give the menu of the app window on macOS the language of the window.
+        """
+        self._choose_mac_language()
+        text_by_name: dict[str, str] = {
+            name: say(text)
+            for name, text in MAC_MENU_TEXT_BY_NAME.items()
+        }
+        title_by_action: dict[str, str] = {
+            action: text_by_name[name]
+            for action, name in MAC_MENU_NAME_BY_ACTION.items()
+        }
+        app.native.start_args.update(
+            localization=text_by_name,
+            func=set_menu_titles,
+            args=(title_by_action,),
+        )
+
     def is_port_busy(self) -> bool:
         """
         Check if a program on this computer listens on the port of the GUI already.
@@ -1067,6 +1215,7 @@ class GuiServer:
         api.register(app=app, token=token)
         app.add_middleware(ChangeMarker, on_change=self.state.mark_changed)
         RunPictures(self.state.ai).register(app)
+        LivePictures(self.state).register(app)
         app.on_shutdown(self.state.save_forms)
         app.on_shutdown(
             lambda: self.state.cancel_starts(self.manager.store.profile_by_id),
@@ -1076,17 +1225,22 @@ class GuiServer:
         app.on_shutdown(self.manager.stop_all)
         app.on_shutdown(self._close_window)
         app.on_startup(self.update_worker)
+        app.on_startup(self.extension_worker)
         app.on_startup(self.folder_worker)
         app.on_startup(self.dead_proxy_worker)
         app.on_startup(self.manager.throwaway_worker)
+        app.on_startup(self.manager.trash_worker)
         app.on_startup(self.state.ai.left_numbers_worker)
         app.on_startup(self.state.planner.start_worker)
+        app.on_startup(self.state.warm_up_planner.start_worker)
         app.on_startup(
             partial(asyncio.to_thread, self.manager.leftovers.delete_all),
         )
         self._set_default_props()
         ui.add_css(Path(__file__).with_name('theme.css'), shared=True)
         ui.add_body_html(SHORTCUTS_SCRIPT, shared=True)
+        ui.add_body_html(LIVE_PICTURES_SCRIPT, shared=True)
+        ui.add_body_html(PALETTE_SCRIPT, shared=True)
         ui.add_body_html(DOUBLE_CLICK_SCRIPT, shared=True)
         ui.add_body_html(CODE_SCRIPT, shared=True)
         ui.add_body_html(PAGE_CLOSED_SCRIPT, shared=True)
@@ -1113,6 +1267,8 @@ class GuiServer:
             # Workaround: a window takes no .svg: 'Could not set native window icon'.
             favicon_path = ICONS_PATH / 'antidetect.ico'
             app.native.window_args.update(self._determine_window_place())
+        if native and sys.platform == 'darwin':
+            self._translate_mac_menu()
 
         ui.run(
             host=host,

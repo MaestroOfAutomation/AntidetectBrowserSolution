@@ -317,6 +317,23 @@ class Installation:
 
         return script_path
 
+    def determine_command(self) -> list[str]:
+        """
+        Return the command that runs the command line of this installation from any folder.
+        """
+        if self.kind is InstallKind.CHECKOUT:
+            return [sys.executable, str(ROOT_PATH / 'main.py')]
+
+        script_name: str = f'{PACKAGE_NAME}.exe' if sys.platform == 'win32' else PACKAGE_NAME
+        script_path: Path = Path(sys.executable).parent / script_name
+        if self.kind is InstallKind.UVX or not script_path.exists():
+            raise ShortcutError(
+                f'{sys.executable} has no {script_name} that stays: '
+                f'install the app with uv tool install "{PACKAGE_NAME}[native]"',
+            )
+
+        return [str(script_path)]
+
     @staticmethod
     def _generate_desktop_entry(script_path: Path) -> str:
         """

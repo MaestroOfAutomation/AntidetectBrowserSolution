@@ -832,6 +832,7 @@ async def test_result_is_checked(tmp_path: Path, done_actions, answers: list, ve
     await agent.work()
     await agent.judge()
     assert (agent.run.verdict, agent.run.verdict_reason) == (verdict, reason)
+    assert agent.run.is_reason_by_ai is (reason != 'The check gave no answer')
     assert 'THE LAST PAGE' in model.questions[-1]
 
 
@@ -898,6 +899,7 @@ async def test_order_sent_twice_is_no_success(tmp_path: Path, done_actions):
     await agent.judge()
     assert agent.run.verdict is Verdict.UNCLEAR
     assert agent.run.verdict_reason == 'Sent twice: click button "Order". Look if the site has two orders'
+    assert not agent.run.is_reason_by_ai
 
 
 @pytest.mark.parametrize(('outcome', 'verdict'), [('ok', Verdict.SUCCESS), ('did not work: the field is gone', Verdict.UNCLEAR)])

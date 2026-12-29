@@ -20,6 +20,7 @@ from antidetect.cli import Cli
 from antidetect.constants import APP_CONTROL_WARNING, TRANSFER_PASSWORD_ENV
 from antidetect.gui.constants import OTHER_SYSTEM_TEXT
 from antidetect.manager import ProfileManager
+from antidetect.store import Store
 from antidetect.structures import AbsBuild, GoogleParts
 from tests.cookie_browser import SECRET, FakeBrowser, fake_launches, make_cookie
 from tests.transfer_files import PASSWORD, quicken_keys
@@ -123,6 +124,14 @@ def test_create_names_browser(
     created = run_cli(monkeypatch, tmp_path, 'create', 'Shop', *argv)
     assert created.endswith(f') {line}\n')
     assert ('antidetect abs install' in capsys.readouterr().err) is has_hint
+
+
+def test_create_takes_color(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """Цвет из команды сохраняется, без него профиль получает свой."""
+    run_cli(monkeypatch, tmp_path, 'create', 'Shop', '--color', 'red')
+    run_cli(monkeypatch, tmp_path, 'create', 'Mail')
+    store = Store(tmp_path)
+    assert [store.get_profile(name).color for name in ('Shop', 'Mail')] == ['red', 'teal']
 
 
 @pytest.mark.skipif(sys.platform == 'win32', reason='в Windows chmod не закрывает папку от записи')
@@ -680,6 +689,46 @@ def test_app_control_is_named_before_install(
     before, after = run_cli(monkeypatch, tmp_path, 'abs', 'install', str(archive_path)).split('unpacks')
     assert (APP_CONTROL_WARNING in before) is (app_control == 1)
     assert APP_CONTROL_WARNING not in after
+
+
+def test_deleted_profile_comes_back_by_command(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+):
+    """delete пишет, как вернуть профиль, эта команда работает, empty и --forever стирают навсегда."""
+    created = run_cli(monkeypatch, tmp_path, 'create', 'shop-1')
+    profile_id = created.partition('(')[2].partition(')')[0]
+    assert run_cli(monkeypatch, tmp_path, 'delete', 'shop-1') == 'Deleted shop-1\n'
+    assert f'antidetect trash restore {profile_id}' in capsys.readouterr().err
+    assert f'{profile_id}  shop-1 ' in run_cli(monkeypatch, tmp_path, 'trash')
+    run_cli(monkeypatch, tmp_path, 'create', 'shop-1')
+    assert run_cli(monkeypatch, tmp_path, 'trash', 'restore', profile_id) == 'Restored shop-1 2\n'
+    assert 'Another profile is called shop-1 now' in capsys.readouterr().err
+    run_cli(monkeypatch, tmp_path, 'delete', 'shop-1')
+    assert run_cli(monkeypatch, tmp_path, 'trash', 'empty') == 'Deleted for good: 1\n'
+    run_cli(monkeypatch, tmp_path, 'delete', 'shop-1 2', '--forever')
+    assert run_cli(monkeypatch, tmp_path, 'trash') == 'The trash is empty\n'
+
+
+@pytest.mark.parametrize('argv', [('trash',), ('delete', 'shop-2')])
+def test_commands_clean_trash(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, argv: tuple[str, ...]):
+    """Без окна просроченный профиль стирают сами команды."""
+    run_cli(monkeypatch, tmp_path, 'create', 'shop-1')
+    run_cli(monkeypatch, tmp_path, 'create', 'shop-2')
+    run_cli(monkeypatch, tmp_path, 'delete', 'shop-1')
+    [mark_path] = tmp_path.glob('profiles/*/*/trash.json')
+    mark_path.write_text('{"deleted_at": "2020-01-01T00:00:00Z"}', encoding='utf-8')
+    run_cli(monkeypatch, tmp_path, *argv)
+    assert not mark_path.parent.exists()
+
+
+@pytest.mark.parametrize(('argv', 'code'), [(['restore'], 2), (['restore', 'shop-9'], 1)])
+def test_restore_of_unknown_profile(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, argv: list[str], code: int):
+    """Вернуть нечего: код ошибки, а не след в консоли."""
+    with pytest.raises(SystemExit) as stopped:
+        run_cli(monkeypatch, tmp_path, 'trash', *argv)
+    assert stopped.value.code == code
 
 
 @pytest.fixture

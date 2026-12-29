@@ -35,6 +35,8 @@ PROFILE_COLUMNS: list[dict] = [
         'field': 'location_sort',
         'align': 'left',
         'sortable': True,
+        'classes': 'col-location',
+        'headerClasses': 'col-location',
         'headerStyle': 'width: 266px',
     },
     {
@@ -346,6 +348,8 @@ PROFILE_NAME_SLOT = """
       <q-icon v-else-if="props.row.status === 'failed'" name="sym_o_error" size="16px" class="bad">
       </q-icon>
     </span>
+    <span v-if="props.row.color" class="profile-color"
+          :style="{'--profile-color': props.row.color}"></span>
     <button type="button" class="text-button name cut" :title="props.row.name"
             :data-profile="props.row.profile_id"
             @click="() => $parent.$emit('edit', props.row)">{{ props.row.name }}</button>
@@ -370,6 +374,9 @@ PROFILE_NAME_SLOT = """
             @click="() => $parent.$emit('open_run', props.row)">{{ props.row.run_title }}</button>
     <button v-else-if="props.row.has_warm_up" type="button" class="text-button link"
             @click="() => $parent.$emit('warm_up_journal', props.row)">[[Show]]</button>
+    <button v-else-if="props.row.schedule_title" type="button" class="text-button link"
+            @click="() => $parent.$emit('warm_up', props.row)">
+      {{ props.row.schedule_title }}</button>
   </div>
 </q-td>
 """
@@ -506,7 +513,7 @@ PROFILE_ACTIONS_SLOT = """
           </q-item>
           <q-separator></q-separator>
           <q-item clickable class="bad" @click="() => $parent.$emit('delete', props.row)">
-            <q-item-section>[[Delete…]]</q-item-section>
+            <q-item-section>[[Delete]]</q-item-section>
           </q-item>
         </q-list>
       </q-menu>
@@ -866,4 +873,28 @@ HISTORY_ROW_SLOT = """
     </q-td>
   </template>
 </q-tr>
+"""
+
+# A narrow window has no room for the columns of the proxy and the note.
+IMPORT_NAME_SLOT = """
+<q-td :props="props">
+  {{ props.value }}
+  <div class="import-proxy hint">{{ props.row.proxy }}</div>
+  <div class="import-note" :class="{ bad: props.row.is_bad }">{{ props.row.note }}</div>
+</q-td>
+"""
+IMPORT_NOTE_SLOT = """
+<q-td :props="props">
+  <span class="notice-text" :class="{ bad: props.row.is_bad }">{{ props.value }}</span>
+</q-td>
+"""
+TRASH_ACTIONS_SLOT = """
+<q-td :props="props">
+  <div class="trash-actions">
+    <q-btn flat no-caps class="btn-link" :label="props.row.restore_title"
+           @click="() => $parent.$emit('restore', props.row)"></q-btn>
+    <q-btn flat no-caps class="btn-link bad" :label="props.row.delete_title"
+           @click="() => $parent.$emit('delete', props.row)"></q-btn>
+  </div>
+</q-td>
 """

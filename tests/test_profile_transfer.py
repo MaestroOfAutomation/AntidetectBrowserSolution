@@ -40,6 +40,7 @@ from antidetect.sealed_file import (
 from antidetect.shown_identity import MovedIdentity
 from antidetect.structures import (
     BrowserKind,
+    ExtensionPlace,
     FingerprintPlatform,
     PackedContents,
     PackedProfile,
@@ -370,6 +371,39 @@ async def test_extension_moves_with_its_data(old: ProfileManager, new: ProfileMa
     assert id_by_title['Sample Wallet'] == own.extension_id
     assert len([note for note in sent.notes if note.startswith('An extension is left out')]) == 1
     assert not [note for note in taken.notes if 'extension' in note]
+
+
+async def test_worker_moves_with_extension(old: ProfileManager, new: ProfileManager, monkeypatch: pytest.MonkeyPatch):
+    """Файл, который запускает service worker, едет вместе с расширением: без него расширение на новом компьютере молчит."""
+    fields = {'background': {'service_worker': 'sw.js'}, 'update_url': 'https://clients2.google.com/service/update2/crx'}
+    package = ExtensionReader().read_archive(make_zip({'manifest.json': json.dumps(MANIFEST | fields), 'sw.js': 'run()'}))
+    own = ExtensionCatalog(old.store).install(package=package, is_shared=False)
+    fake_launches(monkeypatch)
+    path, _ = await export(old, fill_profile(old, extension_names=[own.name]))
+    fake_launches(monkeypatch)
+    await take(new, path)
+    catalog = ExtensionCatalog(new.store)
+    [moved] = catalog.list_extensions()
+    worker = json.loads((moved.path / 'manifest.json').read_text())['background']['service_worker']
+    assert worker != 'sw.js'
+    assert (moved.path / worker).exists()
+    assert catalog.is_same(package=package, extension=moved)
+    assert catalog.find_record(moved.name).updates_itself
+
+
+async def test_moved_profile_follows_places(old: ProfileManager, new: ProfileManager, monkeypatch: pytest.MonkeyPatch):
+    """Расширение грузилось по тегу: на новом компьютере оно грузится у профиля и там, а общие расширения берутся и потом."""
+    old_catalog, new_catalog = ExtensionCatalog(old.store), ExtensionCatalog(new.store)
+    wallet = old_catalog.install(ExtensionReader().read_archive(make_zip({'manifest.json': json.dumps(MANIFEST)})), is_shared=False)
+    profile = fill_profile(old, tags=['shop'])
+    old_catalog.place(extension=wallet, place=ExtensionPlace(tags=('shop',)))
+    fake_launches(monkeypatch)
+    path, _ = await export(old, profile)
+    fake_launches(monkeypatch)
+    await take(new, path)
+    later = ExtensionReader().read_archive(make_zip({'manifest.json': json.dumps(MANIFEST | {'name': 'Later'})}))
+    new_catalog.install(later, is_shared=True)
+    assert [extension.title for extension in new_catalog.list_extensions() if new_catalog.is_loaded(extension, new.store.get_profile('Shop'))] == ['Later', 'Sample Wallet']
 
 
 async def test_two_profiles_move_apart(old: ProfileManager, new: ProfileManager, monkeypatch: pytest.MonkeyPatch):

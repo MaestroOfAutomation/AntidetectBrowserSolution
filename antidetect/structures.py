@@ -40,6 +40,23 @@ class FingerprintPlatform(StrEnum):
     LINUX = 'linux'
 
 
+class ProfileColor(StrEnum):
+    """
+    Color that tells a profile apart in the app and in the frame of its browser.
+    """
+    TEAL = 'teal'
+    ORANGE = 'orange'
+    VIOLET = 'violet'
+    GREEN = 'green'
+    PINK = 'pink'
+    BLUE = 'blue'
+    YELLOW = 'yellow'
+    RED = 'red'
+    BROWN = 'brown'
+    GRAY = 'gray'
+    NONE = 'none'
+
+
 class DevicePreset(NamedTuple):
     """
     Device that the identity of ABS claims in place of this computer.
@@ -116,6 +133,17 @@ class MacBase(NamedTuple):
     core_weights: dict[int, int]
     memory_weights: dict[int, int]
     panel_displays: tuple[DisplayShare, ...]
+    first_macos: tuple[int, ...]
+    unsold_memory: dict[int, list[int]]
+
+
+class DrawnMac(NamedTuple):
+    """
+    Mac of the catalogue with one number of cores and one size of memory.
+    """
+    base: MacBase
+    cores: int
+    memory_gb: int
 
 
 class WindowsVoices(NamedTuple):
@@ -713,6 +741,7 @@ class Profile(StoredModel):
     proxy_id: str | None = None
     tags: list[str] = Field(default_factory=list)
     notes: str = ''
+    color: str | None = None
     start_urls: list[str] = Field(default_factory=list)
     tabs: list[str] = Field(default_factory=list)
     seed: int = Field(default_factory=generate_seed)
@@ -733,16 +762,45 @@ class Profile(StoredModel):
     proxy_port: int | None = None
     extensions: bool = True
     extension_names: list[str] | None = None
+    extensions_left_out: list[str] | None = None
     cdp: bool = False
     lean: bool = False
     data_dir: str | None = None
     legacy: LegacyInfo | None = None
+    moved_from: str = ''
     throwaway: bool = False
     created_at: datetime = Field(default_factory=utc_now)
     last_started_at: datetime | None = None
     last_started_headless: bool = False
     claims_screen: bool | None = None
     old_fingerprint: OldFingerprint | None = None
+
+
+class TrashMark(StoredModel):
+    """
+    When a profile went into the trash and how much it takes there, None until that is counted.
+    """
+    deleted_at: datetime = Field(default_factory=utc_now)
+    size_bytes: int | None = None
+
+
+class TrashedProfile(NamedTuple):
+    """
+    Deleted profile that can still come back.
+    """
+    trash_id: str
+    name: str
+    deleted_at: datetime
+    expires_at: datetime
+    size_bytes: int | None
+
+
+class RestoredProfile(NamedTuple):
+    """
+    Profile that came back from the trash and what it could not keep.
+    """
+    profile: Profile
+    changes: list[str]
 
 
 class Extension(NamedTuple):
@@ -759,6 +817,49 @@ class Extension(NamedTuple):
     permissions: tuple[str, ...] = ()
     pages: tuple[str, ...] = ()
     problem: str = ''
+    tags: tuple[str, ...] = ()
+    icon: str = ''
+    is_visible: bool = False
+    is_from_store: bool = False
+
+
+class ExtensionRecord(StoredModel):
+    """
+    Place and updates of an extension, which its folder does not have.
+    """
+    every_profile: bool | None = None
+    tags: list[str] = Field(default_factory=list)
+    updates_itself: bool = False
+    checked_at: datetime | None = None
+    new_version: str = ''
+    new_rights: list[str] = Field(default_factory=list)
+    refused_version: str = ''
+    is_gone: bool = False
+
+
+class ExtensionPlace(NamedTuple):
+    """
+    Profiles that load an extension.
+    """
+    every_profile: bool = False
+    tags: tuple[str, ...] = ()
+    profile_ids: tuple[str, ...] = ()
+
+
+class StoreVersion(NamedTuple):
+    """
+    Answer of the Chrome Web Store about an extension, without a version when it has no newer one.
+    """
+    version: str = ''
+    is_gone: bool = False
+
+
+class InstallPages(StoredModel):
+    """
+    Pages that an extension has opened in a profile after its installation, without their queries.
+    """
+    version: str
+    urls: list[str] = Field(default_factory=list)
 
 
 class TwoFactorKey(StoredModel):
@@ -1417,6 +1518,14 @@ class ProfileFields(RequestBody):
         examples=[['sample-wallet']],
     )
     tags: TagList | None = Field(default=None, examples=[['shop']])
+    color: ProfileColor | None = Field(
+        default=None,
+        description=(
+            'Color of the profile in the app and of the frame of its browser, which gets it at '
+            'the next start. A new profile without it gets one that few others have.'
+        ),
+        examples=['teal'],
+    )
     notes: str | None = Field(default=None, examples=['Paid until March'])
 
     @model_validator(mode='before')
@@ -1521,6 +1630,8 @@ class Settings(StoredModel):
     five_sim_key: str = Field(default='', repr=False)
     # None is on where no site notices it: in an abs that hides the vault.
     has_passkeys: bool | None = None
+    agent_folders: list[str] = Field(default_factory=list)
+    agents_open_network: bool = False
 
 
 class Proxy(NamedTuple):
@@ -1772,6 +1883,78 @@ class ParsedCookies(NamedTuple):
     skipped: list[SkippedCookie]
     item_by_key: dict[tuple, int]
     storage_count: int = 0
+
+
+class TableLine(NamedTuple):
+    """
+    Cells of a profile in a table, a column without a title has one by what its cells have.
+    """
+    line: int
+    text_by_title: dict[str, str]
+    has_titles: bool = True
+    warnings: tuple[str, ...] = ()
+
+
+class PackedAccount(NamedTuple):
+    """
+    Login and proxy of a line with several values in one cell.
+    """
+    name: str
+    proxy: str
+    has_rest: bool
+
+
+class ListedProfile(NamedTuple):
+    """
+    Profile of a table or of another program that can be added, 'warnings' say what it loses.
+    """
+    line: int
+    name: str
+    fields: ProfileFields
+    proxy: str
+    cookies: ParsedCookies | None
+    warnings: list[str]
+    moved_from: str = ''
+    needs_proxy: bool = False
+
+
+class ImportFile(NamedTuple):
+    """
+    File that a person gives to the import of profiles.
+    """
+    name: str
+    content: bytes
+
+
+class LeftOutProfile(NamedTuple):
+    """
+    Profile of a table that cannot be added.
+    """
+    line: int
+    name: str
+    reason: str
+    has_taken_name: bool = False
+
+
+class ProfileList(NamedTuple):
+    """
+    Profiles of a table and the columns that profiles have no place for.
+    """
+    profiles: list[ListedProfile]
+    left_out: list[LeftOutProfile]
+    unknown_columns: list[str]
+    has_lines: bool = True
+
+
+class AddedProfile(NamedTuple):
+    """
+    New profile of a table and what it lost.
+    """
+    line: int
+    profile_id: str
+    name: str
+    warnings: list[str]
+    cookie_count: int = 0
 
 
 class ProfileCookies(NamedTuple):

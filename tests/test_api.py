@@ -395,6 +395,7 @@ FULL_BODY = {
     'extensions': False,
     'extension_names': [],
     'tags': ['shop'],
+    'color': 'red',
     'notes': 'Paid until March',
 }
 
@@ -438,7 +439,7 @@ def test_every_field_is_saved(client, method: str):
     else:
         client.post('/api/profiles', json={'name': 'shop-1'})
         shown = client.request(method, '/api/profiles/shop-1', json=FULL_BODY).json()
-    top = {name: shown[name] for name in ('browser', 'os', 'device', 'seed', 'tags')}
+    top = {name: shown[name] for name in ('browser', 'os', 'device', 'seed', 'tags', 'color')}
     expected = FULL_BODY | {'language': 'fr-FR'}
     assert shown['proxy'] == 'socks5://bob:***@203.0.113.10:1080'
     assert top | shown['settings'] == {name: value for name, value in expected.items() if name != 'proxy'}
@@ -454,10 +455,11 @@ def test_null_returns_to_automatic(client):
 
 
 @pytest.mark.parametrize(('body', 'loc', 'text'), [
-    ({'proxy_url': 'socks5://bob:s3cret@203.0.113.10:1080'}, ['body', 'proxy_url'], 'Known: browser, device'),
+    ({'proxy_url': 'socks5://bob:s3cret@203.0.113.10:1080'}, ['body', 'proxy_url'], 'Known: browser, color, device'),
     ({'timezone': 'Europe/Pariss'}, ['body', 'timezone'], 'Write one like Europe/Berlin'),
     ({'language': 'French'}, ['body', 'language'], 'Write one like fr-CA'),
     ({'webrtc': 'off'}, ['body', 'webrtc'], 'proxy_only'),
+    ({'color': '#ff0000'}, ['body', 'color'], "'teal', 'orange'"),
     ({'window': {'width': 1440}}, ['body', 'window', 'height'], 'Field required'),
     ({'seed': 0}, ['body', 'seed'], 'greater than or equal to 1'),
 ])
@@ -705,7 +707,8 @@ def test_no_get_changes_anything(client, manager, ai, warm_up, monkeypatch: pyte
         if 'get' in operations
     ]
     assert len(paths) >= 3
-    assert {client.get(path).status_code for path in paths} == {200}
+    # У закрытого профиля страницы нет.
+    assert {(client.get(path).status_code, '/page' in path) for path in paths} == {(200, False), (409, True)}
     for path in ('/cdp?os=windows&start=true&proxy=203.0.113.20:1080:bob:pw', '/cdp/shop-1?start=true'):
         assert client.get(path).status_code == 426
     assert {path: path.read_bytes() for path in tmp_path.rglob('*') if path.is_file()} == before
@@ -990,14 +993,16 @@ def test_taken_name_says_what_to_do(client):
     assert 'PUT /api/profiles/<name>' in answer.json()['detail']
 
 
-def test_guide_has_address_of_app(manager, tmp_path: Path):
-    """/llms.txt отдаёт гайд обычным текстом с тем адресом, по которому приложение открыли."""
+@pytest.mark.parametrize(('path', 'name'), [('/llms.txt', 'index_path'), ('/llms-full.txt', 'guide_path')])
+def test_guide_has_address_of_app(manager, tmp_path: Path, path: str, name: str):
+    """Короткая страница и весь гайд идут обычным текстом с тем адресом, по которому приложение открыли."""
     api = LocalApi(manager=manager, ai=AiService(manager), warm_up=WarmUpService(manager))
-    api.guide_path = tmp_path / 'agents.md'
-    api.guide_path.write_text('# Guide — start\nhttp://127.0.0.1:8188/api/info\n', encoding='utf-8')
+    text_path = tmp_path / 'agents.md'
+    text_path.write_text('# Guide — start\nhttp://127.0.0.1:8188/api/info\n', encoding='utf-8')
+    setattr(api, name, text_path)
     app = FastAPI()
     api.register(app=app, token=None)
-    answer = TestClient(app, base_url='http://localhost:9000').get('/llms.txt')
+    answer = TestClient(app, base_url='http://localhost:9000').get(path)
     assert answer.text == '# Guide — start\nhttp://localhost:9000/api/info\n'
     assert answer.headers['content-type'] == 'text/plain; charset=utf-8'
 
@@ -1279,3 +1284,35 @@ async def test_sender_of_file_goes_away(client, pages_path: Path):
     await client.app(scope, receive, send)
     assert send.await_args_list[0].args[0]['status'] == 400
     assert not count_visits(pages_path)
+
+
+def test_deleted_profile_goes_through_trash(client, manager):
+    """DELETE отвечает как раньше, профиль ждёт в корзине и возвращается, причина нового имени названа."""
+    profile = client.put('/api/profiles/shop-1', json={'tags': ['shop'], 'proxy': '203.0.113.10:1080'}).json()
+    deleted = client.delete('/api/profiles/shop-1')
+    assert (deleted.status_code, deleted.json()) == (200, {'deleted': profile['profile_id']})
+    assert client.get('/api/profiles/shop-1').status_code == 404
+    assert client.get('/api/profiles').json() == []
+    [trashed] = client.get('/api/trash').json()
+    assert (trashed['trash_id'], trashed['name']) == (profile['profile_id'], 'shop-1')
+    client.put('/api/profiles/shop-1', json={})
+    restored = client.post('/api/trash/shop-1/restore').json()
+    assert restored['profile'] == {**profile, 'name': 'shop-1 2'}
+    assert restored['changes'] == ['Another profile is called shop-1 now, so this one is shop-1 2.']
+    assert client.get('/api/trash').json() == []
+
+
+def test_deletion_for_good(client):
+    """Навсегда удаляют forever=true, DELETE одного из корзины и её очистка, пустое имя корзину не стирает."""
+    for name in ('shop-1', 'shop-2', 'shop-3', 'shop-4'):
+        client.put(f'/api/profiles/{name}', json={})
+    assert client.delete('/api/profiles/shop-1', params={'forever': 'true'}).status_code == 200
+    for name in ('shop-2', 'shop-3', 'shop-4'):
+        client.delete(f'/api/profiles/{name}')
+    assert [trashed['name'] for trashed in client.get('/api/trash').json()] == ['shop-4', 'shop-3', 'shop-2']
+    assert client.delete('/api/trash/shop-3').status_code == 200
+    assert client.delete('/api/trash/').status_code == 405
+    assert client.post('/api/trash/empty').json() == {'deleted': 2}
+    answer = client.post('/api/trash/shop-2/restore')
+    assert (answer.status_code, answer.json()['code']) == (404, 'trash_not_found')
+    assert answer.json()['detail'] == 'No deleted profile shop-2: GET /api/trash lists all'

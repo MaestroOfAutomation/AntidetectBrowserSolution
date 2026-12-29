@@ -186,7 +186,11 @@ class ProfileWriter:
         )
         if 'extension_names' in fields.model_fields_set:
             changes = self.extensions.choose(fields.extension_names) | changes
-        elif fields.extensions and profile.extension_names == []:
+        elif (
+                fields.extensions
+                and profile.extension_names == []
+                and profile.extensions_left_out is None
+        ):
             # A script for the API of 3.0.1 has only the switch: it loads the shared ones again.
             changes['extension_names'] = None
         if 'window' in fields.model_fields_set:
@@ -266,14 +270,15 @@ class ProfileWriter:
             changes={'name': name},
         )
 
-    def create_profile(
+    def generate_profile(
         self,
         name: str | None,
         fields: ProfileFields,
         is_throwaway: bool = False,
+        moved_from: str = '',
     ) -> Profile:
         """
-        Save a new profile with its proxy, one without a name is called by its id.
+        Generate a new profile and save only its proxy, one without a name is called by its id.
         """
         browser: BrowserKind | None = self._determine_browser(fields)
         setup: ChromeSetup = ChromeSetup(self.store.settings)
@@ -281,6 +286,7 @@ class ProfileWriter:
             name='' if name is None else self._parse_name(name),
             browser=browser or setup.determine_default_browser(),
             throwaway=is_throwaway,
+            moved_from=moved_from,
         )
         if not draft.name:
             draft.name = f'Throwaway {draft.profile_id}'
@@ -296,8 +302,23 @@ class ProfileWriter:
         given_fields: dict[str, object] = draft.model_dump(exclude_unset=True)
         given_fields['profile_id'] = draft.profile_id
 
+        return Profile.model_validate(given_fields | changes)
+
+    def create_profile(
+        self,
+        name: str | None,
+        fields: ProfileFields,
+        is_throwaway: bool = False,
+    ) -> Profile:
+        """
+        Save a new profile with its proxy.
+        """
         return self.store.save_profile(
-            Profile.model_validate(given_fields | changes),
+            self.generate_profile(
+                name=name,
+                fields=fields,
+                is_throwaway=is_throwaway,
+            ),
         )
 
     def change_profile(

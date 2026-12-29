@@ -2,14 +2,21 @@ from patchright.async_api import Error as PlaywrightError
 from pydantic import JsonValue
 
 from antidetect.ai.service import AiUnavailableError
-from antidetect.browser import BrowserUnavailableError, FingerprintConfigError
+from antidetect.browser import (
+    BrowserUnavailableError,
+    FingerprintConfigError,
+    OlderBrowserError,
+)
 from antidetect.constants import (
     AI_WORKS_THERE_TEXT,
+    EMPTY_IMPORT_TEXT,
     NO_PROXY_WARM_UP_TEXT,
     NO_VISITS_TEXT,
+    OLDER_BROWSER_TEXT,
     OPEN_PROFILE_VISITS_TEXT,
     TOKEN_COOKIE,
     TOKEN_ENV,
+    UNREADABLE_TRASH_TEXT,
 )
 from antidetect.cookie_files import CookieFormatError
 from antidetect.cookie_jar import UnreadableCookiesError
@@ -23,9 +30,12 @@ from antidetect.manager import (
     ProfileOpenError,
     ProfileStartCancelledError,
 )
+from antidetect.moving.constants import APP_CLOSED_TEXT, TOKEN_REFUSED_TEXT
+from antidetect.moving.source import SourceAccessError, SourceError
 from antidetect.profile_writer import IdentityConflictError
 from antidetect.proxy import ProxyFormatError
 from antidetect.relay import RelayError
+from antidetect.spreadsheet import CellFileError
 from antidetect.sticky import StickySessionError, StickyTemplateError
 from antidetect.store import (
     DuplicateNameError,
@@ -35,6 +45,7 @@ from antidetect.store import (
     ProxyPortsTakenError,
 )
 from antidetect.structures import CookieFormat, ExitFailure
+from antidetect.trash import DamagedProfileError, NotInTrashError
 from antidetect.visit_files import VisitFormatError
 from antidetect.warm_up.service import NewExitError, ProfileBusyError
 
@@ -45,8 +56,16 @@ NOT_LOCAL_TEXT = 'Without --token only http://127.0.0.1 and http://localhost are
 FOREIGN_LINK_TEXT = (
     'A link of another site cannot open the API. Paste the address into the address bar.'
 )
+FRAME_TEXT = 'The app does not open inside another page. Open its address in a tab of its own.'
+FRAME_DESTINATIONS: frozenset[str] = frozenset({'iframe', 'frame', 'embed', 'object'})
 API_PATH = '/api/'
-PROGRAM_PATHS: tuple[str, ...] = (API_PATH, '/cdp')
+MCP_PATH = '/mcp'
+PROGRAM_PATHS: tuple[str, ...] = (API_PATH, '/cdp', MCP_PATH)
+BODY_SIZE_LIMIT = 50_000_000
+HISTORY_BODY_SIZE_LIMIT = 500_000_000
+HISTORY_PATH_END = '/browsing-history'
+LARGE_BODY_TEXT = 'The body of the request is over {limit} MB'
+MISSING_TRASH_HINT = 'GET /api/trash lists all'
 MISSING_PROFILE_HINT = 'GET /api/profiles lists all, PUT /api/profiles/<name> makes one'
 JSON_BODY_TEXT = 'Send a JSON object with the header Content-Type: application/json'
 TAKEN_NAME_HINT = 'choose another name, PUT /api/profiles/<name> changes the saved one'
@@ -57,6 +76,8 @@ NAMELESS_ADDRESS_TEXT = (
 # The first type that fits names the error: a failed proxy lookup is an OSError too.
 ERROR_CODE_BY_TYPE: tuple[tuple[type[Exception], ErrorCode], ...] = (
     (ProfileNotFoundError, ErrorCode.PROFILE_NOT_FOUND),
+    (NotInTrashError, ErrorCode.TRASH_NOT_FOUND),
+    (DamagedProfileError, ErrorCode.PROFILE_DAMAGED),
     (ProxyNotFoundError, ErrorCode.PROXY_GONE),
     (ProxyPortsTakenError, ErrorCode.PROXY_PORTS_TAKEN),
     (DuplicateNameError, ErrorCode.NAME_TAKEN),
@@ -67,6 +88,9 @@ ERROR_CODE_BY_TYPE: tuple[tuple[type[Exception], ErrorCode], ...] = (
     (StickyTemplateError, ErrorCode.BAD_TEMPLATE),
     (CookieFormatError, ErrorCode.BAD_COOKIES),
     (VisitFormatError, ErrorCode.BAD_HISTORY),
+    (CellFileError, ErrorCode.BAD_LIST),
+    (SourceAccessError, ErrorCode.SOURCE_REFUSED),
+    (SourceError, ErrorCode.SOURCE_FAILED),
     (UnreadableCookiesError, ErrorCode.COOKIES_UNREADABLE),
     (ExtensionNotFoundError, ErrorCode.BAD_EXTENSION),
     (AiUnavailableError, ErrorCode.TASK_NOT_READY),
@@ -76,6 +100,7 @@ ERROR_CODE_BY_TYPE: tuple[tuple[type[Exception], ErrorCode], ...] = (
     (ProfileBusyError, ErrorCode.PROFILE_BUSY),
     (NewExitError, ErrorCode.NEW_EXIT),
     (ProfileAlreadyRunningError, ErrorCode.OPEN_ELSEWHERE),
+    (OlderBrowserError, ErrorCode.OLDER_BROWSER),
     (BrowserUnavailableError, ErrorCode.BROWSER_MISSING),
     (GeoLookupError, ErrorCode.PROXY_FAILED),
     (RelayError, ErrorCode.PROXY_FAILED),
@@ -126,6 +151,26 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
         meaning='The file has no browsing history in a known format.',
         example=NO_VISITS_TEXT,
     ),
+    ErrorCode.BAD_LIST: ErrorFact(
+        status_code=400,
+        meaning='The file has no table of profiles.',
+        example=EMPTY_IMPORT_TEXT,
+    ),
+    ErrorCode.SOURCE_REFUSED: ErrorFact(
+        status_code=400,
+        meaning='The other browser does not take the token, or your plan there has no API.',
+        example=TOKEN_REFUSED_TEXT.format(title='AdsPower'),
+    ),
+    ErrorCode.SOURCE_FAILED: ErrorFact(
+        status_code=502,
+        meaning='The other browser does not answer or gives no profiles.',
+        example=APP_CLOSED_TEXT.format(title='AdsPower', port=50325),
+    ),
+    ErrorCode.TOO_LARGE: ErrorFact(
+        status_code=413,
+        meaning='The body is over 50 MB, or over 500 MB for a browsing history.',
+        example=LARGE_BODY_TEXT.format(limit=50),
+    ),
     ErrorCode.BAD_EXTENSION: ErrorFact(
         status_code=400,
         meaning='The app has no extension with this name.',
@@ -167,6 +212,11 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
         meaning='No profile has this id or name.',
         example=f'No profile shop-9: {MISSING_PROFILE_HINT}',
     ),
+    ErrorCode.TRASH_NOT_FOUND: ErrorFact(
+        status_code=404,
+        meaning='The trash has no profile with this id or name.',
+        example='No deleted profile shop-9: GET /api/trash lists all',
+    ),
     ErrorCode.PROXY_NOT_FOUND: ErrorFact(
         status_code=404,
         meaning='No saved proxy has this id.',
@@ -194,6 +244,11 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
         status_code=404,
         meaning='The run has not downloaded a file with this name.',
         example='The run 1f3c9a7e has no file report.pdf. It has: invoice.pdf',
+    ),
+    ErrorCode.ELEMENT_NOT_FOUND: ErrorFact(
+        status_code=404,
+        meaning='The page that was read last has no such element or no screenshot.',
+        example='the page has no [42]',
     ),
     ErrorCode.PATH_NOT_FOUND: ErrorFact(
         status_code=404,
@@ -239,10 +294,38 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
     ErrorCode.PROFILE_BUSY: ErrorFact(
         status_code=409,
         meaning=(
-            'The profile warms up already, takes a file, or has a task of AI automation. The text '
-            'says which.'
+            'The profile warms up, takes a file, or has a task of AI automation. The text says '
+            'which.'
         ),
         example=AI_WORKS_THERE_TEXT.format(profile='shop-1'),
+    ),
+    ErrorCode.PERSON_HAS_PAGE: ErrorFact(
+        status_code=409,
+        meaning='A step ask_person gave the page to the person, who has not pressed Done yet.',
+        example=(
+            'The person has shop-1 now: "Solve the captcha". They press Done in the window of the '
+            'app, until then ask again'
+        ),
+    ),
+    ErrorCode.AGENT_DISCONNECTED: ErrorFact(
+        status_code=403,
+        meaning='The person has disconnected the program with this X-Agent key.',
+        example='The person has disconnected this program in the app',
+    ),
+    ErrorCode.OLDER_BROWSER: ErrorFact(
+        status_code=409,
+        meaning='A newer browser has written the data of the profile, this one can delete them.',
+        example=OLDER_BROWSER_TEXT.format(
+            profile='shop-1',
+            data_version='160.0.8195.85',
+            browser='ABS',
+            version='159.0.8154.113',
+        ),
+    ),
+    ErrorCode.PROFILE_DAMAGED: ErrorFact(
+        status_code=409,
+        meaning='The file of the deleted profile does not load, so it cannot come back.',
+        example=UNREADABLE_TRASH_TEXT.format(name='shop-1'),
     ),
     ErrorCode.OPEN_ELSEWHERE: ErrorFact(
         status_code=409,
@@ -380,6 +463,21 @@ HISTORY_FORM_TEXT = (
     'The body of the request is a form. Send the file itself: requests.put(url, data=file) or '
     'curl -T places.sqlite'
 )
+LIST_FILE_BODY: dict[str, JsonValue] = {
+    'requestBody': {
+        'required': True,
+        'description': 'The .xlsx, CSV or text file as it is.',
+        'content': {
+            'application/octet-stream': {
+                'schema': {'type': 'string', 'format': 'binary'},
+            },
+        },
+    },
+}
+LIST_FORM_TEXT = (
+    'The body of the request is a form. Send the file itself: requests.post(url, data=file) or '
+    'curl --data-binary @profiles.csv'
+)
 FONT_TABLE_KEYS: frozenset[str] = frozenset({'font_aliases', 'fonts'})
 API_METHODS: tuple[str, ...] = (
     'GET',
@@ -401,11 +499,23 @@ START_ERROR_CODES: tuple[ErrorCode, ...] = (
     ErrorCode.BAD_IDENTITY,
     ErrorCode.OPEN_ELSEWHERE,
     ErrorCode.START_CANCELLED,
+    ErrorCode.OLDER_BROWSER,
     ErrorCode.PROXY_FAILED,
     ErrorCode.PROXY_GONE,
     ErrorCode.PROXY_PORTS_TAKEN,
     ErrorCode.BROWSER_MISSING,
     ErrorCode.LAUNCH_FAILED,
+    ErrorCode.DISK_ERROR,
+)
+LIST_ERROR_CODES: tuple[ErrorCode, ...] = (
+    ErrorCode.BAD_LIST,
+    ErrorCode.TOO_LARGE,
+    ErrorCode.NAME_TAKEN,
+    ErrorCode.DISK_ERROR,
+)
+MOVE_ERROR_CODES: tuple[ErrorCode, ...] = (
+    ErrorCode.SOURCE_REFUSED,
+    ErrorCode.SOURCE_FAILED,
     ErrorCode.DISK_ERROR,
 )
 COOKIE_ERROR_CODES: tuple[ErrorCode, ...] = (
@@ -418,6 +528,7 @@ COOKIE_ERROR_CODES: tuple[ErrorCode, ...] = (
 )
 HISTORY_ERROR_CODES: tuple[ErrorCode, ...] = (
     ErrorCode.BAD_HISTORY,
+    ErrorCode.TOO_LARGE,
     ErrorCode.PROFILE_NOT_FOUND,
     ErrorCode.PROFILE_OPEN,
     ErrorCode.OPEN_ELSEWHERE,
@@ -452,6 +563,9 @@ API_DESCRIPTION = (
     'error of this API.\n\n'
     '**AI automation** does a task in plain words: `POST /api/runs` starts it, `GET '
     '/api/runs/{run_id}/wait` answers when it has ended or asks something.\n\n'
+    '**The page of a running profile** comes as text with numbered elements: `GET '
+    '/api/profiles/{reference}/page` reads it, `POST /api/profiles/{reference}/page/steps` clicks '
+    'and types there. `/mcp` gives the same to an AI agent such as Claude Code.\n\n'
     '**A warm-up** searches, reads sites and watches videos in a profile, no AI is needed: `POST '
     '/api/profiles/{reference}/warm-up`.\n\n'
     'An error answer is `{"detail": "<text for a person>", "code": "<stable name>"}`. A 422 '
@@ -474,6 +588,10 @@ API_TAGS: list[dict[str, str]] = [
     {
         'name': 'ai',
         'description': 'Give a task in plain words to an AI and read what it has found.',
+    },
+    {
+        'name': 'page',
+        'description': 'Read the page of a running profile as text and use it by short steps.',
     },
     {
         'name': 'warm-up',
@@ -531,6 +649,14 @@ RUNS_DESCRIPTION = (
     'the way of the last good one for less money. So put what changes into values, not into the '
     'text. Lists, passwords that the app makes and phone numbers come from a task of the window: '
     'start it by its name.'
+)
+STEPS_DESCRIPTION = (
+    'Do up to 20 steps on the page of a running profile and get the page after them. The mouse '
+    'and the keyboard are those of a person, so a long text takes its time: give the request 2 '
+    'minutes. The steps stop at the first one that does not work, and before a number of a page '
+    'that has changed. An element can be named by its number in brackets or by its whole name.\n\n'
+    'A step that did not work is no error of the request: read `outcome`. The window of this app '
+    'is not open to steps.'
 )
 WARM_UP_DESCRIPTION = (
     'The browser of a closed profile searches, reads sites and watches videos in the language of '

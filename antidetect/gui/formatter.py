@@ -112,15 +112,22 @@ class Formatter:
         )
 
     @staticmethod
-    def calendar_day(day: date, month_titles: tuple[str, ...]) -> str:
+    def calendar_day(day: date, is_short: bool) -> str:
         """
         Return a day with its month, another year too: '18 Nov', '18 November 2025'.
         """
+        month_titles: tuple[str, ...] = MONTH_TITLES if is_short else LONG_MONTH_TITLES
         month: str = say(month_titles[day.month - 1])
         if day.year == utc_now().astimezone().year:
             return say('{day} {month}', day=day.day, month=month)
 
-        return say('{day} {month} {year}', day=day.day, month=month, year=day.year)
+        # Spanish has '18 nov 2025' and '18 de noviembre de 2025'.
+        return say(
+            'short month|{day} {month} {year}' if is_short else '{day} {month} {year}',
+            day=day.day,
+            month=month,
+            year=day.year,
+        )
 
     @staticmethod
     def age(moment: datetime) -> str:
@@ -139,7 +146,7 @@ class Formatter:
 
         return Formatter.calendar_day(
             day=moment.astimezone().date(),
-            month_titles=MONTH_TITLES,
+            is_short=True,
         )
 
     def ago(self, moment: datetime | None) -> str:
@@ -176,7 +183,7 @@ class Formatter:
 
         return Formatter.calendar_day(
             day=local_day,
-            month_titles=LONG_MONTH_TITLES,
+            is_short=False,
         )
 
     @staticmethod
@@ -225,6 +232,20 @@ class Formatter:
 
         return say('{days} d {hours} h', days=days, hours=hours)
 
+    @staticmethod
+    def size(size_bytes: int) -> str:
+        """
+        Return the size of files: 'Under 1 MB', '18 MB', '1.2 GB'.
+        """
+        size_mb: float = size_bytes / 1_000_000
+        if size_mb < 1.0:
+            return say('Under 1 MB')
+
+        if size_mb < 999.5:
+            return say('{size} MB', size=round(size_mb))
+
+        return say('{size} GB', size=round(size_mb / 1000.0, 1))
+
     def about(self, seconds: float) -> str:
         """
         Return about how long something takes: 'under 1 min', 'about 5 min'.
@@ -250,12 +271,11 @@ class Formatter:
     @staticmethod
     def place(geo: GeoInfo) -> str:
         """
-        Return the country and city of a location: 'DE Berlin'.
+        Return the country and city of a location: 'DE Berlin', in German 'Berlin, Deutschland'.
         """
-        if geo.city:
-            return f'{geo.country_code} {geo.city}'
+        place: str = f'{geo.country_code} {geo.city or ""}'.strip()
 
-        return geo.country_code
+        return LANGUAGE.catalog.name_place(place)
 
     @staticmethod
     def names(names: list[str]) -> str:

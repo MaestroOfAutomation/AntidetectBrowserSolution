@@ -4,7 +4,7 @@ from pathlib import Path
 from pydantic import JsonValue
 
 from antidetect.cookie_files import CookieFileParser, CookieFileWriter
-from antidetect.extension_files import ExtensionReader
+from antidetect.extension_files import ExtensionPackage, ExtensionReader
 from antidetect.extensions import ExtensionCatalog
 from antidetect.library import LoopThread
 from antidetect.manager import ProfileManager
@@ -19,13 +19,16 @@ from antidetect.structures import (
     Profile,
     ProfileCookies,
     ProfileFields,
+    RestoredProfile,
     SavedCookies,
     SavedVisits,
     StorageState,
+    TrashedProfile,
 )
 from antidetect.visit_files import VisitFileParser
 from antidetect.warm_up.service import WarmUpService
 from antidetect.warm_up.structures import WarmUpRequest, WarmUpRun
+from antidetect.web_store import WebStore
 
 
 class Profiles:
@@ -209,15 +212,43 @@ class Profiles:
         every_profile: bool = False,
     ) -> Extension:
         """
-        Add an extension from a folder, a .zip or a .crx, or replace its older version.
+        Add an extension from a folder, a .zip, a .crx or a link of the Chrome Web Store.
         """
+        reader: ExtensionReader = ExtensionReader()
+        extension_id: str | None = WebStore.find_extension_id(str(source))
+        package: ExtensionPackage | None = None
+        if extension_id:
+            package = reader.read_archive(
+                self._run(WebStore().fetch(extension_id)),
+            )
+
         return ExtensionCatalog(self.store).install(
-            package=ExtensionReader().read(source),
+            package=package or reader.read(source),
             is_shared=every_profile,
         )
 
-    def delete(self, reference: str):
+    def delete(self, reference: str, forever: bool = False):
         """
-        Delete a profile with its cookies and logins.
+        Move a profile into the trash, or delete it at once with its cookies and logins.
         """
-        self._run(self.manager.delete_profile(reference))
+        self._run(
+            self.manager.delete_profile(
+                profile_id=reference,
+                is_forever=forever,
+            ),
+        )
+        self.manager.trash.clean()
+
+    def list_deleted(self) -> list[TrashedProfile]:
+        """
+        Return the profiles of the trash, the last deleted one first.
+        """
+        self.manager.trash.clean()
+
+        return self.manager.trash.list_profiles()
+
+    def restore(self, reference: str) -> RestoredProfile:
+        """
+        Take a deleted profile back, the answer tells what it could not keep.
+        """
+        return self._run(self.manager.restore_profile(reference))

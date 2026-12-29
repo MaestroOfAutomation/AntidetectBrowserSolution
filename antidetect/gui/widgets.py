@@ -17,6 +17,7 @@ from antidetect.gui.constants import (
     FOLDER_OPENER_BY_PLATFORM,
     PICKER_LEFT_HANDLER,
     SEVERAL_MATCH_ERROR,
+    TEXT_OPENER_BY_PLATFORM,
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_finished
@@ -148,17 +149,36 @@ class FolderOpener:
     """
 
     @staticmethod
-    def open_folder(path: Path):
+    def open_item(item: str):
+        """
+        Open a folder, a file or a link in the program that this computer has for it.
+        """
+        if sys.platform == 'win32':
+            os.startfile(item)
+        else:
+            opener: str = FOLDER_OPENER_BY_PLATFORM.get(sys.platform, 'xdg-open')
+            subprocess.Popen([opener, item])
+
+    @classmethod
+    def open_text(cls, path: Path):
+        """
+        Open a text file in the editor of this computer.
+        """
+        command: tuple[str, ...] = TEXT_OPENER_BY_PLATFORM.get(sys.platform, ('xdg-open',))
+        try:
+            subprocess.Popen([*command, str(path)])
+
+        except OSError as error:
+            Toast.error(say('The file did not open: {error}', error=error))
+
+    @classmethod
+    def open_folder(cls, path: Path):
         """
         Open a folder, a missing one is created first.
         """
         path.mkdir(parents=True, exist_ok=True)
         try:
-            if sys.platform == 'win32':
-                os.startfile(path)
-            else:
-                opener: str = FOLDER_OPENER_BY_PLATFORM.get(sys.platform, 'xdg-open')
-                subprocess.Popen([opener, str(path)])
+            cls.open_item(str(path))
 
         except OSError as error:
             Toast.error(
@@ -608,6 +628,20 @@ class Toast:
         ui.notify(text, position='bottom-left', timeout=5000)
 
     @staticmethod
+    def show_until_closed(text: str):
+        """
+        Show a notice with several lines until it is closed.
+        """
+        ui.notify(
+            text,
+            position='bottom-left',
+            multi_line=True,
+            timeout=0,
+            classes='notice-lines',
+            actions=[{'label': say('Close'), 'noCaps': True}],
+        )
+
+    @staticmethod
     def error(text: str):
         """
         Show an error until it is closed.
@@ -706,12 +740,12 @@ class FileDrop:
     @classmethod
     def attach(
         cls,
-        dialog: ui.dialog,
+        dialog: ui.element,
         upload: ui.upload,
         on_folder: Callable[[], None],
     ):
         """
-        Give the files that are dropped on a dialog to an upload, on_folder answers a folder.
+        Give the files dropped on a dialog or a page to an upload, on_folder answers a folder.
         """
         # Chrome opens a dropped file in place of the app without it.
         dialog.on('dragover', js_handler='(event) => event.preventDefault()')
@@ -745,16 +779,34 @@ class ConfirmDialog:
         on_confirm: Callable[[], object],
         cancel_title: str = 'Cancel',
         is_danger: bool = True,
+        risky_title: str = '',
+        on_risk: Callable[[], object] | None = None,
     ) -> ui.dialog:
         """
-        Show the question and return its dialog, the confirm button calls on_confirm.
+        Show the question and return its dialog, without `button_title` only the risk is left.
         """
         with ui.dialog() as dialog, ui.card().props('flat').classes('dialog'):
             ui.label(title).classes('dialog-title')
             if text:
                 ui.label(text).classes('dialog-text')
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.quiet(say(cancel_title), on_click=dialog.close)
+                if on_risk:
+                    risky_button: ui.button = Buttons.quiet(
+                        risky_title,
+                        on_click=partial(cls._confirm, dialog, on_risk),
+                    )
+                    risky_button.classes('bad')
+                    ui.element('div').classes('space')
+                cancel_button: ui.button = Buttons.quiet(
+                    say(cancel_title),
+                    on_click=dialog.close,
+                )
+                if not button_title:
+                    cancel_button.classes(add='btn-primary', remove='btn-quiet')
+                    dialog.open()
+
+                    return dialog
+
                 button: ui.button = Buttons.danger(
                     button_title,
                     on_click=partial(cls._confirm, dialog, on_confirm),

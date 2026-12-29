@@ -33,6 +33,7 @@ from antidetect.ai.constants import (
     LOOKS_TEXT,
     NAME_FILLERS,
     NAMES_PROMPT,
+    NO_CHECK_TEXT,
     NOTES_LANGUAGE,
     NOTES_PROMPT,
     NUMBER_PROMPT,
@@ -1149,7 +1150,7 @@ class Agent:
             except (ValidationError, ValueError):
                 logger.warning('Check in a wrong form', answer=self.book.hide(answer)[:300])
 
-        return VerdictAnswer(verdict=Verdict.UNCLEAR, reason='The check gave no answer')
+        return VerdictAnswer(verdict=Verdict.UNCLEAR, reason=NO_CHECK_TEXT)
 
     def _keep_forgotten(self, text_by_name: dict[str, str]) -> bool:
         """
@@ -1207,6 +1208,7 @@ class Agent:
             self.run.verdict = Verdict.UNCLEAR
             reason = doubt
         self.run.verdict_reason = self.book.hide(reason)
+        self.run.is_reason_by_ai = reason not in (doubt, NO_CHECK_TEXT)
 
     async def learn(self) -> LearnedNotes | None:
         """

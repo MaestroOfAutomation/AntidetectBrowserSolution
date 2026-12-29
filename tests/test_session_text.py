@@ -249,7 +249,12 @@ async def test_template_of_known_proxy_keeps_choice(state: GuiState):
 async def test_first_run_shows_ip_of_browser(state: GuiState, provider: ProviderProxy):
     """Форма первого профиля показывает тот же IP, с которым выйдет браузер."""
     add_proxy(state, f'http://bob:secret@127.0.0.1:{provider.port}', template=TEMPLATE)
-    first_run = FirstRun(state=state, starter=ProfileStarter(state), open_proxies=lambda: None)
+    first_run = FirstRun(
+        state=state,
+        starter=ProfileStarter(state),
+        open_proxies=lambda: None,
+        open_import=lambda: None,
+    )
     started: list[str] = []
 
     async def start(profile_id: str):

@@ -141,6 +141,7 @@ class LibraryLaunch:
         sticky_session: bool | str | None = None,
         new_ip: bool = False,
         extension_names: list[str] | None = None,
+        allow_older_browser: bool = False,
     ):
         if profile and not profile.strip():
             raise ValueError('profile is a name, not a space')
@@ -196,6 +197,7 @@ class LibraryLaunch:
             self.sticky_session = bool(sticky_session)
         self.new_ip: bool = new_ip
         self.extension_names: list[str] | None = extension_names
+        self.allow_older_browser: bool = allow_older_browser
         self.sticky: StickySessions | None = None
         if HumanizeOptions.is_enabled(humanize):
             HumanizeOptions(humanize)
@@ -499,6 +501,7 @@ class LibraryLaunch:
         profile = self.sticky.claim_session(profile)
         self._warn_about_sticky(self.sticky.determine_login(profile))
         proxy, last_geo = self.sticky.determine_proxy(profile)
+        ExtensionCatalog(self.store).renew_workers(profile)
 
         return LaunchTarget(
             profile=profile,
@@ -536,14 +539,17 @@ class LibraryLaunch:
             browser=ChromeSetup(self.settings).determine_default_browser(),
         )
         profile = profile.model_copy(update=self._generate_changes())
-        if self.seed is None and not HostDevice.has_gpu():
-            seed: int = DeviceCatalog().draw_seed(
-                profile=profile,
-                others=[],
-            )
+        catalog: DeviceCatalog = DeviceCatalog()
+        # Trap: a random seed can show an M4 with macOS 14, but the first M4 came with macOS 15.
+        is_drawn: bool = (
+            not HostDevice.has_gpu()
+            or bool(catalog.list_host_macs())
+        )
+        if self.seed is None and is_drawn:
+            seed: int = catalog.draw_seed(profile=profile, others=[])
             profile = profile.model_copy(update={'seed': seed})
         if not profile.device:
-            drawn_pc: str | None = DeviceCatalog().find_drawn_pc(profile)
+            drawn_pc: str | None = catalog.find_drawn_pc(profile)
             profile = profile.model_copy(update={'device': drawn_pc})
         extension_paths: list[str] = []
         if self.extension_names:
@@ -765,6 +771,7 @@ class AsyncAntidetect(LibraryLaunch):
                 extension_paths=target.extension_paths,
                 real_focus=self.real_focus,
                 keeps_ip=target.keeps_ip,
+                allow_older_browser=self.allow_older_browser,
             )
 
         except BaseException:
@@ -894,6 +901,11 @@ class Antidetect(LibraryLaunch):
         """
         Check the proxy, start the relay and generate the plan in the loop thread.
         """
+        if not self.allow_older_browser:
+            setup.check_data_version(
+                profile=target.profile,
+                user_data_dir=target.user_data_dir,
+            )
         route: ProxyRoute = self.loop_thread.run(
             Launcher(self.settings).open_route(
                 profile=target.profile,

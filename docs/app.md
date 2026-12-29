@@ -2,7 +2,9 @@
 
 - [Install](#install), [the first profile](#the-first-profile), [other ways to install](#other-ways-to-install),
   [updates](#updates)
-- [Profiles](#profiles), [check](#check-a-profile), [move cookies](#move-cookies), [2FA codes](#2fa-codes),
+- [Profiles](#profiles), [wall](#wall-of-running-profiles), [from another browser or a file](#import-profiles),
+  [trash](#deleted-profiles),
+  [check](#check-a-profile), [move cookies](#move-cookies), [2FA codes](#2fa-codes),
   [browsing history](#import-browsing-history), [warm up](#warm-up-a-profile), [extensions](#extensions),
   [same device](#profiles-with-the-same-device), [without a window](#start-without-a-window),
   [questions before a start](#questions-before-a-start), [connect a script](#connect-a-script)
@@ -11,6 +13,7 @@
   [start from a script](#start-from-a-script), [watch and answer](#watch-and-answer),
   [results](#compare-the-results), [what it learns](#what-it-learns), [share an automation](#share-an-automation),
   [codes by SMS](#codes-by-sms), [what the AI gets](#what-the-ai-gets)
+- [Use with Claude Code, Codex or Cursor](#use-with-claude-code-codex-or-cursor)
 - [Proxies](#proxies), [proxy formats](#proxy-formats)
 - [One proxy for many profiles](#one-proxy-for-many-profiles), [new IP](#new-ip), [keep one IP](#keep-one-ip)
 - [Start over with a profile](#start-over-with-a-profile)
@@ -120,6 +123,11 @@ A switch in Settings → Behaviour turns it off, the text about the versions the
 - **Save memory** is a switch per profile: tabs of one site share a process and a new profile skips the
   payment app of Google, about a fifth less memory with several tabs of a site. Pages see no difference,
   unlike low-end or battery-saver modes.
+- Every profile has a color in the table, on the wall and in the frame of its browser, and the profile menu of the
+  browser shows its name. **Color** in the editor changes it, the frame follows at the next start. Sites see neither.
+- `Ctrl+K`, on a Mac `⌘K`, or **Find** on the left finds a profile, a proxy, a task or an action by any word for it and
+  does it: `start shop 1`, `import`, `dark`. Without a word it shows what you did last. `delete`, `stop`, `restart` and
+  `new ip` without the whole name of a profile ask first.
 - `/` searches, `N` adds a profile or proxies, `--native` opens an own window. There is a light and a
   dark theme and no warning bar about command-line flags.
 
@@ -131,6 +139,82 @@ The editor shows what sites see of a profile:
   <img alt="The editor of a profile: a Windows laptop with a German proxy and what sites see of it" src="screenshots/gui-editor-light.png">
 </picture>
 </p>
+
+### Wall of running profiles
+
+The second of the two buttons beside **New profile** shows the running profiles as a wall of their pages, live. A card
+says who works in the profile: the AI with its step, or a warm-up. A click brings the window of the profile to the
+front, or shows a large picture of one without a window. The search and the tags work here too.
+
+- **Arrange windows** puts the open windows in a grid or in a row. Their size stays, as sites see it: windows that do not
+  fit lie over each other. A minimized or full screen window stays where it is.
+- The pictures renew every 5 seconds, every 20 seconds during a warm-up. Nothing is taken while you look at another tab.
+  A page that does not answer keeps its last picture and is asked again every 15 seconds: a message of its own,
+  `alert()`, holds it until somebody closes the message.
+
+### Import profiles
+
+**⋮ → Import profiles…** beside **New profile** takes profiles from everywhere: from another antidetect browser, from a
+file or from a folder. The browsers that are installed on this computer are the first. Pick yours and follow the two or
+three steps on the screen:
+
+| Browser | What it needs | What comes |
+| --- | --- | --- |
+| Dolphin{anty} | A token, a paid plan for the cookies | Name, folder, tags, notes, proxy, start pages, cookies, system, language |
+| AdsPower | The open app, a paid plan | Name, group, notes, proxy, start page, cookies |
+| Octo Browser | A token and the open app | Name, folder, tags, notes, proxy, start pages, cookies, system, language |
+| GoLogin | A token, a paid plan | Name, folder, tags, notes, proxy, start page, cookies, system, language |
+| Multilogin | A token, the open app for the cookies | Name, folder, notes, proxy, start pages, cookies, system, language |
+| MoreLogin | The open app | Name, group, tags, notes, proxy, start pages, cookies, system |
+| Vision | A token | Name, folder, tags, notes, proxy, cookies, system |
+| Undetectable | The open app | Name, folder, tags, notes, proxy, cookies, system, language |
+
+- You see the profiles first and tick those that you want. Nothing changes in the other browser.
+- Folders and groups become tags. Every profile gets a new fingerprint of this app, so some sites ask you to sign in
+  again. The system of a profile comes along when you use ABS. A profile of a phone becomes a computer.
+- A proxy that works only inside the other browser cannot come: one that it rents to you, SSH, SOCKS4. Such a profile is
+  not ticked, as it would show your own IP.
+- Extensions do not come. The end of the import lists those that you do not have here, with the links for
+  [**Add extension…**](#extensions).
+- The token goes only to that browser, over its official API. The app forgets it with the window.
+- After a stop or a break run the import again: profiles that are here already are left alone, also under a new name.
+
+Another browser, or no token? Drop files or a folder into the same window, or choose them. The app sees by the content
+what they are, the name of a file does not matter:
+
+| File | What comes |
+| --- | --- |
+| Excel or CSV | A profile for each line |
+| Text file that AdsPower exports | A profile for each part |
+| JSON or cookies.txt with cookies | A profile that is called like the file: `Shop 7.json` → Shop 7 |
+| `.absprofiles` of this app | [Profiles with their logins](#profiles-with-their-logins) from another computer, it asks for the password |
+| Folder | All its files together. Cookies go to the profile of a table with the name of their file |
+
+- **Paste a table…** takes the cells that you have copied.
+- The first line has the titles: `name`, `proxy`, `tags`, `notes`, `cookies`, `start pages`. The titles of AdsPower fit.
+  In AdsPower export as a text file: a table cuts long cookies.
+- Before anything is saved you see which profiles will be added, and which stay out with the reason. A profile whose
+  proxy cannot be read or has no title stays out, as it would show your own IP. One without readable cookies is added without them.
+- A profile whose name is taken stays out too, so after a stop you can import the same file again. A switch adds it with
+  a number.
+- A list of accounts without titles works too: `login:password:203.0.113.31:8000:user:pass` gives the profile `login` with
+  its proxy. Without titles a name is one word: a line where it is not clear what the name is stays out, and its text is
+  not shown, as it can have a password in it.
+- Passwords of accounts are not taken, profiles have no place for them.
+
+**⋮ → Save the list as CSV** writes the names, tags, proxies, countries and notes of all profiles for a spreadsheet,
+without passwords and cookies.
+
+### Deleted profiles
+
+**Delete** puts a profile into the trash with its cookies, logins, extensions and settings, and **Undo** in the notice
+brings it back at once. **⋮ → Trash** beside **New profile** lists the deleted ones with the days that are left:
+**Restore** or **Delete forever**, and **Restore all** brings every one back. After 30 days the app deletes them for good.
+The cache of the browser goes at once, so a deleted profile takes little space. Before it deletes five profiles or more the
+app asks.
+
+When another profile has the name or the port of the proxy by then, the restored one gets the next free one, and the
+notice says so.
 
 ### The first tab
 
@@ -308,6 +392,11 @@ The journal stays until you close the app. **History of starts…** keeps the nu
   you change it, the others wait for their turn. You can open one that waits: its warm-up is left out unless you close
   the browser before its turn. A line above the table counts them and has **Stop all**. Behind one IP all profiles
   together make at most 30 searches an hour, then they go on with sites and videos.
+- **By schedule** in the row **When** starts the warm-up by itself on the days and at the time that you choose, up to 20
+  minutes later. Monday, Wednesday and Friday are ticked at first, and the window shows the traffic of a whole week.
+  The row of the profile names the next time, and **Planned warm-ups…** in the menu beside **New profile** has all of
+  them, each with a switch. The app has to be open then. When it was not, a line above the table offers **Start now**
+  and **Skip**.
 - **A profile that is signed in to Google** leaves the searches and videos in the history of that account. The window
   says so before the start.
 - After you make or copy a profile the app offers a warm-up, until you have started the first one. **Quit** names the
@@ -320,19 +409,31 @@ A script does the same over [the local API](api.md#warm-up-a-profile), with [Pyt
 
 ### Extensions
 
-**More settings → Extensions** in the editor of a profile lists the unpacked extensions of the app. The
-checked ones load in this profile. **Add extension…** takes a `.zip`, a `.crx` or a folder with a
-`manifest.json`, shows what the extension can do and asks who loads it: only this profile or every one.
+The page **Extensions** has each extension once, and every profile keeps its own data in it, such as a wallet or a
+login. **Add extension** opens the Chrome Web Store in a window of its own: press **Add to Chrome** there, and the
+app takes the extension. It takes a link of the store, a `.zip`, a `.crx` or a folder with a `manifest.json` too, and
+a file can be dropped on the page. Before it adds one, it shows what the extension can do.
 
-- As before, a folder that you put into `extensions` of the data folder loads in every profile. A profile
-  whose checkmarks you changed keeps to its own list and does not take new ones by itself.
-- An extension keeps its id, so its settings and logins stay in the profile. A `.crx` has the id of the
-  Chrome Web Store, one from a `.zip` gets an id of its own. Add a newer file and choose **Replace**: the
-  id and the data stay.
+The button of an extension says where it loads: in every profile, in those with a tag, in those that you choose or
+in none. Later profiles with the tag load it too. **More settings → Extensions** in the editor of a profile turns
+each one on or off for this profile alone.
+
+**Updates.** The app asks the Chrome Web Store once a day, over your own IP and not through your proxies, and puts a
+new version in when no open profile uses the extension. It checks the signature and the id. A version that wants new
+rights waits for your answer, and when a browser does not open a new version, the old one comes back at the same
+start. The data of the extension stays. The menu of an extension stops its updates, and
+**Settings → Behaviour → Check for updates** stops all of them. An extension from a file or added before 6.0 does not
+update by itself: the page says when the store has a newer version, and its menu turns updates on.
+
+- A folder that you put into `extensions` of the data folder loads in every profile, as before.
+- An extension keeps its id. A `.crx` has the id of the Chrome Web Store, one from a `.zip` gets an id of its own. Add
+  a newer file and choose **Replace**: the id and the data stay.
+- A `.crx` whose signature does not match its files is refused. A `.zip` and a folder have no signature, so the
+  window warns before one replaces an extension.
 - ABS loads old extensions with Manifest V2 too, Google Chrome and Chromium only those with V3.
-- A site can notice an extension that changes its pages, and one that it sees in two profiles links them.
-  Load an extension only where you need it. **Settings → Folders** shows which profiles load each one and
-  deletes it.
+- Many extensions have files that any site can ask for, so a site can find out that they are installed. An extension
+  that few people have links the profiles that load it. Load it only where you need it.
+- Right after an update a menu that an extension adds to the right click can be missing until the next start.
 - In Google Chrome and Chromium an extension with the `proxy` permission can switch the proxy off, and one
   with `privacy` can open WebRTC past it: both show your real IP. Calls and other WebRTC in the own pages of any
   extension go past the proxy too, as Chrome limits only sites. The app warns about all three. ABS lets an
@@ -386,6 +487,10 @@ than the last time:
 - with your own IP instead of a proxy;
 - from another country.
 
+It also asks before an older browser opens the data of a newer one: you went from Google Chrome 160 to ABS 159, or
+took an older version. Chrome itself says nothing and can delete the cookies and logins for good. The main button does
+what keeps them: it opens the profile in a browser that is new enough, or updates the one that it has.
+
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-country-dark.png">
@@ -395,7 +500,8 @@ than the last time:
 
 Several selected profiles get one question for each reason. If you did not change the proxy, cancel and check
 it: sites can ask to log in again. The API, the command line and the library never ask:
-they start the browser, and refuse only a [warm-up](#warm-up-a-profile) until you allow the new exit.
+they start the browser, and refuse only a [warm-up](#warm-up-a-profile) until you allow the new exit, and an older
+browser until you add `allow_older_browser=true`, `--allow-older-browser` or `allow_older_browser=True`.
 
 ### Connect a script
 
@@ -719,6 +825,37 @@ a copy of the 5sim API with its real prices, not with a paid number.
 An AI makes mistakes, and a page can try to mislead it. Do not give a task more than it needs, and look at the first
 runs before you start many. Follow the rules of the sites that you use it on.
 
+## Use with Claude Code, Codex or Cursor
+
+If you already have one of these programs, it can work in your profiles by itself: you write what you want there, and it
+opens the pages, reads them, clicks and types. No key of an AI in the app is needed.
+
+1. Press **For Claude Code…** on the left, then **Connect** beside your program. Not there yet? **Get it** opens its page.
+2. Close the program and start it again.
+3. Tell it what to do: «Make a profile "Test", open google.com in it and find the weather in Berlin.»
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-agents-dark.png">
+  <img alt="Programs with an AI agent on this computer: Claude Code can use the profiles, Claude Desktop, Codex and Cursor have the button Connect" src="screenshots/gui-agents-light.png">
+</picture>
+</p>
+
+- The table of profiles shows where it works now: **Claude Code works here**.
+- When it needs you, for a captcha or a code from an SMS, a line above the profiles says so. Do it in the browser and
+  press **Done, go on**.
+- **Disconnect** works at once, also in a program that is open.
+- It can do what you can in your profiles, also where you are logged in. It does not see cookies and proxy passwords.
+- Sites get files from it only out of the folder where you have started it and out of the folder in **Settings → AI
+  agents**, where you can add more. It opens websites and `localhost`, your router and disks only when you allow it
+  there.
+- What it downloads stays with the profile and is deleted with it: let it copy what you want to keep.
+- A page can try to mislead it, as any AI. Watch the first tasks, and keep logins that matter in a profile that it does
+  not need.
+
+Something does not work? `antidetect doctor` says what to repair. Any other program with MCP and an app on another
+computer: [the local API](api.md).
+
 ## Proxies
 
 **Add proxies** takes a list in any format. Each proxy is checked through itself: exit IP, country, city,
@@ -754,6 +891,8 @@ host:port:user:pass               user:pass@host:port     user:pass:host:port
 host port user pass               # a row of a table, also with tabs, commas or semicolons
 socks5://host:port:user:pass      socks5h://...           # comments and blank lines are skipped
 host:10000-10099:user:pass        # a range of ports, one for each profile
+curl -x host:port -U user:pass https://ip.example     # the command that a provider shows
+Host: ... Port: ... Username: ... Password: ...       # on one line or on several
 host:port:user:pass https://provider.example/rotate?key=...    # with a rotation link
 ```
 
@@ -870,8 +1009,8 @@ This file has no profiles. They have a file of their own.
 ### Profiles with their logins
 
 **Export with logins…** in the menu of a closed profile, or under **More** for the selected ones, writes them into one
-file under a password. On the other computer **Settings → Another computer → Import…** takes it, also on another system:
-from a Mac to Windows or Linux and back. An app without profiles has the import on its first page.
+file under a password. On the other computer **⋮ → Import profiles…** takes it, also on another system: from a Mac to
+Windows or Linux and back. **Settings → Another computer → Import…** takes it too.
 
 - The file has the settings of the profile, its device, proxy, tags, note, cookies, what sites keep in the browser
   (localStorage, IndexedDB and files), extensions with their data, visited pages, bookmarks, open tabs and 2FA keys. It
@@ -884,7 +1023,7 @@ from a Mac to Windows or Linux and back. An app without profiles has the import 
 - Passwords that you have saved in the browser itself stay: each computer encrypts them with a key of its own. The app
   says how many there are, and the browser exports them at `chrome://password-manager/settings`. A site that ties a
   login to the computer asks to sign in again, and the app names those that it knows of.
-- An extension of the Chrome Web Store comes with its data, but it does not update by itself there.
+- An extension of the Chrome Web Store comes with its data and updates by itself there.
 - The browser on the other computer has to be as new as here, or newer: data of a newer one it cannot read.
 
 **Whoever has the file and its password gets into your accounts.** Nobody can open the file without the password, and
@@ -903,6 +1042,7 @@ antidetect proxies check                     # exit IP, country, timezone of eve
 antidetect create shop-1 --proxy socks5://user:pass@1.2.3.4:1080 --tag shop
 antidetect create shop-2 --browser abs --proxy user:pass@1.2.3.4:8080 --sticky
 antidetect create shop-3 --os windows        # sites see a Windows PC, on ABS
+antidetect create shop-4 --color red         # its mark in the app and the frame of its browser
 antidetect sticky shop-2 new-ip              # another exit IP of a rotating proxy
 antidetect reset shop-1 shop-2               # delete cookies and logins, take new exit IPs
 antidetect cookies export shop-1 shop.txt --site shop.example   # .txt: cookies.txt, else JSON
@@ -911,9 +1051,16 @@ antidetect profiles export shops.absprofiles shop-1 shop-2   # with their logins
 antidetect profiles import shops.absprofiles   # on the other computer
 antidetect browsing-history import shop-2 places.sqlite   # pages of Firefox, or the file History of Chrome
 antidetect warm-up shop-1 shop-2 --headless  # search, read, watch YouTube for 10 minutes
+antidetect connect                           # let Claude Code, Codex, Cursor and Gemini CLI use the profiles
+antidetect doctor                            # what to repair when they do not get through
 antidetect start shop-1 --cdp                # print the CDP address of the browser, no filter
 antidetect list
-antidetect delete shop-1
+antidetect import dolphin --dry-run          # profiles of another antidetect browser, asks for the token
+antidetect table import profiles.xlsx --dry-run   # Excel, CSV or the text file of AdsPower
+antidetect table export profiles.csv         # all profiles for a spreadsheet, without passwords
+antidetect delete shop-1                     # into the trash for 30 days, --forever: at once
+antidetect trash                             # deleted profiles, also: trash empty
+antidetect trash restore shop-1              # take it back with its cookies and logins
 antidetect shortcut --remove                 # delete the shortcuts
 ```
 

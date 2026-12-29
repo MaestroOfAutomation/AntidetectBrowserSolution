@@ -8,8 +8,10 @@ from loguru import logger
 
 from antidetect import __version__
 from antidetect.abs_install import AbsInstallation, AbsInstallError
+from antidetect.agents.structures import AgentWork
 from antidetect.ai.service import AiService
 from antidetect.ai.start_planner import StartPlanner
+from antidetect.ai.structures import AiRun
 from antidetect.browser import BrowserUnavailableError, ChromeSetup
 from antidetect.constants import (
     HEADLESS_TRACE_WARNING,
@@ -28,6 +30,7 @@ from antidetect.gui.constants import (
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_finished
 from antidetect.install import Installation
+from antidetect.launcher import BrowserSession
 from antidetect.manager import ProfileEvent, ProfileManager, RuntimeState
 from antidetect.proxy_family import ProxyFamilies
 from antidetect.structures import (
@@ -41,6 +44,7 @@ from antidetect.structures import (
     ProfileStatus,
     ProxyEntry,
 )
+from antidetect.warm_up.planner import WarmUpPlanner
 from antidetect.warm_up.service import WarmUpService
 from antidetect.warm_up.structures import WarmUpRun, WarmUpStatus
 
@@ -66,6 +70,7 @@ class GuiState:
             manager=manager,
             has_task=self.ai.has_run,
         )
+        self.warm_up_planner: WarmUpPlanner = WarmUpPlanner(self.warm_up)
         self.version: int = 0
         self.is_local: bool = True
         self.log_lines: list[str] = []
@@ -527,6 +532,30 @@ class GuiState:
             return None
 
         return report
+
+    def find_working_run(self, profile_id: str) -> AiRun | None:
+        """
+        Return the run of the AI that works in a profile now.
+        """
+        for run in self.ai.list_working_runs():
+            if run.profile_id == profile_id:
+                return run
+
+        return None
+
+    def find_agent_text(self, profile_id: str) -> str:
+        """
+        Return which AI agent works in a running profile: 'Claude Code works here'.
+        """
+        session: BrowserSession | None = self.manager.get_session(profile_id)
+        work: AgentWork | None = None
+        if session:
+            work = self.ai.agents.find_work(
+                profile_id=profile_id,
+                started_at=session.started_at,
+            )
+
+        return say('{agent} works here', agent=work.title) if work else ''
 
     def find_warm_up(self, profile_id: str) -> WarmUpRun | None:
         """

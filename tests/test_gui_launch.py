@@ -2,10 +2,11 @@ import asyncio
 import logging
 import multiprocessing
 import re
+import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from unittest.mock import AsyncMock, MagicMock, Mock
 
 import pytest
@@ -26,7 +27,9 @@ from antidetect.gui.constants import (
     OWN_IP_PLACE,
     RISK_TEXT_BY_NAME,
 )
+from antidetect.gui.language import LANGUAGE
 from antidetect.gui.launch import ProfileStarter
+from antidetect.gui.native_menu import set_menu_titles
 from antidetect.gui.rows import RowGenerator
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import StartRisk
@@ -69,7 +72,13 @@ class FakeManager(ProfileManager):
         self.is_stop_slow: bool = False
         self.is_start_slow: bool = False
 
-    async def start(self, profile_id: str, headless: HeadlessMode, known_geo: GeoInfo | None) -> SimpleNamespace:
+    async def start(
+        self,
+        profile_id: str,
+        headless: HeadlessMode,
+        known_geo: GeoInfo | None,
+        allow_older_browser: bool,
+    ) -> SimpleNamespace:
         has_proxy = bool(self.store.get_profile(profile_id).proxy_id)
         if has_proxy and known_geo and self.exit_geo.is_moved_from(known_geo):
             raise ExitMovedError(known_geo=known_geo, geo=self.exit_geo)
@@ -975,6 +984,12 @@ def test_silent_page_waits_for_days(tmp_path: Path, monkeypatch: pytest.MonkeyPa
     assert call.kwargs['reconnect_timeout'] >= 60 * 60 * 24  # 1 day
 
 
+@pytest.fixture(autouse=True)
+def keep_language(monkeypatch: pytest.MonkeyPatch):
+    """Язык, который окно взяло у этого Мака, не достаётся другим тестам."""
+    monkeypatch.setattr(LANGUAGE, 'catalog', LANGUAGE.catalog)
+
+
 def run_window(monkeypatch: pytest.MonkeyPatch, manager: ProfileManager) -> dict[str, object]:
     """Аргументы, с которыми приложение открывает своё окно."""
     window_args: dict[str, object] = {}
@@ -1066,6 +1081,54 @@ def test_app_window_works_as_browser_tab(tmp_path: Path, monkeypatch: pytest.Mon
     server.run(host='127.0.0.1', port=1, native=True, show=False, token=None)
     assert settings == {'ALLOW_DOWNLOADS': True}
     assert window_args['text_select'] is True
+
+
+@pytest.mark.parametrize(('chosen', 'system_languages', 'titles'), [
+    ('', '(\n    "de-DE",\n    "en-US"\n)\n', ['Über ABS', 'ABS ausblenden', 'ABS beenden', 'Bearbeiten']),
+    ('', '(\n    ja,\n    en\n)\n', ['ABSについて', 'ABSを非表示', 'ABSを終了', '編集']),
+    ('ru', '(\n    "de-DE"\n)\n', ['О приложении ABS', 'Скрыть ABS', 'Завершить ABS', 'Правка']),
+    ('', '(\n    pl,\n    ru\n)\n', ['About ABS', 'Hide ABS', 'Quit ABS', 'Edit']),
+    ('', '', ['About ABS', 'Hide ABS', 'Quit ABS', 'Edit']),
+])
+def test_mac_menu_speaks_language_of_window(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    chosen: str,
+    system_languages: str,
+    titles: list[str],
+):
+    """Меню на Маке на языке страницы: из настроек или первом языке системы. Второй язык страница не просит."""
+    manager = ProfileManager(tmp_path)
+    manager.store.settings.language = chosen
+    manager.store.settings.theme = GuiTheme.LIGHT
+    monkeypatch.setattr('sys.platform', 'darwin')
+    monkeypatch.setattr('antidetect.gui.app.subprocess.run', Mock(return_value=SimpleNamespace(stdout=system_languages)))
+    run_window(monkeypatch, manager)
+    [call] = sys.modules['antidetect.gui.app'].app.native.start_args.update.call_args_list
+    [title_by_action] = call.kwargs['args']
+    assert [*title_by_action.values(), call.kwargs['localization']['cocoa.menu.edit']] == titles
+
+
+def test_mac_menu_gets_titles(monkeypatch: pytest.MonkeyPatch):
+    """К «Выйти» pywebview приклеивает имя программы, и выходит «Quit Python»: пункты получают имя ABS, остальные не тронуты."""
+    items = [
+        Mock(**{'action.return_value': 'terminate:'}),
+        Mock(**{'action.return_value': None}),
+        Mock(**{'action.return_value': 'unhideAllApplications:'}),
+    ]
+    fake_app = MagicMock()
+    fake_app.mainMenu().itemAtIndex_().submenu().itemArray.return_value = items
+    helper = SimpleNamespace(callAfter=lambda call, *values: call(*values))
+    for name, parts in (
+        ('AppKit', {'NSApp': fake_app}),
+        ('PyObjCTools', {'AppHelper': helper}),
+        ('webview', {'windows': [MagicMock()]}),
+    ):
+        module = ModuleType(name)
+        vars(module).update(parts)
+        monkeypatch.setitem(sys.modules, name, module)
+    set_menu_titles({'terminate:': 'ABS beenden'})
+    assert [item.setTitle_.call_args_list for item in items] == [[(('ABS beenden',),)], [], []]
 
 
 @pytest.mark.parametrize('last_failure', [None, ExitFailure.BAD_LOGIN, ExitFailure.NO_TRAFFIC])

@@ -27,7 +27,7 @@ ENGLISH_TEXTS = frozenset({
     # Хранится по-английски, переводится при показе.
     '{reason}. Try again.', 'Unknown error, see Logs.',
     # Куски ошибок и имён, по которым код ищет.
-    ' does not work: ', 'Apple ?', 'Contents', 'MacOS', 'AppleInterfaceStyle',
+    ' does not work: ', 'Apple ?', 'Contents', 'MacOS', 'AppleInterfaceStyle', 'AppleLanguages',
     # Примеры кода, ключа и пути.
     'JBSW Y3DP EHPK 3PXP', '~/Downloads/my-extension', ' -H "X-Token: $ANTIDETECT_TOKEN"',
     # Журнал, терминал и ответы сервера.
@@ -40,7 +40,9 @@ ENGLISH_TEXTS = frozenset({
     '<div class="change-section"><h3 class="{look}">{value}</h3><div>{notes_html}</div></div>',
     'runMethod({id}, "scrollTo", [{index}, "center"])', 'Page.getNavigationHistory',
     'emitEvent("{event_name}")', '{label: {value}, noCaps: true, handler: () => {script}}',
-    'noCaps', 'rowsPerPage', 'sortBy',
+    'noCaps', 'rowsPerPage', 'sortBy', 'Page.captureScreenshot', 'optimizeForSpeed',
+    'Browser.getWindowForTarget', 'Browser.setWindowBounds', 'Emulation.getScreenInfos', 'windowId',
+    'windowState',
 })
 # Константы, которые проходят через say() не там, где взяты: в общей функции или строкой ниже.
 SAID_LATER = frozenset({
@@ -48,18 +50,26 @@ SAID_LATER = frozenset({
     'APP_UPDATES_TEXT', 'AUTOMATION_TAB_TITLES', 'BROWSER_NOT_DOWNLOADED_TEXT',
     'COOKIE_FILE_SIZE_ERROR', 'COOKIE_FOLDER_ERROR', 'DEED_TEXT_BY_VERB', 'DELETE_BIG_RUNS_TEXT',
     'DELETE_BIG_RUN_TEXT', 'DELETE_MANY_PLANNED_TEXT', 'DELETE_PLANNED_TEXT', 'DELETE_RUNS_TEXT',
-    'DELETE_RUN_TEXT', 'DISK_FULL_TEXT', 'EXAMPLE_TASK_TITLE', 'EXTENSION_NOTE_BY_PERMISSION',
-    'EXTENSION_TEXT_BY_PERMISSION', 'HELP_LINKS', 'LIST_PART_TITLES', 'LONG_MONTH_TITLES', 'MONTH_TITLES',
-    'NEAR_DAY_TITLE_BY_SHIFT', 'NEW_SYSTEM_TITLE_BY_NAME', 'NO_PROXY_TEXT',
-    'NO_ROW_FILTERED_TEXT_BY_NOUN', 'NO_ROW_FOUND_TEXT_BY_NOUN', 'NUMBER_LIMIT_ROWS',
-    'OTHER_CHIPS_TITLE', 'PROFILE_ACTIONS_SLOT', 'PROFILE_COLUMNS', 'PROFILE_LOCATION_SLOT',
-    'PROFILE_NAME_SLOT', 'PROXY_COLUMNS', 'RENEWED_KEYS_BY_TITLE', 'RUN_COUNT_TEXT_BY_GROUP',
-    'RUN_GROUP_TITLES', 'RUN_VIEW_TITLES', 'START_CHANGE_NOTE_BY_CODE', 'START_DATA_CENTER_NOTE',
+    'DELETE_RUN_TEXT', 'DISK_FULL_TEXT', 'EXAMPLE_TASK_TITLE', 'EXTENSION_FOLDER_ERROR',
+    'EXTENSION_ICON_TYPE_BY_SUFFIX', 'EXTENSION_NOTE_BY_PERMISSION', 'EXTENSION_PLACE_TITLES',
+    'EXTENSION_SHELF',
+    'EXTENSION_TEXT_BY_PERMISSION', 'HELP_LINKS', 'IMPORT_COLUMNS', 'LIST_PART_TITLES',
+    'LONG_MONTH_TITLES', 'MAC_MENU_TEXT_BY_NAME', 'MONTH_TITLES', 'NEAR_DAY_TITLE_BY_SHIFT',
+    'NO_PROXY_TEXT', 'NO_ROW_FILTERED_TEXT_BY_NOUN', 'NO_ROW_FOUND_TEXT_BY_NOUN',
+    'NUMBER_LIMIT_ROWS', 'OTHER_CHIPS_TITLE', 'PALETTE_THEMES', 'PALETTE_WORDS',
+    'PROFILE_ACTIONS_SLOT', 'PROFILE_COLOR_TITLE_BY_NAME', 'PROFILE_COLUMNS',
+    'PROFILE_LOCATION_SLOT', 'PROFILE_NAME_SLOT', 'PROXY_COLUMNS',
+    'REMOTE_EXTENSION_FOLDER_ERROR', 'RENEWED_KEYS_BY_TITLE',
+    'RUN_COUNT_TEXT_BY_GROUP',
+    'RUN_GROUP_TITLES', 'RUN_VIEW_TITLES', 'SOURCE_INFO_BY_KIND', 'START_CHANGE_NOTE_BY_CODE',
+    'START_DATA_CENTER_NOTE',
     'START_DEAD_NOTE', 'START_EXIT_TEXT', 'START_IP_CHANGES_NOTE', 'START_OPEN_EXIT_TEXT',
-    'START_OWN_NOTE', 'START_SILENT_NOTE', 'START_STOPPED_NOTE', 'START_WEBRTC_NOTE',
-    'TASK_EXAMPLES', 'USED_PROXIES_TEXT', 'USED_PROXY_TEXT', 'VISIT_FILE_LOST_ERROR',
-    'VISIT_FILE_SIZE_ERROR', 'WEEK_DAY_TITLES',
+    'START_OWN_NOTE', 'START_SILENT_NOTE', 'START_STOPPED_NOTE', 'START_WEBRTC_NOTE', 'TASK_EXAMPLES',
+    'TRASH_COLUMNS', 'TRASH_MANY_TEXT', 'TRASH_ONE_TEXT', 'USED_PROXIES_TEXT', 'USED_PROXY_TEXT',
+    'VISIT_FILE_LOST_ERROR', 'VISIT_FILE_SIZE_ERROR', 'WEEK_DAY_TITLES',
 })
+# Готовые слова ядра, которые на этом языке пишутся так же, как по-английски.
+SAME_WORDS_BY_CODE: dict[str, set[str]] = {'de': {'Laptop', 'NAME'}, 'es': {'No'}}
 CODE_START = re.compile(r'curl -X POST|from antidetect import ')
 
 
@@ -97,10 +107,14 @@ def test_messages_of_core_are_translated(code: str, used_keys: set[str], monkeyp
         return find(english=english, count=count)
 
     monkeypatch.setattr(LANGUAGE.catalog, 'find', find_and_remember)
+    core_texts = list_core_texts()
+    same_words = {text.text for text in core_texts if LANGUAGE.catalog.text_by_english.get(text.text) == text.text}
+    assert same_words == SAME_WORDS_BY_CODE.get(code, set())
+
     english = [
         f'{text.place}: {text.text}'
-        for text in list_core_texts()
-        if say_finished(text.text) == text.text
+        for text in core_texts
+        if text.text not in same_words and say_finished(text.text) == text.text
     ]
     assert not english
 

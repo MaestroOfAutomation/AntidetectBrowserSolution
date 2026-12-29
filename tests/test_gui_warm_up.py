@@ -10,7 +10,7 @@ import pytest
 from nicegui import ui
 from nicegui.testing import User, UserInteraction, user_simulation
 
-from antidetect.ai.structures import AiRun, RunStatus
+from antidetect.ai.structures import AiRun, RunStatus, StartPlan
 from antidetect.browser import ChromeSetup
 from antidetect.constants import AI_WORKS_THERE_TEXT, HEADLESS_TRACE_WARNING
 from antidetect.geo import GeoLocator, GeoLookupError
@@ -26,6 +26,7 @@ from antidetect.gui.constants import (
     WARM_UP_NO_PROXY_TEXT,
     WARM_UP_OPEN_TEXT,
 )
+from antidetect.gui.formatter import Formatter
 from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.run_news import WarmUpNews
 from antidetect.gui.state import GuiState
@@ -37,6 +38,7 @@ from antidetect.structures import Profile, Proxy, ProxyCheck, utc_now
 from antidetect.warm_up.structures import (
     Deed,
     Persona,
+    WarmUpRequest,
     WarmUpRun,
     WarmUpStatus,
 )
@@ -102,6 +104,16 @@ class PageUser:
         ]
 
         return control
+
+    def find_switch(self, title: str) -> ui.switch:
+        """Выключатель с этим именем для чтения с экрана."""
+        [switch] = [
+            switch
+            for switch in self.user.find(ui.switch).elements
+            if switch.props.get('aria-label') == title
+        ]
+
+        return switch
 
     def find_row(self, profile: Profile) -> dict:
         """Строка профиля в таблице."""
@@ -250,6 +262,122 @@ async def test_window_without_known_country(stand, address: str | None, text: st
         await visitor.user.should_see(text)
 
 
+async def test_schedule_is_saved_and_removed(stand, toasts: list[str]):
+    """Дни и время вместо запуска сейчас: ничего не начинается, в строке видно когда, окно помнит расписание и убирает его."""
+    profile = stand.add_profile('Shop')
+    planner = stand.state.warm_up_planner
+    async with open_page(stand) as visitor:
+        await visitor.press_row('warm_up', profile)
+        visitor.press('By schedule')
+        await visitor.user.should_see('or up to 20 minutes later')
+        for title in ('Mon', 'Wed', 'Fri'):
+            visitor.user.find(kind=ui.checkbox, content=title).click()
+        await visitor.user.should_see('Choose a day.')
+        assert not visitor.find_button('Save the schedule').enabled
+        visitor.user.find(kind=ui.checkbox, content='Fri').click()
+        with visitor.user:
+            visitor.find_field('Time of the day').set_value('21:15')
+            visitor.find_field('Minutes').set_value(25)
+        visitor.press('Save the schedule')
+        await wait_until(lambda: planner.schedules, message='The schedule is not saved')
+        schedule = planner.find(profile.profile_id)
+        assert (schedule.plan.week_days, [f'{moment:%H:%M}' for moment in schedule.plan.clock_times]) == ([4], ['21:15'])
+        assert schedule.request.minutes == 25
+        assert not stand.service.queue
+        assert toasts[-1].startswith('Warms up by itself ')
+        await wait_until(
+            lambda: visitor.page.table.rows[0]['reason'] == f'Warms up {Formatter.at(schedule.next_at)}',
+            message='The row does not tell about the schedule',
+        )
+        await visitor.press_row('warm_up', profile)
+        await visitor.user.should_see('Remove the schedule')
+        assert [field.value for field in visitor.user.find(ui.number).elements] == [25, 25]
+        visitor.press('Remove the schedule')
+        await wait_until(lambda: not planner.schedules, message='The schedule is still there')
+        await wait_until(lambda: not visitor.page.table.rows[0]['reason'], message='The row still has a plan')
+
+
+async def test_schedule_costs_per_week(stand):
+    """Цена расписания за неделю по выбранным дням на всех, и когда закончит последний, а не один прогон."""
+    profiles = [stand.add_profile(f'Shop {number}') for number in range(12)]
+    async with open_page(stand) as visitor:
+        with visitor.user:
+            visitor.page.open_warm_up([profile.profile_id for profile in profiles])
+        await visitor.user.should_not_see('a week')
+        visitor.press('By schedule')
+        await visitor.user.should_see('About 3 GB of traffic each time')
+        await visitor.user.should_see('About 9 GB of traffic a week')
+        await visitor.user.should_see('all are done within 1 hour.')
+        visitor.user.find(kind=ui.checkbox, content='Sun').click()
+        await visitor.user.should_see('About 12 GB of traffic a week')
+        visitor.find_field('Minutes').set_value(60)
+        await visitor.user.should_see('About 72 GB of traffic a week')
+        await visitor.user.should_see('all are done within 5 hours.')
+        visitor.press('Now')
+        await visitor.user.should_not_see('a week')
+
+
+async def test_all_schedules_in_one_window(stand):
+    """Одно окно со всеми расписаниями: выключенное не стартует и пропадает из строки, а его дни и пожелания остаются."""
+    shop, mail, gone = [stand.add_profile(name) for name in ('Shop', 'Mail', 'Gone')]
+    planner = stand.state.warm_up_planner
+    async with open_page(stand) as visitor:
+        with visitor.user:
+            visitor.page.warm_up_schedules.show()
+        await visitor.user.should_see('No profile warms up by itself.')
+        for profile, week_days in ((shop, [0, 3]), (mail, list(range(7))), (gone, [1])):
+            planner.add(
+                profile_ids=[profile.profile_id],
+                plan=StartPlan(week_days=week_days),
+                request=WarmUpRequest(minutes=20),
+            )
+        stand.manager.store.delete_profile(gone.profile_id)
+        await visitor.user.should_see('Mon, Thu at 09:00, about 1 GB a week')
+        await visitor.user.should_see('Every day at 09:00, about 3.5 GB a week')
+        await visitor.user.should_see('All together: about 4.5 GB of traffic a week')
+        await visitor.user.should_not_see('Gone')
+        visitor.find_switch('Warm up Mail by itself').set_value(False)
+        await visitor.user.should_not_see('All together: about 4.5 GB')
+        await visitor.user.should_see('Off')
+        schedule = planner.find(mail.profile_id)
+        assert (schedule.is_on, schedule.next_at, schedule.request.minutes) == (False, None, 20)
+        assert not visitor.page.rows.generate_profile_row(profile=mail, new_profile_id=None)['reason']
+        visitor.find_switch('Warm up Mail by itself').set_value(True)
+        await wait_until(lambda: planner.find(mail.profile_id).next_at, message='The schedule is still off')
+
+
+async def test_schedule_of_open_profile_changes(stand):
+    """Профиль открыт: его расписание меняется без остановки браузера, а прогрев сейчас сначала просит закрыть."""
+    profile = stand.add_profile('Shop')
+    stand.state.warm_up_planner.add(
+        profile_ids=[profile.profile_id],
+        plan=StartPlan(week_days=[0]),
+        request=WarmUpRequest(),
+    )
+    async with open_page(stand) as visitor:
+        await stand.manager.start(profile.profile_id)
+        await visitor.press_row('warm_up', profile)
+        await visitor.user.should_see('Save the schedule')
+        visitor.press('Now')
+        visitor.press('Warm up')
+        await visitor.user.should_see('Shop is open')
+
+
+async def test_missed_warm_up_is_told(stand):
+    """Приложение было закрыто: над профилями сказано, кто не прогрелся и почему, строка уходит по нажатию."""
+    profile = stand.add_profile('Shop')
+    planner = stand.state.warm_up_planner
+    planner.add(profile_ids=[profile.profile_id], plan=StartPlan(week_days=[0]), request=WarmUpRequest())
+    planner.schedules[0].next_at = utc_now() - timedelta(hours=3)
+    planner._save()
+    planner.start_due()
+    async with open_page(stand) as visitor:
+        await visitor.user.should_see('Shop. ABS was closed or the computer slept.')
+        visitor.press('Skip')
+        await visitor.user.should_not_see('ABS was closed or the computer slept')
+    assert not planner.list_missed()
+
+
 async def test_window_for_several(stand):
     """Для пачки видно, откуда профили, сколько времени и трафика уйдёт на всех. Разом греется, сколько сказано."""
     new_proxy_id = stand.add_proxy('http://203.0.113.9:8080')
@@ -260,7 +388,7 @@ async def test_window_for_several(stand):
         profiles.append(stand.add_profile(f'Ads {number}', proxy_id=proxy_id))
     async with open_page(stand) as visitor:
         with visitor.user:
-            visitor.page._open_warm_up([profile.profile_id for profile in profiles])
+            visitor.page.open_warm_up([profile.profile_id for profile in profiles])
         await visitor.user.should_see('Warm up 5 profiles')
         await visitor.user.should_see('Each profile has its own: DE 2, FR 1, yours 1, not known 1')
         await visitor.user.should_see('About 20 min and 1.2 GB of traffic for all')
@@ -277,7 +405,7 @@ async def test_window_for_several_without_proxies(stand):
     profiles = [stand.add_profile('Shop'), stand.add_profile('Mail')]
     async with open_page(stand) as visitor:
         with visitor.user:
-            visitor.page._open_warm_up([profile.profile_id for profile in profiles])
+            visitor.page.open_warm_up([profile.profile_id for profile in profiles])
         await visitor.user.should_see(WARM_UP_NO_PROXIES_TEXT)
 
 
@@ -389,7 +517,7 @@ async def test_window_names_google_accounts(stand):
         write_cookies(stand.manager.store.determine_browser_path(profile) / OLD_FILE, [make_cookie('SID', '.google.com')])
     async with open_page(stand) as visitor:
         with visitor.user:
-            visitor.page._open_warm_up([profile.profile_id for profile in profiles])
+            visitor.page.open_warm_up([profile.profile_id for profile in profiles])
         await visitor.user.should_see(WARM_UP_LOGINS_TEXT.format(names='Shop, Mail'))
 
 
@@ -442,7 +570,7 @@ async def test_silent_proxy_is_given_up(stand, monkeypatch: pytest.MonkeyPatch):
     ]
     async with open_page(stand) as visitor:
         with visitor.user:
-            visitor.page._open_warm_up([profile.profile_id for profile in profiles])
+            visitor.page.open_warm_up([profile.profile_id for profile in profiles])
         visitor.press('Warm up')
         await visitor.user.should_see('Checking the proxies: 1 of 2')
         # Щелчок мимо окна отменил бы всё без слова, «Cancel» работает.
@@ -457,7 +585,7 @@ async def test_profile_deleted_under_window(stand, toasts: list[str]):
     gone, calm = stand.add_profile('Shop'), stand.add_profile('Mail')
     async with open_page(stand) as visitor:
         with visitor.user:
-            visitor.page._open_warm_up([gone.profile_id, calm.profile_id])
+            visitor.page.open_warm_up([gone.profile_id, calm.profile_id])
         await stand.manager.delete_profile(gone.profile_id)
         visitor.press('Warm up')
         await wait_until(lambda: stand.visitors, message='The warm-up has not begun')
@@ -501,7 +629,7 @@ async def test_another_exit_is_asked_first(stand, monkeypatch: pytest.MonkeyPatc
     calm = stand.add_profile('Mail')
     async with open_page(stand) as visitor:
         with visitor.user:
-            visitor.page._open_warm_up([risky.profile_id, calm.profile_id])
+            visitor.page.open_warm_up([risky.profile_id, calm.profile_id])
         visitor.press('Warm up')
         await visitor.user.should_see(question)
         await wait_until(lambda: stand.visitors, message='Mail waits for the answer about Shop')
@@ -542,7 +670,7 @@ async def test_refused_profiles_are_told(stand, toasts: list[str]):
     await stand.manager.start(busy.profile_id)
     async with open_page(stand) as visitor:
         with visitor.user:
-            visitor.page._open_warm_up([busy.profile_id, calm.profile_id])
+            visitor.page.open_warm_up([busy.profile_id, calm.profile_id])
         visitor.press('Warm up')
         await wait_until(lambda: toasts, message='Nothing is told')
     assert toasts == ['1 of 2 did not start. Shop is open: close it before a warm-up.']
@@ -561,7 +689,7 @@ async def test_task_of_ai_keeps_its_profile(stand, toasts: list[str], status: Ru
     stand.state.ai.run_by_id[ai_run.run_id] = ai_run
     async with open_page(stand) as visitor:
         with visitor.user:
-            visitor.page._open_warm_up([profile.profile_id, calm.profile_id])
+            visitor.page.open_warm_up([profile.profile_id, calm.profile_id])
         visitor.press('Warm up')
         await wait_until(lambda: len(stand.visitors) == 2 - is_busy, message='The warm-ups have not begun')
     assert (profile.profile_id in stand.service.run_by_profile) is not is_busy
