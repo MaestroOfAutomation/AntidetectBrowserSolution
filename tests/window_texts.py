@@ -79,6 +79,7 @@ CORE_ERROR_FILES = (
 SENTENCE_CALLS = frozenset({'say', 'say_finished', 'sentence', 'save_error'})
 SENTENCE_NAME_ENDS = (
     'text', 'texts', 'hint', 'hints', 'note', 'notes', 'reason', 'reasons', 'problem', 'problems', 'changes', 'warnings',
+    'sentences',
 )
 # Эти ошибки читает модель, драйвер или журнал.
 ENGLISH_ERRORS = frozenset({'ActionError', 'PhoneLineError', 'PlaywrightError', 'StopAsyncIteration'})
@@ -198,7 +199,9 @@ SYSTEM_TEXTS = (
 )
 
 # Английское внутри перевода: команда и ответ Google.
-QUOTED_TEXTS = ('antidetect abs install', 'Your data is encrypted and cannot be exported')
+QUOTED_TEXTS = (
+    'antidetect abs install', 'antidetect tunnel install', 'Your data is encrypted and cannot be exported',
+)
 
 
 class ShownText(NamedTuple):

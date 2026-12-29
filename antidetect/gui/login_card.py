@@ -225,7 +225,7 @@ class LoginCard:
                 with ui.element('div').classes('sheet-line'):
                     ui.label(passkey.user_name or passkey.rp_id)
                     ui.label(
-                        say('made {date}', date=f'{passkey.created_at.astimezone():%d.%m.%Y}'),
+                        say('made {date}', date=Formatter.full_date(passkey.created_at)),
                     ).classes('hint')
                     ui.element('div').classes('space')
                     Buttons.icon(
@@ -256,7 +256,7 @@ class LoginCard:
             sentences.append(say('Used in {names}.', names=Formatter.names(used_names)))
         if not self.login.is_limited:
             sentences.append(say('Every profile can use it.'))
-            return ' '.join(sentences)
+            return Formatter.sentences(sentences)
 
         allowed_names: list[str] = [
             profile_by_id[profile_id].name
@@ -270,7 +270,7 @@ class LoginCard:
             else say('Only for a deleted profile.'),
         )
 
-        return ' '.join(sentences)
+        return Formatter.sentences(sentences)
 
     def _delete(self):
         """

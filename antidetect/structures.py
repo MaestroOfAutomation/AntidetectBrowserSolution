@@ -1076,9 +1076,9 @@ class SiteLogin(SecretModel):
     @property
     def title(self) -> str:
         """
-        Return the account in words: 'ann@mail.example at github.com'.
+        Return the account without words of a language: 'github.com (ann@mail.example)'.
         """
-        return f'{self.login} at {self.site}' if self.login else self.site
+        return f'{self.site} ({self.login})' if self.login else self.site
 
     def has_part(self, part: TypedPart) -> bool:
         """

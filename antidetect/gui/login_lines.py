@@ -6,6 +6,7 @@ from typing import NamedTuple
 
 from nicegui import ui
 
+from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say
 from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import Buttons
@@ -122,7 +123,7 @@ class LoginLines:
                 for profile_id in login.profile_ids
                 if profile_id in profile_by_id
             ]
-            shown: str = ', '.join([*names, *login.tags])
+            shown: str = Formatter.join([*names, *login.tags])
             details.append(
                 say('only {names}', names=shown)
                 if shown
@@ -141,7 +142,7 @@ class LoginLines:
                 on_click=partial(self.on_open, login),
             )
             opener.props('flat no-caps').classes('login-name')
-            opener.props['aria-label'] = say('Open {title}', title=login.title)
+            opener.props['aria-label'] = say('Open {title}', title=Formatter.login_title(login))
             with opener:
                 ui.label(login.site).classes('login-site cut')
                 ui.label(self._generate_details(login)).classes('hint cut')

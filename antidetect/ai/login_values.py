@@ -91,7 +91,7 @@ class LoginValues:
         """
         Return the account of a profile or the next free one, a new profile is not there yet.
         """
-        shown_name: str = profile.name if profile else 'a new profile'
+        shown_name: str = profile.name if profile else ''
         allowed: list[SiteLogin] = [
             login
             for login in logins
@@ -122,6 +122,12 @@ class LoginValues:
         for login in allowed:
             if self._is_free(login=login, taken_ids=taken_ids):
                 return login
+
+        if not profile:
+            raise LoginVaultError(
+                f'{{{name}}}: no free login is left for a new profile, choose more of them in the '
+                'task.',
+            )
 
         raise LoginVaultError(
             f'{{{name}}}: no free login is left for {shown_name}, choose more of them in the task.',

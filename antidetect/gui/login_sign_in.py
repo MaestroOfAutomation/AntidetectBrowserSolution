@@ -69,7 +69,10 @@ class SignInDialog:
             return
 
         if end.typed:
-            parts: str = ', '.join(say(TYPED_PART_TITLES[part]) for part in end.typed)
+            parts: str = Formatter.join(
+                say(TYPED_PART_TITLES[part])
+                for part in end.typed
+            )
             Toast.show(
                 say(SIGN_IN_DONE_TEXT, site=self.login.site, parts=parts),
             )

@@ -1,5 +1,6 @@
 import asyncio
 import json
+import os
 import platform
 import socket
 import struct
@@ -222,7 +223,11 @@ def keychain(monkeypatch: pytest.MonkeyPatch) -> FakeKeychain:
 @pytest.fixture(autouse=True)
 def no_installed_engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Mihomo этого компьютера тестам не виден: ссылки серверов ждут загрузки."""
-    monkeypatch.setattr('antidetect.tunnel_engine.HOME_DATA_DIR', str(tmp_path / 'engine-home'))
+    home = str(tmp_path / 'engine-home')
+    monkeypatch.setattr('antidetect.tunnel_engine.HOME_DATA_DIR', home)
+    # В образе ANTIDETECT_HOME=/data: движок одного теста остался бы там для всех следующих.
+    if os.environ.get('ANTIDETECT_HOME'):
+        monkeypatch.setenv('ANTIDETECT_HOME', home)
 
 
 @pytest.fixture(autouse=True)

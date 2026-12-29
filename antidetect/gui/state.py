@@ -503,6 +503,19 @@ class GuiState:
             and entry.check.failure in SILENT_FAILURES
         ]
 
+    def _is_refusal_over(self, profile_id: str, error: str) -> bool:
+        """
+        Check if Settings refused the own IP to a profile and do not any more.
+        """
+        profile: Profile | None = self.manager.store.profile_by_id.get(
+            profile_id,
+        )
+
+        return bool(profile) and self.manager.own_ip.is_refusal_over(
+            profile=profile,
+            error=error,
+        )
+
     def find_problem(self, profile_id: str) -> str:
         """
         Return why the last start of a profile failed, empty when it did not.
@@ -510,12 +523,16 @@ class GuiState:
         if self.is_busy(profile_id):
             return ''
 
-        return (
+        problem: str = (
             self.problem_by_profile.get(profile_id)
             or self.manager.determine_state(
                 profile_id,
             ).error
         )
+        if self._is_refusal_over(profile_id=profile_id, error=problem):
+            return ''
+
+        return problem
 
     def find_exit_news(self, profile: Profile) -> ExitReport | None:
         """
@@ -578,6 +595,7 @@ class GuiState:
         is_settled: bool = (
             run.status is WarmUpStatus.STOPPED
             or run.run_id in self.settled_run_ids
+            or self._is_refusal_over(profile_id=profile_id, error=run.reason)
         )
 
         return None if is_started_since or is_settled else run

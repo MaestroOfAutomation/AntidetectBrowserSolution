@@ -192,7 +192,7 @@ class CopiesDialog:
                 say('{count} logins are again as they were.', count=restored.changed_count),
             )
 
-        return ' '.join(sentences) or say(COPY_SAME_TEXT)
+        return Formatter.sentences(sentences) or say(COPY_SAME_TEXT)
 
     async def _restore(self, copy: VaultCopy):
         """

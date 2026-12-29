@@ -38,6 +38,16 @@ class OwnIpGuard:
             and not profile.allows_own_ip
         )
 
+    def is_refusal_over(self, profile: Profile, error: str) -> bool:
+        """
+        Check if an error says that Settings keep a profile closed, and they do not any more.
+        """
+        is_refusal: bool = error == OWN_IP_THROWAWAY_TEXT or error.endswith(
+            OWN_IP_FORBIDDEN_TEXT.removeprefix('{profile}'),
+        )
+
+        return is_refusal and not self.is_forbidden(profile)
+
     def raise_if_forbidden(self, profile: Profile):
         """
         Raise when Settings keep a profile without a proxy closed.
