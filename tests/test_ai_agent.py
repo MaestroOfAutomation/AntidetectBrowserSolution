@@ -18,6 +18,7 @@ from antidetect.ai.actions import ActionError, ActionRunner
 from antidetect.ai.agent import Agent, RefusedError
 from antidetect.ai.constants import (
     ASK_FOCUS_TEXT,
+    ASK_FRAME_FILE_TEXT,
     ASK_FRAME_SECRET_TEXT,
     ERROR_PAGE_URL,
     EXIT_ANSWERS,
@@ -807,6 +808,22 @@ async def test_only_named_files_leave_the_computer(tmp_path: Path, text: str, an
             await actions._upload(page=page, action=action, view=HOME_VIEW)
     assert given == ([path_by_name[name]] * 2 if is_open else [])
     assert not answers
+
+
+async def test_file_for_frame_without_site():
+    """Рамка не говорит, чья она: в вопросе о файле так и сказано, а «да» верно только для неё."""
+    questions: list[str] = []
+
+    async def ask_person(question: str, _: tuple[str, ...]) -> str:
+        questions.append(question)
+
+        return 'Yes, give it'
+
+    actions = make_actions(StubReader([HOME_VIEW]), ask_person=ask_person)
+    page, path = SimpleNamespace(url='https://shop.example/'), Path('scan.png')
+    for origin in ('null 1.5', 'null 1.5', 'null 2.5'):
+        await actions._ask_file(page=page, path=path, origin=origin)
+    assert questions == [ASK_FRAME_FILE_TEXT.format(host='shop.example', path=path)] * 2
 
 
 async def test_talk_is_kept_without_the_password(tmp_path: Path, done_actions: list[AgentAction]):

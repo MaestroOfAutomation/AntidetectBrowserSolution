@@ -470,7 +470,7 @@ ASK_WINDOW_SECRET_TEXT = (
 ASK_ADDRESS_TEXT = '{place} is on this computer or in its network. Open it?'
 ASK_FILE_TEXT = '{host} asks for the file {path}. Give it?'
 ASK_FRAME_FILE_TEXT = (
-    'A frame in {host} asks for the file {path} and does not say which site it is from. Give it?'
+    'A frame in {host} wants the file {path} and does not say which site it is from. Give it?'
 )
 NO_CHECK_TEXT = 'The check gave no answer'
 SECRET_ANSWERS: tuple[str, ...] = ('Yes, type it', 'No')
