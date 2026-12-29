@@ -88,7 +88,7 @@ class ProfileListParser:
 
             key: str = found['key'] if found else ''
             is_field: bool = key in IMPORT_BLOCK_KEYS
-            # Some exports have no stars: the first field comes again for the next profile.
+            # An export without '*****' between the profiles: 'acc_id=1', 'name=A', 'acc_id=2'.
             if is_field and key == next(iter(text_by_key), None):
                 text_by_key = {}
             if is_field and key not in text_by_key:
@@ -97,7 +97,7 @@ class ProfileListParser:
                 text_by_key[key] = found['text']
                 last_key = key
             elif text_by_key:
-                # A note and cookies.txt have several lines.
+                # 'remark=paid', 'until May': a note has several lines.
                 text_by_key[last_key] += f'\n{line}'
 
         return blocks
@@ -178,7 +178,7 @@ class ProfileListParser:
 
     def _parse_records(self, text: str) -> list[tuple[int, dict[str, str]]]:
         """
-        Parse a text into its records: the file of AdsPower, copied cells or CSV.
+        Parse a file of AdsPower, copied cells or CSV into records.
         """
         text = text.removeprefix('\ufeff')
         if self._has_blocks(text):
@@ -199,7 +199,9 @@ class ProfileListParser:
         """
         text_by_field: dict[str, str] = {}
         for title, text in text_by_title.items():
-            field_name: str | None = IMPORT_FIELD_BY_TITLE.get(self._fold(title))
+            field_name: str | None = IMPORT_FIELD_BY_TITLE.get(
+                self._fold(title),
+            )
             cell: str = text.strip()
             # The app writes "'=1+1" into its own table.
             if cell.startswith("'") and FORMULA_PATTERN.match(cell[1:]):
@@ -405,8 +407,16 @@ class ProfileListParser:
         ]
 
         return ProfileList(
-            profiles=[profile for profile in parsed if isinstance(profile, ListedProfile)],
-            left_out=[profile for profile in parsed if isinstance(profile, LeftOutProfile)],
+            profiles=[
+                profile
+                for profile in parsed
+                if isinstance(profile, ListedProfile)
+            ],
+            left_out=[
+                profile
+                for profile in parsed
+                if isinstance(profile, LeftOutProfile)
+            ],
             unknown_columns=list(dict.fromkeys(titles)),
         )
 
@@ -552,13 +562,18 @@ class ProfileImporter:
         Add planned profiles in groups, browsers without a window save the cookies of a group.
         """
         for index in range(0, len(profiles), self.parallel_count):
-            group: list[ListedProfile] = profiles[index:index + self.parallel_count]
+            group: list[ListedProfile] = profiles[
+                index:index + self.parallel_count
+            ]
             new_profiles: list[Profile] = [
-                self.writer.create_profile(name=listed.name, fields=listed.fields)
+                self.writer.create_profile(
+                    name=listed.name,
+                    fields=listed.fields,
+                )
                 for listed in group
             ]
             yield await asyncio.gather(
                 *map(self._save_cookies, group, new_profiles),
             )
-            # The window shows the progress between profiles without cookies too.
+            # Trap: without cookies nothing waits here, and the window does not get its turn.
             await asyncio.sleep(0)

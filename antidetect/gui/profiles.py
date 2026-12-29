@@ -564,7 +564,9 @@ class ProfilesPage(TablePage):
         Stop a profile and move it into the trash.
         """
         try:
-            trash_id: str | None = await self.state.manager.delete_profile(profile_id)
+            trash_id: str | None = await self.state.manager.delete_profile(
+                profile_id,
+            )
 
         except ProfileAlreadyRunningError as error:
             return Deletion(refusal=str(error))
@@ -908,7 +910,12 @@ class ProfilesPage(TablePage):
                     on_click=self._save_table,
                 )
                 ui.menu_item(say('Trash'), on_click=self.trash_dialog.show)
-        self.header_tools = [filter_box, self.search_input, new_button, table_item]
+        self.header_tools = [
+            filter_box,
+            self.search_input,
+            new_button,
+            table_item,
+        ]
 
     def _add_alike_bar(self):
         """

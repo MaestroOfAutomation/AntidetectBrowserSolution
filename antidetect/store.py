@@ -1443,7 +1443,10 @@ class Store:
             yield
             self._save_proxies()
 
-    def find_raw_profile(self, profile_path: Path) -> dict[str, JsonValue] | None:
+    def find_raw_profile(
+        self,
+        profile_path: Path,
+    ) -> dict[str, JsonValue] | None:
         """
         Return the fields of a profile.json, None for one that does not load.
         """

@@ -1279,7 +1279,7 @@ def test_deleted_profile_goes_through_trash(client, manager):
 
 
 def test_deletion_for_good(client):
-    """Навсегда удаляют forever=true, DELETE одного из корзины и её очистка; пустое имя корзину не стирает."""
+    """Навсегда удаляют forever=true, DELETE одного из корзины и её очистка, пустое имя корзину не стирает."""
     for name in ('shop-1', 'shop-2', 'shop-3', 'shop-4'):
         client.put(f'/api/profiles/{name}', json={})
     assert client.delete('/api/profiles/shop-1', params={'forever': 'true'}).status_code == 200

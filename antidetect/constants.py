@@ -214,10 +214,12 @@ FIELDS_LOST_IN_2_10: frozenset[str] = frozenset({'throwaway'})
 BROWSER_DIR = 'browser'
 OLD_BROWSER_DIR_PREFIX = 'browser.old-'
 COOKIES_COPY_DIR = 'cookies-copy'
+# 'profiles' can be a disk of its own, a folder moves in one step only inside one disk. Version 5.4
+# looks for 'profiles/trash/profile.json' and goes on without it.
 TRASH_DIR = 'trash'
 TRASH_FILE = 'trash.json'
 TRASH_DAYS = 30
-# A folder of the trash on its way out: the deletion of thousands of files can stop halfway.
+# Trap: a deletion of thousands of files can stop halfway, the rest is no profile any more.
 DELETED_DIR_PREFIX = 'deleted-'
 # What a browser makes again by itself. 'Service Worker' and 'IndexedDB' keep logins of sites.
 BROWSER_CACHE_DIRS: tuple[str, ...] = (
@@ -361,7 +363,7 @@ IMPORT_BLOCK_PATTERN: re.Pattern = re.compile(
 )
 IMPORT_PAGE_PATTERN: re.Pattern = re.compile(r'[\s|]+|[,;]+(?=\s|https?://|www\.)')
 IMPORT_HOST_PATTERN: re.Pattern = re.compile(r'(?:https?://)?[\w-]+(?:\.[\w-]+)+(?:[:/?#]\S*)?')
-# AdsPower writes it into a table instead of cookies that are longer than a cell of Excel.
+# AdsPower: 'Cookie is too long' in a table for cookies over the 32,767 letters of a cell.
 IMPORT_LONG_COOKIES_PATTERN: re.Pattern = re.compile(r'cookie is too long', re.IGNORECASE)
 NO_PROXY_TYPES: frozenset[str] = frozenset({'noproxy', 'no', 'none', 'direct', 'local', 'off'})
 EMPTY_IMPORT_TEXT = 'There are no profiles here'
@@ -629,7 +631,7 @@ WEB_STORE_UNSIGNED_TEXT = (
     'The file that came is not signed by the author of this extension. The app did not add it.'
 )
 CRX_SIGNATURE_CONTEXT = b'CRX3 SignedData\x00'
-# RFC 8017, 9.2: the DER of a SHA-256 digest starts with it.
+# RFC 8017, 9.2: '30 31 30 0d 06 09 …' stands before a SHA-256 digest in a signature.
 SHA256_SIGNATURE_PREFIX: bytes = bytes.fromhex('3031300d060960864801650304020105000420')
 LINK_IN_ARCHIVE_TEXT = (
     'The archive has a link in place of a file: {name}. Unpack it yourself and take its folder.'

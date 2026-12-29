@@ -961,7 +961,7 @@ class ProfileManager:
         Move a profile whose browser is closed into the trash, delete its caches there.
         """
         profile_path: Path = self.store.determine_profile_path(profile)
-        # The folder of the cache is known by the path of the profile, so it goes before the move.
+        # Trap: the name of this folder comes from the path of the profile, gone after the move.
         await asyncio.to_thread(MetalCache(profile_path / BROWSER_DIR).delete)
         trash_id: str = await self._move_folder(
             name=profile.name,
@@ -1498,7 +1498,6 @@ class ProfileManager:
 
             if is_cleanup:
                 profile = self.store.reload_profile(profile.profile_id)
-            # A cleanup leaves a throwaway profile that got a name meanwhile.
             if is_cleanup and not profile.throwaway:
                 return None
 

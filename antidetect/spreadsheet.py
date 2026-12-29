@@ -306,7 +306,9 @@ class Workbook:
         sheet: dict[str, str] = (shown_sheets or sheets.elements)[0]
 
         # Excel writes 'worksheets/sheet1.xml', other programs '/xl/worksheets/sheet1.xml'.
-        return posixpath.join('/xl', target_by_id[sheet['id']]).lstrip('/')
+        target: str = target_by_id[sheet['id']]
+
+        return posixpath.join('/xl', target).lstrip('/')
 
     def read(self) -> list[list[str]]:
         """
@@ -341,7 +343,7 @@ class SpreadsheetReader:
         """
         Parse the first sheet of a file into lines of cells.
         """
-        # A workbook with a password is such a file too.
+        # Excel saves an .xlsx with a password as b'\xd0\xcf\x11\xe0…', the format of .xls.
         if content.startswith(OLD_SPREADSHEET_SIGN):
             raise CellFileError(OLD_SPREADSHEET_TEXT)
 

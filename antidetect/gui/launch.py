@@ -19,6 +19,7 @@ from antidetect.gui.constants import (
     STOP_RUNS_TEXT,
 )
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say
 from antidetect.gui.start_page import StartPage
 from antidetect.gui.state import DOWNLOAD_ERRORS, GuiState
 from antidetect.gui.structures import (
@@ -210,7 +211,7 @@ class ProfileStarter:
             self.change_by_profile[profile_id] = StartChange(
                 risk=StartRisk.OLDER_BROWSER,
                 now=f'{title} {error.version}',
-                before=f'version {error.data_version}',
+                before=say('version {version}', version=error.data_version),
             )
 
         except GeoLookupError as error:

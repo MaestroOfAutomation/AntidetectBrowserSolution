@@ -685,7 +685,7 @@ def test_deleted_profile_comes_back_by_command(
     tmp_path: Path,
     capsys: pytest.CaptureFixture[str],
 ):
-    """delete пишет, как вернуть профиль, эта команда работает; empty и --forever стирают навсегда."""
+    """delete пишет, как вернуть профиль, эта команда работает, empty и --forever стирают навсегда."""
     created = run_cli(monkeypatch, tmp_path, 'create', 'shop-1')
     profile_id = created.partition('(')[2].partition(')')[0]
     assert run_cli(monkeypatch, tmp_path, 'delete', 'shop-1') == 'Deleted shop-1\n'

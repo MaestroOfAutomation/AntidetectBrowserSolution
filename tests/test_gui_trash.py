@@ -55,7 +55,7 @@ async def test_trash_shows_days_left(state: GuiState):
 
 
 async def test_restore_reports_changes(state: GuiState, monkeypatch: pytest.MonkeyPatch):
-    """Возвращение говорит, какой профиль вернулся и что у него теперь другое; потерянный id молчит."""
+    """Возвращение говорит, какой профиль вернулся и что у него теперь другое, потерянный id молчит."""
     notices: list[str] = []
     monkeypatch.setattr(Toast, 'show', notices.append)
     monkeypatch.setattr(Toast, 'show_until_closed', notices.append)
@@ -73,7 +73,7 @@ async def test_restore_reports_changes(state: GuiState, monkeypatch: pytest.Monk
 
 @pytest.mark.parametrize('is_all', [True, False])
 async def test_delete_forever_asks_first(state: GuiState, is_all: bool):
-    """Стирание навсегда спрашивает и говорит, что вернуть будет нельзя; очистка забирает все."""
+    """Стирание навсегда спрашивает и говорит, что вернуть будет нельзя, очистка забирает все."""
     old_id, _ = await fill_trash(state)
     dialog = TrashDialog(state)
     async with user_simulation(lambda: None) as user:

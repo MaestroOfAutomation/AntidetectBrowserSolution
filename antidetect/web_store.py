@@ -65,7 +65,9 @@ class RsaKey:
         if len(signature) != size or number >= self.modulus:
             return False
 
-        return pow(number, self.exponent, self.modulus).to_bytes(size) == expected
+        opened: int = pow(number, self.exponent, self.modulus)
+
+        return opened.to_bytes(size) == expected
 
 
 class WebStore:
@@ -86,7 +88,10 @@ class WebStore:
         """
         Find the id in a link: 'https://chromewebstore.google.com/detail/wallet/abcd…' -> 'abcd…'.
         """
-        found: re.Match[str] | None = re.match(WEB_STORE_LINK_PATTERN, text.strip())
+        found: re.Match[str] | None = re.match(
+            WEB_STORE_LINK_PATTERN,
+            text.strip(),
+        )
 
         return found[1] if found else None
 
@@ -95,7 +100,7 @@ class WebStore:
         """
         Raise when a .crx is not signed with the key of an extension.
         """
-        # A login page of a Wi-Fi network answers with its HTML.
+        # The login page of a Wi-Fi network answers here: b'<html>'.
         if not content.startswith(CRX_MAGIC):
             raise ExtensionFormatError(WEB_STORE_UNSIGNED_TEXT)
 
@@ -130,7 +135,10 @@ class WebStore:
         Download the .crx of an extension.
         """
         version: str = '.'.join(map(str, ABS_IDENTITY_VERSION))
-        url: str = WEB_STORE_URL.format(version=version, extension_id=extension_id)
+        url: str = WEB_STORE_URL.format(
+            version=version,
+            extension_id=extension_id,
+        )
         content: bytearray = bytearray()
         async with (
             aiohttp.ClientSession(timeout=self.timeout) as session,

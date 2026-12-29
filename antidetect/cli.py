@@ -661,7 +661,9 @@ class Cli:
         """
         Write the table of the deleted profiles.
         """
-        trashed_profiles: list[TrashedProfile] = self.manager.trash.list_profiles()
+        trashed_profiles: list[TrashedProfile] = (
+            self.manager.trash.list_profiles()
+        )
         if not trashed_profiles:
             self.write('The trash is empty')
             return
@@ -884,7 +886,7 @@ class Cli:
             self.write(text.rstrip())
             return
 
-        # Excel takes a CSV file without the mark of UTF-8 for the code page of the country.
+        # Trap: Excel reads a CSV file without '\ufeff' in the code page of the country.
         Path(target).write_text(text, encoding='utf-8-sig', newline='')
         self.write(f'Saved {target}')
 

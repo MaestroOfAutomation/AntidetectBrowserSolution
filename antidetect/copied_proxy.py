@@ -85,7 +85,9 @@ class CopiedProxy:
         if re.fullmatch(r'\S+@\S+:\d+', line.strip()):
             return {}
 
-        labels: list[re.Match[str]] = list(re.finditer(PROXY_LABEL_PATTERN, line))
+        labels: list[re.Match[str]] = list(
+            re.finditer(PROXY_LABEL_PATTERN, line),
+        )
         if not labels or line[:labels[0].start()].strip():
             return {}
 

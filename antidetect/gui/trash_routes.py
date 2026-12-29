@@ -30,9 +30,13 @@ class TrashRoutes:
         """
         Return the deleted profiles, the last one first.
         """
+        trashed_profiles: list[TrashedProfile] = await asyncio.to_thread(
+            self.manager.trash.list_profiles,
+        )
+
         return [
             TrashedSummary(**trashed._asdict())
-            for trashed in await asyncio.to_thread(self.manager.trash.list_profiles)
+            for trashed in trashed_profiles
         ]
 
     async def restore_profile(
@@ -43,7 +47,9 @@ class TrashRoutes:
         """
         Take a deleted profile back with its cookies and settings.
         """
-        restored: RestoredProfile = await self.manager.restore_profile(reference)
+        restored: RestoredProfile = await self.manager.restore_profile(
+            reference,
+        )
 
         return RestoredSummary(
             profile=self.profiles.generate_summary(

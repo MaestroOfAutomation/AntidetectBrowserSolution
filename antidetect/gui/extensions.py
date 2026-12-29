@@ -40,6 +40,7 @@ from antidetect.gui.constants import (
     UNKNOWN_ERROR_TEXT,
 )
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import ProfileForm
 from antidetect.gui.widgets import (
@@ -314,7 +315,7 @@ class AddExtensionDialog:
         """
         Download an extension of the Chrome Web Store and read it.
         """
-        self._show_progress('Downloading the extension…')
+        self._show_progress(say('Downloading the extension…'))
         try:
             content: bytes = await WebStore().fetch(extension_id)
 
@@ -335,7 +336,9 @@ class AddExtensionDialog:
             return
 
         if not self.state.is_local:
-            self._show_sources(problem=EXTENSION_LINK_ERROR if self.place_text.strip() else '')
+            self._show_sources(
+                say(EXTENSION_LINK_ERROR) if self.place_text.strip() else '',
+            )
             return
 
         # 'Copy as path' of Windows adds quotes: "C:\Extensions\My wallet".
@@ -361,9 +364,9 @@ class AddExtensionDialog:
                 )
                 ui.label('or drop it here').classes('hint')
             ui.label(
-                EXTENSION_PLACE_TEXT
+                say(EXTENSION_PLACE_TEXT)
                 if self.state.is_local
-                else EXTENSION_LINK_TEXT,
+                else say(EXTENSION_LINK_TEXT),
             )
             with ui.element('div').classes('sheet-line w-full'):
                 place_input: ui.input = ui.input(
@@ -376,7 +379,7 @@ class AddExtensionDialog:
                 place_input.on('keydown.enter', self._read_place)
                 PropertySheet.name_control(
                     control=place_input,
-                    title='Link or folder of the extension',
+                    title=say('Link or folder of the extension'),
                 )
                 Buttons.default('Open', on_click=self._read_place)
             self._add_problem(problem)

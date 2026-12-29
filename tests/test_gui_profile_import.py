@@ -48,7 +48,7 @@ def list_rows(user: User) -> list[tuple[str, bool]]:
 
 
 async def test_import_shows_plan_first(state: GuiState):
-    """До записи видно, что добавится, что нет и почему; занятое имя добавляется по желанию."""
+    """До записи видно, что добавится, что нет и почему, занятое имя добавляется по желанию."""
     dialog = ProfileImportDialog(state)
     async with user_simulation(lambda: None) as user:
         await show_plan(user, dialog)

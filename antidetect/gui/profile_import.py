@@ -151,7 +151,11 @@ class ProfileImportDialog:
             ui.label(title).classes('dialog-title').props('role=status')
             if run.problem:
                 ui.label(say_finished(run.problem)).classes('bad')
-            lines: list[AddedProfile] = [added for added in run.added if added.warnings]
+            lines: list[AddedProfile] = [
+                added
+                for added in run.added
+                if added.warnings
+            ]
             if lines:
                 self._add_table(
                     lines=lines,
@@ -295,7 +299,9 @@ class ProfileImportDialog:
         with self.card:
             ui.label(say('Import profiles')).classes('dialog-title')
             ui.label(say(IMPORT_TEXT))
-            text_input: ui.textarea = ui.textarea(placeholder=say(IMPORT_PLACEHOLDER))
+            text_input: ui.textarea = ui.textarea(
+                placeholder=say(IMPORT_PLACEHOLDER),
+            )
             text_input.bind_value(self, 'text').classes('import-text')
             text_input.props['aria-label'] = say('Profiles')
             ui.label(say(IMPORT_TITLES_TEXT)).classes('hint')

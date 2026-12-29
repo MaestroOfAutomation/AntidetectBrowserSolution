@@ -118,7 +118,6 @@ class TrashDialog:
                 )
 
             except NotInTrashError:
-                # Another window has brought the profile back already.
                 continue
 
             except (DamagedProfileError, ProfileOpenElsewhereError) as error:
