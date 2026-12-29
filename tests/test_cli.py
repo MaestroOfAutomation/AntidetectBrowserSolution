@@ -881,6 +881,8 @@ def test_logins_come_from_table_and_file(monkeypatch, tmp_path: Path, capsys: py
 def test_wrong_file_of_logins(monkeypatch, tmp_path: Path, capsys, arguments: tuple[str, str], problem: str):
     """Чужой или занятый файл: одна строка о причине, прежний файл цел."""
     monkeypatch.setenv(TRANSFER_PASSWORD_ENV, PASSWORD)
+    # Кодировка Windows: в ней картинка читается без ошибки.
+    monkeypatch.setattr('antidetect.ai.text_decoder.locale.getencoding', lambda: 'cp1251')
     for name, content in (('known', b'old'), ('picture', b'\x89PNG\r\n\x1a\n\x00\xff\xfe\x00'), ('wrong', b'{"settings": {}}')):
         (tmp_path / name).write_bytes(content)
     action, name = arguments

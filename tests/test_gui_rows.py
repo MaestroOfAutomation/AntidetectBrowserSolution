@@ -158,11 +158,10 @@ def test_sticky_proxy_is_not_unchecked(
         ({'browser': BrowserKind.CHROME, 'fingerprint_platform': FingerprintPlatform.WINDOWS}, 'Chrome'),
     ],
 )
-def test_browser_title_names_other_system(state: GuiState, monkeypatch: pytest.MonkeyPatch, fields: dict, title: str):
+def test_browser_title_names_other_system(monkeypatch: pytest.MonkeyPatch, fields: dict, title: str):
     """Система названа только у abs и только чужая."""
     monkeypatch.setattr(sys, 'platform', 'darwin')
-    row = RowGenerator(state).generate_profile_row(profile=Profile(name='Shop', **fields), new_profile_id=None)
-    assert row['browser_title'] == title
+    assert RowGenerator._generate_browser_title(Profile(name='Shop', **fields)) == title
 
 
 def test_throwaway_row_says_that_it_vanishes(state: GuiState):

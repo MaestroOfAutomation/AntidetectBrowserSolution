@@ -18,7 +18,8 @@ class StdioTransport:
         self.server: McpServer = server
         self.lines: asyncio.Queue[bytes] = asyncio.Queue()
         self.task_by_id: dict[JsonValue, asyncio.Task[None]] = {}
-        self.end_pause_s: float = 2.0
+        # Windows refuses a connection to a closed port of 127.0.0.1 only after 2 seconds.
+        self.end_pause_s: float = 5.0
 
     def _write(self, message: Message):
         """

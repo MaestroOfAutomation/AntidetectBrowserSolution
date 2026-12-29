@@ -56,7 +56,12 @@ def test_import_of_other_app_goes_on(manager: ProfileManager, folder: Path):
         manager.leftovers.delete_all()
         assert (folder / 'two-factor.json').exists()
         program.kill()
-    manager.leftovers.delete_all()
+    # python.exe из venv на Windows только запускает настоящий Python, и тот умирает чуть позже.
+    for _ in range(50):
+        manager.leftovers.delete_all()
+        if not list_left(manager):
+            break
+        time.sleep(0.1)
     assert list_left(manager) == []
 
 
