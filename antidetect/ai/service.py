@@ -93,6 +93,7 @@ from antidetect.ai.value_book import ValueBook
 from antidetect.ai.value_lists import ValueListError, ValueLists
 from antidetect.ai.value_maker import PasswordMaker, ValueMaker
 from antidetect.browser import ChromeSetup
+from antidetect.constants import DELETED_PROFILE_TEXT
 from antidetect.geo import GeoLookupError
 from antidetect.humanize import attach_humanize
 from antidetect.launcher import LAUNCH_ERRORS, BrowserSession, ExitMovedError
@@ -173,6 +174,7 @@ class AiService:
         self.proxy_pause_s: float = 10.0
         self._load()
         manager.subscribe(self._hear_profile)
+        manager.deletion_listeners.append(self.stop_deleted)
 
     def mark_changed(self):
         """
@@ -1648,6 +1650,9 @@ class AiService:
         """
         Write why a run has ended without a result.
         """
+        if self.manager.is_deleted(run.profile_id):
+            status = RunStatus.STOPPED
+            text = DELETED_PROFILE_TEXT
         # The work has ended before, only its check or its notes are missing.
         if run.status in (RunStatus.DONE, RunStatus.FAILED):
             run.verdict = run.verdict or Verdict.UNCLEAR
@@ -1684,9 +1689,6 @@ class AiService:
         """
         if CLOSED_BROWSER_TEXT in str(error):
             return f'The browser of {run.profile_name} was closed'
-
-        if isinstance(error, ProfileNotFoundError):
-            return f'The profile {run.profile_name} is deleted'
 
         return str(error).splitlines()[0]
 
@@ -2021,6 +2023,19 @@ class AiService:
         if changed != saved:
             self.save_task(changed)
 
+    def list_left_rows(self, task: AiTask) -> list[str]:
+        """
+        Return the rows of a task without those of deleted profiles.
+        """
+        if task.uses_new_profiles:
+            return task.row_ids
+
+        return [
+            profile_id
+            for profile_id in task.profile_ids
+            if profile_id in self.manager.store.profile_by_id
+        ]
+
     def list_waiting_rows(self, run: AiRun) -> list[str]:
         """
         Return the rows that wait for a run and are still in its task.
@@ -2029,12 +2044,9 @@ class AiService:
         if not run.waiting_row_ids or run.task_id not in self.task_by_id:
             return []
 
-        task: AiTask = self.task_by_id[run.task_id]
-        known_ids: set[str] = set(task.row_ids)
-        if not task.uses_new_profiles:
-            known_ids &= self.manager.store.profile_by_id.keys()
+        left_ids: list[str] = self.list_left_rows(self.task_by_id[run.task_id])
 
-        return [row_id for row_id in run.waiting_row_ids if row_id in known_ids]
+        return [row_id for row_id in run.waiting_row_ids if row_id in left_ids]
 
     def _forget_waiting(self, task_id: str, row_ids: list[str]):
         """
@@ -2258,26 +2270,59 @@ class AiService:
             else:
                 self._give_back_values(run)
 
-    async def stop(self, run: AiRun):
+    def _finish_stop(self, run: AiRun, _job: asyncio.Task[None]):
         """
-        Stop a run and wait until it has ended.
+        Write the end of a job that was stopped before its first step.
+        """
+        self.stopping_ids.discard(run.run_id)
+        if run.status in ACTIVE_STATUSES:
+            self._write_stop(run)
+            self._save_run(run)
+
+    def _cancel(self, run: AiRun) -> asyncio.Task[None] | None:
+        """
+        Break off the job of a run and return it, None when it has ended.
         """
         job: asyncio.Task[None] | None = self.job_by_run_id.get(run.run_id)
         if not job or job.done():
-            return
+            return None
 
         # Trap: a second click on Stop must not break off the closing of the browser.
         if run.run_id not in self.stopping_ids:
             self.stopping_ids.add(run.run_id)
-            job.add_done_callback(
-                lambda _: self.stopping_ids.discard(run.run_id),
-            )
+            job.add_done_callback(partial(self._finish_stop, run))
             job.cancel()
-        await asyncio.wait([job])
-        # A job cancelled before its first step never reaches its own handler.
-        if run.status in ACTIVE_STATUSES:
-            self._write_stop(run)
-            self._save_run(run)
+
+        return job
+
+    async def stop(self, run: AiRun):
+        """
+        Stop a run and wait until it has ended.
+        """
+        job: asyncio.Task[None] | None = self._cancel(run)
+        if job:
+            await asyncio.wait([job])
+
+    def stop_deleted(self):
+        """
+        Stop the runs in deleted profiles, those that the end of the app broke off are left.
+        """
+        deleted_runs: list[AiRun] = [
+            run
+            for run in self.run_by_id.values()
+            if run.profile_id not in self.manager.store.profile_by_id
+        ]
+        broken_runs: list[AiRun] = [
+            run
+            for run in deleted_runs
+            if run.is_broken_off
+        ]
+        # Trap: a run that works in another app with this folder has 'is_broken_off' here too.
+        if broken_runs and self.manager.store.is_first_app():
+            self.leave(broken_runs)
+        for run in deleted_runs:
+            if run.status in ACTIVE_STATUSES:
+                self._cancel(run)
 
     async def stop_all(self):
         """

@@ -8,7 +8,7 @@ import pytest
 from nicegui import ui
 from nicegui.testing import user_simulation
 
-from antidetect.ai.structures import AiTask, StartPlan
+from antidetect.ai.structures import AiRun, AiTask, RunStatus, StartPlan
 from antidetect.gui.constants import DOUBLE_CLICK_SCRIPT, WINDOW_NEEDED_TEXT
 from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.proxy_field import ProxyActions
@@ -207,6 +207,28 @@ async def test_delete_names_what_it_breaks(
     assert '“Daily check”' in text
     assert 'can come back from there for 30 days' in text
     assert 'By hand' not in text
+
+
+@pytest.mark.parametrize(('names', 'status', 'text'), [
+    (['Shop 0'], RunStatus.ASKING, 'Unfinished AI tasks stop in it: “Buy milk”. The profile goes to the trash.'),
+    (['Shop 0', 'Shop 1'], RunStatus.WAITING, 'Unfinished AI tasks stop in them: “Buy milk”. The profiles go to the trash.'),
+    (['Shop 1'], RunStatus.ASKING, ''),
+    (['Shop 0'], RunStatus.STOPPED, ''),
+])
+def test_delete_names_unfinished_task(tmp_path: Path, names: list[str], status: RunStatus, text: str):
+    """Задача в профиле работает, ждёт очереди или ответа: вопрос называет её, даже когда браузер закрыт."""
+    state = GuiState(ProfileManager(tmp_path))
+    for index in range(2):
+        state.manager.store.save_profile(Profile(profile_id=f'p{index}', name=f'Shop {index}'))
+    for prompt in ('Buy milk', 'Other task'):
+        state.ai.save_task(AiTask(task_id=prompt, prompt=prompt, profile_ids=['p0', 'p1']))
+    for run_id in ('r1', 'r2'):
+        run = AiRun(run_id=run_id, task_id='Buy milk', profile_id='p0', profile_name='Shop 0', model='m', status=status)
+        state.ai.run_by_id[run_id] = run
+    page = ProfilesPage(state=state, open_proxies=print, connect_script=print, open_run=print, open_logins=print)
+    profile_ids = [state.manager.store.get_profile(name).profile_id for name in names]
+    question = page._generate_delete_text(profile_ids=profile_ids, is_question_due=False)
+    assert question.startswith(text) if text else not question
 
 
 @pytest.mark.parametrize(('names', 'text'), [

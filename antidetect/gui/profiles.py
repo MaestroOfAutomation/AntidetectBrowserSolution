@@ -7,7 +7,7 @@ from functools import partial
 from nicegui import ui
 from nicegui.events import GenericEventArguments, ValueChangeEventArguments
 
-from antidetect.ai.structures import AiRun
+from antidetect.ai.structures import AiRun, AiTask
 from antidetect.browser import ChromeSetup
 from antidetect.constants import TRASH_DAYS
 from antidetect.gui.alike import AlikeDialog
@@ -17,6 +17,8 @@ from antidetect.gui.constants import (
     ALIKE_CHROME_TEXT,
     ALIKE_TEXT,
     BROWSER_TITLE_BY_KIND,
+    DELETE_BUSY_TEXT,
+    DELETE_MANY_BUSY_TEXT,
     DELETE_MANY_OPEN_TEXT,
     DELETE_MANY_PLANNED_TEXT,
     DELETE_ONE_TIME_TEXT,
@@ -780,6 +782,21 @@ class ProfilesPage(TablePage):
             )
         Toast.error(Formatter.sentences([count_text, Formatter.sentence(reasons[0])]))
 
+    @staticmethod
+    def _generate_tasks_text(text: str, tasks: list[AiTask]) -> str:
+        """
+        Generate a sentence with the titles of tasks, empty without a task.
+        """
+        if not tasks:
+            return ''
+
+        titles: list[str] = [
+            say('“{title}”', title=Formatter.cut(text=task.title, limit=60))
+            for task in tasks
+        ]
+
+        return say(text, names=Formatter.names(titles))
+
     def _generate_delete_text(
         self,
         profile_ids: list[str],
@@ -797,19 +814,34 @@ class ProfilesPage(TablePage):
                 if is_single
                 else say(DELETE_MANY_OPEN_TEXT, count=open_count),
             )
-        names: list[str] = [
-            say('“{title}”', title=Formatter.cut(text=task.title, limit=60))
-            for task in self.state.ai.list_tasks()
-            if task.plan.week_days
-            and set(task.row_ids).intersection(profile_ids)
+        busy_ids: set[str] = {
+            run.task_id
+            for run in self.state.ai.run_by_id.values()
+            if run.profile_id in profile_ids and self.state.ai.is_busy(run)
+        }
+        sentences += [
+            self._generate_tasks_text(
+                text=DELETE_BUSY_TEXT if is_single else DELETE_MANY_BUSY_TEXT,
+                tasks=[
+                    task
+                    for task in self.state.ai.list_tasks()
+                    if task.task_id in busy_ids
+                ],
+            ),
+            self._generate_tasks_text(
+                text=(
+                    DELETE_PLANNED_TEXT
+                    if is_single
+                    else DELETE_MANY_PLANNED_TEXT
+                ),
+                tasks=[
+                    task
+                    for task in self.state.ai.list_tasks()
+                    if task.plan.week_days
+                    and set(task.row_ids).intersection(profile_ids)
+                ],
+            ),
         ]
-        if names:
-            planned_text: str = (
-                DELETE_PLANNED_TEXT
-                if is_single
-                else DELETE_MANY_PLANNED_TEXT
-            )
-            sentences.append(say(planned_text, names=Formatter.names(names)))
         one_time_names: list[str] = [
             profile.name
             for profile in self.store.list_profiles()
@@ -819,7 +851,7 @@ class ProfilesPage(TablePage):
             bool(one_time_names)
             or len(profile_ids) >= DELETE_QUESTION_COUNT
         )
-        if not sentences and not is_question_due:
+        if not any(sentences) and not is_question_due:
             return ''
 
         one_time_text: str = ONE_TIME_VANISH_TEXT

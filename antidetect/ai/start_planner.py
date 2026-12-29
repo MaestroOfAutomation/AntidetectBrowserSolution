@@ -47,6 +47,16 @@ class StartPlanner:
 
         return True
 
+    async def _start_left(self, task: AiTask, is_planned: bool):
+        """
+        Start a task in the profiles that it still has.
+        """
+        await self.service.start(
+            task=task,
+            row_ids=self.service.list_left_rows(task) or None,
+            is_planned=is_planned,
+        )
+
     async def _start(self, task: AiTask) -> str:
         """
         Start a task and return why it does not start.
@@ -60,7 +70,7 @@ class StartPlanner:
 
         logger.info('Task starts by its plan', task=task.title[:80])
         try:
-            await self.service.start(task=task, is_planned=True)
+            await self._start_left(task=task, is_planned=True)
 
         except AiUnavailableError as error:
             return str(error)
@@ -170,7 +180,7 @@ class StartPlanner:
         problems: list[str] = []
         for task in tasks:
             try:
-                await self.service.start(task)
+                await self._start_left(task=task, is_planned=False)
 
             except AiUnavailableError as error:
                 problems.append(f'{task.title[:80]}: {error}')

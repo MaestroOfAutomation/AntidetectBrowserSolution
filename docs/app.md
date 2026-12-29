@@ -264,6 +264,9 @@ brings it back at once. **⋮ → Trash** beside **New profile** lists the delet
 The cache of the browser goes at once, so a deleted profile takes little space. Before it deletes five profiles or more the
 app asks.
 
+A task of [AI automation](#ai-automation) that works or waits in a deleted profile ends and says *The profile was
+deleted*, the question before names it. A restored profile does not start it again: open its run and press **Go on**.
+
 Deleted logins and passkeys of the page [Logins](#logins) lie there too.
 
 When another profile has the name or the port of the proxy by then, the restored one gets the next free one, and the
@@ -743,6 +746,8 @@ the left shows the next start.
 - **New profiles** makes new ones at every start. A task that has to go on in the same account needs **My profiles**.
 - A start is left out while the runs of the one before still work or wait for your answer. A task with an interval tries
   again at its next time.
+- A deleted profile is left out, the others start as before, and once you restore it, it starts again too. A task without
+  any profile left says so on the page.
 - When a list has run out of lines or a proxy is gone, the page says why the task did not start. The form shows the same
   before: *It could not start now*.
 

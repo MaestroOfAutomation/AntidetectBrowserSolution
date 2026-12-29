@@ -1035,6 +1035,7 @@ class GuiServer:
             try:
                 if await self.manager.take_outside_changes():
                     self.state.mark_changed()
+                self.state.ai.stop_deleted()
 
             except OSError as error:
                 # The drive of a file server is not there now, the next look comes in two seconds.
