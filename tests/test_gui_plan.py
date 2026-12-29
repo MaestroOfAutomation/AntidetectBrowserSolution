@@ -347,7 +347,7 @@ async def test_missed_start_is_offered(state: GuiState, monkeypatch: pytest.Monk
     """Пропущенный запуск: полоса говорит, какая задача и почему, Start now запускает, Skip убирает."""
     started = []
 
-    async def start(self: AiService, task: AiTask):
+    async def start(self: AiService, task: AiTask, row_ids: list[str] | None, is_planned: bool):
         if task.name == 'Broken':
             raise AiUnavailableError('Choose a model first')
 
