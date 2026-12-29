@@ -165,15 +165,15 @@ def test_browser_title_names_other_system(state: GuiState, monkeypatch: pytest.M
     assert row['browser_title'] == title
 
 
-@pytest.mark.parametrize(('notes', 'shown_notes'), [
-    ('', THROWAWAY_NOTE),
-    ('VIP account', f'{THROWAWAY_NOTE} VIP account'),
-])
-def test_throwaway_row_says_that_it_vanishes(state: GuiState, notes: str, shown_notes: str):
-    """Одноразовый профиль предупреждает, что исчезнет, и тогда, когда человек написал в него заметку."""
-    profile = Profile(name='Throwaway 3f9a1c2e', throwaway=True, notes=notes)
+def test_throwaway_row_says_that_it_vanishes(state: GuiState):
+    """Одноразовый профиль предупреждает под именем, что исчезнет, а заметка остаётся заметкой."""
+    profile = Profile(name='Throwaway 3f9a1c2e', throwaway=True, notes='VIP account')
     row = RowGenerator(state).generate_profile_row(profile=profile, new_profile_id=None)
-    assert row['notes'] == shown_notes
+    assert (row['reason'], row['notes'], row['vanish_text']) == ('', 'VIP account', THROWAWAY_NOTE)
+    assert 'row-tall' in row['row_class']
+    state.problem_by_profile[profile.profile_id] = 'The proxy does not answer'
+    row = RowGenerator(state).generate_profile_row(profile=profile, new_profile_id=None)
+    assert (row['reason'], row['vanish_text']) == ('The proxy does not answer', THROWAWAY_NOTE)
 
 
 def test_long_tags_are_counted(state: GuiState):

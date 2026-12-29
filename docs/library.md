@@ -1,8 +1,11 @@
 # Python library
 
+No key, no account, no counter: `pip install antidetect` is all it takes, and nothing about your runs is sent to us.
+
 `Antidetect` and `AsyncAntidetect` start a browser for a profile and return its
 [patchright](https://github.com/Kaliiiiiiiiii-Vinyzu/patchright-python) context, so the Playwright
-API works as is.
+API works as is. Scripts in other languages, a browser server, Docker and the move from Camoufox:
+[Use ABS in your code](code.md).
 
 - [First steps](#first-steps)
 - [Input like a person](#input-like-a-person)
@@ -24,9 +27,11 @@ API works as is.
 
 ```bash
 pip install antidetect
-antidetect abs install          # ABS, on a Mac with Apple silicon, Windows 11 or Linux x64
-antidetect browsers --install   # Chromium, only without Google Chrome
+antidetect fetch                # ABS ahead of time, else the first start downloads it
+antidetect browsers --install   # Chromium, only where ABS has no build and without Google Chrome
 ```
+
+The library needs Python 3.11 or newer. ABS runs on a Mac with Apple silicon, on Windows 11 and on Linux x64.
 
 A saved profile on ABS behind a proxy, async. It keeps its cookies, logins and device, and the app
 shows the same profile:
@@ -190,7 +195,7 @@ asyncio.run(main())
 | `sticky_session` | Experimental. `True`: keep one exit IP of a rotating proxy, see [Sticky sessions](#sticky-sessions). A string: the login of a provider that the app does not know, `'{user}-session-{session}'`. `False` turns it off for a saved profile |
 | `new_ip` | `True`: another sticky session or port of the proxy at this start, so another exit IP. A warning says when the proxy has none |
 | `headless` | `True`: no window. ABS shows the screen of its device, see [Headless](abs.md#headless), Google Chrome and Chromium look [almost as with a window](#google-chrome-and-chromium-without-a-window). `'virtual'`: a normal window on an Xvfb screen (Linux, `apt install xvfb`), also the default on Linux without a display |
-| `browser` | `abs`, `chrome` or `chromium`. Default: ABS when `os`, `device`, `seed` or `fingerprint_config` is given. Else a new saved profile takes the browser picked in the Settings of the app. When none is picked, and for a start without `profile`, it is ABS if it is installed, else Google Chrome, or Chromium without it. `browser='chrome'` takes Google Chrome in any case. A saved profile keeps its browser |
+| `browser` | `abs`, `chrome` or `chromium`. Default: ABS when `os`, `device`, `seed` or `fingerprint_config` is given. Else a new saved profile takes the browser picked in the Settings of the app. When none is picked, and for a start without `profile`, it is ABS if it is installed, else Google Chrome, or Chromium without it. When the computer has none of the three, the library downloads ABS. `browser='chrome'` takes Google Chrome in any case. A saved profile keeps its browser |
 | `os` | ABS: `windows`, `macos` or `linux`, the OS of its device, or a list to draw one from on every start. Default: the OS of this computer |
 | `device` | ABS: a model, such as `windows-rtx-3060` or `linux-rtx-3060-ryzen-5-5600`, or a list. It sets `os` too. On Windows take a PC with a card of the vendor of yours and not a newer one, see [Devices](abs.md#devices). `'host'`: the real hardware of this computer. Default: drawn from the seed, a saved profile on Windows keeps the PC that it got first |
 | `seed` | ABS: the number that draws the device and the noise of canvas and WebGL, where the device has noise. Default: a new one per throwaway profile, kept by a saved profile |
@@ -208,6 +213,7 @@ asyncio.run(main())
 | `lean` | Save memory: tabs of one site share a process, and a new profile starts without the payment app of Google. About a fifth less memory with several tabs of a site, pages see no difference |
 | `.identity` | After the start: the identity that ABS got, `{'seed': 1234, 'platform': 'windows', ...}` |
 | `user_data_dir` | Keep the browser data of a throwaway profile in this folder |
+| `abs_version` | Build of ABS, such as `'159.0.8154.113-5'`, downloaded when it is not here yet. Default: the one that is installed, else the one that [fits the package](code.md#get-abs-ahead-of-time) |
 | `data_path` | Data folder of the profiles, by default the same as the app |
 
 A saved profile keeps its cookies, logins and device between scripts, logins without an expiry

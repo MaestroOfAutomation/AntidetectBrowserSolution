@@ -8,6 +8,7 @@ import aiohttp
 from aiohttp_socks import ProxyConnectionError, ProxyError, ProxyTimeoutError
 
 from antidetect.structures import (
+    AbsArchive,
     BrowserKind,
     CpuShare,
     DeviceBase,
@@ -87,6 +88,8 @@ ROOT_PATH: Path = Path(__file__).resolve().parent.parent
 CHECKOUT_DATA_PATH: Path = ROOT_PATH / 'user_data'
 CHECKOUT_EXTENSIONS_PATH: Path = ROOT_PATH / 'extensions'
 HOME_DATA_DIR = '.antidetect-browser-solution'
+COMMANDS_WITHOUT_DATA: frozenset[str] = frozenset({'fetch', 'doctor'})
+SERVER_PORT = 9222
 DATA_PATH_ENV = 'ANTIDETECT_HOME'
 # Docker on Linux makes the missing './docker-data' of compose.yaml for root.
 CLOSED_DATA_TEXT = (
@@ -116,6 +119,7 @@ AGENT_FILES_DIR = 'files'
 SCHEDULE_LOCK_FILE = 'schedule.lock'
 WARM_UP_SCHEDULES_FILE = 'warm-up-schedules.json'
 PROFILE_FILE = 'profile.json'
+PROFILE_ID_PATTERN = r'[0-9a-f]{8}'
 HISTORY_FILE = 'history.jsonl'
 TWO_FACTOR_FILE = 'two-factor.json'
 # {"kind": "abs-profiles", "format_number": 1, "version": "6.0.0", "salt": "pB1...", ...}
@@ -141,6 +145,9 @@ PROXIES_FILE = 'proxies.json'
 PROXIES_LOCK_FILE = 'proxies.lock'
 SETTINGS_LOCK_FILE = 'settings.lock'
 SETTINGS_FILE = 'settings.json'
+TEMPLATES_FILE = 'templates.json'
+TEMPLATES_LOCK_FILE = 'templates.lock'
+BOOKMARKS_FILE = 'bookmarks.json'
 EXTRA_FILE_SUFFIX = '-extra.json'
 VERSION_FILE = 'version.json'
 LOCAL_SETTINGS_FIELDS: frozenset[str] = frozenset({
@@ -149,6 +156,8 @@ LOCAL_SETTINGS_FIELDS: frozenset[str] = frozenset({
     'gui_port',
     'legacy_converted',
     'is_chromium_automatic',
+    'one_time',
+    'webhook_url',
     'agent_folders',
     'agents_open_network',
 })
@@ -297,67 +306,14 @@ UNKNOWN_SPREADSHEET_TEXT = 'This is no table: save it as .xlsx or CSV'
 
 EXTENSION_PAGE_URL = 'https://chromewebstore.google.com/detail/{extension_id}'
 IMPORT_PROFILE_LIMIT = 2_000
-# Titles of the columns of other programs without their case and signs, 'acc_id' is of AdsPower.
-IMPORT_FIELD_BY_TITLE: dict[str, str] = {
-    title: field_name
-    for field_name, titles in {
-        'name': (
-            'name',
-            'profile',
-            'profilename',
-            'title',
-            'windowname',
-            'имя',
-            'название',
-            'профиль',
-            '名称',
-            '环境名称',
-            '窗口名称',
-        ),
-        'number': ('accid', 'id', 'profileid', 'serialnumber', 'номер', '编号'),
-        'proxy': ('proxy', 'proxies', 'proxyaddress', 'proxystring', 'прокси', '代理'),
-        'proxy_type': ('proxytype', 'proxyprotocol', 'типпрокси', '代理类型'),
-        'proxy_host': ('proxyhost', 'proxyip', 'proxyserver', '代理主机'),
-        'proxy_port': ('proxyport', 'портпрокси', '代理端口'),
-        'proxy_username': ('proxyuser', 'proxyusername', 'proxylogin', '代理账号'),
-        'proxy_password': ('proxypass', 'proxypassword', '代理密码'),
-        'proxy_link': ('proxyurl', 'proxychangeurl', 'changeipurl', 'changeiplink'),
-        'saved_proxy': ('proxyid', 'savedproxyid', '代理编号'),
-        'tags': ('tag', 'tags', 'label', 'labels', 'тег', 'теги', 'метки', '标签'),
-        'group': ('group', 'groupname', 'folder', 'группа', 'папка', '分组', '所属分组'),
-        'notes': (
-            'note',
-            'notes',
-            'remark',
-            'remarks',
-            'comment',
-            'description',
-            'заметка',
-            'заметки',
-            'комментарий',
-            '备注',
-        ),
-        'cookies': ('cookie', 'cookies', 'куки'),
-        'pages': (
-            'tab',
-            'tabs',
-            'page',
-            'pages',
-            'startpage',
-            'startpages',
-            'starturl',
-            'starturls',
-            'url',
-            'urls',
-            'website',
-            'страницы',
-            'стартовыестраницы',
-            '网址',
-        ),
-        'site': ('platform', 'site', 'платформа', 'сайт', '平台'),
-    }.items()
-    for title in titles
-}
+# Trap: 'Login', 'Password', 'IP', 'Port' is an account and its proxy, 'IP', 'Port', 'Login',
+# 'Password' is one proxy.
+IMPORT_TITLES_PATH: Path = Path(__file__).resolve().parent / 'import_titles.json'
+# Trap: 'Ad' is a name in Turkish and 'Pasta' a folder in Portuguese, and a list without titles can
+# have such a profile in its first line.
+DOUBTFUL_TITLES: frozenset[str] = frozenset({'ad', 'ten', 'not', 'pasta', 'porta'})
+# Unicode has no accent in the Turkish 'ı' and the Vietnamese 'đ'.
+LETTER_BY_ODD_LETTER: dict[int, str] = str.maketrans({'ı': 'i', 'đ': 'd'})
 # AdsPower: 'acc_id=7', a line for each field, a line of stars after each profile.
 IMPORT_BLOCK_KEYS: frozenset[str] = frozenset({
     'acc_id',
@@ -415,6 +371,20 @@ PACKED_COOKIES_PATTERN = (
     r'|=[^;|]*[;|]\s*[\w.-]+='
     r'|\|(?:TRUE|FALSE)\|/'
 )
+# '1.2.3.4:108000:bob:pw', 'gateway:8000', 'gateway:80:bob:pw', 'bob:pw@gateway:8000',
+# '[2001:db8::1]:99999' and 'vless://'. '2026-12-29T10:30:00' and 'a4:83:e7:11:22:33' are none.
+PROXY_LIKE_PATTERN = (
+    r'(?:(?:[\w-]+\.)+[\w-]+|\[[0-9a-f:.]+\]):\d{2,6}(?:-\d+)?(?::\S+)?'
+    r'|[a-z][\w-]*:(?:\d{4,5}(?:-\d+)?|(?:80|\d{3,5}(?:-\d+)?):[^\s:]+:[^\s:]+)'
+    r'|[^\s:@]+:[^\s:@]+@[\w.-]+:\d{2,6}'
+    r'|(?:socks\w*|ssh|ssr?|vless|vmess|trojan|hysteria2?|hy2|tuic|wireguard|wg)://\S+'
+)
+# 'https://shop.example:8443/login', the password of 'http://bob:p/w@1.2.3.4:80' can have a '/' too.
+SITE_PAGE_PATTERN = r'https?://[^/@]+/[^@]+'
+# '1.2.3.4' or 'gw.example' in a cell and its port in the next one. '120.0.6099.109' and '1920' are
+# a version and a width.
+PROXY_HOST_CELL_PATTERN = r'\d{1,3}(?:\.\d{1,3}){3}|(?:[\w-]+\.)+[a-z]{2,}'
+PROXY_PORT_CELL_PATTERN = r'80|\d{3,6}(?:-\d{3,5})?'
 PROXY_SCHEME_PATTERN = r'(.*)[:|;,\s]+((?:https?|socks[45]h?)://.+)'
 PACKED_LINE_TEXT = (
     'It is not clear what the name is here. Put the values into columns with the titles Name and '
@@ -422,10 +392,20 @@ PACKED_LINE_TEXT = (
 )
 PACKED_WORDS_PATTERN = r'[^\W\d_]+(?: (?:[^\W\d_]+|\d+))+'
 PACKED_WORDS_TEXT = 'Are these names? Write Name in the first line'
+PROXY_FORMAT_ERROR = (
+    'This is not a proxy address. Use host:port, host:port:user:pass or '
+    'socks5://user:pass@host:port.'
+)
 UNTITLED_PROXY_TEXT = 'There is a proxy in "{title}". Give this column the title Proxy'
 PACKED_REST_TEXT = 'The password and the rest of this line are not taken'
 UNREADABLE_LINE_COOKIES_TEXT = 'Its cookies cannot be read. {reason}'
 NO_PROXY_TYPES: frozenset[str] = frozenset({'noproxy', 'no', 'none', 'direct', 'local', 'off'})
+PROXY_PART_FIELDS: frozenset[str] = frozenset({
+    'proxy_type',
+    'proxy_port',
+    'proxy_username',
+    'proxy_password',
+})
 EMPTY_IMPORT_TEXT = 'There are no profiles here'
 LARGE_IMPORT_TEXT = (
     'These are {count} profiles, at most {limit} fit into one import: split the file'
@@ -452,6 +432,26 @@ IMPORT_LONG_COOKIES_TEXT = (
 )
 CHECK_COPY_PREFIX = 'antidetect-check-'
 SCRIPT_BROWSER_PREFIX = 'antidetect-script-'
+# chrome://downloads opens a file with the program of the computer, chrome://policy/test takes the
+# blocklist away, and the scripts of devtools:// can ask the browser for any file. Chrome lets a
+# page of 'http://127.0.0.1:52114/json/version' connect to the CDP port there, those of other hosts
+# not.
+FILE_PAGE_PATTERNS: tuple[str, ...] = (
+    'file://*',
+    'chrome://*',
+    'chrome-untrusted://*',
+    'devtools://*',
+    '127.0.0.1',
+    'localhost',
+    '[::1]',
+)
+# Chrome shows the list of its address bar with 'chrome://omnibox-popup.top-chrome/'. Blocked, it is
+# one more tab for a client, in front of the first one.
+SAFE_PAGE_PATTERNS: tuple[str, ...] = (
+    'chrome://newtab',
+    'chrome://new-tab-page',
+    'chrome://top-chrome',
+)
 # Chrome on macOS and Linux links it to 'host-pid' while it runs in the folder.
 CHROME_LOCK_FILE = 'SingletonLock'
 # Docker names a container by its id. Chrome takes the lock of another container,
@@ -534,6 +534,9 @@ MOVED_NAME_PATTERN: re.Pattern[str] = re.compile(
 )
 SHORT_ID_PATTERN: re.Pattern[str] = re.compile(r'[0-9a-f]{8}')
 OPEN_PROFILE_EXPORT_TEXT = '{profile} is open: close it before the export'
+THROWAWAY_EXPORT_TEXT = (
+    '{profile} vanishes when it closes: press Keep beside its name before the export'
+)
 # Chrome deletes visits older than 90 days a moment after its start.
 VISIT_AGE_LIMIT_US = 90 * 24 * 60 * 60 * 1_000_000  # 90 days
 VISIT_FILE_SIZE_LIMIT = 500_000_000
@@ -559,6 +562,22 @@ FROM moz_historyvisits JOIN moz_places ON moz_places.id = moz_historyvisits.plac
 WHERE moz_places.hidden = 0 AND moz_historyvisits.visit_type NOT IN (4, 7, 8, 9)
 """
 VISIT_BY_FIREFOX_TYPE: dict[int, int] = {2: TYPED_VISIT, 3: BOOKMARK_VISIT}
+PROFILE_BOOKMARKS_FILE = 'Default/Bookmarks'
+# Chrome writes both files, 159 reads the open one and 160 the encrypted one. Without the encrypted
+# file it takes the open one and encrypts it again.
+ENCRYPTED_BOOKMARKS_FILE = 'Default/EncryptedBookmarks2'
+BOOKMARK_ROOTS: tuple[tuple[str, str, str], ...] = (
+    ('bookmark_bar', 'Bookmarks bar', '0bc5d13f-2cba-5d74-951f-3f233fe6c908'),
+    ('other', 'Other bookmarks', '82b081ec-3dd3-529c-8475-ab6c344590dd'),
+    ('synced', 'Mobile bookmarks', '4cf2e351-0e85-532b-bb37-df045d8f8d0f'),
+)
+BOOKMARK_LIMIT = 1000
+# 'Amazon https://amazon.example/' or 'amazon.example'.
+BOOKMARK_LINE_PATTERN = r'(?:(?P<title>.*?)[\s—–|-]+)?(?P<url>(?:https?|chrome)://\S+)'
+BOOKMARK_HOST_PATTERN = (
+    r'(?:(?P<title>.*?)[\s—–|-]+)?(?P<url>(?:[\w-]+\.)+[a-z]{2,}(?:[:/?#]\S*)?)'
+)
+BOOKMARK_FOLDER_SEPARATOR = ' / '
 # 'https://shop.example/item?id=7': the scheme, the host with its port, the rest. Half of an emoji,
 # '\ud83d' in JSON, goes into no database.
 WEB_ADDRESS_PATTERN = r'(https?)://([^\s/?#\ud800-\udfff]+)([/?#][^\s\ud800-\udfff]*)?'
@@ -1936,6 +1955,14 @@ ABS_NO_BUILD_HINT = (
     'ABS has no build for this computer yet, and os, device and seed need it: give the profile '
     'the browser chrome or chromium'
 )
+ABS_OFFLINE_HINT = (
+    'Behind a company proxy set HTTPS_PROXY. Without internet take the archive from another '
+    'computer: antidetect abs install <archive>'
+)
+ABS_FOLDER_HINT = (
+    'ABS cannot go to {path}: {error}. Free the disk or name another folder in '
+    'ANTIDETECT_ABS_HOME'
+)
 ABS_INSTALL_PATH: Path = Path.home() / HOME_DATA_DIR / 'abs'
 # The copy of the driver of patchright without the traces of automation, see antidetect/driver.py.
 DRIVER_DIR: Path = Path.home() / HOME_DATA_DIR / 'driver'
@@ -1973,6 +2000,28 @@ ABS_RELEASES_URL = (
 )
 ABS_TAG_PREFIX = 'abs-'
 ABS_ARCHIVE_SUFFIX = '.tar.xz'
+ABS_VERSION = '159.0.8154.113-6'
+ABS_VERSION_HINT = f'"{{version}}" is no version of ABS, write one like {ABS_VERSION}'
+ABS_ARCHIVE_BY_TARGET: dict[str, AbsArchive] = {
+    'macos-arm64': AbsArchive(
+        size_bytes=115_652_108,
+        sha256='4d5c723978ae63a82a9d873406ddfaf64d3d9bb3e0852d77b3113d53e09f454b',
+    ),
+    'windows-x64': AbsArchive(
+        size_bytes=149_011_920,
+        sha256='e72dbfd5f0999d6404be6985b5344c5db30879fcfc97e7728d74cf3845ce0154',
+    ),
+    'linux-x64': AbsArchive(
+        size_bytes=138_595_272,
+        sha256='6d662fd6bcd50ce5554940c5fa32959ce11f0446d2a5b4aa6c3adcde1ec9902e',
+    ),
+}
+ABS_SUMS_FILE = 'SHA256SUMS'
+ABS_HOME_ENV = 'ANTIDETECT_ABS_HOME'
+ABS_DOWNLOADS_ENV = 'ANTIDETECT_ABS_DOWNLOADS'
+ABS_DOWNLOADS_URL = (
+    'https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/releases/download'
+)
 ABS_TARGET_BY_SYSTEM: dict[tuple[str, str], str] = {
     ('darwin', 'arm64'): 'macos-arm64',
     ('win32', 'AMD64'): 'windows-x64',
@@ -2707,6 +2756,36 @@ HUMANIZE_PICKER_TYPES: frozenset[str] = frozenset({
 # patchright starts an error with the call: 'Locator.evaluate: Timeout 1000ms exceeded.' A call from
 # inside of it has no name: ': Timeout 1000ms exceeded.'
 API_NAME_PATTERN: re.Pattern[str] = re.compile(r'^(?:[A-Z][A-Za-z]+\.[a-z_]+)?: ')
+COMES_FROM_EXIT_HINT = 'leave it out, behind a proxy it comes from the exit IP'
+COMES_FROM_PC_HINT = 'leave it out, it belongs to the PC that sites see'
+RARE_PC_HINT = 'leave it out, it makes a PC that nobody has'
+SAVED_PROFILE_HINT = "take profile='shop-1', it keeps cookies, logins and the PC between runs"
+# Arguments of Camoufox and of the launch and the contexts of Playwright.
+HINT_BY_FOREIGN_ARGUMENT: dict[str, str] = {
+    'addons': "take extension_names=['sample-wallet'], extensions of Chrome that the app has",
+    'args': RARE_PC_HINT,
+    'block_images': RARE_PC_HINT,
+    'block_webrtc': "take webrtc='disabled', the default already sends no address past the proxy",
+    'channel': "take browser='chrome' for Google Chrome",
+    'config': 'take fingerprint_config={...}, it has other keys',
+    'custom_fonts_only': RARE_PC_HINT,
+    'executable_path': f"take abs_version='{ABS_VERSION}' for a build of ABS",
+    'extra_http_headers': COMES_FROM_PC_HINT,
+    'fingerprint': "take device='windows-rtx-3060' or seed=1234, a whole PC",
+    'firefox_user_prefs': RARE_PC_HINT,
+    'fonts': RARE_PC_HINT,
+    'geoip': 'leave it out, behind a proxy it is always on',
+    'geolocation': COMES_FROM_EXIT_HINT,
+    'i_know_what_im_doing': 'leave it out, os shows every system without it',
+    'locale': "take language='de-DE', without it the language comes from the exit IP",
+    'persistent_context': SAVED_PROFILE_HINT,
+    'screen': COMES_FROM_PC_HINT,
+    'storage_state': SAVED_PROFILE_HINT,
+    'timezone_id': "take timezone='Europe/Berlin', without it the time zone comes from the exit IP",
+    'user_agent': COMES_FROM_PC_HINT,
+    'viewport': COMES_FROM_PC_HINT,
+    'webgl_config': "take device='windows-rtx-3060' or seed=1234, a whole PC",
+}
 HUMANIZE_MISSING_HINT = 'humanize needs myuri: pip install "antidetect[humanize]"'
 HUMANIZE_SCREEN_JS = '() => [innerWidth, innerHeight, devicePixelRatio]'
 # The client origin of an element in its frame, null in the top window, whose viewport is the page.
@@ -3611,6 +3690,21 @@ CLONED_PROFILE_FIELDS: frozenset[str] = frozenset({
     'window_height',
     'window_width',
 })
+# Notes keep logins of one account, a proxy and its session belong to one profile.
+TEMPLATE_PROFILE_FIELDS: frozenset[str] = CLONED_PROFILE_FIELDS - {
+    'notes',
+    'proxy_id',
+    'replaces_session',
+    'sticky_session',
+}
+# 'https://bob:pass@shop.example/' and the parameters of 'https://shop.example/?lang=de&token=ab12'.
+ADDRESS_LOGIN_PATTERN = r'(?<=://)[^/?#@]*@'
+ADDRESS_SECRET_PATTERN = (
+    r'(?i)(?<=[?&#;])[^?&#;=]*'
+    r'(?:token|secret|passw|session|sessid|signature|jwt|credential|api[_-]?key|access[_-]?key|'
+    r'auth(?!or)|(?<![a-z_-])(?:key|pass|pwd|sid|sig|otp)(?![a-z_-]))'
+    r'[^?&#;=]*=[^&#;]*&?'
+)
 LEGACY_TAG = '1.x'
 PROFILE_COLORS: dict[ProfileColor, str] = {
     ProfileColor.TEAL: '#1d8a8a',

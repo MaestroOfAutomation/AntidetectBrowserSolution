@@ -941,6 +941,20 @@ def test_new_abs_profile_blocks_extensions_of_programs(
         assert json.loads(preferences_path.read_text(encoding='utf-8')).get('extensions') == extensions
 
 
+def test_server_closes_files_in_preferences(tmp_path: Path):
+    """Сервер для чужих закрывает file: и страницы браузера списком в профиле, обычный запуск его снимает."""
+    path = tmp_path / 'Default' / 'Preferences'
+    path.parent.mkdir()
+    path.write_text(json.dumps({'policy': {'other': 1}}))
+    plan = make_plan(tmp_path, Profile(name='Shop'))
+    ChromeSetup(Settings()).write_preferences(plan._replace(hides_files=True))
+    policy = json.loads(path.read_text())['policy']
+    assert {'file://*', 'chrome://*', 'devtools://*', '127.0.0.1', 'localhost'} <= set(policy['url_blocklist'])
+    assert policy['url_allowlist'] == ['chrome://newtab', 'chrome://new-tab-page', 'chrome://top-chrome']
+    ChromeSetup(Settings()).write_preferences(plan)
+    assert json.loads(path.read_text())['policy'] == {'other': 1}
+
+
 def write_placement(plan: LaunchPlan, saved: dict | None = None) -> dict | None:
     """Место окна в Preferences после подготовки запуска, saved оставил прошлый запуск."""
     preferences_path = plan.user_data_dir / 'Default' / 'Preferences'

@@ -9,7 +9,11 @@ from antidetect.constants import (
     PACKED_LOGIN_PATTERN,
     PACKED_PROXY_PATTERN,
     PACKED_SITE_PATTERN,
+    PROXY_HOST_CELL_PATTERN,
+    PROXY_LIKE_PATTERN,
+    PROXY_PORT_CELL_PATTERN,
     PROXY_SCHEME_PATTERN,
+    SITE_PAGE_PATTERN,
 )
 from antidetect.proxy import ProxyFormatError, ProxyParser
 from antidetect.structures import PackedAccount, Proxy
@@ -65,6 +69,27 @@ class AccountLine:
             return bool(re.match(r'(?:https?://)?[\d.]+(?:/|$)', text))
 
         return bool(re.search(PACKED_PROXY_PATTERN, text, re.IGNORECASE))
+
+    def is_proxy_like(self, text: str) -> bool:
+        """
+        Check if a cell is a proxy, also one that the app cannot read: 'vless://…'.
+        """
+        if re.fullmatch(SITE_PAGE_PATTERN, text):
+            return False
+
+        return self.is_proxy(text) or bool(
+            re.fullmatch(PROXY_LIKE_PATTERN, text, re.IGNORECASE),
+        )
+
+    @staticmethod
+    def is_split_proxy(cell: str, next_cell: str) -> bool:
+        """
+        Check if two cells side by side are the host and the port of a proxy.
+        """
+        return bool(
+            re.fullmatch(PROXY_HOST_CELL_PATTERN, cell, re.IGNORECASE)
+            and re.fullmatch(PROXY_PORT_CELL_PATTERN, next_cell),
+        )
 
     def has_proxy_cells(self, cells: list[str]) -> bool:
         """

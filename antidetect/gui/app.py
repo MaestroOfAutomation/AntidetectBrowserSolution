@@ -65,6 +65,7 @@ from antidetect.gui.constants import (
     NATIVE_WINDOW_SIZE,
     NOTICE_SCRIPT,
     OLD_LOGS_TEXT,
+    ONE_TIME_VANISH_TEXT,
     PAGE_CLOSED_SCRIPT,
     PALETTE_SCRIPT,
     QUASAR_LANGUAGE_BY_CODE,
@@ -90,6 +91,7 @@ from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.proxies import ProxiesPage
 from antidetect.gui.run_news import RunNews, SystemNotice, WarmUpNews
 from antidetect.gui.run_pictures import RunPictures
+from antidetect.gui.run_webhook import RunWebhook
 from antidetect.gui.settings import LogsPage, SettingsPage
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import PagePlace, SideMenu
@@ -249,6 +251,25 @@ class GuiShell:
 
         return say(IMPORT_STOPS_TEXT, title=names[0])
 
+    def _generate_vanishing_text(self) -> str:
+        """
+        Generate which one-time profiles a quit deletes.
+        """
+        names: list[str] = [
+            profile.name
+            for profile in self.store.list_profiles()
+            if profile.throwaway
+            and self.state.manager.is_open(profile.profile_id)
+        ]
+        if not names:
+            return ''
+
+        return say(
+            ONE_TIME_VANISH_TEXT,
+            names=Formatter.names(names),
+            count=len(names),
+        )
+
     def _generate_running_text(self) -> str:
         """
         Generate what a quit closes: '3 open browsers will close.'.
@@ -259,6 +280,9 @@ class GuiShell:
             sentences.append(
                 say('{count} open browsers will close.', count=browser_count),
             )
+        vanishing_text: str = self._generate_vanishing_text()
+        if vanishing_text:
+            sentences.append(vanishing_text)
         run_count: int = self.state.ai.count_busy()
         if run_count:
             sentences.append(
@@ -275,7 +299,7 @@ class GuiShell:
             names: str = Formatter.names([run.profile_name for run in warm_ups])
             sentences.append(say(WARM_UPS_STOP_TEXT, names=names))
 
-        return ' '.join(sentences)
+        return Formatter.sentences(sentences)
 
     def _show_closing(self, label: ui.label):
         """
@@ -1212,6 +1236,9 @@ class GuiServer:
         app.on_startup(self.manager.trash_worker)
         app.on_startup(self.state.ai.left_numbers_worker)
         app.on_startup(self.state.planner.start_worker)
+        webhook: RunWebhook = RunWebhook(self.state)
+        app.on_startup(webhook.look_worker)
+        app.on_startup(webhook.send_worker)
         app.on_startup(self.state.warm_up_planner.start_worker)
         app.on_startup(
             partial(asyncio.to_thread, self.manager.leftovers.delete_all),

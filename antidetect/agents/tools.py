@@ -13,6 +13,7 @@ from antidetect.agents.constants import (
     LEFT_OUT_KEYS,
     LOOK_BY_TOOL,
     NEXT_STEP_BY_CODE,
+    ONE_TIME_PROFILE_TEXT,
     STARTS_LONG_TEXT,
     TOOL_CARDS,
 )
@@ -337,6 +338,19 @@ class AgentTools:
 
         return '\n'.join(lines)
 
+    async def _check_kept(self, app: AppClient, name: str):
+        """
+        Refuse to close a one-time profile, nobody can take back what was in it.
+        """
+        profile: Json = await app.call(
+            method='GET',
+            path=self._generate_path(name),
+        )
+        if profile['throwaway']:
+            raise AiTaskError(
+                ONE_TIME_PROFILE_TEXT.format(profile=profile['name']),
+            )
+
     async def _stop_profile(
         self,
         app: AppClient,
@@ -345,6 +359,7 @@ class AgentTools:
         """
         Stop a profile.
         """
+        await self._check_kept(app=app, name=arguments.profile)
         profile: Json = await app.call(
             method='POST',
             path=self._generate_path(arguments.profile, '/stop'),
@@ -360,6 +375,7 @@ class AgentTools:
         """
         Delete a profile.
         """
+        await self._check_kept(app=app, name=arguments.profile)
         await app.call(method='DELETE', path=self._generate_path(arguments.profile))
 
         return DeletedProfileOutput(deleted=arguments.profile)
