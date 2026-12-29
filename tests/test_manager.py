@@ -29,6 +29,7 @@ from antidetect.manager import (
     ProfileOpenElsewhereError,
     ProfileStartCancelledError,
 )
+from antidetect.metal_cache import MetalCache
 from antidetect.store import ProfileNotFoundError, ProxyNotFoundError, Store
 from antidetect.structures import (
     BrowserKind,
@@ -1084,6 +1085,24 @@ async def test_throwaway_vanishes_with_browser(tmp_path: Path, monkeypatch: pyte
     assert not manager.store.determine_profile_path(profile).exists()
 
 
+async def test_restarted_throwaway_stays(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Одноразовый профиль перезапустили с новым прокси: данные остаются до настоящего закрытия."""
+    manager = ProfileManager(tmp_path)
+    manager.tab_interval_s = 0.01
+    profile = add_throwaway(manager, name='once', port=1080)
+
+    async def launch(**_) -> BrowserSession:
+        return make_session(tmp_path, profile, pages=[], headless=True)
+
+    monkeypatch.setattr(manager, '_launch', launch)
+    await manager.start(profile.profile_id, headless=True)
+    await manager.stop(profile.profile_id, is_restarting=True)
+    assert manager.store.find_profile('once')
+    await manager.start(profile.profile_id, headless=True)
+    await manager.stop(profile.profile_id)
+    assert not manager.store.find_profile('once')
+
+
 async def test_closing_browser_is_started_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Браузер только что закрыли, менеджер ещё убирает за ним: новый старт ждёт и открывает профиль."""
     manager = ProfileManager(tmp_path)
@@ -1158,7 +1177,41 @@ async def test_throwaway_deleted_elsewhere_stops_nothing(tmp_path: Path):
         second.determine_state(profile.profile_id).changed_at = utc_now() - timedelta(minutes=10)
     await second._delete_idle_throwaways()
     assert second.store.list_profiles() == []
-    assert not list((tmp_path / 'profiles').iterdir())
+    assert [path.name for path in (tmp_path / 'profiles').rglob('*')] == ['trash']
+
+
+@pytest.mark.parametrize('is_opened', [True, False])
+async def test_failed_restart_keeps_logins(tmp_path: Path, is_opened: bool):
+    """
+    Человек открыл одноразовый профиль, а перезапуск не удался: входы ждут его дольше десяти минут.
+    Профиль, который так ни разу и не открылся, уходит.
+    """
+    manager = ProfileManager(tmp_path)
+    profile = add_throwaway(manager, name='once', port=1080)
+    if is_opened:
+        profile = manager.store.update_profile(
+            profile_id=profile.profile_id,
+            changes={'last_started_at': utc_now() - timedelta(hours=1)},
+        )
+    state = manager.determine_state(profile.profile_id)
+    state.is_opened_by_person = True
+    state.changed_at = utc_now() - timedelta(minutes=10)
+    await manager._delete_idle_throwaways()
+    assert manager.store.list_profiles() == [profile] * is_opened
+
+
+async def test_profile_kept_during_cleanup(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Человек нажал «Keep», когда браузер уже закрылся и уборка началась: профиль остаётся."""
+    manager = ProfileManager(tmp_path)
+    profile = add_throwaway(manager, name='once', port=1080)
+
+    def keep(_: MetalCache):
+        manager.store.update_profile(profile_id=profile.profile_id, changes={'throwaway': False})
+
+    monkeypatch.setattr(MetalCache, 'delete', keep)
+    await manager._delete_throwaway(profile)
+    assert manager.store.get_profile('once').profile_id == profile.profile_id
+    assert manager.store.determine_browser_path(profile).exists()
 
 
 @pytest.mark.parametrize('is_other_app', [True, False])

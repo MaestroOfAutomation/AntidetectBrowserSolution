@@ -1,0 +1,285 @@
+{
+  "titles": {
+    "en": {
+      "name": ["name", "profile", "profile name", "title", "window name"],
+      "number": ["acc_id", "id", "profile id", "serial number"],
+      "proxy": ["proxy", "proxies", "proxy address", "proxy string"],
+      "proxy_type": ["proxy type", "proxy protocol"],
+      "proxy_host": ["proxy host", "proxy ip", "proxy server"],
+      "proxy_port": ["proxy port", "port", "server port"],
+      "proxy_username": ["proxy user", "proxy username", "proxy login"],
+      "proxy_password": ["proxy pass", "proxy password"],
+      "proxy_link": ["proxy url", "proxy change url", "change ip url", "change ip link"],
+      "saved_proxy": ["proxy id", "saved proxy id"],
+      "tags": ["tag", "tags", "label", "labels"],
+      "group": ["group", "group name", "folder"],
+      "notes": ["note", "notes", "remark", "remarks", "comment", "description"],
+      "cookies": ["cookie", "cookies"],
+      "pages": ["tab", "tabs", "page", "pages", "start page", "start pages", "start url", "start urls", "url", "urls", "website"],
+      "site": ["platform", "site"]
+    },
+    "ru": {
+      "name": ["имя", "название", "профиль"],
+      "number": ["номер"],
+      "proxy": ["прокси"],
+      "proxy_type": ["тип прокси"],
+      "proxy_host": ["хост прокси", "ip прокси"],
+      "proxy_port": ["порт прокси", "порт"],
+      "proxy_username": ["логин прокси"],
+      "proxy_password": ["пароль прокси"],
+      "tags": ["тег", "теги", "метки"],
+      "group": ["группа", "папка"],
+      "notes": ["заметка", "заметки", "комментарий"],
+      "cookies": ["куки"],
+      "pages": ["страницы", "стартовые страницы"],
+      "site": ["платформа", "сайт"]
+    },
+    "uk": {
+      "name": ["назва", "ім'я", "імʼя", "профіль"],
+      "proxy": ["проксі"],
+      "proxy_type": ["тип проксі"],
+      "proxy_host": ["хост проксі", "ip проксі"],
+      "proxy_port": ["порт проксі", "порт"],
+      "proxy_username": ["логін проксі"],
+      "proxy_password": ["пароль проксі"],
+      "tags": ["тег", "теги", "мітки"],
+      "group": ["група", "папка"],
+      "notes": ["нотатки", "нотатка", "коментар"],
+      "cookies": ["кукі", "файли cookie"],
+      "pages": ["сторінки", "стартові сторінки"],
+      "site": ["платформа", "сайт"]
+    },
+    "zh-CN": {
+      "name": ["名称", "环境名称", "窗口名称"],
+      "number": ["编号"],
+      "proxy": ["代理"],
+      "proxy_type": ["代理类型"],
+      "proxy_host": ["代理主机"],
+      "proxy_port": ["代理端口", "端口"],
+      "proxy_username": ["代理账号"],
+      "proxy_password": ["代理密码"],
+      "saved_proxy": ["代理编号"],
+      "tags": ["标签"],
+      "group": ["分组", "所属分组"],
+      "notes": ["备注"],
+      "cookies": ["cookie"],
+      "pages": ["网址"],
+      "site": ["平台"]
+    },
+    "zh-TW": {
+      "name": ["名稱", "設定檔", "設定檔名稱"],
+      "proxy": ["代理伺服器", "proxy 位址"],
+      "proxy_type": ["proxy 類型", "代理類型"],
+      "proxy_host": ["proxy 主機", "proxy 的 ip", "代理主機"],
+      "proxy_port": ["proxy 連接埠", "代理連接埠", "連接埠"],
+      "proxy_username": ["proxy 帳號", "代理帳號"],
+      "proxy_password": ["proxy 密碼", "代理密碼"],
+      "tags": ["標籤"],
+      "group": ["群組", "資料夾"],
+      "notes": ["備註", "附註"],
+      "cookies": ["cookie"],
+      "pages": ["起始頁面", "網址"],
+      "site": ["平台", "網站"]
+    },
+    "ja": {
+      "name": ["名前", "プロファイル", "プロファイル名"],
+      "proxy": ["プロキシ", "プロキシサーバー"],
+      "proxy_type": ["プロキシの種類", "プロキシタイプ"],
+      "proxy_host": ["プロキシホスト", "プロキシ ip"],
+      "proxy_port": ["プロキシポート", "ポート"],
+      "proxy_username": ["プロキシユーザー名"],
+      "proxy_password": ["プロキシパスワード"],
+      "tags": ["タグ", "ラベル"],
+      "group": ["グループ", "フォルダ", "フォルダー"],
+      "notes": ["メモ", "備考", "コメント"],
+      "cookies": ["クッキー"],
+      "pages": ["開始ページ", "ページ"],
+      "site": ["プラットフォーム", "サイト"]
+    },
+    "ko": {
+      "name": ["이름", "프로필", "프로필 이름"],
+      "proxy": ["프록시", "프록시 서버", "프록시 주소"],
+      "proxy_type": ["프록시 유형", "프록시 종류"],
+      "proxy_host": ["프록시 호스트", "프록시 ip"],
+      "proxy_port": ["프록시 포트", "포트"],
+      "proxy_username": ["프록시 아이디", "프록시 사용자 이름"],
+      "proxy_password": ["프록시 비밀번호"],
+      "tags": ["태그", "라벨"],
+      "group": ["그룹", "폴더"],
+      "notes": ["메모", "비고"],
+      "cookies": ["쿠키"],
+      "pages": ["시작 페이지", "페이지"],
+      "site": ["플랫폼", "사이트"]
+    },
+    "de": {
+      "name": ["profil", "profilname", "bezeichnung"],
+      "proxy": ["proxys", "proxy-adresse"],
+      "proxy_type": ["proxy-typ", "proxy-art"],
+      "proxy_host": ["proxy-host", "proxy-ip", "proxy-server"],
+      "proxy_port": ["proxy-port", "port"],
+      "proxy_username": ["proxy-benutzer", "proxy-benutzername"],
+      "proxy_password": ["proxy-passwort", "proxy-kennwort"],
+      "tags": ["schlagwörter", "etiketten"],
+      "group": ["gruppe", "ordner"],
+      "notes": ["notiz", "notizen", "kommentar"],
+      "cookies": ["cookies"],
+      "pages": ["startseite", "startseiten", "seiten"],
+      "site": ["plattform"]
+    },
+    "es": {
+      "name": ["nombre", "perfil", "nombre del perfil", "nombre de perfil"],
+      "proxy": ["dirección del proxy"],
+      "proxy_type": ["tipo de proxy", "tipo proxy", "protocolo del proxy"],
+      "proxy_host": ["host del proxy", "ip del proxy", "servidor proxy"],
+      "proxy_port": ["puerto del proxy", "puerto proxy", "puerto"],
+      "proxy_username": ["usuario del proxy", "usuario proxy"],
+      "proxy_password": ["contraseña del proxy", "contraseña proxy"],
+      "tags": ["etiqueta", "etiquetas"],
+      "group": ["grupo", "carpeta"],
+      "notes": ["nota", "notas", "comentario", "comentarios"],
+      "cookies": ["cookies"],
+      "pages": ["páginas de inicio", "página de inicio", "páginas", "pestañas"],
+      "site": ["plataforma", "sitio"]
+    },
+    "pt-BR": {
+      "name": ["nome", "perfil", "nome do perfil"],
+      "proxy": ["endereço do proxy"],
+      "proxy_type": ["tipo de proxy", "tipo proxy", "protocolo do proxy"],
+      "proxy_host": ["host do proxy", "ip do proxy", "servidor proxy"],
+      "proxy_port": ["porta do proxy", "porta proxy", "porta"],
+      "proxy_username": ["usuário do proxy", "usuário proxy", "login do proxy"],
+      "proxy_password": ["senha do proxy", "senha proxy"],
+      "tags": ["marcador", "marcadores"],
+      "group": ["grupo", "pasta"],
+      "notes": ["nota", "notas", "observação", "observações", "comentário"],
+      "cookies": ["cookies"],
+      "pages": ["páginas iniciais", "página inicial", "páginas", "abas"],
+      "site": ["plataforma"]
+    },
+    "fr": {
+      "name": ["nom", "profil", "nom du profil", "nom de profil"],
+      "proxy": ["proxys", "adresse du proxy", "adresse proxy"],
+      "proxy_type": ["type de proxy", "type proxy", "protocole du proxy"],
+      "proxy_host": ["hôte du proxy", "ip du proxy", "serveur proxy"],
+      "proxy_port": ["port du proxy", "port proxy", "port"],
+      "proxy_username": ["utilisateur du proxy", "utilisateur proxy", "login proxy"],
+      "proxy_password": ["mot de passe du proxy", "mot de passe proxy"],
+      "tags": ["étiquette", "étiquettes"],
+      "group": ["groupe", "dossier"],
+      "notes": ["remarque", "remarques", "commentaire", "commentaires"],
+      "cookies": ["cookies"],
+      "pages": ["pages de démarrage", "page de démarrage", "onglets", "site web"],
+      "site": ["plateforme"]
+    },
+    "vi": {
+      "name": ["tên", "tên profile"],
+      "proxy": ["địa chỉ proxy"],
+      "proxy_type": ["loại proxy"],
+      "proxy_host": ["máy chủ proxy", "ip proxy"],
+      "proxy_port": ["cổng proxy", "cổng"],
+      "proxy_username": ["tài khoản proxy", "user proxy"],
+      "proxy_password": ["mật khẩu proxy", "pass proxy"],
+      "tags": ["nhãn"],
+      "group": ["nhóm", "thư mục"],
+      "notes": ["ghi chú"],
+      "cookies": ["cookie"],
+      "pages": ["trang khởi động", "trang web"],
+      "site": ["nền tảng"]
+    },
+    "tr": {
+      "name": ["ad", "isim", "profil", "profil adı", "profil ismi"],
+      "proxy": ["proxy adresi", "vekil"],
+      "proxy_type": ["proxy türü", "proxy tipi"],
+      "proxy_host": ["proxy sunucusu", "proxy sunucu"],
+      "proxy_port": ["proxy portu", "port"],
+      "proxy_username": ["proxy kullanıcı adı", "proxy kullanıcısı"],
+      "proxy_password": ["proxy şifresi", "proxy parolası"],
+      "tags": ["etiket", "etiketler"],
+      "group": ["grup", "klasör"],
+      "notes": ["not", "notlar", "açıklama"],
+      "cookies": ["çerez", "çerezler"],
+      "pages": ["başlangıç sayfaları", "başlangıç sayfası", "sayfalar", "sekmeler"],
+      "site": ["platform"]
+    }
+  },
+  "titles_beside_port": {
+    "en": {
+      "proxy_type": ["type", "protocol", "scheme"],
+      "proxy_host": ["host", "hostname", "ip", "ip address", "server", "server ip", "server host", "server address"],
+      "proxy_username": ["login", "user", "username"],
+      "proxy_password": ["pass", "password"]
+    },
+    "ru": {
+      "proxy_type": ["тип", "протокол"],
+      "proxy_host": ["хост", "сервер", "ip адрес"],
+      "proxy_username": ["логин", "пользователь"],
+      "proxy_password": ["пароль"]
+    },
+    "uk": {
+      "proxy_type": ["тип", "протокол"],
+      "proxy_host": ["хост", "сервер", "ip адреса"],
+      "proxy_username": ["логін", "користувач"],
+      "proxy_password": ["пароль"]
+    },
+    "zh-CN": {
+      "proxy_type": ["类型", "协议"],
+      "proxy_host": ["主机", "服务器", "ip 地址"],
+      "proxy_username": ["账号", "用户名"],
+      "proxy_password": ["密码"]
+    },
+    "zh-TW": {
+      "proxy_type": ["類型", "通訊協定"],
+      "proxy_host": ["主機", "伺服器", "ip 位址"],
+      "proxy_username": ["帳號", "使用者名稱"],
+      "proxy_password": ["密碼"]
+    },
+    "ja": {
+      "proxy_type": ["種類", "タイプ", "プロトコル"],
+      "proxy_host": ["ホスト", "サーバー", "ip アドレス"],
+      "proxy_username": ["ユーザー名", "ログイン"],
+      "proxy_password": ["パスワード"]
+    },
+    "ko": {
+      "proxy_type": ["유형", "종류", "프로토콜"],
+      "proxy_host": ["호스트", "서버", "ip 주소"],
+      "proxy_username": ["아이디", "사용자 이름"],
+      "proxy_password": ["비밀번호"]
+    },
+    "de": {
+      "proxy_type": ["typ", "protokoll"],
+      "proxy_host": ["server", "host", "ip-adresse"],
+      "proxy_username": ["benutzer", "benutzername"],
+      "proxy_password": ["passwort", "kennwort"]
+    },
+    "es": {
+      "proxy_type": ["tipo", "protocolo"],
+      "proxy_host": ["servidor", "host", "dirección ip"],
+      "proxy_username": ["usuario", "nombre de usuario"],
+      "proxy_password": ["contraseña", "clave"]
+    },
+    "pt-BR": {
+      "proxy_type": ["tipo", "protocolo"],
+      "proxy_host": ["servidor", "host", "endereço ip"],
+      "proxy_username": ["usuário", "nome de usuário"],
+      "proxy_password": ["senha"]
+    },
+    "fr": {
+      "proxy_type": ["type", "protocole"],
+      "proxy_host": ["serveur", "hôte", "adresse ip"],
+      "proxy_username": ["utilisateur", "nom d'utilisateur", "identifiant"],
+      "proxy_password": ["mot de passe"]
+    },
+    "vi": {
+      "proxy_type": ["loại", "giao thức"],
+      "proxy_host": ["máy chủ", "địa chỉ ip"],
+      "proxy_username": ["tài khoản", "tên đăng nhập"],
+      "proxy_password": ["mật khẩu"]
+    },
+    "tr": {
+      "proxy_type": ["tür", "tip", "protokol"],
+      "proxy_host": ["sunucu", "ip adresi"],
+      "proxy_username": ["kullanıcı", "kullanıcı adı"],
+      "proxy_password": ["şifre", "parola"]
+    }
+  }
+}

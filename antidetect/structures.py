@@ -216,6 +216,14 @@ class AbsRelease(NamedTuple):
     page_url: str
 
 
+class AbsArchive(NamedTuple):
+    """
+    Size and SHA-256 of an abs archive that the package knows without asking GitHub.
+    """
+    size_bytes: int
+    sha256: str
+
+
 class AbsBuild(NamedTuple):
     """
     Build of abs unpacked in the abs folder of the app.
@@ -797,6 +805,55 @@ class Profile(StoredModel):
     old_fingerprint: OldFingerprint | None = None
 
 
+class ProfileTemplate(StoredModel):
+    """
+    Settings that new profiles take, without anything that belongs to one of them.
+    """
+    name: str
+    browser: BrowserKind
+    fingerprint_platform: FingerprintPlatform | None = None
+    tags: list[str] = Field(default_factory=list)
+    start_urls: list[str] = Field(default_factory=list)
+    window_width: int | None = None
+    window_height: int | None = None
+    language: str | None = None
+    timezone: str | None = None
+    geolocation: bool = True
+    webrtc: WebRtcPolicy = WebRtcPolicy.PROXY_ONLY
+    extensions: bool = True
+    extension_names: list[str] | None = None
+    extensions_left_out: list[str] | None = None
+    cdp: bool = False
+    lean: bool = False
+
+
+class SharedLink(StoredModel):
+    """
+    Bookmark that profiles share, 'folder' is its way inside their folder: 'Shops / Germany'.
+    """
+    title: str
+    url: str
+    folder: str = ''
+
+
+class SharedBookmarks(StoredModel):
+    """
+    Folder of bookmarks for all profiles, or for those with one of the tags.
+    """
+    title: str = 'Shared'
+    links: list[SharedLink] = Field(default_factory=list)
+    tags: list[str] = Field(default_factory=list)
+
+
+class FoundFolder(NamedTuple):
+    """
+    Folder in the bookmarks of a profile and its place in the list of its parent.
+    """
+    siblings: list[dict[str, JsonValue]]
+    index: int
+    folder: dict[str, JsonValue]
+
+
 class TrashMark(StoredModel):
     """
     When a profile went into the trash and how much it takes there, None until that is counted.
@@ -1180,6 +1237,24 @@ class ProfileCheck(BaseModel):
     checked_at: datetime = Field(default_factory=utc_now)
 
 
+class HealthState(StrEnum):
+    """
+    Outcome of one check of antidetect doctor.
+    """
+    OK = 'ok'
+    WARNING = 'warning'
+    FAILED = 'failed'
+
+
+class HealthFact(BaseModel):
+    """
+    Line of antidetect doctor.
+    """
+    state: HealthState
+    name: str
+    text: str
+
+
 class AlikeProfiles(NamedTuple):
     """
     Other profiles that show sites the device of a profile, of a claimed device those on the same
@@ -1407,6 +1482,14 @@ class AiSource(StoredModel):
     model: str = ''
 
 
+class OneTimeChoice(StoredModel):
+    """
+    Proxy and template of the last one-time profile, the next one takes them too.
+    """
+    proxy_id: str | None = None
+    template: str = ''
+
+
 class Settings(StoredModel):
     """
     Settings shared by all profiles.
@@ -1429,10 +1512,12 @@ class Settings(StoredModel):
     never_own_ip: bool = False
     legacy_converted: int = 0
     is_warm_up_known: bool = False
+    one_time: OneTimeChoice | None = None
     ai_sources: list[AiSource] = Field(default_factory=list)
     ai_rules: str = ''
     ai_max_cost_usd: float = 0.5
     five_sim_key: str = Field(default='', repr=False)
+    webhook_url: str = Field(default='', repr=False)
     agent_folders: list[str] = Field(default_factory=list)
     agents_open_network: bool = False
 
@@ -2053,6 +2138,7 @@ class LaunchPlan(NamedTuple):
     client_hints: ClientHints | None = None
     muted: bool = False
     local_proxy: Proxy | None = None
+    hides_files: bool = False
 
     @property
     def reached_proxy(self) -> Proxy | None:

@@ -191,8 +191,9 @@ what they are, the name of a file does not matter:
 | Folder | All its files together. Cookies go to the profile of a table with the name of their file |
 
 - **Paste a table…** takes the cells that you have copied.
-- The first line has the titles: `name`, `proxy`, `tags`, `notes`, `cookies`, `start pages`. The titles of AdsPower fit.
-  In AdsPower export as a text file: a table cuts long cookies.
+- The first line has the titles: `name`, `proxy`, `tags`, `notes`, `cookies`, `start pages`. The titles of AdsPower fit,
+  and those in any language of the window. A proxy can also be in the columns `ip`, `port`, `login` and `password` side
+  by side. In AdsPower export as a text file: a table cuts long cookies.
 - Before anything is saved you see which profiles will be added, and which stay out with the reason. A profile whose
   proxy cannot be read or has no title stays out, as it would show your own IP. One without readable cookies is added without them.
 - A profile whose name is taken stays out too, so after a stop you can import the same file again. A switch adds it with
@@ -204,6 +205,44 @@ what they are, the name of a file does not matter:
 
 **⋮ → Save the list as CSV** writes the names, tags, proxies, countries and notes of all profiles for a spreadsheet,
 without passwords and cookies.
+
+### One-time profile
+
+**One-time** beside **New profile** opens a clean browser at once. When you close it, its cookies, logins, history and
+settings are gone: it does not go into the trash either. Files that you downloaded stay in your downloads folder.
+
+- With saved proxies the first click asks which one to take, the next ones take the same. The arrow beside the button
+  changes the proxy and the [template](#templates). When that proxy is deleted, the next click asks again.
+- **Keep** in the row of an open one makes it a usual profile with everything that is in it.
+- A script that works in it over [`/cdp/<name>`](api.md) leaves it open. **Quit** closes it: the question names what
+  vanishes.
+- One that did not start, or that a crash has left, goes by itself after 10 minutes.
+
+### Templates
+
+**Save as a template…** in the menu of a profile keeps its settings under a name: browser, system, tags, start
+pages, extensions, language, time zone, window size. Cookies, logins, notes and the proxy stay out of it, and each
+profile made from a template gets a device of its own.
+
+- **⋮ → Several new profiles…** makes up to 500 of them at once, with a template or without one, and then offers
+  proxies for them. It deletes a template too, the profiles made from it stay.
+- The panel **New profile**, **Create profiles** on the **Proxies** page and the import of a table offer the saved
+  templates. A line of a table keeps its own proxy, notes and start pages, and its tags join those of the template.
+- A login in the address of a start page stays out too: `https://shop.example/?lang=de&token=ab12` becomes
+  `https://shop.example/?lang=de`.
+
+### Shared bookmarks
+
+**⋮ → Shared bookmarks…** keeps one list of sites for all profiles, or for those with a tag. Each profile shows them in
+a folder on its bookmarks bar, from its next start.
+
+- One link per line, with a title before it if you like: `Amazon https://amazon.example`. A line without a link starts
+  a folder, `Shops / Germany` is a folder inside another one.
+- **Add from a browser file…** takes the page that **Export bookmarks** of Chrome or another browser saves.
+- Bookmarks that a profile already has stay as they are, also those that you put into the shared folder. A shared
+  bookmark that you change or delete in one profile comes back at its next start: change the list.
+- A line whose link is not understood stays in the window, which says its number, and nothing is saved until it is right.
+- An empty list takes the folder out of every profile.
 
 ### Deleted profiles
 
@@ -676,6 +715,27 @@ A task that finds a thing by its look, "my stolen bike: blue frame, flat handleb
 closer at the photo of each ad before it writes to somebody, and the step shows this photo with what the AI saw on it.
 It can still miss a mark that only a small photo shows, and a photo with several bikes can mislead it.
 
+Away from the computer? **Settings → Messages about AI tasks** takes the address of an incoming webhook: Slack, Discord,
+n8n or your own server. The app writes there when a task ends, fails, does not start by its schedule or waits for you.
+It sends the names of the profile and of the task and the state, never the question, the results, the sites or the
+pictures. A task without a name is "AI task" there: its text can have passwords. **Check** sends a message at once. The
+messages go from your computer with your own IP, not through the proxy of the profile. Slack and Discord get a line of
+text, any other address gets JSON:
+
+```json
+{
+  "event": "ended",
+  "task": "Check prices",
+  "profiles": [{"name": "Berlin", "state": "success"}],
+  "text": "Berlin, Check prices: Success"
+}
+```
+
+`event` is `question`, `paused` (the AI needs you: a key, money), `not_started`, `ended` or `check`. `state` is
+`success`, `failed`, `unclear`, `stopped`, `asking`, `waiting` or `working`. An address that is busy or silent gets two
+more tries. One that answers with a redirect gets nothing: write the address that it leads to. Keep the address to
+yourself: whoever has it can write to your chat. The file for another computer does not have it.
+
 The orange line on a screenshot is the way of the mouse, a ring is a click, and the arrow is where the mouse stands. In
 the window of a profile an orange dot moves with the mouse of the AI. Sites do not see it.
 
@@ -1139,6 +1199,7 @@ folder first, Docker would make it for root: `mkdir docker-data && sudo chown 10
 
 Each profile has a window on a virtual display of its own, as large as the screen that its sites see. The image
 has ABS, Google Chrome and Chromium. The published image is for amd64: on arm64 build it in a checkout, without ABS.
+For scripts without the window there is [a smaller image](code.md#docker) with ABS alone.
 
 Without a GPU Google Chrome and Chromium have no WebGL. ABS has the WebGL of its device and draws it on the
 processor, slower than a graphics card. A site that compares the picture or measures the speed can tell that no

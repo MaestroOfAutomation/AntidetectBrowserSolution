@@ -1,0 +1,32 @@
+# ANTIDETECT_TOKEN=<any password> docker compose up
+# In a checkout `docker compose up --build` takes the image from the sources instead.
+# Scripts connect to http://127.0.0.1:9222?os=windows&token=<any password>
+services:
+  browsers:
+    image: ghcr.io/maestroofautomation/antidetect-browser-solution:server
+    build:
+      context: ../..
+      dockerfile: server.Dockerfile
+    platform: linux/amd64  # the only one with ABS, a Mac runs it in emulation
+    command: ["antidetect", "serve", "--max-sessions", "10", "--idle-timeout", "300"]
+    ports:
+      # For scripts of other computers: "9222:9222". The address is not encrypted, see docs/code.md.
+      - "127.0.0.1:9222:9222"
+    environment:
+      ANTIDETECT_TOKEN: ${ANTIDETECT_TOKEN:?set a password for the scripts}
+      # The clock of a browser without a proxy. Sites take UTC for a server.
+      TZ: ${TZ:-UTC}
+    volumes:
+      # Profiles that a script asks for with &profile=shop-1.
+      - profiles:/data
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:9222/health')"]
+      interval: 30s
+      timeout: 10s
+      start_period: 20s
+    restart: unless-stopped
+    # Docker kills the browsers after 10 s, and logins of the last minute are lost.
+    stop_grace_period: 1m
+
+volumes:
+  profiles:

@@ -514,7 +514,7 @@ class FingerprintActions:
                 ),
             )
         Toast.show_undo(
-            text=' '.join(sentences),
+            text=Formatter.sentences(sentences),
             on_undo=lambda: self._restore(old_values_by_id),
         )
 

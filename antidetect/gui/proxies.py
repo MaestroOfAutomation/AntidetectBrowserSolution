@@ -11,7 +11,6 @@ from antidetect.gui.constants import (
     MIXED_PLATFORMS,
     MIXED_SYSTEMS,
     NEW_SYSTEM_TITLE_BY_NAME,
-    PROFILE_COUNT_ERROR,
     PROXY_ADD_HINT,
     PROXY_CHILD_EVENTS,
     PROXY_LINES_PLACEHOLDER,
@@ -35,6 +34,7 @@ from antidetect.gui.slots import PROXY_BODY_SLOT, PROXY_COLUMNS
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import ExitNotice, PagePlace, ProxyForm
 from antidetect.gui.table_page import TablePage
+from antidetect.gui.templates import ProfileCount, TemplateField
 from antidetect.gui.tunnel_notice import TunnelNotice
 from antidetect.gui.warm_up_hint import WarmUpHint
 from antidetect.gui.widgets import (
@@ -44,6 +44,7 @@ from antidetect.gui.widgets import (
     TagsField,
     Toast,
 )
+from antidetect.profile_templates import ProfileTemplates
 from antidetect.proxy import ProxyFormatError, ProxyParser, ProxyPartError
 from antidetect.proxy_family import ProxyFamilies
 from antidetect.sticky import StickySessions
@@ -59,6 +60,7 @@ from antidetect.structures import (
     FingerprintPlatform,
     PastedProxy,
     Profile,
+    ProfileTemplate,
     ProxyChild,
     ProxyEntry,
     SubscriptionChange,
@@ -310,6 +312,11 @@ class ProxiesPage(TablePage):
         self.empty_box: ui.element | None = None
         self.add_dialog: ui.dialog | None = None
         self.create_button: ui.button | None = None
+        self.system_row: ui.element | None = None
+        self.template_field: TemplateField = TemplateField(
+            state=state,
+            on_change=self._show_system,
+        )
 
     def _list_children(
         self,
@@ -692,21 +699,13 @@ class ProxiesPage(TablePage):
 
         return FingerprintPlatform(system) if system else None
 
-    @staticmethod
-    def _find_count_problem(count: float | None) -> str | None:
-        """
-        Return what is wrong with the number of new profiles.
-        """
-        is_right: bool = bool(count) and 1 <= count <= 500 and count % 1 == 0
-
-        return None if is_right else say(PROFILE_COUNT_ERROR)
-
     async def _create_profile(
         self,
         form: ProxyForm,
         index: int,
         proxy_id: str,
         keep_one_ip: bool,
+        template: ProfileTemplate | None,
     ) -> Profile:
         """
         Create one of the profiles that the form asks for.
@@ -722,6 +721,15 @@ class ProxiesPage(TablePage):
             ),
             proxy_id=proxy_id,
         )
+        if template:
+            templated: Profile = ProfileTemplates(self.store).generate_profile(
+                template=template,
+                name=name_prefix,
+            )
+            draft = templated.model_copy(update={
+                'proxy_id': proxy_id,
+                'tags': list(dict.fromkeys([*template.tags, *form.tags])),
+            })
         sticky: StickySessions = self.state.manager.sticky
         switches: dict[str, bool] = sticky.determine_switches(
             profile=draft,
@@ -772,6 +780,7 @@ class ProxiesPage(TablePage):
                     index=index,
                     proxy_id=proxy_id,
                     keep_one_ip=preview.is_kept,
+                    template=self.template_field.chosen,
                 )
 
             except (DuplicateNameError, ProxyNotFoundError, OSError) as error:
@@ -833,7 +842,7 @@ class ProxiesPage(TablePage):
         """
         Show which IPs the new profiles get, too many of them for the free ports are not created.
         """
-        if self._find_count_problem(form.profile_count):
+        if ProfileCount.find_problem(form.profile_count):
             self.create_button.set_text(say('Create profiles'))
             self.create_button.set_enabled(False)
             return
@@ -858,11 +867,21 @@ class ProxiesPage(TablePage):
             self._generate_system_hint(system=form.system, count=total),
         )
 
+    def _show_system(self):
+        """
+        Show the system of new ABS profiles, a template has its own.
+        """
+        browser: BrowserKind = self.state.determine_default_browser()
+        self.system_row.set_visibility(
+            browser is BrowserKind.ABS and not self.template_field.chosen,
+        )
+
     def _open_create_dialog(self):
         """
         Ask how to name the profiles made from the selected proxies.
         """
         form: ProxyForm = ProxyForm()
+        self.template_field.chosen = None
         tags_field: TagsField = TagsField(form)
         preview: IpPreview = IpPreview(self.state)
         entries: list[ProxyEntry] = [
@@ -877,16 +896,11 @@ class ProxiesPage(TablePage):
                 title = say('Create {count} profiles, one per proxy', count=count)
             ui.label(title).classes('dialog-title')
             with ui.element('div').classes('sheet') as sheet:
+                self.template_field.render(is_hidden_without_any=True)
                 if count == 1:
                     with PropertySheet.add_row(say('How many')):
-                        # Trap: with 'min' and 'max' NiceGUI turns 900 into 500 without a word.
-                        count_input = ui.number(
-                            validation=self._find_count_problem,
-                        )
+                        count_input = ProfileCount.add_input()
                         count_input.bind_value(form, 'profile_count')
-                        PropertySheet.name_control(
-                            control=count_input, title=say('How many'),
-                        )
                 with PropertySheet.add_row(say('Name')):
                     name_input: ui.input = ui.input().bind_value(form, 'name_prefix')
                     name_input.props('autofocus')
@@ -894,7 +908,7 @@ class ProxiesPage(TablePage):
                     ui.label(say('A number is added to each next one.')).classes('hint')
                 with PropertySheet.add_row(say('Tags')):
                     tags_field.render()
-                with PropertySheet.add_row(say('System')) as system_row:
+                with PropertySheet.add_row(say('System')) as self.system_row:
                     system_select: ui.select = ui.select(
                         DeviceFields.list_system_titles(
                             say_titles(NEW_SYSTEM_TITLE_BY_NAME),
@@ -907,9 +921,7 @@ class ProxiesPage(TablePage):
                     )
                     system_hint: ui.label = ui.label().classes('hint')
                     system_hint.props('role=status')
-                system_row.set_visibility(
-                    self.state.determine_default_browser() is BrowserKind.ABS,
-                )
+                self._show_system()
                 preview.render()
             with ui.element('div').classes('dialog-buttons'):
                 Buttons.quiet(say('Cancel'), on_click=dialog.close)
