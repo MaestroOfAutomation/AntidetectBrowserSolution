@@ -13,6 +13,7 @@ from antidetect.structures import (
     Profile,
     WebRtcPolicy,
 )
+from antidetect.two_factor import TwoFactorBook, TwoFactorMaker
 from tests.test_extensions import make_folder
 from tests.test_store import add_proxy
 
@@ -51,13 +52,39 @@ def add_profile(store: Store, **fields) -> Profile:
 
 def test_template_keeps_only_settings(store: Store, templates: ProfileTemplates):
     """В файл шаблона не попадают ни прокси с логином, ни заметки, ни вкладки, ни устройство."""
-    profile = add_profile(store)
+    profile = add_profile(store, start_urls=['https://shop.example/?lang=de&token=ab12cd'])
+    TwoFactorBook(store).add_key(
+        profile_id=profile.profile_id,
+        key=TwoFactorMaker().parse_key('JBSWY3DPEHPK3PXP'),
+    )
     templates.save(templates.generate_template(name='Germany', profile=profile))
     text = (store.data_path / 'templates.json').read_text(encoding='utf-8')
-    for secret in ('secret', 'password', 'account', profile.proxy_id, str(profile.seed), profile.sticky_key):
+    secrets = ('secret', 'password', 'account', 'ab12cd', 'JBSWY3DPEHPK3PXP')
+    for secret in (*secrets, profile.proxy_id, str(profile.seed), profile.sticky_key):
         assert secret not in text
     [template] = ProfileTemplates(Store(store.data_path)).list_templates()
     assert (template.name, template.tags, template.timezone) == ('Germany', ['shop', 'de'], 'Europe/Berlin')
+
+
+@pytest.mark.parametrize(
+    ('address', 'cleaned'),
+    [
+        ('https://shop.example/?token=ab12&lang=de', 'https://shop.example/?lang=de'),
+        ('https://shop.example/?lang=de&PHPSESSID=ab12#top', 'https://shop.example/?lang=de#top'),
+        ('https://shop.example/?sid=ab12#top', 'https://shop.example/#top'),
+        ('https://shop.example/#access_token=ab12', 'https://shop.example/'),
+        ('https://shop.example/#/login?api_key=ab12', 'https://shop.example/#/login'),
+        ('https://bob:pass@shop.example:8443/a', 'https://shop.example:8443/a'),
+        # Обычные адреса остаются буква в букву, похожие слова не мешают.
+        ('https://shop.example/?q=token&author=ann&sort_key=1&keyword=a', None),
+        ('https://shop.example/@bob?&', None),
+    ],
+)
+def test_start_page_without_login(address: str, cleaned: str | None):
+    """Ссылка для входа одного аккаунта не открывается во всех профилях шаблона."""
+    profile = Profile(name='Shop', start_urls=[address])
+    template = ProfileTemplates.generate_template(name='Germany', profile=profile)
+    assert template.start_urls == [cleaned or address]
 
 
 def test_profiles_get_own_devices(store: Store, templates: ProfileTemplates):

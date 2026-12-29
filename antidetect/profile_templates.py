@@ -1,8 +1,14 @@
+import re
 from pathlib import Path
 
 from pydantic import TypeAdapter, ValidationError
 
-from antidetect.constants import TEMPLATE_PROFILE_FIELDS, TEMPLATES_FILE
+from antidetect.constants import (
+    ADDRESS_LOGIN_PATTERN,
+    ADDRESS_SECRET_PATTERN,
+    TEMPLATE_PROFILE_FIELDS,
+    TEMPLATES_FILE,
+)
 from antidetect.extensions import ExtensionCatalog
 from antidetect.store import Store
 from antidetect.structures import Profile, ProfileTemplate
@@ -50,12 +56,27 @@ class ProfileTemplates:
         return None
 
     @staticmethod
-    def generate_template(name: str, profile: Profile) -> ProfileTemplate:
+    def _clean_address(address: str) -> str:
+        """
+        Clean an address of the login of one account: '/?lang=de&token=ab12' -> '/?lang=de'.
+        """
+        address = re.sub(ADDRESS_LOGIN_PATTERN, '', address)
+        cleaned: str = re.sub(ADDRESS_SECRET_PATTERN, '', address)
+        if cleaned == address:
+            return address
+
+        return re.sub(r'[?&;]+(?=#|$)|#$', '', cleaned).rstrip('?&;')
+
+    @classmethod
+    def generate_template(cls, name: str, profile: Profile) -> ProfileTemplate:
         """
         Generate a template with the settings of a profile.
         """
         return ProfileTemplate.model_validate(
-            profile.model_dump(include=TEMPLATE_PROFILE_FIELDS) | {'name': name},
+            profile.model_dump(include=TEMPLATE_PROFILE_FIELDS) | {
+                'name': name,
+                'start_urls': list(map(cls._clean_address, profile.start_urls)),
+            },
         )
 
     def _replace(self, name: str, template: ProfileTemplate | None):

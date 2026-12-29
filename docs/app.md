@@ -190,6 +190,8 @@ profile made from a template gets a device of its own.
   proxies for them. It deletes a template too, the profiles made from it stay.
 - The panel **New profile**, **Create profiles** on the **Proxies** page and the import of a table offer the saved
   templates. A line of a table keeps its own proxy, notes and start pages, and its tags join those of the template.
+- A login in the address of a start page stays out too: `https://shop.example/?lang=de&token=ab12` becomes
+  `https://shop.example/?lang=de`.
 
 ### Shared bookmarks
 

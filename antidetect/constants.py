@@ -3575,6 +3575,14 @@ TEMPLATE_PROFILE_FIELDS: frozenset[str] = CLONED_PROFILE_FIELDS - {
     'replaces_session',
     'sticky_session',
 }
+# 'https://bob:pass@shop.example/' and the parameters of 'https://shop.example/?lang=de&token=ab12'.
+ADDRESS_LOGIN_PATTERN = r'(?<=://)[^/?#@]*@'
+ADDRESS_SECRET_PATTERN = (
+    r'(?i)(?<=[?&#;])[^?&#;=]*'
+    r'(?:token|secret|passw|session|sessid|signature|jwt|credential|api[_-]?key|access[_-]?key|'
+    r'auth(?!or)|(?<![a-z_-])(?:key|pass|pwd|sid|sig|otp)(?![a-z_-]))'
+    r'[^?&#;=]*=[^&#;]*&?'
+)
 LEGACY_TAG = '1.x'
 PROFILE_COLORS: dict[ProfileColor, str] = {
     ProfileColor.TEAL: '#1d8a8a',
