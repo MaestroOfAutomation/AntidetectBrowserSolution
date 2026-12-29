@@ -26,6 +26,7 @@ from antidetect.gui.constants import (
     WARM_UP_NO_PROXY_TEXT,
     WARM_UP_OPEN_TEXT,
 )
+from antidetect.gui.formatter import Formatter
 from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.run_news import WarmUpNews
 from antidetect.gui.state import GuiState
@@ -103,6 +104,16 @@ class PageUser:
         ]
 
         return control
+
+    def find_switch(self, title: str) -> ui.switch:
+        """Выключатель с этим именем для чтения с экрана."""
+        [switch] = [
+            switch
+            for switch in self.user.find(ui.switch).elements
+            if switch.props.get('aria-label') == title
+        ]
+
+        return switch
 
     def find_row(self, profile: Profile) -> dict:
         """Строка профиля в таблице."""
@@ -252,14 +263,14 @@ async def test_window_without_known_country(stand, address: str | None, text: st
 
 
 async def test_schedule_is_saved_and_removed(stand, toasts: list[str]):
-    """Дни и время вместо запуска сейчас: ничего не начинается, окно того же профиля помнит расписание и убирает его."""
+    """Дни и время вместо запуска сейчас: ничего не начинается, в строке видно когда, окно помнит расписание и убирает его."""
     profile = stand.add_profile('Shop')
     planner = stand.state.warm_up_planner
     async with open_page(stand) as visitor:
         await visitor.press_row('warm_up', profile)
         visitor.press('By schedule')
         await visitor.user.should_see('or up to 20 minutes later')
-        for title in ('Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'):
+        for title in ('Mon', 'Wed', 'Fri'):
             visitor.user.find(kind=ui.checkbox, content=title).click()
         await visitor.user.should_see('Choose a day.')
         assert not visitor.find_button('Save the schedule').enabled
@@ -274,11 +285,82 @@ async def test_schedule_is_saved_and_removed(stand, toasts: list[str]):
         assert schedule.request.minutes == 25
         assert not stand.service.queue
         assert toasts[-1].startswith('Warms up by itself ')
+        await wait_until(
+            lambda: visitor.page.table.rows[0]['reason'] == f'Warms up {Formatter.at(schedule.next_at)}',
+            message='The row does not tell about the schedule',
+        )
         await visitor.press_row('warm_up', profile)
         await visitor.user.should_see('Remove the schedule')
         assert [field.value for field in visitor.user.find(ui.number).elements] == [25, 25]
         visitor.press('Remove the schedule')
         await wait_until(lambda: not planner.schedules, message='The schedule is still there')
+        await wait_until(lambda: not visitor.page.table.rows[0]['reason'], message='The row still has a plan')
+
+
+async def test_schedule_costs_per_week(stand):
+    """Цена расписания за неделю по выбранным дням на всех, и когда закончит последний, а не один прогон."""
+    profiles = [stand.add_profile(f'Shop {number}') for number in range(12)]
+    async with open_page(stand) as visitor:
+        with visitor.user:
+            visitor.page.open_warm_up([profile.profile_id for profile in profiles])
+        await visitor.user.should_not_see('a week')
+        visitor.press('By schedule')
+        await visitor.user.should_see('About 3 GB of traffic each time')
+        await visitor.user.should_see('About 9 GB of traffic a week')
+        await visitor.user.should_see('all are done within 1 hour.')
+        visitor.user.find(kind=ui.checkbox, content='Sun').click()
+        await visitor.user.should_see('About 12 GB of traffic a week')
+        visitor.find_field('Minutes').set_value(60)
+        await visitor.user.should_see('About 72 GB of traffic a week')
+        await visitor.user.should_see('all are done within 5 hours.')
+        visitor.press('Now')
+        await visitor.user.should_not_see('a week')
+
+
+async def test_all_schedules_in_one_window(stand):
+    """Одно окно со всеми расписаниями: выключенное не стартует и пропадает из строки, а его дни и пожелания остаются."""
+    shop, mail, gone = [stand.add_profile(name) for name in ('Shop', 'Mail', 'Gone')]
+    planner = stand.state.warm_up_planner
+    async with open_page(stand) as visitor:
+        with visitor.user:
+            visitor.page.warm_up_schedules.show()
+        await visitor.user.should_see('No profile warms up by itself.')
+        for profile, week_days in ((shop, [0, 3]), (mail, list(range(7))), (gone, [1])):
+            planner.add(
+                profile_ids=[profile.profile_id],
+                plan=StartPlan(week_days=week_days),
+                request=WarmUpRequest(minutes=20),
+            )
+        stand.manager.store.delete_profile(gone.profile_id)
+        await visitor.user.should_see('Mon, Thu at 09:00, about 1 GB a week')
+        await visitor.user.should_see('Every day at 09:00, about 3.5 GB a week')
+        await visitor.user.should_see('All together: about 4.5 GB of traffic a week')
+        await visitor.user.should_not_see('Gone')
+        visitor.find_switch('Warm up Mail by itself').set_value(False)
+        await visitor.user.should_not_see('All together: about 4.5 GB')
+        await visitor.user.should_see('Off')
+        schedule = planner.find(mail.profile_id)
+        assert (schedule.is_on, schedule.next_at, schedule.request.minutes) == (False, None, 20)
+        assert not visitor.page.rows.generate_profile_row(profile=mail, new_profile_id=None)['reason']
+        visitor.find_switch('Warm up Mail by itself').set_value(True)
+        await wait_until(lambda: planner.find(mail.profile_id).next_at, message='The schedule is still off')
+
+
+async def test_schedule_of_open_profile_changes(stand):
+    """Профиль открыт: его расписание меняется без остановки браузера, а прогрев сейчас сначала просит закрыть."""
+    profile = stand.add_profile('Shop')
+    stand.state.warm_up_planner.add(
+        profile_ids=[profile.profile_id],
+        plan=StartPlan(week_days=[0]),
+        request=WarmUpRequest(),
+    )
+    async with open_page(stand) as visitor:
+        await stand.manager.start(profile.profile_id)
+        await visitor.press_row('warm_up', profile)
+        await visitor.user.should_see('Save the schedule')
+        visitor.press('Now')
+        visitor.press('Warm up')
+        await visitor.user.should_see('Shop is open')
 
 
 async def test_missed_warm_up_is_told(stand):

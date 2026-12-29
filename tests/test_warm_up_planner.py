@@ -1,9 +1,11 @@
 """Прогрев по расписанию: когда начинается, что с пропущенным, кто в каком расписании."""
 from datetime import time, timedelta
+from unittest.mock import Mock
 
 import pytest
 
 from antidetect.ai.structures import StartPlan
+from antidetect.browser import BrowserUnavailableError
 from antidetect.structures import utc_now
 from antidetect.warm_up.planner import WarmUpPlanner
 from antidetect.warm_up.structures import WarmUpRequest, WarmUpStatus
@@ -89,6 +91,40 @@ async def test_lost_proxy_is_told(stand: WarmUpStand, monkeypatch: pytest.Monkey
     assert missed.problem == 'Chrome is not installed'
     planner.forget_missed()
     assert not planner.list_missed()
+
+
+@pytest.mark.parametrize('is_whole', [True, False])
+async def test_broken_schedules_are_kept(stand: WarmUpStand, is_whole: bool):
+    """Файл не читается целиком или одной записью: его копия остаётся, о ней скажет окно, годные расписания живут дальше."""
+    first, second = stand.add_profile('First'), stand.add_profile('Second')
+    planner = WarmUpPlanner(stand.service)
+    for profile in (first, second):
+        planner.add(profile_ids=[profile.profile_id], plan=DAILY, request=WarmUpRequest())
+    text = '[{' if is_whole else planner.path.read_text().replace('"minutes": 10', '"minutes": "ten"', 1)
+    planner.path.write_text(text)
+    planner.add(profile_ids=[stand.add_profile('Third').profile_id], plan=DAILY, request=WarmUpRequest())
+    names = [stand.manager.store.get_profile(schedule.profile_ids[0]).name for schedule in planner.schedules]
+    assert names == (['Third'] if is_whole else ['Second', 'Third'])
+    [kept] = stand.manager.store.data_path.glob('warm-up-schedules.json.broken-*')
+    assert kept.read_text() == text
+    assert stand.manager.store.broken_paths == {kept}
+
+
+async def test_missed_stays_while_problem_stays(stand: WarmUpStand, monkeypatch: pytest.MonkeyPatch):
+    """«Start now», а причина прежняя: полоса над профилями не пропадает, пока прогрев не начнётся."""
+    profile = stand.add_profile('Shop')
+    planner = WarmUpPlanner(stand.service)
+    planner.add(profile_ids=[profile.profile_id], plan=DAILY, request=WarmUpRequest())
+    make_due(planner, late=timedelta(hours=3))
+    planner.start_due()
+    with monkeypatch.context() as patch:
+        patch.setattr(stand.service, 'start', Mock(side_effect=BrowserUnavailableError('Google Chrome is not installed')))
+        assert planner.start_missed() == ['Google Chrome is not installed']
+        [missed] = planner.list_missed()
+        assert (missed.missed_ids, missed.problem) == ([profile.profile_id], 'Google Chrome is not installed')
+    assert planner.start_missed() == []
+    assert not planner.list_missed()
+    assert [run.profile_id for run in stand.service.queue] == [profile.profile_id]
 
 
 async def test_profile_has_one_schedule(stand: WarmUpStand):

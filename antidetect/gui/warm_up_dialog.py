@@ -1,7 +1,5 @@
 import asyncio
-import math
 from collections import Counter
-from datetime import timedelta
 
 from nicegui import Client, background_tasks, ui
 from nicegui.elements.mixins.validation_element import ValidationElement
@@ -17,8 +15,6 @@ from antidetect.gui.constants import (
     WARM_UP_LOGIN_TEXT,
     WARM_UP_LOGINS_TEXT,
     WARM_UP_LONG_ERROR,
-    WARM_UP_MB_PER_MINUTE,
-    WARM_UP_MB_WITHOUT_VIDEOS,
     WARM_UP_NEW_EXIT_TEXT,
     WARM_UP_NO_PROXIES_TEXT,
     WARM_UP_NO_PROXY_TEXT,
@@ -31,6 +27,7 @@ from antidetect.gui.language import say
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import StartChange, WarmUpForm
+from antidetect.gui.warm_up_costs import WarmUpCosts
 from antidetect.gui.warm_up_starter import WarmUpStarter
 from antidetect.gui.warm_up_times import WarmUpTimes
 from antidetect.gui.widgets import Buttons, PropertySheet, Toast
@@ -68,6 +65,10 @@ class WarmUpDialog:
         self.client: Client = ui.context.client
         self.formatter: Formatter = Formatter()
         self.form: WarmUpForm = self._generate_form()
+        self.costs: WarmUpCosts = WarmUpCosts(
+            wishes=self.form,
+            profile_count=len(profiles),
+        )
         self.control_by_field: dict[str, ValidationElement] = {}
         self.dialog: ui.dialog | None = None
         self.card: ui.card | None = None
@@ -80,6 +81,7 @@ class WarmUpDialog:
         self.start_button: ui.button | None = None
         self.times: WarmUpTimes = WarmUpTimes(
             schedule=self._find_schedule(),
+            costs=self.costs,
             on_change=self._show_start,
         )
 
@@ -210,21 +212,6 @@ class WarmUpDialog:
 
         return WARM_UP_EXITS_TEXT.format(counts=', '.join(parts))
 
-    def _describe_traffic(self) -> str:
-        """
-        Describe what all profiles load: '250 MB', '1.2 GB'.
-        """
-        mb_per_minute: int = WARM_UP_MB_PER_MINUTE
-        if not self.form.videos:
-            mb_per_minute = WARM_UP_MB_WITHOUT_VIDEOS
-        size_mb: float = (
-            len(self.profiles) * self.form.minutes * mb_per_minute
-        )
-        if size_mb < 1000.0:
-            return f'{size_mb:.0f} MB'
-
-        return f'{round(size_mb / 1000.0, 1):g} GB'
-
     def _describe_costs(self) -> str:
         """
         Describe the traffic and the time of all: 'About 45 min and 3 GB of traffic for all'.
@@ -232,15 +219,15 @@ class WarmUpDialog:
         if not self.form.minutes or not self.form.parallel:
             return ''
 
-        traffic: str = self._describe_traffic()
+        traffic: str = self.costs.describe_size(self.costs.size_mb)
+        if self.times.is_planned:
+            return say('About {traffic} of traffic each time', traffic=traffic)
+
         count: int = len(self.profiles)
         if count == 1:
             return f'About {traffic} of traffic'
 
-        group_count: int = math.ceil(count / self.form.parallel)
-        length: str = self.formatter.duration(
-            timedelta(minutes=group_count * self.form.minutes),
-        )
+        length: str = self.formatter.duration(self.costs.length)
 
         return f'About {length} and {traffic} of traffic for all'
 
@@ -253,12 +240,14 @@ class WarmUpDialog:
         )
         has_days: bool = bool(self.times.plan.week_days)
         self.start_button.set_enabled(not self.times.is_planned or has_days)
+        self.cost_label.set_text(self._describe_costs())
 
     def _show_notes(self):
         """
         Show what the time, the videos and a browser without a window lead to.
         """
         self.cost_label.set_text(self._describe_costs())
+        self.times.show()
         window_text: str = ''
         if not self.form.shows_browser:
             window_text = self.state.describe_windowless(self.profiles)
@@ -343,6 +332,7 @@ class WarmUpDialog:
             plan=self.times.plan,
             request=request,
         )
+        self.state.mark_changed()
         self.dialog.close()
         Toast.show(say('Warms up by itself {moment}', moment=Formatter.at(schedule.next_at)))
 
@@ -354,6 +344,7 @@ class WarmUpDialog:
             profile.profile_id
             for profile in self.profiles
         ])
+        self.state.mark_changed()
         self.dialog.close()
         Toast.show(say('Schedule removed'))
 
@@ -372,6 +363,10 @@ class WarmUpDialog:
 
         if self.times.is_planned:
             self._save_schedule(request)
+            return
+
+        if self._is_open():
+            self._show_open()
             return
 
         button.props('loading')
@@ -500,6 +495,15 @@ class WarmUpDialog:
         self._show_notes()
         background_tasks.create(self._show_logins(), context=self.client)
 
+    def _is_open(self) -> bool:
+        """
+        Check if the only profile of the dialog has an open browser.
+        """
+        return (
+            len(self.profiles) == 1
+            and self.manager.is_open(self.profiles[0].profile_id)
+        )
+
     async def _stop_profile(self):
         """
         Close the browser of the profile, then show the form.
@@ -513,6 +517,7 @@ class WarmUpDialog:
         """
         Ask to close the browser of the profile.
         """
+        self.card.clear()
         with self.card:
             ui.label(f'{self.profiles[0].name} is open').classes('dialog-title')
             ui.label(WARM_UP_OPEN_TEXT)
@@ -527,8 +532,7 @@ class WarmUpDialog:
         with ui.dialog() as self.dialog:
             self.card = ui.card().props('flat').classes('dialog wide')
         self.dialog.on('hide', self.dialog.delete)
-        is_single: bool = len(self.profiles) == 1
-        if is_single and self.manager.is_open(self.profiles[0].profile_id):
+        if self._is_open() and not self.times.is_planned:
             self._show_open()
         else:
             self._show_form()

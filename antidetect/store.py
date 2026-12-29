@@ -467,7 +467,7 @@ class Store:
             size_bytes=status.st_size,
         )
 
-    def _set_aside(self, path: Path):
+    def set_aside(self, path: Path):
         """
         Rename a file that does not parse: proxies.json -> proxies.json.broken-1a2b3c4d.
         """
@@ -576,7 +576,7 @@ class Store:
             self.proxy_by_id = self._read_proxies()
 
         except (ValueError, TypeError, KeyError):
-            self._set_aside(self.proxies_path)
+            self.set_aside(self.proxies_path)
             return
 
         self.stamp_by_path[self.proxies_path] = stamp
@@ -705,7 +705,7 @@ class Store:
             )
 
         except (ValueError, AttributeError):
-            self._set_aside(self.settings_path)
+            self.set_aside(self.settings_path)
 
     @staticmethod
     def parse_version(version: str) -> tuple[int, ...]:

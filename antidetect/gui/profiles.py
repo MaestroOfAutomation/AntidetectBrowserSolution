@@ -60,6 +60,7 @@ from antidetect.gui.warm_up_bar import WarmUpBar
 from antidetect.gui.warm_up_dialog import WarmUpDialog
 from antidetect.gui.warm_up_hint import WarmUpHint
 from antidetect.gui.warm_up_journal import WarmUpJournal
+from antidetect.gui.warm_up_schedules import WarmUpSchedules
 from antidetect.gui.widgets import (
     Buttons,
     ConfirmDialog,
@@ -271,6 +272,10 @@ class ProfilesPage(TablePage):
             starter=self.starter,
         )
         self.missed_warm_ups: MissedWarmUps = MissedWarmUps(state)
+        self.warm_up_schedules: WarmUpSchedules = WarmUpSchedules(
+            state=state,
+            open_wishes=self._open_wishes,
+        )
         self.warm_up_bar: WarmUpBar = WarmUpBar(
             state=state,
             show_problems=self._show_problems,
@@ -337,7 +342,7 @@ class ProfilesPage(TablePage):
 
         return self.shown_filter != 'alike' or profile.profile_id in self.alike_by_id
 
-    def _can_start_headless(self, profile: Profile) -> bool:
+    def can_start_headless(self, profile: Profile) -> bool:
         """
         Check if sites do not see that a profile runs without a window.
         """
@@ -390,7 +395,7 @@ class ProfilesPage(TablePage):
             run=self.run_by_profile_id.get(profile.profile_id),
         )
         row['can_start_headless'] = (
-            self._can_start_headless(profile)
+            self.can_start_headless(profile)
             and not row['is_busy']
             and not row['is_stopping']
         )
@@ -524,7 +529,7 @@ class ProfilesPage(TablePage):
 
     def _refresh_runs(self):
         """
-        Redraw the rows when the work of the AI or a warm-up moves on in a profile.
+        Redraw the rows when the work of the AI, a warm-up or a schedule moves on in a profile.
         """
         run_texts: dict[str, str] = {
             run.run_id: self.rows.generate_run_text(run)
@@ -534,6 +539,9 @@ class ProfilesPage(TablePage):
             run_texts[warm_up.run_id] = (
                 self.rows.warm_up_words.generate_text(warm_up)
             )
+        for schedule in self.state.warm_up_planner.schedules:
+            if schedule.next_at:
+                run_texts[schedule.schedule_id] = Formatter.at(schedule.next_at)
         if run_texts != self.seen_run_texts:
             self.seen_run_texts = run_texts
             self.refresh()
@@ -550,7 +558,7 @@ class ProfilesPage(TablePage):
         """
         super().show_bulk_bar()
         self.headless_item.set_visibility(any(
-            self._can_start_headless(self.store.get_profile(profile_id))
+            self.can_start_headless(self.store.get_profile(profile_id))
             for profile_id in self.list_selected_ids()
         ))
 
@@ -737,14 +745,10 @@ class ProfilesPage(TablePage):
                 run=run,
             ).show()
 
-    def open_warm_up(self, profile_ids: list[str]):
+    def _open_wishes(self, profile_ids: list[str]):
         """
-        Ask for the wishes for a warm-up, or show the one that goes on.
+        Ask for the wishes for a warm-up.
         """
-        if len(profile_ids) == 1 and self.state.warm_up.is_busy(profile_ids[0]):
-            self._show_warm_up(profile_ids[0])
-            return
-
         WarmUpDialog(
             state=self.state,
             starter=self.starter,
@@ -753,6 +757,16 @@ class ProfilesPage(TablePage):
                 for profile_id in profile_ids
             ],
         ).show()
+
+    def open_warm_up(self, profile_ids: list[str]):
+        """
+        Ask for the wishes for a warm-up, or show the one that goes on.
+        """
+        if len(profile_ids) == 1 and self.state.warm_up.is_busy(profile_ids[0]):
+            self._show_warm_up(profile_ids[0])
+            return
+
+        self._open_wishes(profile_ids)
 
     async def _renew_ip(self, profile: Profile):
         """
@@ -815,7 +829,7 @@ class ProfilesPage(TablePage):
         Start profiles without a window, those that sites would notice stay closed.
         """
         profiles: list[Profile] = list(filter(
-            self._can_start_headless,
+            self.can_start_headless,
             map(self.store.get_profile, profile_ids),
         ))
         if len(profiles) < len(profile_ids):
@@ -835,13 +849,10 @@ class ProfilesPage(TablePage):
         """
         await self.starter.stop_many(self.list_selected_ids())
 
-    async def _handle_row_event(
-        self, event_name: str, event: GenericEventArguments,
-    ):
+    async def run_action(self, event_name: str, profile_id: str):
         """
-        Route a click in a table row.
+        Do what a table row or the palette asks for a profile.
         """
-        profile_id: str = event.args['profile_id']
         if profile_id not in self.store.profile_by_id:
             self.refresh()
             return
@@ -895,6 +906,17 @@ class ProfilesPage(TablePage):
         elif event_name == 'delete':
             self._confirm_delete([profile_id])
 
+    async def _handle_row_event(
+        self, event_name: str, event: GenericEventArguments,
+    ):
+        """
+        Route a click in a table row.
+        """
+        await self.run_action(
+            event_name=event_name,
+            profile_id=event.args['profile_id'],
+        )
+
     def _filter_by_tags(self, event: ValueChangeEventArguments):
         """
         Filter the table by the picked tags.
@@ -938,11 +960,17 @@ class ProfilesPage(TablePage):
             new_button.classes('page-main-action')
             new_button.props['aria-label'] = 'New profile'
             new_button.props['title'] = 'New profile, shortcut N'
+            with Buttons.icon(icon='more_vert', label=say('More')) as more_button, ui.menu():
+                ui.menu_item(
+                    say('Planned warm-ups…'),
+                    on_click=self.warm_up_schedules.show,
+                )
         self.header_tools = [
             self.filter_box,
             self.search_input,
             view_tools,
             new_button,
+            more_button,
         ]
 
     def _add_alike_bar(self):

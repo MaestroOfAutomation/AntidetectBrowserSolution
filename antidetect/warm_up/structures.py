@@ -156,6 +156,7 @@ class WarmUpSchedule(StoredModel):
     profile_ids: list[str]
     plan: StartPlan
     request: WarmUpRequest
+    is_on: bool = True
     next_at: AwareDatetime | None = None
     missed_at: AwareDatetime | None = None
     missed_ids: list[str] = Field(default_factory=list)

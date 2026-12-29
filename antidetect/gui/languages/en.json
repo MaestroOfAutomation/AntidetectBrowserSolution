@@ -6,5 +6,9 @@
   "Next time: {moment} or up to {count} minutes later. ABS has to be open then.": {
     "one": "Next time: {moment} or up to {count} minute later. ABS has to be open then.",
     "other": "Next time: {moment} or up to {count} minutes later. ABS has to be open then."
+  },
+  "Next time: {moment}, all are done within {count} hours. ABS has to be open then.": {
+    "one": "Next time: {moment}, all are done within {count} hour. ABS has to be open then.",
+    "other": "Next time: {moment}, all are done within {count} hours. ABS has to be open then."
   }
 }
