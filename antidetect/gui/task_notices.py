@@ -167,7 +167,7 @@ class PauseLine:
                 wait = self.formatter.about(left_s)
             parts.append(say('Next try in {wait}.', wait=wait))
 
-        return ' '.join(parts)
+        return Formatter.sentences(parts)
 
     def _generate_reason(self) -> str:
         """

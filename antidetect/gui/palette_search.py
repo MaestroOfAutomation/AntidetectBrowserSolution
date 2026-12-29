@@ -69,6 +69,10 @@ class CommandSearch:
         """
         Return how well a word fits a command, 0 when it does not.
         """
+        # '2' is a word of 'Codes: Shop DE 2' and only a part of '2FA codes: Shop DE 1'.
+        if word.isdigit() and word in title.split():
+            return 4.0
+
         if word in title:
             return 3.0 if TablePage.find_word(word, title) else 1.5
 
