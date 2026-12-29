@@ -232,13 +232,19 @@ class Profiles:
         Move a profile into the trash, or delete it at once with its cookies and logins.
         """
         self._run(
-            self.manager.delete_profile(profile_id=reference, is_forever=forever),
+            self.manager.delete_profile(
+                profile_id=reference,
+                is_forever=forever,
+            ),
         )
+        self.manager.trash.clean()
 
     def list_deleted(self) -> list[TrashedProfile]:
         """
         Return the profiles of the trash, the last deleted one first.
         """
+        self.manager.trash.clean()
+
         return self.manager.trash.list_profiles()
 
     def restore(self, reference: str) -> RestoredProfile:

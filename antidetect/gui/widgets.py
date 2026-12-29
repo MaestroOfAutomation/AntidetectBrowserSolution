@@ -19,7 +19,7 @@ from antidetect.gui.constants import (
     SEVERAL_MATCH_ERROR,
 )
 from antidetect.gui.formatter import Formatter
-from antidetect.gui.language import say
+from antidetect.gui.language import say, say_finished
 from antidetect.structures import generate_short_id
 
 
@@ -161,7 +161,9 @@ class FolderOpener:
                 subprocess.Popen([opener, str(path)])
 
         except OSError as error:
-            Toast.error(f'The folder did not open: {error}.')
+            Toast.error(
+                say('The folder did not open: {reason}.', reason=Formatter.save_error(error)),
+            )
 
 
 class PropertySheet:
@@ -274,11 +276,12 @@ class TagsField:
         Add the field to the current container.
         """
         chips: ui.input_chips = ui.input_chips(new_value_mode='add-unique')
-        chips.bind_value(self.form, 'tags').props('placeholder="Enter adds a tag"')
+        chips.bind_value(self.form, 'tags')
+        chips.props['placeholder'] = say('Enter adds a tag')
         chips.on('input-value', self._remember_typed)
         # Trap: q-select clears the typed text before its 'blur'.
         chips.on('focusout', self._take_left, js_handler='(event) => emit(event.target.value)')
-        PropertySheet.name_control(control=chips, title='Tags')
+        PropertySheet.name_control(control=chips, title=say('Tags'))
 
 
 class TypedForm(Protocol):
@@ -391,7 +394,7 @@ class TypedPicker:
             return ''
 
         if values:
-            return SEVERAL_MATCH_ERROR.format(text=text.strip())
+            return say(SEVERAL_MATCH_ERROR, text=text.strip())
 
         return self.wrong_text
 
@@ -473,8 +476,8 @@ class CodeBlock:
         block: ui.code = ui.code(text, language=language)
         block.copy_button.props('icon=sym_o_content_copy', remove='round size')
         block.copy_button.classes('btn-icon')
-        block.copy_button.props['aria-label'] = 'Copy'
-        block.copy_button.props['title'] = 'Copy'
+        block.copy_button.props['aria-label'] = say('Copy')
+        block.copy_button.props['title'] = say('Copy')
 
 
 class Segments:
@@ -563,9 +566,9 @@ class SaveStatus:
         Show whether the form is saved, or why not, with one Undo of the last change on the page.
         """
         problem: str = self.autosave.problem
-        text: str = saved_text
+        text: str = say(saved_text)
         if problem:
-            text = f'Not saved: {problem[0].lower()}{problem[1:]}'
+            text = say('Not saved: {problem}', problem=Formatter.lower_start(problem))
         self.label.set_text(text)
         self.label.classes(add='bad', remove='muted') if problem else self.label.classes(
             add='muted',
@@ -587,7 +590,7 @@ class SaveStatus:
         Add the state and the button to the current container.
         """
         self.label = ui.label().classes('cut save-state').props('role=status')
-        self.undo_button = Buttons.link('Undo', on_click=self._undo)
+        self.undo_button = Buttons.link(say('Undo'), on_click=self._undo)
         Buttons.disable_hidden(self.undo_button)
         self.show()
 
@@ -624,13 +627,13 @@ class Toast:
         Show an error until it is closed.
         """
         ui.notify(
-            Formatter.hide_command(text),
+            say_finished(Formatter.hide_command(text)),
             position='bottom-left',
             icon='sym_o_error',
             multi_line=True,
             timeout=0,
             # Quasar writes the text of 'closeBtn' in capitals: 'CLOSE'.
-            actions=[{'label': 'Close', 'noCaps': True}],
+            actions=[{'label': say('Close'), 'noCaps': True}],
         )
 
     @staticmethod
@@ -646,7 +649,7 @@ class Toast:
             'group': False,
         })
         actions: str = ', '.join(
-            f'{{label: "{title}", noCaps: true, handler: () => {script}}}'
+            f'{{label: {json.dumps(title)}, noCaps: true, handler: () => {script}}}'
             for title, script in script_by_title.items()
         )
         ui.run_javascript(
@@ -679,7 +682,7 @@ class Toast:
             timeout_ms=timeout_ms,
             script_by_title={
                 button_title: cls._generate_event(on_click),
-                'Close': '{}',
+                say('Close'): '{}',
             },
         )
 
@@ -691,7 +694,7 @@ class Toast:
         cls._create(
             text=text,
             timeout_ms=10000,
-            script_by_title={'Undo': cls._generate_event(on_undo)},
+            script_by_title={say('Undo'): cls._generate_event(on_undo)},
         )
 
 
@@ -712,7 +715,7 @@ class FileDrop:
             on_folder()
             return
 
-        Toast.show(f'One file at a time: {event.args} is taken.')
+        Toast.show(say('One file at a time: {name} is taken.', name=event.args))
 
     @classmethod
     def attach(
@@ -756,16 +759,34 @@ class ConfirmDialog:
         on_confirm: Callable[[], object],
         cancel_title: str = 'Cancel',
         is_danger: bool = True,
+        risky_title: str = '',
+        on_risk: Callable[[], object] | None = None,
     ) -> ui.dialog:
         """
-        Show the question and return its dialog, the confirm button calls on_confirm.
+        Show the question and return its dialog, without `button_title` only the risk is left.
         """
         with ui.dialog() as dialog, ui.card().props('flat').classes('dialog'):
             ui.label(title).classes('dialog-title')
             if text:
                 ui.label(text).classes('dialog-text')
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.quiet(cancel_title, on_click=dialog.close)
+                if on_risk:
+                    risky_button: ui.button = Buttons.quiet(
+                        risky_title,
+                        on_click=partial(cls._confirm, dialog, on_risk),
+                    )
+                    risky_button.classes('bad')
+                    ui.element('div').classes('space')
+                cancel_button: ui.button = Buttons.quiet(
+                    say(cancel_title),
+                    on_click=dialog.close,
+                )
+                if not button_title:
+                    cancel_button.classes(add='btn-primary', remove='btn-quiet')
+                    dialog.open()
+
+                    return dialog
+
                 button: ui.button = Buttons.danger(
                     button_title,
                     on_click=partial(cls._confirm, dialog, on_confirm),

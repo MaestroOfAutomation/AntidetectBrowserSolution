@@ -13,6 +13,7 @@ from antidetect.constants import (
     PORT_RANGE_PATTERN,
     PROXY_CELL_PATTERN,
     PROXY_HOST_PATTERN,
+    PROXY_LINE_LIMIT,
     PROXY_NOTE_PATTERN,
     PROXY_SCHEME_BY_ALIAS,
     PROXY_SCHEMES,
@@ -416,6 +417,12 @@ class ProxyParser:
         """
         Parse a proxy with the link that changes its IP: '1.2.3.4:80:user:pass https://a.example/x'.
         """
+        # Python refuses `int()` of over 4300 digits, and 16 000 colons take 2 s here.
+        if len(line) > PROXY_LINE_LIMIT:
+            raise ProxyFormatError(
+                f'Unknown proxy format: {self.mask_line(line[:80])}',
+            )
+
         address: str = CopiedProxy.fold(line).strip()
         found: re.Match[str] | None = re.fullmatch(
             ROTATE_LINK_PATTERN,

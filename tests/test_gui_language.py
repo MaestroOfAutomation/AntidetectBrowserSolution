@@ -6,12 +6,13 @@ import pytest
 
 from antidetect.gui.constants import (
     LANGUAGE_TITLE_BY_CODE,
+    LANGUAGES_PATH,
     LANGUAGES_WITHOUT_PLURAL,
     SLAVIC_LANGUAGES,
+    ZERO_IS_ONE_LANGUAGES,
 )
-from antidetect.gui.language import Catalog, Language
-
-LANGUAGES_PATH = Path(__file__).parent.parent / 'antidetect' / 'gui' / 'languages'
+from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import LANGUAGE, Catalog, Language
 
 
 def make_language(tmp_path: Path, texts: dict[str, str | dict[str, str]], code: str = 'ru') -> Language:
@@ -37,14 +38,40 @@ def list_forms(code: str) -> set[str]:
 
 @pytest.mark.parametrize(('accepted', 'code'), [
     ('ru-RU,ru;q=0.9,en;q=0.8', 'ru'),
-    ('zh-TW,zh;q=0.9', 'zh-CN'),
-    ('ja,ru;q=0.5', 'ru'),
-    ('ja', 'en'),
+    ('zh-TW,zh;q=0.9', 'zh-TW'),
+    ('zh-Hant-HK', 'zh-TW'),
+    ('zh-HK;q=0.8', 'zh-TW'),
+    ('zh-Hans-SG', 'zh-CN'),
+    ('zh', 'zh-CN'),
+    ('pt-PT,pt;q=0.9', 'pt-BR'),
+    ('uk,ru;q=0.5', 'uk'),
+    ('es-419', 'es'),
+    ('it,ru;q=0.5', 'ru'),
+    ('it', 'en'),
     ('', 'en'),
 ])
 def test_language_of_browser(accepted: str, code: str):
     """Без выбора в настройках окно берёт первый знакомый язык браузера."""
-    assert Language.find_code(accepted) == code
+    language = Language()
+    language.title_by_code = LANGUAGE_TITLE_BY_CODE
+
+    assert language.find_code(accepted) == code
+
+
+@pytest.mark.parametrize(('accepted', 'code'), [
+    ('uk,ru;q=0.5', 'ru'),
+    ('uk', 'en'),
+    ('zh-TW,zh;q=0.9', 'zh-CN'),
+])
+def test_languages_with_texts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, accepted: str, code: str):
+    """Языка без словаря нет ни в списке, ни среди подходящих языку браузера."""
+    monkeypatch.setattr('antidetect.gui.language.LANGUAGES_PATH', tmp_path)
+    for name in ('zh-CN', 'ru', 'en', 'eo'):
+        (tmp_path / f'{name}.json').write_text('{}', encoding='utf-8')
+    language = Language()
+
+    assert language.title_by_code == {'en': 'English', 'ru': 'Русский', 'zh-CN': '简体中文'}
+    assert language.find_code(accepted) == code
 
 
 @pytest.mark.parametrize(('count', 'text'), [
@@ -64,6 +91,24 @@ def test_russian_plural(count: int, text: str):
     assert language.say('{count} profiles', count=count) == text
 
 
+@pytest.mark.parametrize(('code', 'forms'), [
+    ('uk', ['many', 'one', 'few', 'many', 'many', 'one']),
+    ('fr', ['one', 'one', 'other', 'other', 'other', 'other']),
+    ('pt-BR', ['one', 'one', 'other', 'other', 'other', 'other']),
+    ('de', ['other', 'one', 'other', 'other', 'other', 'other']),
+    ('es', ['other', 'one', 'other', 'other', 'other', 'other']),
+    ('tr', ['other'] * 6),
+    ('vi', ['other'] * 6),
+    ('ja', ['other'] * 6),
+    ('ko', ['other'] * 6),
+    ('zh-TW', ['other'] * 6),
+])
+def test_plural_of_languages(code: str, forms: list[str]):
+    """Форма слова после 0, 1, 2, 5, 11 и 21 в каждом языке своя."""
+    catalog = Catalog(code)
+    assert [catalog.determine_plural(count) for count in (0, 1, 2, 5, 11, 21)] == forms
+
+
 def test_english_plural():
     """Английский тоже берёт форму из словаря, а не из условия в коде."""
     language = Language()
@@ -79,6 +124,61 @@ def test_missing_translation(tmp_path: Path):
     assert language.say('verb|Open') == 'Открыть'
     assert language.say('state|Open') == 'Open'
     assert language.say('Port {port} is busy', port=8188) == 'Port 8188 is busy'
+    assert language.say('{count} profiles', count=1) == '1 profile'
+
+
+@pytest.mark.parametrize(('code', 'text', 'lower_text', 'upper_text'), [
+    ('ru', 'Только что', 'только что', 'Только что'),
+    ('de', 'Montag', 'Montag', 'Montag'),
+    ('tr', 'İki saat', 'iki saat', 'İki saat'),
+    ('tr', 'iki saat', 'iki saat', 'İki saat'),
+    ('ja', 'たった今', 'たった今', 'たった今'),
+    ('en', '', '', ''),
+])
+def test_first_letter_of_text(
+    monkeypatch: pytest.MonkeyPatch,
+    code: str,
+    text: str,
+    lower_text: str,
+    upper_text: str,
+):
+    """Немецкое слово в середине фразы остаётся с большой буквы, турецкая «i» превращается в «İ» и обратно."""
+    monkeypatch.setattr(LANGUAGE, 'catalog', LANGUAGE.load(code))
+
+    assert Formatter.lower_start(text) == lower_text
+    assert Formatter.upper_start(text) == upper_text
+
+
+def test_marks_of_language(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Точка и запятая списка у китайского свои, вторая точка в конце не появляется."""
+    chinese = make_language(tmp_path, {'full stop|.': '。', 'list|, ': '、'}, code='zh-CN')
+    monkeypatch.setattr(LANGUAGE, 'catalog', chinese.catalog)
+
+    assert Formatter.sentence('代理没有响应。') == Formatter.sentence('代理没有响应') == '代理没有响应。'
+    assert Formatter.join(['Shop', 'Ads']) == 'Shop、Ads'
+
+
+def test_catalog_without_some_texts(tmp_path: Path):
+    """Перевода, его формы или слов в нём нет: виден английский текст."""
+    language = make_language(tmp_path, {
+        '{count} profiles': {'one': '{count} профиль'},
+        'Delete': '',
+        'The proxy of {name} is saved': '',
+    })
+
+    assert language.say('{count} profiles', count=5) == '5 profiles'
+    assert language.say('Delete') == 'Delete'
+    assert language.say_finished('The proxy of Shop is saved') == 'The proxy of Shop is saved'
+
+
+def test_language_without_catalog():
+    """Словаря ещё нет: окно говорит по-английски, а не падает."""
+    language = Language()
+    language.choose('eo')
+
+    assert language.say('{count} profiles', count=1) == '1 profile'
+    assert language.say('verb|Check') == 'Check'
+    assert language.say_finished('The browser of Shop was closed') == 'The browser of Shop was closed'
 
 
 def test_braces_without_values(tmp_path: Path):
@@ -103,7 +203,7 @@ def test_finished_message(tmp_path: Path, english: str, text: str):
     assert language.say_finished(english) == text
 
 
-@pytest.mark.parametrize('code', [code for code in LANGUAGE_TITLE_BY_CODE if code != 'en'])
+@pytest.mark.parametrize('code', [code for code in LANGUAGE.title_by_code if code != 'en'])
 def test_catalog_is_whole(code: str):
     """В каждом языке одни и те же тексты, подстановки и все формы числа."""
     texts = {name: json.loads((LANGUAGES_PATH / f'{name}.json').read_text(encoding='utf-8')) for name in ('ru', code)}
@@ -114,7 +214,31 @@ def test_catalog_is_whole(code: str):
         if isinstance(translated, dict):
             assert set(translated) == list_forms(code), english
         for form, text in forms.items():
-            names = set(re.findall(r'\{(\w+)\}', text))
-            wanted = set(re.findall(r'\{(\w+)\}', english))
-            # «Один профиль» вместо «1 профиль» можно, лишней подстановки быть не может.
-            assert names == wanted or (form == 'one' and names | {'count'} == wanted), english
+            # «Слова в {braces}» - образец для глаз, а не подстановка, и слово в нём тоже переведено.
+            names = set(re.findall(r'\{([a-z\d_]+)\}', text))
+            wanted = set(re.findall(r'\{([a-z\d_]+)\}', english)) - {'braces'}
+            # «Один профиль» вместо «1 профиль» можно, если эта форма только для единицы: в русском она и для 21.
+            is_only_one = form == 'one' and code not in SLAVIC_LANGUAGES | ZERO_IS_ONE_LANGUAGES
+            assert names == wanted or (is_only_one and names | {'count'} == wanted), english
+
+
+@pytest.mark.parametrize(('english', 'text'), [
+    ('The browser of Shop was closed', 'Браузер профиля Shop закрыли'),
+    ('OpenRouter has no money left: Insufficient credits', 'У OpenRouter закончились деньги: Insufficient credits'),
+    ('Exit IP 203.0.113.7 (DE).', 'Внешний IP 203.0.113.7 (DE).'),
+    ('Shop keeps one exit IP for this profile, up to 30 minutes.', 'Shop держит один внешний IP для этого профиля, до 30 минут.'),
+    (
+        'The IP of modem does not change, it is still 203.0.113.7. shop keeps 203.0.113.7.',
+        'IP у modem не меняется, он всё ещё 203.0.113.7. shop остаётся с 203.0.113.7.',
+    ),
+    ('3 other profiles show the same device on the same IP', 'У 3 других профилей то же устройство на том же IP'),
+    ('Profile St. Pauli is running already', 'Профиль St. Pauli уже запущен'),
+    ('Delete everything', 'Delete everything'),
+    ('price: 749 €', 'price: 749 €'),
+])
+def test_message_is_made_of_known_texts(english: str, text: str):
+    """Сообщение ядра собирается из известных частей, слова человека и сайта остаются как есть."""
+    language = Language()
+    language.choose('ru')
+
+    assert language.say_finished(english) == text

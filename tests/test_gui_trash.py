@@ -55,7 +55,7 @@ async def test_trash_shows_days_left(state: GuiState):
 
 
 async def test_restore_reports_changes(state: GuiState, monkeypatch: pytest.MonkeyPatch):
-    """Возвращение говорит, какой профиль вернулся и что у него теперь другое; потерянный id молчит."""
+    """Возвращение говорит, какой профиль вернулся и что у него теперь другое, потерянный id молчит."""
     notices: list[str] = []
     monkeypatch.setattr(Toast, 'show', notices.append)
     monkeypatch.setattr(Toast, 'show_until_closed', notices.append)
@@ -73,7 +73,7 @@ async def test_restore_reports_changes(state: GuiState, monkeypatch: pytest.Monk
 
 @pytest.mark.parametrize('is_all', [True, False])
 async def test_delete_forever_asks_first(state: GuiState, is_all: bool):
-    """Стирание навсегда спрашивает и говорит, что вернуть будет нельзя; очистка забирает все."""
+    """Стирание навсегда спрашивает и говорит, что вернуть будет нельзя, очистка забирает все."""
     old_id, _ = await fill_trash(state)
     dialog = TrashDialog(state)
     async with user_simulation(lambda: None) as user:
@@ -92,6 +92,21 @@ async def test_delete_forever_asks_first(state: GuiState, is_all: bool):
         await wait_until(lambda: len(dialog.table.rows) == left_count, 'Строка осталась')
         if is_all:
             await user.should_see('The trash is empty.')
+
+
+async def test_restore_all(state: GuiState):
+    """Одна кнопка возвращает все удалённые профили, для одного её нет."""
+    trash_ids = await fill_trash(state)
+    dialog = TrashDialog(state)
+    async with user_simulation(lambda: None) as user:
+        await open_dialog(user, dialog)
+        user.find('Restore all').click()
+        await wait_until(lambda: len(state.manager.store.profile_by_id) == 2, 'Профили не вернулись')
+        await user.should_see('The trash is empty.')
+        await state.manager.delete_profile(trash_ids[0])
+        state.mark_changed()
+        await wait_until(lambda: dialog.table.rows, 'Удалённый профиль не показан')
+        assert (dialog.restore_button.visible, dialog.empty_button.visible) == (False, True)
 
 
 async def test_empty_app_still_opens_trash(state: GuiState):

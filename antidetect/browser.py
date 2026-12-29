@@ -1040,7 +1040,8 @@ class ChromeSetup:
 
         # Trap: Chrome asks nothing. A version of 'Default/Cookies' that it does not know makes it
         # delete the file, passwords and history of a newer Chrome do not open.
-        if int(data_version.partition('.')[0]) <= int(version.partition('.')[0]):
+        major_version: int = int(version.partition('.')[0])
+        if int(data_version.partition('.')[0]) <= major_version:
             return
 
         raise OlderBrowserError(

@@ -86,6 +86,7 @@ def test_parse_copied_from_table(text: str, url: str):
         ('curl -x 1.2.3.4:80 https://a.example\ncurl -x 1.2.3.4:81 https://a.example', ['http://1.2.3.4:80', 'http://1.2.3.4:81']),
         ('Host: 1.2.3.4\nPort: 8080\nUser: bob\nPass: p@ss:1', ['http://bob:p%40ss%3A1@1.2.3.4:8080']),
         ('host: 1.2.3.4 port: 8080 user: bob pass: pw', ['http://bob:pw@1.2.3.4:8080']),
+        ('host:pw:1.2.3.4:8080\nip:pw:gw.example:8000-8010', ['http://host:pw@1.2.3.4:8080', 'http://ip:pw@gw.example:8000-8010']),
         ('Type: SOCKS5\nIP: 1.2.3.4:1080\n\nLogin: bob\nPassword: pw', ['socks5://bob:pw@1.2.3.4:1080']),
         ('Хост: 1.2.3.4\nПорт: 8080\nЛогин: bob\nПароль: pw', ['http://bob:pw@1.2.3.4:8080']),
         ('Host: 1.2.3.4\nPort: 80\nHost: 1.2.3.5\nPort: 81\n1.2.3.6:82', ['http://1.2.3.4:80', 'http://1.2.3.5:81', 'http://1.2.3.6:82']),

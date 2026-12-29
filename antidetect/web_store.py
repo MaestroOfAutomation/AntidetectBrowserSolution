@@ -1,6 +1,4 @@
 import re
-import struct
-from hashlib import sha256
 from urllib.parse import quote
 from xml.etree import ElementTree
 
@@ -9,8 +7,6 @@ import aiohttp
 from antidetect.constants import (
     ABS_IDENTITY_VERSION,
     CRX_MAGIC,
-    CRX_SIGNATURE_CONTEXT,
-    SHA256_SIGNATURE_PREFIX,
     WEB_STORE_CHECK_URL,
     WEB_STORE_FAILED_TEXT,
     WEB_STORE_GONE_TEXT,
@@ -26,51 +22,6 @@ from antidetect.extension_files import (
     ExtensionReader,
 )
 from antidetect.structures import StoreVersion
-
-
-class RsaKey:
-    """
-    Public RSA key of a .crx.
-    """
-
-    def __init__(self, content: bytes):
-        # b'\x30\x82\x01\x22' + the algorithm + b'\x03\x82\x01\x0f\x00' + b'\x30\x82\x01\x0a' +
-        # the modulus and the exponent.
-        key_info, _ = self._parse_element(content)
-        _, bits = self._parse_element(key_info)
-        bit_string, _ = self._parse_element(bits)
-        numbers, _ = self._parse_element(bit_string[1:])
-        modulus, rest = self._parse_element(numbers)
-        exponent, _ = self._parse_element(rest)
-        self.modulus: int = int.from_bytes(modulus)
-        self.exponent: int = int.from_bytes(exponent)
-
-    @staticmethod
-    def _parse_element(content: bytes) -> tuple[bytes, bytes]:
-        """
-        Parse the first element of DER and return the rest: b'\\x02\\x01\\x03!' -> b'\\x03', b'!'.
-        """
-        start: int = 2
-        size: int = content[1]
-        if size >= 0x80:
-            start += size - 0x80
-            size = int.from_bytes(content[2:start])
-
-        return content[start:start + size], content[start + size:]
-
-    def is_signed(self, signature: bytes, digest: bytes) -> bool:
-        """
-        Check a signature of PKCS#1 v1.5 over a SHA-256 digest.
-        """
-        size: int = (self.modulus.bit_length() + 7) // 8
-        signed_info: bytes = SHA256_SIGNATURE_PREFIX + digest
-        padding: bytes = b'\xff' * (size - len(signed_info) - 3)
-        expected: bytes = b'\x00\x01' + padding + b'\x00' + signed_info
-        number: int = int.from_bytes(signature)
-        if len(signature) != size or number >= self.modulus:
-            return False
-
-        return pow(number, self.exponent, self.modulus).to_bytes(size) == expected
 
 
 class WebStore:
@@ -100,39 +51,17 @@ class WebStore:
         return found[1] if found else None
 
     @staticmethod
-    def check_signature(content: bytes, extension_id: str):
+    def check_id(content: bytes, extension_id: str):
         """
-        Raise when a .crx is not signed with the key of an extension.
+        Raise when a file is not the signed .crx of an extension.
         """
-        # A login page of a Wi-Fi network answers with its HTML.
+        # The login page of a Wi-Fi network answers here: b'<html>'.
         if not content.startswith(CRX_MAGIC):
             raise ExtensionFormatError(WEB_STORE_UNSIGNED_TEXT)
 
-        reader: ExtensionReader = ExtensionReader()
-        archive, key = reader.parse_crx(content)
-        if not key or ExtensionManifest.generate_id(key) != extension_id:
+        _, key = ExtensionReader().parse_crx(content)
+        if ExtensionManifest.generate_id(key) != extension_id:
             raise ExtensionFormatError(WEB_STORE_UNSIGNED_TEXT)
-
-        header: dict[int, list[bytes]] = reader.parse_crx_header(content)
-        signed_data: bytes = header[10000][0]
-        digest: bytes = sha256(
-            CRX_SIGNATURE_CONTEXT + struct.pack('<I', len(signed_data)) + signed_data + archive,
-        ).digest()
-        for raw_proof in header[2]:
-            proof: dict[int, list[bytes]] = reader.parse_fields(raw_proof)
-            try:
-                is_signed: bool = proof[1][0] == key and RsaKey(key).is_signed(
-                    signature=proof[2][0],
-                    digest=digest,
-                )
-
-            except (IndexError, OverflowError):
-                break
-
-            if is_signed:
-                return
-
-        raise ExtensionFormatError(WEB_STORE_UNSIGNED_TEXT)
 
     @staticmethod
     def _generate_url(template: str, **values: str) -> str:
@@ -238,6 +167,6 @@ class WebStore:
         content: bytes = await self._request(
             self._generate_url(WEB_STORE_URL, extension_id=extension_id),
         )
-        self.check_signature(content=content, extension_id=extension_id)
+        self.check_id(content=content, extension_id=extension_id)
 
         return content

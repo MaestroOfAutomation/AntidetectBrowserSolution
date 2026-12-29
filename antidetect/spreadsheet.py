@@ -178,6 +178,8 @@ class SheetCells(TextPart):
         super().__init__()
         self.max_line_count: int = 20_000
         self.max_column_count: int = 500
+        self.max_letter_count: int = 200_000_000
+        self.letter_count: int = 0
         self.texts: list[str] = texts
         self.lines: list[list[str]] = []
         self.row: int = 0
@@ -233,7 +235,12 @@ class SheetCells(TextPart):
         if not text or self.column > self.max_column_count:
             return
 
-        if self.row > self.max_line_count:
+        # Any number of cells can name one text: 5 KB of a file hold 1900 cells of 4 MB each.
+        self.letter_count += len(text)
+        if (
+            self.row > self.max_line_count
+            or self.letter_count > self.max_letter_count
+        ):
             raise CellFileError(LARGE_SPREADSHEET_TEXT)
 
         while len(self.lines) < self.row:
@@ -306,7 +313,9 @@ class Workbook:
         sheet: dict[str, str] = (shown_sheets or sheets.elements)[0]
 
         # Excel writes 'worksheets/sheet1.xml', other programs '/xl/worksheets/sheet1.xml'.
-        return posixpath.join('/xl', target_by_id[sheet['id']]).lstrip('/')
+        target: str = target_by_id[sheet['id']]
+
+        return posixpath.join('/xl', target).lstrip('/')
 
     def read(self) -> list[list[str]]:
         """
@@ -341,7 +350,7 @@ class SpreadsheetReader:
         """
         Parse the first sheet of a file into lines of cells.
         """
-        # A workbook with a password is such a file too.
+        # Excel saves an .xlsx with a password as b'\xd0\xcf\x11\xe0…', the format of .xls.
         if content.startswith(OLD_SPREADSHEET_SIGN):
             raise CellFileError(OLD_SPREADSHEET_TEXT)
 

@@ -19,7 +19,7 @@ from antidetect.gui.constants import (
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_finished
-from antidetect.gui.slots import IMPORT_NOTE_SLOT
+from antidetect.gui.slots import IMPORT_NAME_SLOT, IMPORT_NOTE_SLOT
 from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import Buttons, FileDrop, Toast
 from antidetect.profile_list import ProfileImporter
@@ -98,7 +98,7 @@ class ProfileImportDialog:
         if isinstance(line, LeftOutProfile):
             return {
                 'line': line.line,
-                'name': line.name,
+                'name': line.name or say('Line {number}', number=line.line),
                 'note': say_finished(line.reason),
                 'is_bad': True,
             }
@@ -137,6 +137,7 @@ class ProfileImportDialog:
             pagination={'rowsPerPage': 0},
         )
         table.props('flat hide-bottom virtual-scroll').classes('events import')
+        table.add_slot('body-cell-name', IMPORT_NAME_SLOT)
         table.add_slot('body-cell-note', IMPORT_NOTE_SLOT)
 
     def _show_end(self):
@@ -150,8 +151,12 @@ class ProfileImportDialog:
             title: str = say('{count} profiles are added.', count=len(run.added))
             ui.label(title).classes('dialog-title').props('role=status')
             if run.problem:
-                ui.label(say_finished(run.problem)).classes('bad')
-            lines: list[AddedProfile] = [added for added in run.added if added.warnings]
+                ui.label(run.problem).classes('bad')
+            lines: list[AddedProfile] = [
+                added
+                for added in run.added
+                if added.warnings
+            ]
             if lines:
                 self._add_table(
                     lines=lines,
@@ -295,7 +300,9 @@ class ProfileImportDialog:
         with self.card:
             ui.label(say('Import profiles')).classes('dialog-title')
             ui.label(say(IMPORT_TEXT))
-            text_input: ui.textarea = ui.textarea(placeholder=say(IMPORT_PLACEHOLDER))
+            text_input: ui.textarea = ui.textarea(
+                placeholder=say(IMPORT_PLACEHOLDER),
+            )
             text_input.bind_value(self, 'text').classes('import-text')
             text_input.props['aria-label'] = say('Profiles')
             ui.label(say(IMPORT_TITLES_TEXT)).classes('hint')

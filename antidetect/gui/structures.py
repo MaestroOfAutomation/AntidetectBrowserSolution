@@ -203,6 +203,25 @@ class StartRisk(StrEnum):
     OLDER_BROWSER = 'older_browser'
 
 
+class BrowserRepairKind(StrEnum):
+    """
+    What a person can do in place of a start in an older browser.
+    """
+    SWITCH = 'switch'
+    DOWNLOAD = 'download'
+    UPDATE_ABS = 'update_abs'
+    GET_CHROME = 'get_chrome'
+
+
+class BrowserRepair(NamedTuple):
+    """
+    Browser that opens the data of a profile without a loss.
+    """
+    kind: BrowserRepairKind
+    browser: BrowserKind
+    major_version: int
+
+
 class StartChange(NamedTuple):
     """
     Change that sites would see at a start: now 'PL Warsaw', at the last one 'DE Berlin'.
@@ -210,6 +229,7 @@ class StartChange(NamedTuple):
     risk: StartRisk
     now: str
     before: str
+    repair: BrowserRepair | None = None
 
 
 class StartWish(NamedTuple):
@@ -229,6 +249,8 @@ class StartQuestion(NamedTuple):
     text: str
     button_title: str
     on_confirm: Callable[[], object]
+    risky_title: str = ''
+    on_risk: Callable[[], object] | None = None
 
 
 class FormValues(NamedTuple):
@@ -303,6 +325,7 @@ class StartFacts(TypedDict):
     tags: list[str]
     notes: str
     theme: str
+    language: str
     computer_offset_min: int
     alerts: list[dict[str, str]]
     known_city: str | None

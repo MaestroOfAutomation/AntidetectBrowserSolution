@@ -6,7 +6,7 @@ import shutil
 import sys
 import tempfile
 import time
-from collections.abc import Iterator, Set
+from collections.abc import Iterator, Sequence, Set
 from contextlib import contextmanager
 from itertools import chain
 from pathlib import Path
@@ -1055,13 +1055,32 @@ class Store:
 
         return not old or profile.last_started_at > old.replaced_at
 
-    def draw_seed(self, profile: Profile) -> int:
+    def _is_fingerprint_kept(self, profile: Profile) -> bool:
         """
-        Draw a seed that shows sites a device of its own among the saved profiles.
+        Check if sites have seen the fingerprint of a profile or a person has chosen it.
+        """
+        if self.is_fingerprint_seen(profile):
+            return True
+
+        has_own_keys: bool = not DEVICE_BOUND_KEYS.isdisjoint(
+            profile.fingerprint_config,
+        )
+        if not profile.old_fingerprint:
+            return has_own_keys or bool(profile.device)
+
+        return has_own_keys and not profile.last_started_at
+
+    def draw_seed(
+        self,
+        profile: Profile,
+        drafts: Sequence[Profile] = (),
+    ) -> int:
+        """
+        Draw a seed that shows sites a device of its own among the saved profiles and the drafts.
         """
         return self.catalog.draw_seed(
             profile=profile,
-            others=self.list_profiles(),
+            others=[*self.list_profiles(), *drafts],
         )
 
     def _extract_profile_extra(self, profile: Profile) -> dict:
@@ -1104,12 +1123,17 @@ class Store:
         if namesake and namesake.profile_id != profile_id:
             raise DuplicateNameError(f'Profile {name} exists already')
 
-    def complete_fingerprint(self, profile: Profile) -> Profile:
+    def complete_fingerprint(
+        self,
+        profile: Profile,
+        drafts: Sequence[Profile] = (),
+    ) -> Profile:
         """
         Give a new profile the seed, and on Windows the PC, that it does not have yet.
         """
         if 'seed' not in profile.model_fields_set:
-            profile = profile.model_copy(update={'seed': self.draw_seed(profile)})
+            seed: int = self.draw_seed(profile=profile, drafts=drafts)
+            profile = profile.model_copy(update={'seed': seed})
         drawn_pc: str | None = None
         if 'device' not in profile.model_fields_set:
             drawn_pc = self.catalog.find_drawn_pc(profile)
@@ -1378,7 +1402,7 @@ class Store:
             profile=profile,
             seed=seed,
         )
-        if self.is_fingerprint_seen(profile):
+        if self._is_fingerprint_kept(profile):
             changes['old_fingerprint'] = OldFingerprint(
                 seed=profile.seed,
                 device=profile.device,
@@ -1391,7 +1415,7 @@ class Store:
 
     def bring_fingerprint_back(self, profile_id: str) -> Profile:
         """
-        Give a profile the fingerprint that sites saw before the new one.
+        Give a profile the fingerprint that it had before the new one.
         """
         old: OldFingerprint = self.get_profile(profile_id).old_fingerprint
         changes: dict[str, object] = old.model_dump(exclude={'replaced_at'})
@@ -1462,10 +1486,17 @@ class Store:
         """
         profile: Profile = self.get_profile(profile_id)
         profile_path: Path = self.determine_profile_path(profile)
+        is_gone: bool = False
         with self.lock_profiles():
-            profile_path.rename(new_path)
+            try:
+                profile_path.rename(new_path)
+
+            except FileNotFoundError:
+                is_gone = True
         self.stamp_by_path.pop(profile_path / PROFILE_FILE, None)
         self.profile_by_id.pop(profile.profile_id)
+        if is_gone:
+            raise ProfileNotFoundError(f'No profile {profile.name}')
 
     def _change_record(self, path: Path, changes: dict[str, object]):
         """
@@ -1520,7 +1551,10 @@ class Store:
             yield
             self._save_proxies()
 
-    def find_raw_profile(self, profile_path: Path) -> dict[str, JsonValue] | None:
+    def find_raw_profile(
+        self,
+        profile_path: Path,
+    ) -> dict[str, JsonValue] | None:
         """
         Return the fields of a profile.json, None for one that does not load.
         """

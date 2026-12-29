@@ -5,6 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from nicegui import ui
 from nicegui.testing import user_simulation
 
 from antidetect.ai.structures import AiTask, StartPlan
@@ -21,7 +22,7 @@ from antidetect.structures import (
     HeadlessMode,
     Profile,
 )
-from tests.conftest import needs_posix
+from tests.conftest import needs_posix, wait_until
 from tests.family_tools import (
     add_children,
     add_parent,
@@ -205,6 +206,27 @@ async def test_delete_names_what_it_breaks(
     assert '“Daily check”' in text
     assert 'can come back from there for 30 days' in text
     assert 'By hand' not in text
+
+
+async def test_delete_many_asks_and_comes_back(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Пять профилей удаляются после вопроса с числом, Undo возвращает их все."""
+    undos: list[Callable] = []
+    monkeypatch.setattr(Toast, 'show_undo', lambda text, on_undo: undos.append(on_undo))
+    manager = ProfileManager(tmp_path)
+    profiles = [manager.store.save_profile(Profile(name=f'Shop {index}')) for index in range(5)]
+    page = ProfilesPage(state=GuiState(manager), open_proxies=print, connect_script=print, open_run=print)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            await page._confirm_delete([profile.profile_id for profile in profiles])
+        await user.should_see('Delete 5 profiles?')
+        assert len(manager.store.profile_by_id) == 5
+        user.find(kind=ui.button, content='Delete').click()
+        await wait_until(lambda: undos, 'Профили не удалены')
+        assert manager.store.profile_by_id == {}
+        with user:
+            await undos[0]()
+    assert {profile.name for profile in manager.store.list_profiles()} == {profile.name for profile in profiles}
 
 
 async def test_clone_tries_own_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

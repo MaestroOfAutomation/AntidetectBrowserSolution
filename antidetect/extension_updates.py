@@ -165,7 +165,7 @@ class ExtensionUpdater:
 
         try:
             content: bytes = path.read_bytes()
-            self.web_store.check_signature(
+            self.web_store.check_id(
                 content=content,
                 extension_id=extension.extension_id,
             )

@@ -1,9 +1,12 @@
 import asyncio
 import re
 from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import BinaryIO
 
 from loguru import logger
 
+from antidetect.account_line import AccountLine, PackedLineError
 from antidetect.ai.cells import CellReader
 from antidetect.ai.result_files import FORMULA_PATTERN
 from antidetect.constants import (
@@ -24,8 +27,13 @@ from antidetect.constants import (
     IMPORT_TAKEN_TEXT,
     LARGE_IMPORT_TEXT,
     NO_PROXY_TYPES,
+    PACKED_LINE_TEXT,
+    PACKED_REST_TEXT,
+    UNREADABLE_LINE_COOKIES_TEXT,
 )
 from antidetect.cookie_files import CookieFileParser, CookieFormatError
+from antidetect.import_folders import ImportFolders
+from antidetect.leftovers import finish
 from antidetect.manager import ProfileManager
 from antidetect.profile_writer import ProfileWriter
 from antidetect.proxy import ProxyFormatError, ProxyParser
@@ -35,6 +43,7 @@ from antidetect.structures import (
     AddedProfile,
     LeftOutProfile,
     ListedProfile,
+    PackedAccount,
     ParsedCookies,
     PastedProxy,
     Profile,
@@ -42,6 +51,7 @@ from antidetect.structures import (
     ProfileList,
     Proxy,
     SavedCookies,
+    TableLine,
 )
 
 
@@ -54,7 +64,9 @@ class ProfileListParser:
         self.store: Store = store
         self.parser: ProxyParser = store.parser
         self.cookies: CookieFileParser = CookieFileParser()
+        self.accounts: AccountLine = AccountLine(self.parser)
         self.max_name_length: int = 200
+        self.max_cell_length: int = 2_000
         self.max_shown_length: int = 80
 
     @staticmethod
@@ -73,11 +85,11 @@ class ProfileListParser:
 
         return len(keys & IMPORT_BLOCK_KEYS) > 1
 
-    def _parse_blocks(self, text: str) -> list[tuple[int, dict[str, str]]]:
+    def _parse_blocks(self, text: str) -> list[TableLine]:
         """
         Parse the text file of AdsPower into the number of the first line and the fields of each.
         """
-        blocks: list[tuple[int, dict[str, str]]] = []
+        blocks: list[TableLine] = []
         text_by_key: dict[str, str] = {}
         last_key: str = ''
         for number, line in enumerate(text.splitlines(), 1):
@@ -88,16 +100,18 @@ class ProfileListParser:
 
             key: str = found['key'] if found else ''
             is_field: bool = key in IMPORT_BLOCK_KEYS
-            # Some exports have no stars: the first field comes again for the next profile.
+            # An export without '*****' between the profiles: 'acc_id=1', 'name=A', 'acc_id=2'.
             if is_field and key == next(iter(text_by_key), None):
                 text_by_key = {}
             if is_field and key not in text_by_key:
                 if not text_by_key:
-                    blocks.append((number, text_by_key))
+                    blocks.append(
+                        TableLine(line=number, text_by_title=text_by_key),
+                    )
                 text_by_key[key] = found['text']
                 last_key = key
             elif text_by_key:
-                # A note and cookies.txt have several lines.
+                # 'remark=paid', 'until May': a note has several lines.
                 text_by_key[last_key] += f'\n{line}'
 
         return blocks
@@ -107,17 +121,26 @@ class ProfileListParser:
         Return the title of a column of a table without titles by what its cells have.
         """
         sample: list[str] = [cell for cell in cells if cell][:20]
-        if sample and all(cell.startswith(('[', '{')) for cell in sample):
+        if not sample:
+            return ''
+
+        if all(cell.startswith(('[', '{')) for cell in sample):
             return 'cookies'
 
-        proxies, _ = self.parser.parse_lines('\n'.join(sample))
-        if len(proxies) * 2 > len(sample):
+        proxy_count: int = sum(map(self.accounts.is_proxy, sample))
+        if proxy_count * 2 > len(sample):
             return 'proxy'
 
-        if sample and all(IMPORT_HOST_PATTERN.match(cell) for cell in sample):
-            return 'pages' if has_name else 'name'
+        if not has_name:
+            return 'name'
 
-        return '' if has_name else 'name'
+        # 'Qwerty.abc' is a password as well as 'shop.example' is a page.
+        has_pages: bool = all(
+            re.match(r'https?://|www\.', cell)
+            for cell in sample
+        )
+
+        return 'pages' if has_pages else ''
 
     def _guess_titles(self, lines: list[list[str]]) -> list[str]:
         """
@@ -135,14 +158,12 @@ class ProfileListParser:
                 cells=cells,
                 has_name='name' in titles,
             )
-            titles.append(title or f'column {column + 1}')
+            is_new: bool = bool(title) and title not in titles
+            titles.append(title if is_new else f'column {column + 1}')
 
         return titles
 
-    def _parse_table(
-        self,
-        lines: list[list[str]],
-    ) -> list[tuple[int, dict[str, str]]]:
+    def _parse_table(self, lines: list[list[str]]) -> list[TableLine]:
         """
         Parse the lines of a table into the number of each line and its cells by their titles.
         """
@@ -165,20 +186,21 @@ class ProfileListParser:
             titles = self._guess_titles([line for _, line in rows])
 
         return [
-            (
-                number,
-                {
+            TableLine(
+                line=number,
+                text_by_title={
                     title: text
                     for title, text in zip(titles, line, strict=False)
                     if title and text
                 },
+                has_titles=has_titles,
             )
             for number, line in rows
         ]
 
-    def _parse_records(self, text: str) -> list[tuple[int, dict[str, str]]]:
+    def _parse_records(self, text: str) -> list[TableLine]:
         """
-        Parse a text into its records: the file of AdsPower, copied cells or CSV.
+        Parse a file of AdsPower, copied cells or CSV into records.
         """
         text = text.removeprefix('\ufeff')
         if self._has_blocks(text):
@@ -199,7 +221,9 @@ class ProfileListParser:
         """
         text_by_field: dict[str, str] = {}
         for title, text in text_by_title.items():
-            field_name: str | None = IMPORT_FIELD_BY_TITLE.get(self._fold(title))
+            field_name: str | None = IMPORT_FIELD_BY_TITLE.get(
+                self._fold(title),
+            )
             cell: str = text.strip()
             # The app writes "'=1+1" into its own table.
             if cell.startswith("'") and FORMULA_PATTERN.match(cell[1:]):
@@ -330,23 +354,88 @@ class ProfileListParser:
 
         return parsed
 
+    def _check_name(self, name: str):
+        """
+        Raise for a name with a proxy and its password in it.
+        """
+        found: PackedAccount | None = self.accounts.find_proxy(name)
+        if found and self.parser.parse_line(found.proxy).proxy.password:
+            raise PackedLineError(PACKED_LINE_TEXT)
+
+    def _unpack(self, record: TableLine) -> TableLine:
+        """
+        Find the login and the proxy of a line whose columns have no titles.
+        """
+        text_by_title: dict[str, str] = record.text_by_title
+        cells: list[str] = [
+            text
+            for title, text in text_by_title.items()
+            if title not in ('proxy', 'cookies')
+        ]
+        if record.has_titles:
+            cells = [self._extract_fields(text_by_title).get('name', '')]
+        # A text of 16 000 letters takes 5 s in the search for a proxy.
+        if any(len(cell) > self.max_cell_length for cell in cells):
+            raise PackedLineError(PACKED_LINE_TEXT)
+
+        if record.has_titles:
+            self._check_name(cells[0])
+            return record
+
+        # 'ann,pass,1.2.3.4,80,bob,pw' has a column for each part of its proxy.
+        has_parts: bool = (
+            'proxy' not in text_by_title
+            and self.accounts.has_proxy_cells(cells)
+        )
+        has_parts |= self.accounts.has_cookie_signs('|'.join(cells))
+        name: str = text_by_title.get('name', '')
+        if not has_parts and not self.accounts.is_packed(name):
+            return record
+
+        account: PackedAccount = self.accounts.parse(
+            '|'.join(cells) if has_parts else name,
+        )
+        if account.proxy and 'proxy' in text_by_title:
+            raise PackedLineError(PACKED_LINE_TEXT)
+
+        taken_cells: dict[str, str] = {
+            title: text
+            for title, text in text_by_title.items()
+            if not has_parts or title in ('proxy', 'cookies')
+        }
+        taken_cells['name'] = account.name
+        if account.proxy:
+            taken_cells['proxy'] = account.proxy
+
+        return record._replace(
+            text_by_title=taken_cells,
+            warnings=(PACKED_REST_TEXT,) if account.has_rest else (),
+        )
+
     def _parse_record(
         self,
-        line: int,
-        text_by_field: dict[str, str],
+        record: TableLine,
     ) -> ListedProfile | LeftOutProfile:
         """
         Parse a record into a profile, one with an unknown proxy would show the IP of the person.
         """
+        line: int = record.line
+        text_by_field: dict[str, str] = self._extract_fields(
+            record.text_by_title,
+        )
         name: str = text_by_field.get('name') or text_by_field.get('number', '')
         name = ' '.join(name.split())[:self.max_name_length]
         try:
             proxy_text, shown_proxy = self._parse_proxy(text_by_field)
 
         except ProxyFormatError as error:
+            # Trap: 'kim,pass,1.2.3.4:80' below '1.2.3.4:80,ann,pass' has a password for its name.
+            if not record.has_titles:
+                raise PackedLineError(PACKED_LINE_TEXT) from error
+
             return LeftOutProfile(line=line, name=name, reason=str(error))
 
-        warnings: list[str] = []
+        warnings: list[str] = list(record.warnings)
         pages, wrong_pages = self._parse_pages(text_by_field)
         if wrong_pages:
             shown_pages: str = ', '.join(wrong_pages)[:self.max_shown_length]
@@ -356,6 +445,13 @@ class ProfileListParser:
             cookies = self._parse_cookies(text_by_field.get('cookies', ''))
 
         except CookieFormatError as error:
+            if not record.has_titles:
+                return LeftOutProfile(
+                    line=line,
+                    name=name,
+                    reason=UNREADABLE_LINE_COOKIES_TEXT.format(reason=error),
+                )
+
             warnings.append(IMPORT_COOKIES_TEXT.format(reason=error))
 
         return ListedProfile(
@@ -372,10 +468,17 @@ class ProfileListParser:
             warnings=warnings,
         )
 
-    def _parse_all(
-        self,
-        records: list[tuple[int, dict[str, str]]],
-    ) -> ProfileList:
+    def _generate_short_name(self, record: TableLine) -> str:
+        """
+        Return the start of a line that stays out, without a password.
+        """
+        text: str = next(iter(record.text_by_title.values()))
+        if record.has_titles:
+            text = self._extract_fields(record.text_by_title)['name']
+
+        return self.accounts.shorten(text)[:self.max_shown_length]
+
+    def _parse_all(self, records: list[TableLine]) -> ProfileList:
         """
         Parse the records of a file or of a pasted text.
         """
@@ -390,23 +493,41 @@ class ProfileListParser:
                 ),
             )
 
-        parsed: list[ListedProfile | LeftOutProfile] = [
-            self._parse_record(
-                line=line,
-                text_by_field=self._extract_fields(text_by_title),
-            )
-            for line, text_by_title in records
-        ]
-        titles: list[str] = [
-            title
-            for _, text_by_title in records
-            for title, text in text_by_title.items()
-            if text.strip() and self._fold(title) not in IMPORT_FIELD_BY_TITLE
-        ]
+        parsed: list[ListedProfile | LeftOutProfile] = []
+        titles: list[str] = []
+        for record in records:
+            try:
+                unpacked: TableLine = self._unpack(record)
+                parsed.append(self._parse_record(unpacked))
+
+            except PackedLineError as error:
+                parsed.append(
+                    LeftOutProfile(
+                        line=record.line,
+                        name=self._generate_short_name(record),
+                        reason=str(error),
+                    ),
+                )
+                continue
+
+            titles += [
+                title
+                for title, text in unpacked.text_by_title.items()
+                if text.strip()
+                and self._fold(title) not in IMPORT_FIELD_BY_TITLE
+            ]
 
         return ProfileList(
-            profiles=[profile for profile in parsed if isinstance(profile, ListedProfile)],
-            left_out=[profile for profile in parsed if isinstance(profile, LeftOutProfile)],
+            profiles=[
+                profile
+                for profile in parsed
+                if isinstance(profile, ListedProfile)
+            ],
+            left_out=[
+                profile
+                for profile in parsed
+                if isinstance(profile, LeftOutProfile)
+            ],
             unknown_columns=list(dict.fromkeys(titles)),
         )
 
@@ -439,6 +560,7 @@ class ProfileImporter:
         self.store: Store = manager.store
         self.parser: ProfileListParser = ProfileListParser(self.store)
         self.writer: ProfileWriter = ProfileWriter(self.store)
+        self.folders: ImportFolders = ImportFolders(self.store)
 
     @staticmethod
     def _generate_free_name(
@@ -511,31 +633,49 @@ class ProfileImporter:
             left_out=sorted(left_out),
         )
 
+    def _generate_drafts(self, group: list[ListedProfile]) -> list[Profile]:
+        """
+        Generate the profiles of a group, each one with a device that the others do not show.
+        """
+        drafts: list[Profile] = []
+        for listed in group:
+            draft: Profile = self.writer.generate_profile(
+                name=listed.name,
+                fields=listed.fields,
+            )
+            drafts.append(
+                self.store.complete_fingerprint(profile=draft, drafts=drafts),
+            )
+
+        return drafts
+
     async def _save_cookies(
         self,
         listed: ListedProfile,
-        profile: Profile,
+        draft: Profile,
     ) -> AddedProfile:
         """
-        Save the cookies of a new profile, one without them stays.
+        Save the cookies of a profile that has no 'profile.json' yet, it goes on without them.
         """
         added: AddedProfile = AddedProfile(
             line=listed.line,
-            profile_id=profile.profile_id,
-            name=profile.name,
+            profile_id=draft.profile_id,
+            name=draft.name,
             warnings=listed.warnings,
         )
         if not listed.cookies:
             return added
 
         try:
-            saved: SavedCookies = await self.manager.save_cookies(
-                profile_id=profile.profile_id,
+            saved: SavedCookies = await self.manager.cookie_jar.save(
+                profile=draft,
+                session=None,
                 parsed=listed.cookies,
+                replace=False,
             )
 
         except Exception as error:
-            logger.exception('Cookies not saved', profile=profile.name)
+            logger.exception('Cookies not saved', profile=draft.name)
             warning: str = IMPORT_COOKIES_TEXT.format(
                 reason=str(error).partition('\n')[0],
             )
@@ -544,6 +684,53 @@ class ProfileImporter:
 
         return added._replace(cookie_count=saved.saved)
 
+    def _save_profile(self, draft: Profile, cookie_count: int):
+        """
+        Save a profile whose cookies are in its folder already.
+        """
+        self.store.save_profile(draft)
+        if cookie_count:
+            self.manager.history.add_cookies(
+                profile_id=draft.profile_id,
+                cookie_count=cookie_count,
+            )
+
+    async def _add_group(self, group: list[ListedProfile]) -> list[AddedProfile]:
+        """
+        Add profiles, a killed import leaves none of them without its cookies.
+        """
+        drafts: list[Profile] = self._generate_drafts(group)
+        mark_by_folder: dict[Path, BinaryIO] = {}
+        try:
+            for draft in drafts:
+                folder: Path = self.store.determine_profile_path(draft)
+                mark_by_folder[folder] = self.folders.create(folder)
+            added_profiles: list[AddedProfile] = await asyncio.gather(
+                *map(self._save_cookies, group, drafts),
+            )
+            for draft, added in zip(drafts, added_profiles, strict=True):
+                self._save_profile(
+                    draft=draft,
+                    cookie_count=added.cookie_count,
+                )
+                folder = self.store.determine_profile_path(draft)
+                self.folders.release(
+                    folder=folder,
+                    mark_file=mark_by_folder.pop(folder),
+                )
+
+        finally:
+            for folder, mark_file in mark_by_folder.items():
+                await finish(
+                    asyncio.to_thread(
+                        self.folders.drop,
+                        folder=folder,
+                        mark_file=mark_file,
+                    ),
+                )
+
+        return added_profiles
+
     async def add(
         self,
         profiles: list[ListedProfile],
@@ -551,14 +738,12 @@ class ProfileImporter:
         """
         Add planned profiles in groups, browsers without a window save the cookies of a group.
         """
+        await finish(asyncio.to_thread(self.folders.delete_cut))
         for index in range(0, len(profiles), self.parallel_count):
-            group: list[ListedProfile] = profiles[index:index + self.parallel_count]
-            new_profiles: list[Profile] = [
-                self.writer.create_profile(name=listed.name, fields=listed.fields)
-                for listed in group
-            ]
-            yield await asyncio.gather(
-                *map(self._save_cookies, group, new_profiles),
-            )
-            # The window shows the progress between profiles without cookies too.
+            with self.manager.hold_job():
+                added_profiles: list[AddedProfile] = await self._add_group(
+                    profiles[index:index + self.parallel_count],
+                )
+            yield added_profiles
+            # Trap: without cookies nothing waits here, and the window does not get its turn.
             await asyncio.sleep(0)
