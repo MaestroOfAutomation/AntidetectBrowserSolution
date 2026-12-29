@@ -450,5 +450,25 @@
   "{number} cookies imported": {
     "one": "{number} cookie imported",
     "other": "{number} cookies imported"
+  },
+  "This run has rented {count} numbers. Go on with others? One costs ${price} now.": {
+    "one": "This run has rented {count} number. Go on with others? One costs ${price} now.",
+    "other": "This run has rented {count} numbers. Go on with others? One costs ${price} now."
+  },
+  "This proxy has {left_count} free ports for {count} profiles": {
+    "one": "This proxy has {left_count} free ports for {count} profile",
+    "other": "This proxy has {left_count} free ports for {count} profiles"
+  },
+  "{name}: the list {list_name} has {left_count} fitting lines for {count} runs": {
+    "one": "{name}: the list {list_name} has {left_count} fitting lines for {count} run",
+    "other": "{name}: the list {list_name} has {left_count} fitting lines for {count} runs"
+  },
+  "message|up to {count} minutes": {
+    "one": "up to {count} minute",
+    "other": "up to {count} minutes"
+  },
+  "All {count} lines have the same {name}.": {
+    "one": "{count} line has the same {name}.",
+    "other": "All {count} lines have the same {name}."
   }
 }

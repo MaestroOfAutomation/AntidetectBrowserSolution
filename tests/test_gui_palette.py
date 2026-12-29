@@ -75,6 +75,17 @@ def test_search_forgives(query: str, keys: list[str]):
     assert [command.key for command in CommandSearch(commands=COMMANDS, recent_keys=[]).find(query)] == keys
 
 
+def test_number_is_whole_word():
+    """Цифра из имени профиля сильнее той же цифры внутри другого слова: «2» и «2FA»."""
+    commands = [
+        Command(key='codes-1', title='2FA codes: Shop DE 1', icon='', words='', bonus=0.5),
+        Command(key='codes-2', title='2FA codes: Shop DE 2', icon='', words=''),
+        Command(key='edit-2', title='Settings of Shop DE 2', icon='', words=''),
+    ]
+    found = CommandSearch(commands=commands, recent_keys=[]).find('shop de 2')
+    assert [command.key for command in found] == ['codes-2', 'edit-2', 'codes-1']
+
+
 def test_search_is_fast():
     """Длинное имя из одной буквы не заставляет поиск перебирать всё подряд."""
     commands = [Command(key='start', title=f'Start {"a" * 40}', icon='', words='')]

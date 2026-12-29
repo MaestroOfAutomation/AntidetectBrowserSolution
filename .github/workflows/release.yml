@@ -1,5 +1,6 @@
-# A merge to main that raises __version__ publishes it: PyPI, the Docker image on ghcr, then the GitHub release
-# with the installers. Other merges stop after the version check.
+# A merge to main that raises __version__ publishes it: the Docker images on ghcr, PyPI, the tags of the images, then
+# the GitHub release with the installers. Other merges stop after the version check. A failed job stops the later
+# ones, and a rerun of the failed jobs goes on from there.
 name: Release
 
 on:
@@ -86,9 +87,46 @@ jobs:
           path: dist/
           if-no-files-found: error
 
+  # Both images go out under the number of the version. The job tags gives them to people, after PyPI.
+  docker:
+    name: Docker image from ${{ matrix.dockerfile }}
+    needs: version
+    if: needs.version.outputs.is_new == 'true'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - dockerfile: Dockerfile
+            tag: ${{ needs.version.outputs.version }}
+          - dockerfile: server.Dockerfile
+            tag: server-${{ needs.version.outputs.version }}
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      # Only amd64: ABS has no build for Linux arm64, and docs/app.md tells people with arm64 to build in a checkout.
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ${{ matrix.dockerfile }}
+          platforms: linux/amd64
+          push: true
+          tags: ghcr.io/maestroofautomation/antidetect-browser-solution:${{ matrix.tag }}
+
+  # A version on PyPI cannot be taken back: it waits for both images.
   pypi:
     name: PyPI
-    needs: [version, package]
+    needs: [version, package, docker]
     runs-on: ubuntu-24.04
     environment:
       name: pypi
@@ -105,37 +143,29 @@ jobs:
           # A rerun after a failed later job finds the files on PyPI already.
           skip-existing: true
 
-  docker:
-    name: Docker image
-    needs: version
-    if: needs.version.outputs.is_new == 'true'
+  tags:
+    name: Docker tags latest and server
+    needs: [version, pypi]
     runs-on: ubuntu-24.04
     permissions:
-      contents: read
       packages: write
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ github.token }}
-      # Only amd64: docs/app.md tells people with arm64 to build the image in a checkout.
-      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          platforms: linux/amd64
-          push: true
-          tags: |
-            ghcr.io/maestroofautomation/antidetect-browser-solution:${{ needs.version.outputs.version }}
-            ghcr.io/maestroofautomation/antidetect-browser-solution:latest
+      - name: Point the tags at the images of this version
+        env:
+          IMAGE: ghcr.io/maestroofautomation/antidetect-browser-solution
+          VERSION: ${{ needs.version.outputs.version }}
+        run: |
+          docker buildx imagetools create --tag "$IMAGE:latest" "$IMAGE:$VERSION"
+          docker buildx imagetools create --tag "$IMAGE:server" "$IMAGE:server-$VERSION"
 
   github:
     name: GitHub release
-    needs: [version, pypi, docker]
+    needs: [version, tags]
     runs-on: ubuntu-24.04
     permissions:
       contents: write

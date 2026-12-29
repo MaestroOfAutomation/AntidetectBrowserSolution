@@ -1,6 +1,7 @@
 import asyncio
 import re
 from collections.abc import AsyncIterator
+from itertools import pairwise
 from pathlib import Path
 from typing import BinaryIO
 
@@ -14,7 +15,6 @@ from antidetect.constants import (
     IMPORT_BLOCK_KEYS,
     IMPORT_BLOCK_PATTERN,
     IMPORT_COOKIES_TEXT,
-    IMPORT_FIELD_BY_TITLE,
     IMPORT_HIDDEN_PASSWORD_TEXT,
     IMPORT_HOST_PATTERN,
     IMPORT_LONG_COOKIES_PATTERN,
@@ -31,11 +31,14 @@ from antidetect.constants import (
     PACKED_REST_TEXT,
     PACKED_WORDS_PATTERN,
     PACKED_WORDS_TEXT,
+    PROXY_FORMAT_ERROR,
+    PROXY_PART_FIELDS,
     UNREADABLE_LINE_COOKIES_TEXT,
     UNTITLED_PROXY_TEXT,
 )
 from antidetect.cookie_files import CookieFileParser, CookieFormatError
 from antidetect.import_folders import ImportFolders
+from antidetect.import_titles import ImportTitles
 from antidetect.leftovers import finish
 from antidetect.manager import ProfileManager
 from antidetect.profile_writer import ProfileWriter
@@ -69,16 +72,10 @@ class ProfileListParser:
         self.parser: ProxyParser = store.parser
         self.cookies: CookieFileParser = CookieFileParser()
         self.accounts: AccountLine = AccountLine(self.parser)
+        self.titles: ImportTitles = ImportTitles()
         self.max_name_length: int = 200
         self.max_cell_length: int = 2_000
         self.max_shown_length: int = 80
-
-    @staticmethod
-    def _fold(title: str) -> str:
-        """
-        Return a title without its case and signs: 'Acc_ID' -> 'accid'.
-        """
-        return re.sub(r'[\W_]+', '', title.casefold())
 
     @staticmethod
     def _has_blocks(text: str) -> bool:
@@ -179,10 +176,10 @@ class ProfileListParser:
         if not rows:
             return []
 
-        titles: list[str] = rows[0][1]
-        has_titles: bool = any(
-            self._fold(title) in IMPORT_FIELD_BY_TITLE
-            for title in titles
+        titles: list[str] = self.titles.name_proxy_parts(rows[0][1])
+        # 'Pasta,1.2.3.4:80' is the first profile, though 'Pasta' is a folder in Portuguese.
+        has_titles: bool = self.titles.has_titles(titles) and not any(
+            map(self.accounts.is_proxy_like, titles),
         )
         if has_titles:
             rows = rows[1:]
@@ -233,9 +230,7 @@ class ProfileListParser:
         """
         text_by_field: dict[str, str] = {}
         for title, text in text_by_title.items():
-            field_name: str | None = IMPORT_FIELD_BY_TITLE.get(
-                self._fold(title),
-            )
+            field_name: str | None = self.titles.find_field(title)
             cell: str = text.strip()
             # The app writes "'=1+1" into its own table.
             if cell.startswith("'") and FORMULA_PATTERN.match(cell[1:]):
@@ -251,18 +246,22 @@ class ProfileListParser:
         Generate the address of a proxy from one column or from several.
         """
         address: str = text_by_field.get('proxy', '')
-        if not address and 'proxy_host' in text_by_field:
-            parts: list[str] = [
-                text_by_field.get(field_name, '')
-                for field_name in (
-                    'proxy_host',
-                    'proxy_port',
-                    'proxy_username',
-                    'proxy_password',
-                )
-            ]
-            address = ':'.join(parts).rstrip(':')
+        parts: list[str] = [
+            text_by_field.get(field_name, '')
+            for field_name in ('proxy_port', 'proxy_username', 'proxy_password')
+        ]
+        # '1.2.3.4' in the column 'Proxy' and '8000' in the column 'Port'.
+        is_split: bool = bool(parts[0]) and ':' not in address
+        host: str = text_by_field.get('proxy_host', address)
+        if host and (is_split or not address):
+            address = ':'.join([host, *parts]).rstrip(':')
+        elif re.fullmatch(r'(?:\w+://)?[\w.-]+:[\d-]+', address):
+            address = ':'.join([address, *parts[1:]]).rstrip(':')
         proxy_type: str = text_by_field.get('proxy_type', '').casefold()
+        # 'socks5://bob:pw@1.2.3.4:1080' in the column 'Proxy type'.
+        if not address and ':' in proxy_type:
+            return text_by_field['proxy_type']
+
         # The type can be a seller too: 'oxylabs'.
         is_scheme: bool = bool(re.fullmatch(r'https?|socks[45]?h?|ssh', proxy_type))
         if address and is_scheme and '://' not in address:
@@ -286,13 +285,17 @@ class ProfileListParser:
         """
         proxy_text: str = self._generate_proxy_text(text_by_field)
         proxy_type: str = text_by_field.get('proxy_type', '')
-        if self._fold(proxy_type or proxy_text) in NO_PROXY_TYPES:
+        if self.titles.fold(proxy_type or proxy_text) in NO_PROXY_TYPES:
             return '', ''
 
         link: str = text_by_field.get('proxy_link', '')
         if not proxy_text and not link:
             if text_by_field.get('saved_proxy', '0') != '0':
                 raise ProxyFormatError(IMPORT_SAVED_PROXY_TEXT)
+
+            # AdsPower: 'proxytype=luminati' with an empty 'proxy=' has its proxy in the account.
+            if text_by_field.keys() & PROXY_PART_FIELDS:
+                raise ProxyFormatError(PROXY_FORMAT_ERROR)
 
             return '', ''
 
@@ -397,7 +400,7 @@ class ProfileListParser:
         # 'ann|pass|bob:pw@1.2.3.4:80' below '1.2.3.5:80' has the login 'ann|pass|bob' then.
         proxy: str = text_by_title.get('proxy', '')
         is_known: bool = (
-            self._fold(proxy) in NO_PROXY_TYPES
+            self.titles.fold(proxy) in NO_PROXY_TYPES
             or self.accounts.is_proxy(proxy)
         )
         if proxy and not is_known:
@@ -448,19 +451,29 @@ class ProfileListParser:
         text_by_field: dict[str, str] = self._extract_fields(
             record.text_by_title,
         )
-        if text_by_field.keys() & {'proxy', 'proxy_host', 'proxy_type'}:
+        proxy_type: str = self.titles.fold(text_by_field.get('proxy_type', ''))
+        if text_by_field.keys() & {'proxy', 'proxy_host'} or proxy_type in NO_PROXY_TYPES:
             return None
 
-        return next(
-            (
-                title
-                for title, text in record.text_by_title.items()
-                if self._fold(title) not in IMPORT_FIELD_BY_TITLE
-                and len(text) <= self.max_cell_length
-                and self.accounts.is_proxy(text)
-            ),
-            None,
-        )
+        cells: list[tuple[str, str]] = [
+            (title, text.strip())
+            for title, text in record.text_by_title.items()
+            if len(text) <= self.max_cell_length
+        ]
+        for (title, text), (_, next_text) in pairwise([*cells, ('', '')]):
+            if self.titles.find_field(title):
+                continue
+
+            if (
+                self.accounts.is_proxy_like(text)
+                or self.accounts.is_split_proxy(
+                    cell=text,
+                    next_cell=next_text,
+                )
+            ):
+                return title
+
+        return None
 
     def _parse_record(
         self,
@@ -563,7 +576,7 @@ class ProfileListParser:
                 title
                 for title, text in unpacked.text_by_title.items()
                 if text.strip()
-                and self._fold(title) not in IMPORT_FIELD_BY_TITLE
+                and not self.titles.find_field(title)
             ]
 
         return ProfileList(
