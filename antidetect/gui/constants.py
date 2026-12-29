@@ -892,7 +892,10 @@ NO_AGENT_FOUND_TEXT = 'None of them is on this computer yet. Get one, it shows u
 AGENT_PHRASE = (
     'Make a profile "Test", open google.com in it and find the weather in Berlin.'
 )
-AGENT_OTHER_TEXT = 'Any other program with MCP: put this into its settings.'
+AGENT_OTHER_TEXT = (
+    'Any other program with MCP: put this into its settings. To disconnect it, take these lines '
+    'out again.'
+)
 AGENT_AWAY_TEXT = (
     'The app runs on another computer or in a container. For Claude Code run this command on the '
     'computer with the agent:'

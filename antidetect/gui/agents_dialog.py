@@ -48,6 +48,7 @@ class AgentsDialog:
         self.hint_label: ui.label | None = None
         self.phrase_box: ui.element | None = None
         self.busy_kind: AgentKind | InstallKind | None = None
+        self.notice: ui.notification | None = None
 
     def _generate_connector(self) -> AgentConnector:
         """
@@ -83,6 +84,18 @@ class AgentsDialog:
         button.set_enabled(not self.busy_kind)
         if agent.kind is self.busy_kind:
             button.props('loading')
+
+    def _show_notice(self, text: str):
+        """
+        Show what has changed in place of the notice before.
+        """
+        if self.notice and not self.notice.is_deleted:
+            self.notice.dismiss()
+        self.notice = ui.notification(
+            text,
+            position='bottom-left',
+            timeout=5.0,
+        )
 
     def _add_agent(self, agent: AgentState):
         """
@@ -179,7 +192,7 @@ class AgentsDialog:
             self._show_agents()
             try:
                 await asyncio.to_thread(change)
-                Toast.show(text)
+                self._show_notice(text)
 
             except ConnectError as error:
                 Toast.error(say_finished(str(error)))

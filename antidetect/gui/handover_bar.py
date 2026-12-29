@@ -7,6 +7,8 @@ from patchright.async_api import (
     Page,
 )
 
+from antidetect.agents.agent_book import AgentBook
+from antidetect.agents.structures import AgentWork
 from antidetect.ai.handover import Handover, HandoverBook
 from antidetect.gui.language import say
 from antidetect.gui.state import GuiState
@@ -22,6 +24,7 @@ class HandoverBar:
 
     def __init__(self, state: GuiState):
         self.state: GuiState = state
+        self.agents: AgentBook = state.ai.agents
         self.handovers: HandoverBook = state.ai.handovers
         self.shown_handovers: dict[str, Handover] = {}
         self.box: ui.element | None = None
@@ -69,8 +72,10 @@ class HandoverBar:
         Add the line of a profile with its buttons.
         """
         with ui.element('div').classes('page-notice urgent').props('role=alert'):
+            work: AgentWork | None = self.agents.work_by_profile.get(profile_id)
             title: str = say(
-                'An AI agent asks you in {profile}: {text}',
+                '{agent} asks you in {profile}: {text}',
+                agent=work.title if work else say('An AI agent'),
                 profile=handover.profile_name,
                 text=handover.text,
             )

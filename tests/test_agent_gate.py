@@ -61,7 +61,7 @@ async def test_disconnected_agent_is_refused(app: FastAPI, ai: AiService):
     is_error, text = texts.pop('codex')
     assert is_error
     assert 'disconnected this program' in text
-    assert 'connect you there again' in text
+    assert 'connect you there again, then close this program and start it again' in text
     assert not any(is_error for is_error, _ in texts.values())
 
 

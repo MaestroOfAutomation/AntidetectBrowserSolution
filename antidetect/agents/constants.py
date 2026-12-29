@@ -332,7 +332,10 @@ LOOK_BY_TOOL: dict[str, str] = {
     'warm_up': 'warm_up and the action check',
 }
 NEXT_STEP_BY_CODE: dict[str, str] = {
-    'agent_disconnected': 'Stop here, and tell the person that they can connect you there again',
+    'agent_disconnected': (
+        'Stop here, and tell the person that they can connect you there again, then close this '
+        'program and start it again'
+    ),
     'person_has_page': 'read_page waits for them, call it again',
     'profile_not_found': 'list_profiles shows all, save_profile makes one',
     'profile_not_running': 'start_profile opens it',

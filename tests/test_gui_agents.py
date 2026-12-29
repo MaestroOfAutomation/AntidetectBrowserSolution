@@ -157,10 +157,13 @@ async def test_nothing_is_installed(tmp_path: Path, programs: Programs):
 
 
 @needs_posix
-async def test_agent_asks_person(tmp_path: Path):
+@pytest.mark.parametrize('title', ['Claude Code', 'An AI agent'])
+async def test_agent_asks_person(tmp_path: Path, title: str):
     """Агент упёрся в капчу: над страницей видно его слова, «Готово» отдаёт профиль обратно."""
     state = GuiState(ProfileManager(tmp_path))
     profile = state.manager.store.save_profile(Profile(name='shop-1'))
+    if title == 'Claude Code':
+        state.ai.agents.note_work(profile_id=profile.profile_id, title=title)
     bar = HandoverBar(state)
     async with user_simulation(bar.render) as user:
         await user.open('/')
@@ -168,7 +171,7 @@ async def test_agent_asks_person(tmp_path: Path):
         state.ai.handovers.ask(profile_id=profile.profile_id, profile_name='shop-1', text='Solve the captcha')
         with user:
             bar.show()
-        await user.should_see('An AI agent asks you in shop-1: Solve the captcha')
+        await user.should_see(f'{title} asks you in shop-1: Solve the captcha')
         user.find('Show the window').click()
         await user.should_see('The browser of this profile is closed')
         user.find('Done, go on').click()
