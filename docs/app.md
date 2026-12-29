@@ -155,8 +155,9 @@ without passwords and cookies.
 
 **Delete** puts a profile into the trash with its cookies, logins, extensions and settings, and **Undo** in the notice
 brings it back at once. **⋮ → Trash** beside **New profile** lists the deleted ones with the days that are left:
-**Restore** or **Delete forever**. After 30 days the app deletes them for good. The cache of the browser goes at once, so
-a deleted profile takes little space.
+**Restore** or **Delete forever**, and **Restore all** brings every one back. After 30 days the app deletes them for good.
+The cache of the browser goes at once, so a deleted profile takes little space. Before it deletes five profiles or more the
+app asks.
 
 When another profile has the name or the port of the proxy by then, the restored one gets the next free one, and the
 notice says so.
@@ -359,7 +360,8 @@ a folder with a `manifest.json`, shows what the extension can do and asks who lo
   Chrome Web Store, one from a `.zip` gets an id of its own. Add a newer file and choose **Replace**: the
   id and the data stay.
 - From a link the app downloads the extension over your own IP and checks that its author has signed it. It does not
-  update it later: paste the link again and choose **Replace**.
+  update it later: paste the link again and choose **Replace**. A `.crx` whose signature does not match its files is
+  refused. A `.zip` and a folder have no signature, so the window warns before one replaces an extension.
 - ABS loads old extensions with Manifest V2 too, Google Chrome and Chromium only those with V3.
 - A site can notice an extension that changes its pages, and one that it sees in two profiles links them.
   Load an extension only where you need it. **Settings → Folders** shows which profiles load each one and
@@ -418,8 +420,8 @@ than the last time:
 - from another country.
 
 It also asks before an older browser opens the data of a newer one: you went from Google Chrome 160 to ABS 159, or
-took an older version. Chrome itself says nothing and can delete the cookies and logins for good. Update the browser,
-or give the profile the one that it had.
+took an older version. Chrome itself says nothing and can delete the cookies and logins for good. The main button does
+what keeps them: it opens the profile in a browser that is new enough, or updates the one that it has.
 
 <p>
 <picture>
