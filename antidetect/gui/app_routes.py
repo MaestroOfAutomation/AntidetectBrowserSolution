@@ -87,6 +87,9 @@ class AppRoutes:
                 manifest_version=extension.manifest_version,
                 permissions=[*extension.permissions, *extension.pages],
                 every_profile=extension.is_shared,
+                tags=list(extension.tags),
+                is_visible_to_sites=extension.is_visible,
+                new_version=catalog.find_record(extension.name).new_version or None,
                 profile_ids=[
                     profile.profile_id
                     for profile in catalog.list_users(extension)

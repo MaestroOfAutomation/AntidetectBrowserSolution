@@ -355,7 +355,7 @@ class Store:
 
         return list(folder_by_name.values())
 
-    def list_extension_paths(self, profile: Profile) -> list[str]:
+    def list_loaded_folders(self, profile: Profile) -> list[Path]:
         """
         Return the folders of the unpacked extensions that a profile loads when it loads any.
         """
@@ -378,7 +378,16 @@ class Store:
                 for name in names
             ]
 
-        return [str(folder.resolve()) for folder in folders]
+        return folders
+
+    def list_extension_paths(self, profile: Profile) -> list[str]:
+        """
+        Return the paths that the browser of a profile gets for its extensions.
+        """
+        return [
+            str(folder.resolve())
+            for folder in self.list_loaded_folders(profile)
+        ]
 
     def _read_extra(self, path: Path) -> dict[str, JsonValue]:
         """

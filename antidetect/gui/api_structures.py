@@ -602,6 +602,17 @@ class ExtensionSummary(BaseModel):
     every_profile: bool = Field(
         description='It loads in each profile whose extension_names is null.',
     )
+    tags: list[str] = Field(
+        description='It loads in the profiles with one of these tags too.',
+        examples=[['shop']],
+    )
+    is_visible_to_sites: bool = Field(
+        description='Any site can ask for one of its files and find out that it is there.',
+    )
+    new_version: str | None = Field(
+        description='Version of the Chrome Web Store that is not in the app yet.',
+        examples=['1.3.0'],
+    )
     profile_ids: list[str] = Field(
         description='Profiles that load it.',
         examples=[['3f9a1c2e']],
