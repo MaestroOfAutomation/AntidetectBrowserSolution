@@ -23,7 +23,7 @@ from antidetect.structures import Passkey, Profile, SiteLogin
 
 class LoginCard:
     """
-    Card of an account: the code and the password first, a click copies them.
+    Card of an account, a click copies its code or its password.
     """
 
     def __init__(
@@ -105,7 +105,7 @@ class LoginCard:
 
     def _add_main(self):
         """
-        Add what a sign-in needs: the code, the login and the password.
+        Add the code, the login and the password.
         """
         with ui.element('div').classes('sheet'):
             if self.login.two_factor:

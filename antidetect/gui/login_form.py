@@ -92,7 +92,10 @@ class LoginForm:
         """
         profile_ids: list[str] = sorted(
             self.state.manager.store.profile_by_id,
-            key=lambda profile_id: not self.profile or profile_id != self.profile.profile_id,
+            key=lambda profile_id: (
+                not self.profile
+                or profile_id != self.profile.profile_id
+            ),
         )
 
         return [
@@ -158,7 +161,11 @@ class LoginForm:
         self.tags_field.take_typed()
         login: SiteLogin = self.known or SiteLogin(
             site=site,
-            used_at_by_profile={self.profile.profile_id: utc_now()} if self.profile else {},
+            used_at_by_profile=(
+                {self.profile.profile_id: utc_now()}
+                if self.profile
+                else {}
+            ),
         )
 
         return login.model_copy(update={
@@ -372,7 +379,12 @@ class LoginForm:
                 Buttons.primary(say('Save'), on_click=self._save)
         if not self.known:
             self.site_input.props('autofocus')
-        for field in (self.site_input, self.login_input, self.password_input, self.key_input):
+        for field in (
+                self.site_input,
+                self.login_input,
+                self.password_input,
+                self.key_input,
+        ):
             field.on('keydown.enter', self._save)
         self.dialog.on('hide', self.dialog.delete)
         self.dialog.open()

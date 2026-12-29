@@ -31,7 +31,7 @@ class PasskeyRequestError(ValueError):
 
 class PasskeyMaker:
     """
-    Authenticator for the passkeys of the vault: keys, signatures and answers of WebAuthn.
+    Authenticator of WebAuthn for the passkeys of the vault.
     """
 
     def __init__(self):

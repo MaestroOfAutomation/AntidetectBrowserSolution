@@ -19,6 +19,7 @@ from pydantic import ValidationError
 
 from antidetect import __version__
 from antidetect.abs_install import AbsInstallation, AbsInstallError
+from antidetect.ai.text_decoder import TextDecoder
 from antidetect.browser import BrowserUnavailableError, ChromeSetup
 from antidetect.constants import (
     APP_CONTROL_WARNING,
@@ -909,7 +910,9 @@ class Cli:
 
         parsed: list[ParsedLogin] = LoginReader().parse(text)
         rows: list[SiteLogin] = [row.login for row in parsed if row.login]
-        count_by_change: Counter[LoginChange] = Counter(self.manager.logins.compare(rows))
+        count_by_change: Counter[LoginChange] = Counter(
+            self.manager.logins.compare(rows),
+        )
         self.manager.logins.take_table(rows)
         self.write(
             f'{count_by_change[LoginChange.NEW]} added, '

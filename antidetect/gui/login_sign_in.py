@@ -1,3 +1,4 @@
+from datetime import datetime
 from functools import partial
 
 from loguru import logger
@@ -34,7 +35,12 @@ class SignInDialog:
     Sign-in with an account in a profile that the person chooses.
     """
 
-    def __init__(self, state: GuiState, starter: ProfileStarter, login: SiteLogin):
+    def __init__(
+        self,
+        state: GuiState,
+        starter: ProfileStarter,
+        login: SiteLogin,
+    ):
         self.state: GuiState = state
         self.starter: ProfileStarter = starter
         self.login: SiteLogin = login
@@ -138,9 +144,10 @@ class SignInDialog:
         """
         Return the profile that has used the account last, or the only one.
         """
+        used_at_by_profile: dict[str, datetime] = self.login.used_at_by_profile
         used: list[str] = sorted(
-            {profile.profile_id for profile in profiles} & self.login.used_at_by_profile.keys(),
-            key=self.login.used_at_by_profile.get,
+            {profile.profile_id for profile in profiles} & used_at_by_profile.keys(),
+            key=used_at_by_profile.get,
         )
         if used:
             return used[-1]

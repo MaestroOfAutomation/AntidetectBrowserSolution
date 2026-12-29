@@ -57,7 +57,7 @@ class LoginValues:
 
     def _is_own(self, login: SiteLogin, profile: Profile) -> bool:
         """
-        Check if an account belongs to a profile: used there, or limited to it.
+        Check if a profile has used an account or the account is limited to it.
         """
         return (
             profile.profile_id in login.used_at_by_profile
@@ -83,7 +83,7 @@ class LoginValues:
         taken_ids: Collection[str],
     ) -> SiteLogin:
         """
-        Return the account of a profile, or the next free one; a new profile is not there yet.
+        Return the account of a profile or the next free one, a new profile is not there yet.
         """
         shown_name: str = profile.name if profile else 'a new profile'
         allowed: list[SiteLogin] = [
@@ -110,7 +110,6 @@ class LoginValues:
         if own:
             return own[0]
 
-        # One login for several profiles is what the person has chosen.
         if len(logins) == 1 and allowed:
             return allowed[0]
 

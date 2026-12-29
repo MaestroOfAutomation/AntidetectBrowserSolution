@@ -35,7 +35,7 @@ from antidetect.structures import AiSource, ProxyEntry
 PROMPT = 'Sign up on shop.example with {email} and {password}, take {phone}'
 OPENROUTER = 'https://openrouter.ai/api/v1'
 # Поля файла без слов человека: виды, адреса поставщиков, хеши страниц, даты.
-TECHNICAL_FIELDS = frozenset({'login_part', 
+TECHNICAL_FIELDS = frozenset({'login_part',
     'kind', 'version', 'ai_url', 'model', 'do', 'browser', 'platform', 'after_run', 'page_key', 'hash_by_name', 'proxy',
     'product', 'country', 'prefix', 'symbols', 'separator', 'file_format', 'updated_at', 'clock_times',
     'first_time', 'last_time',

@@ -244,7 +244,10 @@ class ExportDialog(TransferDialog):
         """
         Add which accounts of the page Logins go along, and the choice to take the others too.
         """
-        profile_ids: list[str] = [profile.profile_id for profile in self.profiles]
+        profile_ids: list[str] = [
+            profile.profile_id
+            for profile in self.profiles
+        ]
         try:
             all_count: int = len(self.manager.logins.list_logins())
             own_count: int = len(self.manager.logins.list_used(profile_ids))

@@ -795,7 +795,7 @@ class KeyPlace(StrEnum):
 
 class VaultState(NamedTuple):
     """
-    What the window has to know about the vault, 'problem' says why it is closed.
+    State of the vault for the window, 'problem' says why it is closed.
     """
     problem: str = ''
     is_damaged: bool = False
@@ -820,7 +820,7 @@ class Passkey(StoredModel):
 
 class PasskeyAction(StrEnum):
     """
-    What a site asks of a passkey, as WebAuthn calls it.
+    Request of a site for a passkey, as WebAuthn calls it.
     """
     CREATE = 'create'
     GET = 'get'
@@ -944,7 +944,7 @@ class ParsedLogin(NamedTuple):
 
 class LoginChange(StrEnum):
     """
-    What an account of a table changes on the page Logins.
+    Change that an account of a table brings to the page Logins.
     """
     NEW = 'new'
     CHANGED = 'changed'
@@ -961,7 +961,7 @@ class ComputerSlot(StoredModel):
 
 class TakenLogins(NamedTuple):
     """
-    Accounts of a file: new ones and those that were here already.
+    Count of the accounts of a file, new ones and those that were here already.
     """
     added_count: int
     united_count: int
@@ -978,7 +978,7 @@ class PasswordSlot(StoredModel):
 
 class VaultFile(StoredModel):
     """
-    File of the vault: accounts under a random key, and the ways to that key.
+    File with the encrypted accounts and with the ways to their key.
     """
     kind: Literal['abs-logins'] = 'abs-logins'
     format_number: int = 1
@@ -991,7 +991,7 @@ class VaultFile(StoredModel):
 
 class TwoFactorBatch(NamedTuple):
     """
-    Keys of one QR code: an export of Google Authenticator has several and can have several codes.
+    Keys of one QR code, an export of Google Authenticator can be several codes.
     """
     keys: list[TwoFactorKey]
     left_count: int = 0

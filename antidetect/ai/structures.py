@@ -466,7 +466,6 @@ class ValueSource(StoredModel):
     # The last line of a list does not show how many parts the others had.
     line_format: LineFormat = LineFormat(separator='', part_count=1)
     wish: str = ''
-    # Accounts of the page Logins that the person has given to the task.
     login_ids: list[str] = Field(default_factory=list)
     login_part: TypedPart = TypedPart.LOGIN
     length: int = 12
@@ -501,7 +500,11 @@ class ValueSource(StoredModel):
         if self.kind is ValueKind.LOGIN:
             return self.login_part is not TypedPart.LOGIN
 
-        return self.kind in (ValueKind.PASSWORD, ValueKind.CODE, ValueKind.TWO_FACTOR)
+        return self.kind in (
+            ValueKind.PASSWORD,
+            ValueKind.CODE,
+            ValueKind.TWO_FACTOR,
+        )
 
     @model_validator(mode='before')
     @classmethod

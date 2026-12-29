@@ -21,7 +21,11 @@ from nicegui.testing import User
 
 from antidetect.abs_install import AbsInstallation
 from antidetect.browser import ChromeSetup
-from antidetect.constants import CHROME_PATHS_BY_PLATFORM, FIELDS_OF_2_10_BY_FILE, LOGINS_PASSWORD_ENV
+from antidetect.constants import (
+    CHROME_PATHS_BY_PLATFORM,
+    FIELDS_OF_2_10_BY_FILE,
+    LOGINS_PASSWORD_ENV,
+)
 from antidetect.device import HostDevice
 from antidetect.gui.changelog import Changelog
 from antidetect.relay import SocksRelay

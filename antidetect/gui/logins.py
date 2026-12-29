@@ -100,7 +100,7 @@ class PasskeySwitch:
 
 class ClosedLogins:
     """
-    What stands in place of the list when nobody can open the logins here.
+    Place of the list when nobody can open the logins here.
     """
 
     def __init__(self, state: GuiState, on_change: Callable[[], object]):
@@ -202,7 +202,7 @@ class ClosedLogins:
 
 class LoginsPage:
     """
-    Accounts on sites that all profiles share: codes, passwords, passkeys and the sign-in.
+    Accounts on sites that all profiles share, with their codes, passkeys and the sign-in.
     """
 
     def __init__(self, state: GuiState):
@@ -214,7 +214,10 @@ class LoginsPage:
             on_open=self.open_card,
             on_sign_in=self.sign_in,
         )
-        self.closed: ClosedLogins = ClosedLogins(state=state, on_change=self._take_change)
+        self.closed: ClosedLogins = ClosedLogins(
+            state=state,
+            on_change=self._take_change,
+        )
         self.passkeys: PasskeySwitch = PasskeySwitch(state)
         self.vault_state: VaultState = VaultState()
         self.profile_id: str = ''
@@ -314,9 +317,8 @@ class LoginsPage:
         Say that the clock is wrong, only when it is.
         """
         shift_s: float = self.state.installation.clock_shift_s
-        self.clock_line.set_visibility(
-            abs(shift_s) > CLOCK_LIMIT_S and any(login.two_factor for login in self.lines.logins),
-        )
+        has_codes: bool = any(login.two_factor for login in self.lines.logins)
+        self.clock_line.set_visibility(has_codes and abs(shift_s) > CLOCK_LIMIT_S)
         self.clock_label.set_text(
             say(LOGINS_CLOCK_TEXT, count=max(1, round(abs(shift_s) / 60))),
         )
@@ -349,7 +351,9 @@ class LoginsPage:
             tool.set_visibility(is_open)
         self.empty_box.set_visibility(is_open and not has_logins)
         self.list_box.set_visibility(has_logins)
-        self.password_line.set_visibility(has_logins and not self.vault_state.has_password)
+        self.password_line.set_visibility(
+            has_logins and not self.vault_state.has_password,
+        )
         self.no_match_label.set_visibility(has_logins and not logins)
         self.no_match_label.set_text(
             say(LOGINS_NO_MATCH_TEXT, search=search)

@@ -28,7 +28,7 @@ class QrReader:
     @staticmethod
     def _open_picture(content: bytes) -> Image.Image:
         """
-        Return the picture of a file on white: a transparent one is black on black.
+        Return the picture of a file on white, a transparent one is black on black.
         """
         try:
             picture: Image.Image = Image.open(BytesIO(content)).convert('RGBA')

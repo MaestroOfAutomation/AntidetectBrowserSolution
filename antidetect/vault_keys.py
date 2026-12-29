@@ -175,7 +175,7 @@ class Dpapi:
 
 class SecretService:
     """
-    Keyring of a Linux desktop: GNOME Keyring, KWallet or KeePassXC.
+    Keyring of a Linux desktop, such as GNOME Keyring, KWallet or KeePassXC.
     """
     place: KeyPlace = KeyPlace.SECRET_SERVICE
 
@@ -303,7 +303,12 @@ class ComputerKeys:
 
         return None
 
-    def save(self, vault_id: str, key: bytes, can_use_file: bool) -> ComputerSlot | None:
+    def save(
+        self,
+        vault_id: str,
+        key: bytes,
+        can_use_file: bool,
+    ) -> ComputerSlot | None:
         """
         Keep a key in the first place that gives it back, None when only a file is left.
         """

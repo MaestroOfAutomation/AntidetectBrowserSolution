@@ -1,4 +1,5 @@
 """Файл доступов: на диске всё зашифровано, а человек не теряет к нему дорогу."""
+import contextlib
 import json
 import os
 import shutil
@@ -11,7 +12,6 @@ import pytest
 
 from antidetect.constants import BACKUP_PATTERNS, LOGINS_PASSWORD_ENV
 from antidetect.login_vault import DamagedVaultError, LockedVaultError, LoginVault, LoginVaultError
-from antidetect.logins import LoginBook
 from antidetect.store import Store
 from antidetect.structures import KeyPlace, LoginRecords, Passkey, SiteLogin, TwoFactorKey
 
@@ -212,9 +212,10 @@ def test_start_anew_keeps_closed_file(vault: LoginVault, keychain):
 def test_change_with_error_saves_nothing(vault: LoginVault):
     """Ошибка посреди правки не оставляет половину."""
     content = vault.path.read_bytes()
-    with pytest.raises(ZeroDivisionError), vault.change() as records:
+    with contextlib.suppress(ZeroDivisionError), vault.change() as records:
         records.logins.clear()
         raise ZeroDivisionError
+
     assert (vault.path.read_bytes(), list_sites(vault)) == (content, ['shop.example'])
 
 

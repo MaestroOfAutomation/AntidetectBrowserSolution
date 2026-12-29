@@ -26,7 +26,7 @@ class TwoFactorError(ValueError):
 
 class MigrationReader:
     """
-    Export of Google Authenticator: a protobuf message with several keys in one QR code.
+    Reader of the protobuf message in a QR code of Google Authenticator.
     """
 
     @staticmethod

@@ -41,7 +41,6 @@ class LoginValueFields:
         self.list_row_ids: Callable[[], list[str]] = list_row_ids
         self.on_change: Callable[[], object] = on_change
         self.task: AiTask = AiTask()
-        # A value that the person has taken from another place stays there.
         self.offered_names: set[str] = set()
         self.box: ui.element | None = None
 
@@ -141,9 +140,15 @@ class LoginValueFields:
             ):
                 continue
 
-            if any(login.two_factor and self._is_about(login) for login in self._list_logins()):
+            has_key: bool = any(
+                login.two_factor and self._is_about(login)
+                for login in self._list_logins()
+            )
+            if has_key:
                 self.offered_names.add(name)
-                self.task.source_by_name[name] = ValueSource(kind=ValueKind.TWO_FACTOR)
+                self.task.source_by_name[name] = ValueSource(
+                    kind=ValueKind.TWO_FACTOR,
+                )
                 self.fit(name)
 
     def _pick_logins(self, name: str, event: ValueChangeEventArguments):

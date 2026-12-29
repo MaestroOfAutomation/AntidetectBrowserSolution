@@ -1,3 +1,4 @@
+import re
 from collections.abc import Collection, Iterable
 from datetime import timedelta
 from pathlib import Path
@@ -27,7 +28,7 @@ class LoginNotFoundError(LoginVaultError):
 
 class LoginBook:
     """
-    Accounts on sites for all profiles: logins, passwords, 2FA keys, backup codes and passkeys.
+    Accounts on sites with their passwords, 2FA keys and passkeys, for all profiles.
     """
 
     def __init__(self, store: Store):
@@ -63,8 +64,8 @@ class LoginBook:
         except ValueError:
             host = ''
 
-        is_site: bool = bool(host) and not any(letter.isspace() for letter in host)
-        if not is_site or ('.' not in host and host != 'localhost'):
+        is_site: bool = '.' in host or host == 'localhost'
+        if not is_site or re.search(r'\s', host):
             raise LoginVaultError('Type the address of the site: github.com')
 
         return cls._decode_host(host).removeprefix('www.')
@@ -320,7 +321,10 @@ class LoginBook:
             if taken.changed_at > known.changed_at
             else (known, taken)
         )
-        passkey_ids: set[str] = {passkey.passkey_id for passkey in newer.passkeys}
+        passkey_ids: set[str] = {
+            passkey.passkey_id
+            for passkey in newer.passkeys
+        }
 
         return newer.model_copy(update={
             'login_id': known.login_id,
@@ -546,7 +550,7 @@ class LoginBook:
 
     def list_used(self, profile_ids: Collection[str]) -> list[SiteLogin]:
         """
-        Return the accounts that belong to profiles: used in one of them or limited to it.
+        Return the accounts that one of the profiles has used or that are limited to it.
         """
         return [
             login

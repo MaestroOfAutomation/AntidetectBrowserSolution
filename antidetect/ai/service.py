@@ -1416,7 +1416,11 @@ class AiService:
         """
         Return the sites where a run signs in with the passkey of its account.
         """
-        sites: list[str] = sorted({login.site for login in logins if login.passkeys})
+        sites: list[str] = sorted({
+            login.site
+            for login in logins
+            if login.passkeys
+        })
         if sites and self.manager.passkeys.is_attached(session):
             return sites
 

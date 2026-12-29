@@ -44,7 +44,7 @@ from antidetect.two_factor import TwoFactorError
 
 class LoginImport:
     """
-    Import of accounts: pasted lines, a table, a QR code or a file of another computer.
+    Import of accounts from pasted lines, a table, a QR code or a file of another computer.
     """
 
     def __init__(self, state: GuiState, on_change: Callable[[], object]):
@@ -202,9 +202,12 @@ class LoginImport:
 
     def _read_keys(self, links: list[str]):
         """
-        Take the accounts of QR codes: each key is one.
+        Take the accounts of QR codes, each key is one.
         """
-        batches: list[TwoFactorBatch] = [self.reader.maker.parse(link) for link in links]
+        batches: list[TwoFactorBatch] = [
+            self.reader.maker.parse(link)
+            for link in links
+        ]
         self.keys = batches[-1]._replace(
             keys=[key for batch in batches for key in batch.keys],
             left_count=sum(batch.left_count for batch in batches),
@@ -223,7 +226,11 @@ class LoginImport:
         """
         Take the accounts of lines or of the links of QR codes.
         """
-        lines: list[str] = [line.strip() for line in text.splitlines() if line.strip()]
+        lines: list[str] = [
+            line.strip()
+            for line in text.splitlines()
+            if line.strip()
+        ]
         is_links: bool = bool(lines) and all(
             line.casefold().startswith(('otpauth://', 'otpauth-migration://'))
             for line in lines
@@ -307,7 +314,6 @@ class LoginImport:
                     self.qr_reader.list_links,
                     content,
                 )
-                # Names the reason when there are none.
                 self._read_keys(links or [self.qr_reader.read(content)])
 
             except (QrCodeError, TwoFactorError) as error:

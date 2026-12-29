@@ -125,7 +125,8 @@ async def test_new_passkey_waits_for_person(book: LoginBook, site: PasskeySite):
     browser = Browser(book, 'shop', site)
     await browser.ask(site.start('ann'))
     assert 'ann' in browser.view['text']
-    assert not browser.worker.answers and not book.list_logins()
+    assert not browser.worker.answers
+    assert not book.list_logins()
     await browser.tell('choice', 'cancel')
     [answer] = browser.worker.answers
     assert answer['error']['name'] == 'NotAllowedError'
@@ -153,7 +154,8 @@ async def test_site_sees_no_difference_before_choice(book: LoginBook, site: Pass
     await filled.ask(site.start())
     assert empty.worker.calls == filled.worker.calls
     assert (empty.view['text'], empty.view['accounts']) == (PASSKEY_NONE_TEXT, [])
-    assert not empty.worker.answers and not filled.worker.answers
+    assert not empty.worker.answers
+    assert not filled.worker.answers
 
 
 async def test_only_listed_passkeys_are_offered(book: LoginBook, site: PasskeySite):
@@ -195,7 +197,8 @@ async def test_request_without_window_waits(book: LoginBook, site: PasskeySite):
     """В профиле без окна спросить некого: ничего не подписывается, просьба ждёт своего конца."""
     browser = Browser(book, 'shop', site, headless=True)
     await browser.ask(site.start())
-    assert not browser.worker.asked and not browser.worker.answers
+    assert not browser.worker.asked
+    assert not browser.worker.answers
 
 
 async def test_canceled_request_is_not_answered(book: LoginBook, site: PasskeySite):
@@ -204,7 +207,8 @@ async def test_canceled_request_is_not_answered(book: LoginBook, site: PasskeySi
     await browser.ask(site.start('ann'))
     await browser.tell('end')
     await browser.tell('choice', 'confirm')
-    assert not browser.worker.answers and not book.list_logins()
+    assert not browser.worker.answers
+    assert not book.list_logins()
 
 
 async def test_page_gone_before_answer(book: LoginBook, site: PasskeySite):

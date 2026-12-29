@@ -56,7 +56,7 @@ VAULT_ERRORS: tuple[type[Exception], ...] = (LoginVaultError, OSError)
 
 class VaultCipher:
     """
-    Encryption of the vault: accounts under a random key, this key under a password.
+    Encryption of the accounts with a random key, and of this key with a password.
     """
 
     @staticmethod
@@ -138,7 +138,11 @@ class VaultCipher:
         vault.nonce = base64.b64encode(nonce).decode()
         vault.sealed = base64.b64encode(sealed).decode()
 
-    def open(self, vault: VaultFile, key: bytes) -> LoginRecords | None:
+    def open_records(
+        self,
+        vault: VaultFile,
+        key: bytes,
+    ) -> LoginRecords | None:
         """
         Return the accounts of a vault, None when the key is another one.
         """
@@ -245,7 +249,10 @@ class LoginVault:
         Return the key and the accounts of a file.
         """
         for key in self._list_keys(vault):
-            records: LoginRecords | None = self.cipher.open(vault=vault, key=key)
+            records: LoginRecords | None = self.cipher.open_records(
+                vault=vault,
+                key=key,
+            )
             if records is not None:
                 return key, records
 
@@ -443,7 +450,10 @@ class LoginVault:
                 raise LoginVaultError('These logins have no recovery password.')
 
             key: bytes = self.cipher.open_key(vault=vault, password=password)
-            records: LoginRecords | None = self.cipher.open(vault=vault, key=key)
+            records: LoginRecords | None = self.cipher.open_records(
+                vault=vault,
+                key=key,
+            )
             if records is None:
                 raise DamagedVaultError('The logins are damaged.')
 
@@ -464,7 +474,7 @@ class LoginVault:
                 'This file has no password: it opens only on the computer where it was made.',
             )
 
-        records: LoginRecords | None = self.cipher.open(
+        records: LoginRecords | None = self.cipher.open_records(
             vault=vault,
             key=self.cipher.open_key(vault=vault, password=password),
         )

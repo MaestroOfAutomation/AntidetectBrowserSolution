@@ -351,7 +351,8 @@ PROFILE_NAME_SLOT = """
             @click="() => $parent.$emit('edit', props.row)">{{ props.row.name }}</button>
     <q-btn v-if="props.row.has_code" flat icon="sym_o_key" class="btn-icon"
            title="[[Copy the 2FA code]]" :data-code-of="props.row.profile_id"
-           :aria-label="'[[Copy the 2FA code of {name}]]'.replace('{name}', () => props.row.name)"></q-btn>
+           :aria-label="'[[Copy the 2FA code of {name}]]'.replace('{name}', () => props.row.name)">
+    </q-btn>
     <span v-if="props.row.match" class="hint cut match" :class="props.row.match_class"
           :title="props.row.match_title">{{ props.row.match }}</span>
   </div>

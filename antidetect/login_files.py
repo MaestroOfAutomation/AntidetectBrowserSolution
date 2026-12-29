@@ -16,7 +16,7 @@ from antidetect.two_factor import TwoFactorError, TwoFactorMaker
 
 class LoginReader:
     """
-    Tables of accounts: pasted lines and files of browsers, password managers and AdsPower.
+    Reader of pasted lines and of the tables of browsers, password managers and AdsPower.
     """
 
     def __init__(self):
@@ -35,7 +35,10 @@ class LoginReader:
             column: [names.index(name) for name in known_names if name in names]
             for column, known_names in LOGIN_COLUMN_NAMES.items()
         }
-        has_names: bool = bool(columns[LoginColumn.PASSWORD] or columns[LoginColumn.LOGIN])
+        has_names: bool = bool(
+            columns[LoginColumn.PASSWORD]
+            or columns[LoginColumn.LOGIN],
+        )
 
         return columns if has_names else {}
 
@@ -64,7 +67,7 @@ class LoginReader:
 
     def _find_separator(self, line: str) -> str:
         """
-        Return what the cells are divided by: a password can have any of these signs too.
+        Return what divides the cells, a password can have any of these signs too.
         """
         separators: list[str] = [
             separator

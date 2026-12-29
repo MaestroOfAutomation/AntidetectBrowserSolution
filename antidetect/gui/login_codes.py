@@ -15,7 +15,7 @@ from antidetect.structures import SiteLogin
 
 class CodeDesk:
     """
-    2FA codes of a profile or of a search: one goes to the clipboard at once, several into a list.
+    2FA codes of a profile or of a search, the only one goes to the clipboard at once.
     """
 
     def __init__(self, book: LoginBook):
@@ -43,7 +43,7 @@ class CodeDesk:
 
     def copy(self, event: GenericEventArguments):
         """
-        Answer a click on the key of a profile: CODE_SCRIPT waits with the clipboard.
+        Answer a click on the key of a profile, CODE_SCRIPT waits with the clipboard.
         """
         try:
             logins: list[SiteLogin] = self.book.list_with_codes(event.args['profile_id'])

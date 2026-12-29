@@ -60,7 +60,11 @@ class LoginCodes:
         Show the codes of this moment and forget those that are gone from the screen.
         """
         now_s: float = time.time()
-        self.buttons = [line for line in self.buttons if not line.button.is_deleted]
+        self.buttons = [
+            line
+            for line in self.buttons
+            if not line.button.is_deleted
+        ]
         for line in self.buttons:
             self._show(line=line, now_s=now_s)
 

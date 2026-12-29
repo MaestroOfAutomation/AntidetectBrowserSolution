@@ -39,7 +39,12 @@ class SignIn:
     Sign-in of a person with one press: the hand of the profile types an account into its site.
     """
 
-    def __init__(self, session: BrowserSession, book: LoginBook, login: SiteLogin):
+    def __init__(
+        self,
+        session: BrowserSession,
+        book: LoginBook,
+        login: SiteLogin,
+    ):
         self.session: BrowserSession = session
         self.book: LoginBook = book
         self.login: SiteLogin = login
@@ -119,9 +124,9 @@ class SignIn:
         """
         field_by_part: dict[TypedPart, Locator] = {}
         for part in self._list_wanted():
-            field: Locator | None = await self._find_field(page=page, part=part)
-            if field:
-                field_by_part[part] = field
+            text_field: Locator | None = await self._find_field(page=page, part=part)
+            if text_field:
+                field_by_part[part] = text_field
 
         return field_by_part
 
@@ -132,7 +137,9 @@ class SignIn:
         started_at: float = time.monotonic()
         while time.monotonic() - started_at < self.field_wait_s:
             try:
-                field_by_part: dict[TypedPart, Locator] = await self._find_fields(page)
+                field_by_part: dict[TypedPart, Locator] = await self._find_fields(
+                    page,
+                )
 
             except PlaywrightError as error:
                 # 'Execution context was destroyed': the page goes on to the next one.
@@ -154,7 +161,8 @@ class SignIn:
             at_s=time.time(),
         )
         if code.left_s < self.code_left_s:
-            await asyncio.sleep(code.left_s + 0.3)
+            pause_s: float = code.left_s + 0.3
+            await asyncio.sleep(pause_s)
             code = self.maker.generate_code(
                 key=self.login.two_factor,
                 at_s=time.time(),
@@ -162,7 +170,7 @@ class SignIn:
 
         return code.text
 
-    async def _type(self, page: Page, part: TypedPart, field: Locator):
+    async def _type(self, page: Page, part: TypedPart, text_field: Locator):
         """
         Type a part of the account into its field.
         """
@@ -179,21 +187,21 @@ class SignIn:
                 if part is TypedPart.LOGIN
                 else self.login.password
             )
-            await field.fill(text, timeout=self.type_timeout_ms)
+            await text_field.fill(text, timeout=self.type_timeout_ms)
             return
 
         # Some sites have a field for each digit and go on to the next one by themselves.
         code_text: str = await self._make_code()
-        await field.click(timeout=self.type_timeout_ms)
+        await text_field.click(timeout=self.type_timeout_ms)
         await page.keyboard.type(code_text)
 
-    async def _send(self, page: Page, field: Locator):
+    async def _send(self, page: Page, text_field: Locator):
         """
         Press Enter in a filled form that is still there.
         """
         await asyncio.sleep(self.look_interval_s)
         try:
-            if await field.is_visible():
+            if await text_field.is_visible():
                 await page.keyboard.press('Enter')
 
         except PlaywrightError as error:
@@ -242,9 +250,13 @@ class SignIn:
         page: Page = await self._find_open_page() or await self._open_page()
         await page.bring_to_front()
         while self._list_wanted() and (field_by_part := await self._wait_fields(page)):
-            for part, field in field_by_part.items():
-                await self._type(page=page, part=part, field=field)
-            await self._send(page=page, field=field)
+            for part, text_field in field_by_part.items():
+                await self._type(
+                    page=page,
+                    part=part,
+                    text_field=text_field,
+                )
+            await self._send(page=page, text_field=text_field)
             self.book.mark_used(
                 login_id=self.login.login_id,
                 profile_id=self.session.profile.profile_id,

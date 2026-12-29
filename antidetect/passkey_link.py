@@ -60,7 +60,7 @@ from antidetect.structures import (
 
 class PasskeyLink:
     """
-    Passkeys of the vault in one running browser: its requests, the window with the accounts.
+    Passkeys of the vault in one running browser.
     """
 
     def __init__(
@@ -178,7 +178,9 @@ class PasskeyLink:
                 view['confirm'] = self.translate(PASSKEY_CREATE)
                 view['note'] = self.translate(PASSKEY_CREATE_NOTE)
             else:
-                choices: list[tuple[SiteLogin, Passkey]] = self._list_choices(request)
+                choices: list[tuple[SiteLogin, Passkey]] = self._list_choices(
+                    request,
+                )
                 view['text'] = self.translate(
                     PASSKEY_PICK_TEXT if choices else PASSKEY_NONE_TEXT,
                 )
@@ -223,7 +225,11 @@ class PasskeyLink:
             # The page is gone or the time of the request is over: 'Invalid requestId'.
             logger.info('Answer of a passkey not needed', error=failure.message)
 
-    async def _create(self, request: PasskeyRequest, login_id: str | None = None):
+    async def _create(
+        self,
+        request: PasskeyRequest,
+        login_id: str | None = None,
+    ):
         """
         Create a passkey, keep it in the vault and only then give it to the site.
         """
@@ -282,7 +288,11 @@ class PasskeyLink:
         if request.action is PasskeyAction.GET:
             for login, passkey in self._list_choices(request):
                 if login.login_id in granted_ids:
-                    await self._sign(request=request, login=login, passkey=passkey)
+                    await self._sign(
+                        request=request,
+                        login=login,
+                        passkey=passkey,
+                    )
                     return True
 
             return False
@@ -337,7 +347,7 @@ class PasskeyLink:
 
     async def _pause_worker(self):
         """
-        Leave passkeys to the browser itself for a while: phones and security keys.
+        Leave passkeys to the browser itself for a while, it knows phones and security keys.
         """
         await self.worker.evaluate('() => chrome.webAuthenticationProxy.detach()')
         await asyncio.sleep(self.pause_s)
@@ -468,7 +478,8 @@ class PasskeyLink:
         for task in (self.listener, self.pause):
             if task:
                 task.cancel()
-        devtools: CDPSession = await self.session.context.browser.new_browser_cdp_session()
+        context: BrowserContext = self.session.context
+        devtools: CDPSession = await context.browser.new_browser_cdp_session()
         try:
             await devtools.send('Extensions.uninstall', {'id': self.extension_id})
 

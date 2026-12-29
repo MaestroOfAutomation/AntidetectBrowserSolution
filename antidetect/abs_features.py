@@ -34,16 +34,17 @@ class AbsFeatures:
         )
         capabilities: dict[str, JsonValue] = json.loads(completed.stdout)
 
-        # Builds without any of them have no such key.
         return frozenset(capabilities.get('features', []))
 
     def list_names(self) -> frozenset[str]:
         """
         Return the names of the abilities, none for an older abs.
         """
-        version: str = self.setup.find_browser_version(BrowserKind.ABS) or ''
+        version: tuple[int, ...] | None = AbsInstallation.parse_version(
+            self.setup.find_browser_version(BrowserKind.ABS) or '',
+        )
         # Trap: chrome.exe of an older build opens a window on '--version'.
-        if (AbsInstallation.parse_version(version) or ()) < ABS_FEATURES_VERSION:
+        if not version or version < ABS_FEATURES_VERSION:
             return frozenset()
 
         abs_path: str | None = self.setup.find_abs_path()

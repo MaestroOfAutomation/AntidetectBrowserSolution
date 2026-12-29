@@ -359,7 +359,7 @@ class ProfileExport:
         takes_all: bool,
     ) -> list[SiteLogin]:
         """
-        Return the accounts of the page Logins that go with profiles: their own ones or all.
+        Return the accounts of the page Logins that go with profiles, their own ones or all.
         """
         if takes_all:
             return self.manager.logins.list_logins()

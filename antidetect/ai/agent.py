@@ -298,7 +298,10 @@ class Agent:
             )
             for name, text in self.book.text_by_name.items()
         ]
-        lines.extend(PASSKEY_VALUE_TEXT.format(site=site) for site in self.passkey_sites)
+        lines.extend(
+            PASSKEY_VALUE_TEXT.format(site=site)
+            for site in self.passkey_sites
+        )
         if self.actions.phone:
             lines.extend(self.actions.phone.generate_values())
 
