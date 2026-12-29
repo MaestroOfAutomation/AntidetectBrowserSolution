@@ -386,9 +386,11 @@ IMPORT_PAGE_PATTERN: re.Pattern = re.compile(
 IMPORT_HOST_PATTERN: re.Pattern = re.compile(r'(?:https?://)?[\w-]+(?:\.[\w-]+)+(?:[:/?#]\S*)?')
 # AdsPower: 'Cookie is too long' in a table for cookies over the 32,767 letters of a cell.
 IMPORT_LONG_COOKIES_PATTERN: re.Pattern = re.compile(r'cookie is too long', re.IGNORECASE)
-# A line of a seller: 'ann:pass:1.2.3.4:80:bob:pw', 'ann|pass|2FA|ann@mail.example|pass'.
-PACKED_CELL_PATTERN = r'[:|;=]|,(?!\s)'
-PACKED_NAME_END_PATTERN = r'[:|;=,\s\[{"]'
+# A line of a seller: 'ann:pass:1.2.3.4:80:bob:pw', 'ann|pass|2FA|ann@mail.example|pass'. Its login
+# is not 'ann pass', 'pass#1' or the 'https' of 'https://shop.example/ann:pass'.
+PACKED_LOGIN_PATTERN = r'(?!https?$)[\w.@+-]+'
+# An email and a year of birth, 'ann@mail.example:1990'.
+PACKED_BIRTH_PATTERN = r'@[^:@]*[a-z][^:@]*:(?:19|20)\d\d$'
 PACKED_SITE_PATTERN = r'(?:https?://)?[\w-]+(?:\.[\w-]+)+(?:/\S*)?'
 # '1.2.3.4', 'gateway:99999', 'gw.example' behind a login and a password, '[2001:db8::1]' and
 # 'socks4://'.
@@ -407,7 +409,7 @@ PACKED_COOKIES_PATTERN = (
 )
 PROXY_SCHEME_PATTERN = r'(.*)[:|;,\s]+((?:https?|socks[45]h?)://.+)'
 PACKED_LINE_TEXT = (
-    'This line has several values in one place. Put them into columns with the titles Name and '
+    'It is not clear what the name is here. Put the values into columns with the titles Name and '
     'Proxy'
 )
 PACKED_REST_TEXT = 'The password and the rest of this line are not taken'
