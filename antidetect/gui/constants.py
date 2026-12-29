@@ -1628,6 +1628,10 @@ EXTENSIONS_HINT = (
 EXTENSION_TRUST_TEXT = (
     'An extension sees everything in its profile. Take it from its author or the Chrome Web Store.'
 )
+UNSIGNED_EXTENSION_TEXT = (
+    'A .zip or a folder has no signature: nothing shows that the author made it. The new version '
+    'gets the data of this extension in every profile.'
+)
 EXTENSION_TEXT_BY_PERMISSION: dict[str, str] = {
     EXTENSION_PROXY_PERMISSION: (
         'It can switch the proxy off. ABS does not let it, Google Chrome and Chromium do.'

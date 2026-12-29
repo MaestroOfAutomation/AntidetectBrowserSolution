@@ -38,6 +38,7 @@ from antidetect.gui.constants import (
     REMOTE_EXTENSION_FOLDER_ERROR,
     SHARED_EXTENSION_HINT,
     UNKNOWN_ERROR_TEXT,
+    UNSIGNED_EXTENSION_TEXT,
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say
@@ -261,6 +262,8 @@ class AddExtensionDialog:
             if users:
                 ui.label(f'It loads in {Formatter.names(users)}.').classes('path')
             self._add_abilities()
+            if not self.is_same and not self.package.is_signed:
+                self._add_warning(say(UNSIGNED_EXTENSION_TEXT))
             self._add_problem(problem)
             with ui.element('div').classes('dialog-buttons'):
                 Buttons.quiet('Cancel', on_click=self.dialog.close)

@@ -640,6 +640,10 @@ BROKEN_ARCHIVE_TEXT = (
     'The archive is damaged or has a password. Unpack it yourself and take its folder.'
 )
 DAMAGED_CRX_TEXT = 'This .crx is damaged: download it again.'
+UNSIGNED_CRX_TEXT = (
+    'The signature of this .crx does not match its files: it did not download whole, or somebody '
+    'has changed it. Take it again from its author or the Chrome Web Store.'
+)
 # 'https://chromewebstore.google.com/detail/ublock-origin-lite/ddkjiahejlhfcafbddmgiahcphecmpfh'.
 WEB_STORE_LINK_PATTERN = (
     r'(?:https?://)?(?:chromewebstore\.google\.com|chrome\.google\.com/webstore)'
