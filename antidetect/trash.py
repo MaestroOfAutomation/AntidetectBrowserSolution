@@ -288,7 +288,11 @@ class Trash:
 
         except OSError as error:
             # Windows refuses it while a virus scanner reads the file, the profile is back already.
-            logger.warning('Time of the deletion not removed', path=str(mark_path), error=str(error))
+            logger.warning(
+                'Time of the deletion not removed',
+                path=str(mark_path),
+                error=str(error),
+            )
 
         return restored
 

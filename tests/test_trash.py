@@ -191,7 +191,7 @@ def test_trash_is_cleaned_without_window(tmp_path: Path):
     killed_path = profiles.manager.trash.path / 'deleted-0a1b2c3d'
     killed_path.mkdir()
     profiles.delete('older')
-    [older] = [path for path in profiles.manager.trash.path.iterdir()]
+    [older] = profiles.manager.trash.path.iterdir()
     assert older.name != old.trash_id
     set_deleted_at(profiles.manager, trash_id=older.name, age=timedelta(days=31))
     assert profiles.list_deleted() == []
