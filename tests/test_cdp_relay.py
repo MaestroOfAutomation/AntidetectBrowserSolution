@@ -321,6 +321,42 @@ async def test_window_without_cdp_refused(relay_url: str, chrome, http, manager)
     assert manager.is_running(profile_id)
 
 
+@pytest.mark.parametrize('query', ['', '?start=true', '?start=true&stop=true', '?raw=true'])
+@pytest.mark.parametrize('is_opened_by_person', [True, False])
+async def test_refused_script_erases_nothing(
+    relay_url: str, chrome, http, manager, query: str, is_opened_by_person: bool,
+):
+    """
+    Открыт одноразовый профиль со входами, скрипту в нём отказано: окно, профиль и папка остаются.
+    """
+    profile = manager.store.save_profile(Profile(name='One-time 1', throwaway=True))
+    login_path = manager.store.determine_browser_path(profile) / 'Default/Cookies'
+    login_path.parent.mkdir(parents=True)
+    login_path.touch()
+    manager.determine_state(profile.profile_id).is_opened_by_person = is_opened_by_person
+    await manager.start(profile.profile_id)
+    status, body = await refuse(http, f'{relay_url}/One-time%201{query}')
+    assert (status, body['code']) == (409, 'profile_without_cdp')
+    await asyncio.sleep(0.1)
+    assert manager.is_running(profile.profile_id)
+    assert manager.store.get_profile(profile.profile_id) == profile
+    assert login_path.exists()
+
+
+@pytest.mark.parametrize('query', ['', '?start=true'])
+async def test_script_leaves_window_of_person(relay_url: str, chrome, http, manager, query: str):
+    """Скрипт поработал в одноразовом профиле, который открыл человек: окно остаётся и после него."""
+    profile = manager.store.save_profile(Profile(name='One-time 1', throwaway=True))
+    manager.determine_state(profile.profile_id).is_opened_by_person = True
+    await manager.start(profile.profile_id, cdp=True)
+    async with http.ws_connect(f'{relay_url}/One-time%201{query}') as client:
+        await ask(client)
+    await asyncio.sleep(0.1)
+    assert manager.is_running(profile.profile_id)
+    await manager.stop(profile.profile_id)
+    assert len(manager.store.list_profiles()) == 1
+
+
 async def test_open_browser_with_old_proxy_refused(relay_url: str, chrome, http, manager):
     """
     Профилю дали прокси, а его браузер открыт ещё без него: start=true не выдаёт настоящий адрес за

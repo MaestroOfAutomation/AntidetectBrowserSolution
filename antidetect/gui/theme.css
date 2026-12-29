@@ -117,6 +117,10 @@ a:hover, .nicegui-link:hover { text-decoration: underline; opacity: 1; }
 .q-btn.btn-link:hover .block { text-decoration: underline; }
 .q-btn.btn-icon { width: 28px; min-width: 28px; min-height: 28px; padding: 0; }
 .q-btn .q-btn__content { flex-wrap: nowrap; }
+.split-button { flex: none; display: flex; }
+.split-button .q-btn.btn-default { border-right: 0; border-radius: 6px 0 0 6px; }
+.split-button .q-btn.btn-icon { min-height: 32px; border: 1px solid var(--line-control);
+                                border-radius: 0 6px 6px 0; }
 .q-btn.btn-row { min-height: 28px; border-color: var(--line); }
 tr.selected .q-btn.btn-row { border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
 tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line-control); }
@@ -274,6 +278,8 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
 }
 .import-text { width: 100%; }
 .import-text textarea { height: 132px; resize: vertical; white-space: pre; overflow: auto; }
+.bookmarks-text { width: 100%; }
+.bookmarks-text textarea { height: 200px; resize: vertical; white-space: pre; overflow: auto; }
 .trash-actions { display: flex; justify-content: flex-end; gap: 20px; }
 .trash-actions .q-btn.btn-link { min-height: 20px; }
 .trash-actions .q-btn.btn-link.bad { color: var(--bad); }
@@ -746,6 +752,10 @@ body:has(.tasks:not(.one, .hidden, .hidden *)) .q-notification { max-width: 220p
 @media (max-width: 1439px) { .col-notes { display: none; } }
 @media (max-width: 1259px) { .col-label { display: none; } }
 @media (max-width: 1199px) { .col-browser { display: none; } }
+@media (max-width: 1199px) {
+  .split-button .on-left { margin: 0; }
+  @layer overrides { .split-button .block { display: none !important; } }
+}
 @media (max-width: 1099px) { .col-used { display: none; } }
 @media (max-width: 1059px) { .col-tags, .run-body > .run-page { display: none; } }
 @media (max-width: 999px) { .col-last { display: none; } }
@@ -790,6 +800,8 @@ body:has(.tasks:not(.one, .hidden, .hidden *)) .q-notification { max-width: 220p
 .text-line > * { display: inline; }
 .text-line .q-btn.btn-link { display: inline-flex; min-height: 16px; font-size: 12px; margin-left: 6px; vertical-align: baseline; }
 .row-reason .link { flex: none; color: var(--accent); font-size: 12px; line-height: 16px; }
+.row-reason .vanish { flex: none; }
+.row-reason > * + .vanish { padding-left: 6px; border-left: 1px solid var(--line-strong); }
 .dialog.news { width: 760px; height: calc(100vh - 48px); max-height: 880px !important; flex-wrap: nowrap; }
 .dialog.update { width: 680px; flex-wrap: nowrap; }
 .dialog.update > * { flex: none; }

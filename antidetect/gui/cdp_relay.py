@@ -40,6 +40,7 @@ class RelayClients:
     """
     count: int = 0
     closing_session: BrowserSession | None = None
+    served_session: BrowserSession | None = None
 
 
 class CdpRelay:
@@ -299,11 +300,11 @@ class CdpRelay:
         leave: asyncio.Task[object] = asyncio.create_task(websocket.receive())
         await asyncio.wait([start, leave], return_when=asyncio.FIRST_COMPLETED)
         is_alone: bool = self.clients_by_profile[profile.profile_id].count == 1
-        if (
-                not start.done()
-                and is_alone
-                and (options.stop or profile.throwaway)
-        ):
+        is_closing: bool = (
+            options.stop
+            or self._is_script_throwaway(profile.profile_id)
+        )
+        if not start.done() and is_alone and is_closing:
             start.cancel()
         await asyncio.wait([start])
         leave.cancel()
@@ -311,15 +312,17 @@ class CdpRelay:
 
         return None if start.cancelled() else start.result()
 
-    def _is_throwaway(self, profile_id: str) -> bool:
+    def _is_script_throwaway(self, profile_id: str) -> bool:
         """
-        Check if a profile still vanishes with its last client, a new name keeps it.
+        Check if a profile vanishes with its last client, a new name or the window keeps it.
         """
         profile: Profile | None = self.manager.store.profile_by_id.get(
             profile_id,
         )
+        if not profile or not profile.throwaway:
+            return False
 
-        return bool(profile) and profile.throwaway
+        return not self.manager.determine_state(profile_id).is_opened_by_person
 
     def _find_session(self, profile: Profile) -> BrowserSession:
         """
@@ -453,6 +456,7 @@ class CdpRelay:
             )
             if opened:
                 # '?start=true&stop=true' leaves a window that was open before.
+                clients.served_session = opened.session
                 is_own: bool = opened.is_new or not options.start
                 if options.stop and is_own:
                     clients.closing_session = opened.session
@@ -473,11 +477,13 @@ class CdpRelay:
         if clients.count or not session:
             return
 
-        if (
-                # Another API client can have stopped the profile and started it again meanwhile.
-                session is clients.closing_session
-                or self._is_throwaway(profile_id)
-        ):
+        # Another API client can have stopped the profile and started it again meanwhile.
+        is_closing: bool = session is clients.closing_session
+        is_vanishing: bool = (
+            session is clients.served_session
+            and self._is_script_throwaway(profile_id)
+        )
+        if is_closing or is_vanishing:
             await self.manager.stop(profile_id)
 
     async def serve_profile(self, websocket: WebSocket, reference: str):
@@ -538,7 +544,8 @@ class CdpRelay:
 
         finally:
             is_used: bool = profile.profile_id in self.clients_by_profile
-            if self._is_throwaway(profile.profile_id) and not is_used:
+            is_leftover: bool = self._is_script_throwaway(profile.profile_id)
+            if is_leftover and not is_used:
                 await self.manager.delete_profile(
                     profile_id=profile.profile_id,
                     is_cleanup=True,

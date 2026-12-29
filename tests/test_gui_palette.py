@@ -157,6 +157,11 @@ async def test_palette_runs_commands(shell: GuiShell):
         ('playwright shop', 'Connect a script to Shop DE'),
         ('export mail', 'Export Mail Anna with its logins'),
         ('authenticator shop', '2FA codes of Shop DE'),
+        ('incognito', 'One-time profile'),
+        ('temporary', 'One-time profile'),
+        ('bookmarks', 'Shared bookmarks'),
+        ('many profiles', 'Several new profiles'),
+        ('template shop', 'Save Shop DE as a template'),
         ('codex', 'Use with Claude Code, Codex or Cursor'),
         # Ничего похожего: вместо тупика справка.
         ('zebra', 'Help'),
@@ -283,6 +288,22 @@ async def test_actions_follow_state(shell: GuiShell, tmp_path: Path):
         assert [command.title for command in shell.palette.found[:2]] == ['Show Shop DE', 'Stop Shop DE']
         titles = {command.title for command in shell.palette.search.commands}
         assert titles >= {'Restart Shop DE', 'Copy the CDP address of Shop DE', 'Stop all running profiles'}
+
+
+async def test_palette_keeps_one_time_profile(shell: GuiShell):
+    """«Keep» есть только у одноразового профиля."""
+    async with user_simulation(shell.render) as user:
+        await user.open('/')
+        await type_query(user, shell, 'keep shop')
+        assert 'Keep Shop DE' not in {command.title for command in shell.palette.search.commands}
+        shell.store.update_profile(profile_id='shop0001', changes={'throwaway': True})
+        with user:
+            shell.palette.toggle()
+        await type_query(user, shell, 'keep shop')
+        assert shell.palette.found[0].title == 'Keep Shop DE'
+        with user:
+            await shell.palette._run_chosen()
+        await wait_until(lambda: not shell.store.get_profile('shop0001').throwaway, 'Профиль не оставлен')
 
 
 def press_keys(script: str) -> dict:

@@ -36,6 +36,7 @@ from antidetect.gui.moved_profiles import ProfileUpload
 from antidetect.gui.profile_move import ProfileMovePanel, SourceTiles
 from antidetect.gui.slots import IMPORT_NAME_SLOT, IMPORT_NOTE_SLOT
 from antidetect.gui.state import GuiState
+from antidetect.gui.templates import TemplateField
 from antidetect.gui.widgets import Buttons, Toast
 from antidetect.import_files import ImportFileReader
 from antidetect.moving.constants import SOURCE_INFO_BY_KIND
@@ -64,6 +65,7 @@ class ProfileImportDialog:
         self.reader: ImportFileReader = ImportFileReader(self.importer.parser)
         self.text: str = ''
         self.renames_taken: bool = False
+        self.template_field: TemplateField = TemplateField(state)
         self.found: ProfileList | None = None
         self.run: ProfileImportRun | None = None
         self.panel: ProfileMovePanel | None = None
@@ -182,7 +184,10 @@ class ProfileImportDialog:
         """
         self.run = ProfileImportRun(
             state=self.state,
-            groups=self.importer.add(plan.profiles),
+            groups=self.importer.add(
+                profiles=plan.profiles,
+                template=self.template_field.chosen,
+            ),
             total=len(plan.profiles),
         )
         self.dialog.props('persistent')
@@ -242,6 +247,8 @@ class ProfileImportDialog:
                     on_change=lambda event: self._change_names(event.value),
                 )
                 names_switch.props('dense')
+            with ui.element('div').classes('sheet'):
+                self.template_field.render(is_hidden_without_any=True)
             with ui.element('div').classes('dialog-buttons'):
                 Buttons.quiet(say('Back'), on_click=self._go_back)
                 import_button: ui.button = Buttons.primary(
@@ -448,6 +455,7 @@ class ProfileImportDialog:
         Ask for the profiles.
         """
         self.text = ''
+        self.template_field.chosen = None
         self.panel = None
         with ui.dialog() as self.dialog:
             self.card = ui.card().props('flat').classes('dialog import')

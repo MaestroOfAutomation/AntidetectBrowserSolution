@@ -19,6 +19,7 @@ from antidetect.gui.constants import (
     EXPORT_LOGINS_SECRET_TEXT,
     EXPORT_LOGINS_SITES_TEXT,
     EXPORT_LOGINS_TEXT,
+    EXPORT_ONE_TIME_TEXT,
     EXPORT_OPEN_TEXT,
     EXPORT_PASSWORD_HINT,
     EXPORT_READY_TEXT,
@@ -281,6 +282,21 @@ class ExportDialog(TransferDialog):
         """
         Ask for the password of the new file, open profiles have to be closed first.
         """
+        vanishing_names: list[str] = [
+            profile.name
+            for profile in self.profiles
+            if profile.throwaway
+        ]
+        if vanishing_names:
+            Toast.error(
+                say(
+                    EXPORT_ONE_TIME_TEXT,
+                    names=Formatter.names(vanishing_names),
+                    count=len(vanishing_names),
+                ),
+            )
+            return
+
         open_names: list[str] = [
             profile.name
             for profile in self.profiles

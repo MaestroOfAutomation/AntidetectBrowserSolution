@@ -11,6 +11,7 @@ from antidetect.constants import (
     DEVICE_PRESETS_BY_PLATFORM,
     DEVICE_TABLE,
     LANGUAGE_BY_COUNTRY,
+    TEMPLATE_PROFILE_FIELDS,
 )
 from antidetect.gui.autosave import Autosave
 from antidetect.gui.browser_field import BrowserField
@@ -52,6 +53,7 @@ from antidetect.gui.structures import (
     FormValues,
     ProfileForm,
 )
+from antidetect.gui.templates import TemplateField
 from antidetect.gui.warm_up_hint import WarmUpHint
 from antidetect.gui.widgets import (
     Buttons,
@@ -70,6 +72,7 @@ from antidetect.structures import (
     ExitReport,
     FingerprintPlatform,
     Profile,
+    ProfileTemplate,
     StickyState,
     parse_language,
 )
@@ -247,6 +250,24 @@ class ProfileEditor:
         if self.is_draft and self.profile.profile_id == profile_id:
             self.profile = self.profile.model_copy(update=changes)
             self._load({'sticky_session', 'replaces_session'} & changes.keys())
+
+    def _take_template(self):
+        """
+        Put the settings of the chosen template into the form, without one those of a new profile.
+        """
+        chosen: ProfileTemplate | None = self.template_field.chosen
+        fresh: Profile = Profile(
+            name='',
+            browser=self.state.determine_default_browser(),
+        )
+        settings: dict[str, object] = fresh.model_dump(
+            include=TEMPLATE_PROFILE_FIELDS,
+        )
+        if chosen:
+            settings = self.template_field.templates.generate_settings(chosen)
+        self.form.fingerprint_platform = settings.pop('fingerprint_platform') or ''
+        self.profile = self._generate_form_profile().model_copy(update=settings)
+        self._load(set(settings))
 
     def _merge_outside_changes(self):
         """
@@ -712,6 +733,13 @@ class ProfileEditor:
         Add name, tags and notes.
         """
         with ui.element('div').classes('sheet'):
+            if self.is_draft:
+                self.template_field = TemplateField(
+                    state=self.state,
+                    on_change=self._take_template,
+                    is_described=False,
+                )
+                self.template_field.render(is_hidden_without_any=True)
             with PropertySheet.add_row(say('Name')):
                 self.name_input = ui.input().bind_value(self.form, 'name')
                 PropertySheet.name_control(control=self.name_input, title=say('Name'))

@@ -601,7 +601,11 @@ WINDOW_NEEDED_TEXT = (
 WINDOWLESS_PROFILES_TEXT = (
     '{names}: sites can notice that their browser has no window. Start them with one.'
 )
-THROWAWAY_NOTE = 'Made by a script, vanishes after it closes. Give it another name to keep it.'
+THROWAWAY_NOTE = 'Vanishes when it closes'
+ONE_TIME_TEXT = 'It opens now and vanishes with everything in it when you close it.'
+ONE_TIME_PROXY_LOST_TEXT = (
+    'The proxy of the last time is deleted. Without another one sites see your own IP.'
+)
 BROWSER_PATH_FIELDS: frozenset[str] = frozenset({'chrome_path', 'abs_path'})
 TYPED_SETTINGS_FIELDS: frozenset[str] = BROWSER_PATH_FIELDS | {'start_urls'}
 TYPED_PROXY_FIELDS: frozenset[str] = frozenset({
@@ -1108,6 +1112,26 @@ TRASH_TEXT = (
 TRASH_EMPTY_TEXT = (
     'The trash is empty. A deleted profile waits here for {days} days and can come back.'
 )
+TEMPLATE_TEXT = (
+    'New profiles can take these settings, but not the cookies, the proxy and the notes. Each one '
+    'gets a device of its own.'
+)
+BOOKMARKS_TEXT = (
+    'A new tab shows a folder with these sites on the bookmarks bar. A profile keeps its own '
+    'bookmarks. Change the shared ones only here: each start of a profile brings them back.'
+)
+BOOKMARKS_HINT = 'One link per line. A line without a link starts a folder.'
+BOOKMARKS_PLACEHOLDER = (
+    'Mail https://mail.example\n\nShops:\nAmazon https://amazon.example\n'
+    'https://ebay.example'
+)
+BOOKMARKS_LIMIT_ERROR = 'Up to 1000 bookmarks and folders.'
+BOOKMARKS_LINE_ERROR = '{count} lines are not understood: {numbers}. The first one: {line}'
+BOOKMARKS_FILE_ERROR = (
+    'No bookmarks in this file. In the browser open the bookmark manager, choose “Export '
+    'bookmarks” and take that file.'
+)
+NO_TEMPLATES_TEXT = 'To make one, open the menu of a profile and choose “Save as a template…”.'
 DELETE_QUESTION_COUNT = 5
 TRASH_COLUMNS: tuple[dict[str, str], ...] = (
     {'name': 'name', 'label': 'Name', 'field': 'name', 'align': 'left'},
@@ -1342,6 +1366,8 @@ IMPORT_COLUMNS: tuple[dict[str, str], ...] = (
 )
 DELETE_OPEN_TEXT = 'Its open browser closes.'
 DELETE_MANY_OPEN_TEXT = 'Open browsers that close: {count}.'
+ONE_TIME_VANISH_TEXT = '{names} vanish with everything in them.'
+DELETE_ONE_TIME_TEXT = '{names} do not go there: they vanish with everything in them.'
 DELETE_PLANNED_TEXT = 'AI tasks with a schedule lose it: {names}.'
 DELETE_MANY_PLANNED_TEXT = 'AI tasks with a schedule lose them: {names}.'
 LEGACY_FOLDER_TEXT = 'The 1.x folder stays on disk, the profile gets a new empty one.'
@@ -1581,6 +1607,33 @@ function offerNotices() {
 }
 </script>
 """
+# Slack reads '{"text": "…"}' and Discord '{"content": "…"}', a server of a person can use it all.
+WEBHOOK_TEXT_FIELD_BY_HOST: dict[str, str] = {
+    'chat.googleapis.com': 'text',
+    'discord.com': 'content',
+    'discordapp.com': 'content',
+    'hooks.slack.com': 'text',
+}
+WEBHOOK_HELP_URL_BY_NAME: dict[str, str] = {
+    'Slack': 'https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/',
+    'Discord': 'https://support.discord.com/hc/en-us/articles/228383668-Intro-to-Webhooks',
+}
+WEBHOOK_TEXT = (
+    'The app writes to this address when an AI task ends, fails, does not start or waits for you: '
+    'Slack, Discord, n8n or your own server. It sends the profile, the task and the state, '
+    'nothing else.'
+)
+WEBHOOK_IP_HINT = (
+    'It goes from this computer with your own IP, not through the proxy of the profile.'
+)
+WEBHOOK_ADDRESS_ERROR = 'The address starts with https:// or http://.'
+WEBHOOK_MOVED_ERROR = (
+    'Not delivered: this address only leads to another one. Often the right one is the same with '
+    'https:// at its start.'
+)
+WEBHOOK_SILENCE_ERROR = 'No answer from this address.'
+WEBHOOK_STATUS_ERROR = 'The address answered with the error {status}.'
+WEBHOOK_CHECK_TEXT = 'ABS writes here when an AI task ends or waits for you.'
 NOTICE_COMMAND_BY_PLATFORM: dict[str, tuple[str, ...]] = {
     'darwin': (
         'osascript',
@@ -1673,9 +1726,14 @@ PALETTE_WORDS: dict[str, str] = {
     'fingerprint': 'fingerprint device identity new change',
     'reset': 'reset clear clean wipe delete cookies cache',
     'clone': 'clone copy duplicate',
+    'template': 'save template preset settings',
+    'keep': 'keep save one time throwaway',
     'delete': 'delete remove erase',
     'cdp': 'copy cdp address port websocket',
     'new-profile': 'new create add profile account browser',
+    'one-time': 'one time temporary throwaway disposable incognito private clean profile browser',
+    'several-profiles': 'new create add several many bulk template profiles accounts',
+    'bookmarks': 'shared bookmarks links sites favorites',
     'list': 'list table all profiles',
     'wall': 'wall grid live pictures screens running',
     'warm-ups': 'warm up schedule plan calendar timer automatic traffic',
@@ -1799,6 +1857,10 @@ START_FIRST_TEXT = 'This is the first start of this profile.'
 START_OWN_NOTE = SummaryNote(
     title='Ready to use, without a proxy',
     text='Sites see your real IP and place, as in your usual browser.',
+)
+START_VANISH_NOTE = SummaryNote(
+    title='This profile vanishes when you close it',
+    text='To keep it, press Keep beside its name in the ABS app.',
 )
 START_DEAD_NOTE = SummaryNote(
     title='The proxy does not work',
@@ -2041,6 +2103,7 @@ EXPORT_READY_TEXT = (
     'On the other computer open Settings, choose Import… under Another computer and pick this file.'
 )
 EXPORT_OPEN_TEXT = 'Close these profiles first: {names}'
+EXPORT_ONE_TIME_TEXT = '{names} vanish when they close. Press Keep beside their names first.'
 IMPORT_LOGINS_TEXT = (
     'The profiles of the file come with their logins, those that are here stay as they are. Import '
     'only a file that you trust: its extensions see every page.'
