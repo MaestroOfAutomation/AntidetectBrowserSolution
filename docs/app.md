@@ -763,6 +763,8 @@ host:port:user:pass               user:pass@host:port     user:pass:host:port
 host port user pass               # a row of a table, also with tabs, commas or semicolons
 socks5://host:port:user:pass      socks5h://...           # comments and blank lines are skipped
 host:10000-10099:user:pass        # a range of ports, one for each profile
+curl -x host:port -U user:pass https://ip.example     # the command that a provider shows
+Host: ... Port: ... Username: ... Password: ...       # on one line or on several
 host:port:user:pass https://provider.example/rotate?key=...    # with a rotation link
 ```
 

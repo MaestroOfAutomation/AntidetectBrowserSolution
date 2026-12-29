@@ -19,6 +19,7 @@ from antidetect.constants import (
     QUOTED_PROXY_PATTERN,
     ROTATE_LINK_PATTERN,
 )
+from antidetect.copied_proxy import CopiedProxy
 from antidetect.structures import PastedProxy, Proxy
 
 
@@ -370,7 +371,7 @@ class ProxyParser:
         """
         Parse one proxy: '1.2.3.4:8080:user:pass' -> Proxy('http', '1.2.3.4', 8080, 'user', 'pass').
         """
-        address: str = text.translate(INVISIBLE_SIGNS).strip()
+        address: str = CopiedProxy.fold(text.translate(INVISIBLE_SIGNS)).strip()
         quoted: re.Match[str] | None = re.fullmatch(
             QUOTED_PROXY_PATTERN,
             address,
@@ -415,12 +416,13 @@ class ProxyParser:
         """
         Parse a proxy with the link that changes its IP: '1.2.3.4:80:user:pass https://a.example/x'.
         """
+        address: str = CopiedProxy.fold(line).strip()
         found: re.Match[str] | None = re.fullmatch(
             ROTATE_LINK_PATTERN,
-            line.strip(),
+            address,
         )
         if not found:
-            return PastedProxy(proxy=self.parse(line))
+            return PastedProxy(proxy=self.parse(address))
 
         return PastedProxy(proxy=self.parse(found[1]), rotate_url=found[2])
 
@@ -430,7 +432,7 @@ class ProxyParser:
         """
         pasted: list[PastedProxy] = []
         bad_lines: list[str] = []
-        for line in text.splitlines():
+        for line in CopiedProxy.fold(text).splitlines():
             stripped: str = line.strip()
             if not stripped or stripped.startswith('#'):
                 continue

@@ -75,6 +75,48 @@ def test_parse_copied_from_table(text: str, url: str):
 
 
 @pytest.mark.parametrize(
+    ('text', 'urls'),
+    [
+        ("curl -x 1.2.3.4:8080 -U 'bob:p:s' https://ip.example", ['http://bob:p%3As@1.2.3.4:8080']),
+        ('$ curl --proxy http://1.2.3.4:8080 --proxy-user bob:pw https://a.example', ['http://bob:pw@1.2.3.4:8080']),
+        ('curl -x socks5h://bob:pw@1.2.3.4:1080 https://a.example', ['socks5://bob:pw@1.2.3.4:1080']),
+        ('curl --socks5-hostname 1.2.3.4:1080 -U bob:pw https://a.example', ['socks5://bob:pw@1.2.3.4:1080']),
+        ('curl.exe -sx 1.2.3.4:8080 -Ubob:pw https://a.example', ['http://bob:pw@1.2.3.4:8080']),
+        ('curl -x 1.2.3.4:8080 \\\n  -U "bob:p@ss" \\\n  https://a.example', ['http://bob:p%40ss@1.2.3.4:8080']),
+        ('curl -x 1.2.3.4:80 https://a.example\ncurl -x 1.2.3.4:81 https://a.example', ['http://1.2.3.4:80', 'http://1.2.3.4:81']),
+        ('Host: 1.2.3.4\nPort: 8080\nUser: bob\nPass: p@ss:1', ['http://bob:p%40ss%3A1@1.2.3.4:8080']),
+        ('host: 1.2.3.4 port: 8080 user: bob pass: pw', ['http://bob:pw@1.2.3.4:8080']),
+        ('Type: SOCKS5\nIP: 1.2.3.4:1080\n\nLogin: bob\nPassword: pw', ['socks5://bob:pw@1.2.3.4:1080']),
+        ('Хост: 1.2.3.4\nПорт: 8080\nЛогин: bob\nПароль: pw', ['http://bob:pw@1.2.3.4:8080']),
+        ('Host: 1.2.3.4\nPort: 80\nHost: 1.2.3.5\nPort: 81\n1.2.3.6:82', ['http://1.2.3.4:80', 'http://1.2.3.5:81', 'http://1.2.3.6:82']),
+        ('Host: 1.2.3.4 Port: 80 User: bob Pass: pw https://a.example/rotate', ['http://bob:pw@1.2.3.4:80']),
+        # Обычная строка, у которой логин или хост зовётся как подпись.
+        ('user:pass@1.2.3.4:80\nHost: 1.2.3.5\nPort: 81', ['http://user:pass@1.2.3.4:80', 'http://1.2.3.5:81']),
+        ('server:8080:bob:1234', ['http://bob:1234@server:8080']),
+        ('login:password:1.2.3.4:8080', ['http://login:password@1.2.3.4:8080']),
+    ],
+)
+def test_parse_copied_from_provider(text: str, urls: list[str]):
+    """Команда curl и блок «Host: … Port: …» со страницы продавца читаются как обычный адрес."""
+    pasted, bad_lines = ProxyParser().parse_lines(text)
+    assert ([line.proxy.url for line in pasted], bad_lines) == (urls, [])
+
+
+@pytest.mark.parametrize('text', [
+    'curl https://a.example',
+    "curl -x 'broken",
+    'curl --socks4 1.2.3.4:1080 https://a.example',
+    'curl -x socks4://1.2.3.4:1080 https://a.example',
+    'Host: 1.2.3.4\nUser: bob',
+    'Type: vless\nHost: 1.2.3.4\nPort: 443',
+    'host: 1.2.3.4 port: 80 host: 1.2.3.5 port: 81',
+])
+def test_unclear_copy_is_reported(text: str):
+    """Непонятная команда или блок возвращается теми же строками: окно и API покажут, что не прочиталось."""
+    assert ProxyParser().parse_lines(text) == ([], text.splitlines())
+
+
+@pytest.mark.parametrize(
     'text',
     [
         'user:pass@1.2.3.4:8080 user:pass@203.0.113.5:8080',

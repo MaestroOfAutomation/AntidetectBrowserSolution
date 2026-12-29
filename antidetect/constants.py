@@ -645,6 +645,29 @@ NOTED_PROXY_PATTERN = r'((?:\w+://)?[\w.-]+[:\s]+\d+)\s+#.*'
 PROXY_NOTE_PATTERN = r'\W+|[A-Z]{2}'
 # A list in Python or JSON: '"http://1.2.3.4:80",'.
 QUOTED_PROXY_PATTERN = r'(["\'])(.+)\1,?'
+CURL_PATTERN = r'(?m)^\s*(?:\$\s*)?curl(?:\.exe)?\s'
+# A command on several lines: '\\' in a shell, '^' in cmd.exe, '`' in PowerShell.
+CURL_LINE_END_PATTERN = r'\s[\\^`]\r?\n\s*'
+SCHEME_BY_CURL_OPTION: dict[str, str] = {
+    '--proxy': 'http',
+    '--socks5': 'socks5',
+    '--socks5-hostname': 'socks5',
+}
+PROXY_PART_BY_LABEL: dict[str, str] = {
+    label: part
+    for part, labels in {
+        'host': ('host', 'hostname', 'server', 'address', 'ip', 'ip address', 'хост', 'адрес'),
+        'port': ('port', 'порт'),
+        'username': ('user', 'username', 'login', 'логин', 'пользователь'),
+        'password': ('pass', 'password', 'пароль'),
+        'scheme': ('protocol', 'type', 'scheme', 'протокол', 'тип'),
+    }.items()
+    for label in labels
+}
+PROXY_LABEL_PATTERN = (
+    r'(?i)(?:(?<=[\s,;|])|^)(?:proxy\s+)?'
+    rf'({"|".join(sorted(PROXY_PART_BY_LABEL, key=len, reverse=True))})\s*[:=]\s*'
+)
 # Notepad starts a file with '\ufeff', messengers put the others into a copied text.
 INVISIBLE_SIGNS: dict[int, None] = dict.fromkeys(
     map(ord, '\ufeff\u200b\u200c\u200d\u200e\u200f\u2060'),
