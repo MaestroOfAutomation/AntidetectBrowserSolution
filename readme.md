@@ -282,3 +282,5 @@ ABS is free for any use, commercial work too. Its patches are not published. Do 
 link to the [releases](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/releases) of this project. These
 terms cover the changes of this project. Chromium and the libraries inside it keep their own licenses, listed at
 `chrome://credits` in the browser.
+
+<!-- mcp-name: io.github.MaestroOfAutomation/antidetect-browser-solution -->

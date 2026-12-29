@@ -68,6 +68,9 @@ def test_server_file_has_version():
     entry = json.loads((REPO_PATH / 'server.json').read_text(encoding='utf-8'))
     assert {entry['version'], entry['packages'][0]['version']} == {__version__}
     assert len(entry['description']) <= 100
+    # Реестр берёт пакет PyPI, только если это имя стоит в его readme.
+    readme = (REPO_PATH / 'readme.md').read_text(encoding='utf-8')
+    assert f'mcp-name: {entry["name"]} ' in readme
 
 
 def test_skill_follows_standard():
