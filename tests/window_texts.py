@@ -66,7 +66,8 @@ CORE_ERROR_FILES = (
     'abs_install.py', 'browser.py', 'browsing_history.py', 'cookie_files.py', 'cookie_jar.py',
     'exit_renewal.py', 'extension_files.py', 'launcher.py', 'manager.py', 'profile_check.py',
     'profile_export.py', 'profile_import.py', 'profile_list.py', 'profile_parts.py', 'proxy.py',
-    'sealed_file.py', 'sticky.py', 'store.py', 'structures.py', 'two_factor.py', 'agents/connector.py',
+    'sealed_file.py', 'sticky.py', 'store.py', 'structures.py', 'tunnel_engine.py', 'two_factor.py',
+    'agents/connector.py',
     'moving/mover.py', 'gui/profile_form.py', 'gui/state.py', 'gui/task_form.py', 'ai/agent.py', 'ai/catalog.py',
     'ai/cells.py', 'ai/config_files.py', 'ai/five_sim.py', 'ai/model.py', 'ai/profile_maker.py',
     'ai/service.py', 'ai/shared_tasks.py', 'ai/value_lists.py', 'ai/value_maker.py',
@@ -108,7 +109,7 @@ CORE_FUNCTIONS: dict[str, tuple[str, ...]] = {
 }
 CORE_CONSTANT_PATTERN = (
     r'.*(_TEXTS?|_HINT|_WARNING|_REASON|_ANSWERS)'
-    r'|.*_(TEXT|TITLE|ADVICE|WARNING|FAILURE|ERROR)_BY_[A-Z_]+|WORDS_BY_[A-Z_]+'
+    r'|.*_(TEXT|TITLE|ADVICE|WARNING|FAILURE|ERROR|PROBLEM)_BY_[A-Z_]+|WORDS_BY_[A-Z_]+'
 )
 # Эти константы ядра видят модель, командная строка, API или библиотека.
 ENGLISH_CORE_CONSTANTS = frozenset({
@@ -117,7 +118,7 @@ ENGLISH_CORE_CONSTANTS = frozenset({
     'CHANGED_LINES_TEXT', 'CLOSED_DATA_TEXT', 'CLOSED_FILE_TEXT', 'COMES_FROM_EXIT_HINT',
     'COMES_FROM_PC_HINT', 'DRIVER_ENDED_TEXT', 'EXIT_FAILURE_BY_STATUS', 'HIDDEN_PASSWORD_TEXT',
     'HINT_BY_FOREIGN_ARGUMENT', 'HTTP_IDENTITY_MISSING_HINT', 'HUMANIZE_MISSING_HINT',
-    'LATER_WORDS_TEXT', 'LOOKS_TEXT', 'MISSING_EXECUTABLE_TEXT', 'MORE_LINES_TEXT',
+    'LATER_WORDS_TEXT', 'LINK_TITLE_BY_SCHEME', 'LOOKS_TEXT', 'MISSING_EXECUTABLE_TEXT', 'MORE_LINES_TEXT',
     'NETWORK_WINDOW_TEXT', 'NO_INPUT_TEXT', 'ONLY_ABS_FINGERPRINT_TEXT', 'OPEN_HOST_HINT',
     'OWN_DEVICE_HINT', 'OWN_WINDOW_TEXT', 'PLANNED_START_TEXT', 'PLATFORM_TITLE_BY_NAME',
     'PROXY_FORMATS_HINT', 'PROXY_FORMATS_TEXT', 'RARE_PC_HINT', 'SAME_LINES_TEXT',
@@ -183,7 +184,7 @@ SYSTEM_TEXTS = (
     'Operation not permitted', 'timed out', '3 other profiles', 'Shop 1, Shop 2 and 7 more',
     '10 cores, 16 GB', 'Desktop', 'Laptop', 'Downloading', 'Unpacking',
     'Adding Widevine from Google Chrome', 'Waiting for another program that downloads ABS',
-    'an unknown answer', 'no answer', 'GitHub: timed out', 'answered 503',
+    'Mihomo does not start', 'Mihomo does not take this link', 'an unknown answer', 'no answer', 'GitHub: timed out', 'answered 503',
     'NAME', 'TASK', 'VALUES', 'made up by the AI', '… and 5 more', 'its address changed',
     'ABS was closed or the computer slept', 'Skipped shop.example: asks for a captcha',
     'The file price.pdf is downloaded', 'The file price.pdf is not downloaded: timed out',
@@ -555,6 +556,10 @@ def list_core_texts() -> list[ShownText]:
         for name, value in list_own_constants(module):
             if re.fullmatch(CORE_CONSTANT_PATTERN, name) and name not in ENGLISH_CORE_CONSTANTS:
                 shown += [ShownText(text=text, place=name) for text in list_values(value)]
+    shown += [
+        ShownText(text=probe.reason, place='SCHEME_PROBE_BY_SCHEME')
+        for probe in antidetect.constants.SCHEME_PROBE_BY_SCHEME.values()
+    ]
     samples = [
         ShownText(text=sample, place=place, source=text)
         for text, place, _ in shown
