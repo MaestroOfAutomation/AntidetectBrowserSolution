@@ -762,6 +762,7 @@ class Profile(StoredModel):
     proxy_port: int | None = None
     extensions: bool = True
     extension_names: list[str] | None = None
+    extensions_left_out: list[str] | None = None
     cdp: bool = False
     lean: bool = False
     data_dir: str | None = None
@@ -792,6 +793,7 @@ class ProfileTemplate(StoredModel):
     webrtc: WebRtcPolicy = WebRtcPolicy.PROXY_ONLY
     extensions: bool = True
     extension_names: list[str] | None = None
+    extensions_left_out: list[str] | None = None
     cdp: bool = False
     lean: bool = False
 
@@ -864,6 +866,49 @@ class Extension(NamedTuple):
     permissions: tuple[str, ...] = ()
     pages: tuple[str, ...] = ()
     problem: str = ''
+    tags: tuple[str, ...] = ()
+    icon: str = ''
+    is_visible: bool = False
+    is_from_store: bool = False
+
+
+class ExtensionRecord(StoredModel):
+    """
+    Place and updates of an extension, which its folder does not have.
+    """
+    every_profile: bool | None = None
+    tags: list[str] = Field(default_factory=list)
+    updates_itself: bool = False
+    checked_at: datetime | None = None
+    new_version: str = ''
+    new_rights: list[str] = Field(default_factory=list)
+    refused_version: str = ''
+    is_gone: bool = False
+
+
+class ExtensionPlace(NamedTuple):
+    """
+    Profiles that load an extension.
+    """
+    every_profile: bool = False
+    tags: tuple[str, ...] = ()
+    profile_ids: tuple[str, ...] = ()
+
+
+class StoreVersion(NamedTuple):
+    """
+    Answer of the Chrome Web Store about an extension, without a version when it has no newer one.
+    """
+    version: str = ''
+    is_gone: bool = False
+
+
+class InstallPages(StoredModel):
+    """
+    Pages that an extension has opened in a profile after its installation, without their queries.
+    """
+    version: str
+    urls: list[str] = Field(default_factory=list)
 
 
 class TwoFactorKey(StoredModel):

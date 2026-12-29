@@ -75,7 +75,7 @@ class TemplateField:
         self.delete_button: ui.button | None = None
 
     @staticmethod
-    def describe(template: ProfileTemplate) -> str:
+    def describe(template: ProfileTemplate, extension_count: int) -> str:
         """
         Describe the settings of a template: 'ABS, Windows, tags: shop, 2 extensions'.
         """
@@ -87,10 +87,8 @@ class TemplateField:
             parts.append(
                 say('tags: {tags}', tags=Formatter.join(template.tags)),
             )
-        if template.extensions and template.extension_names:
-            parts.append(
-                say('{count} extensions', count=len(template.extension_names)),
-            )
+        if extension_count:
+            parts.append(say('{count} extensions', count=extension_count))
         if template.start_urls:
             parts.append(
                 say('{count} start pages', count=len(template.start_urls)),
@@ -107,7 +105,10 @@ class TemplateField:
         """
         text: str = ''
         if self.chosen:
-            text = self.describe(self.chosen)
+            text = self.describe(
+                template=self.chosen,
+                extension_count=self.templates.count_extensions(self.chosen),
+            )
         elif len(self.select.options) == 1:
             text = say(NO_TEMPLATES_TEXT)
         self.hint.set_text(text)
@@ -239,7 +240,12 @@ class SaveTemplateDialog:
             name_input.props('autofocus maxlength=100')
             name_input.on('focus', js_handler='(event) => event.target.select()')
             PropertySheet.name_control(control=name_input, title=say('Name'))
-            ui.label(TemplateField.describe(template))
+            ui.label(
+                TemplateField.describe(
+                    template=template,
+                    extension_count=self.templates.count_extensions(template),
+                ),
+            )
             ui.label(say(TEMPLATE_TEXT)).classes('hint')
             with ui.element('div').classes('dialog-buttons'):
                 Buttons.quiet(say('Cancel'), on_click=dialog.close)

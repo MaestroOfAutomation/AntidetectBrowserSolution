@@ -35,6 +35,7 @@ ENGLISH_CONSTANT_PATTERN = (
     r'|SERVER_CLOCK_NAMES|BROWSER_ENDED_ERROR|CERTAIN_FINDINGS|RESULT_MEDIA_TYPE_BY_FORMAT'
     r'|MESSAGE_HINT|STICKY_TEMPLATE_PLACEHOLDER|PROXY_LINES_PLACEHOLDER|FINGERPRINT_CONFIG_PLACEHOLDER'
     r'|FIX_CHANGES_BY_NAME|DOCUMENT_ELEMENTS|MAC_MENU_NAME_BY_ACTION|(PLACE|SAID)_VALUES'
+    r'|EXTENSION_ICON_TYPE_BY_SUFFIX'
 )
 # Имена, которые одинаковы на всех языках.
 SAME_TEXTS = frozenset({
@@ -431,6 +432,9 @@ def list_constant_texts() -> list[ShownText]:
         if name == 'TASK_EXAMPLES':
             # Пример задачи уходит модели, на экране переводится только его название.
             parts = [example.title for example in value]
+        elif name == 'EXTENSION_SHELF':
+            # Названия расширений одинаковы на всех языках, переводится пояснение.
+            parts = [entry.text for entry in value]
         elif name == 'RENEWED_KEYS_BY_TITLE':
             parts = value
         elif name.endswith('_COLUMNS'):

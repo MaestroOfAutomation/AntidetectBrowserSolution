@@ -121,6 +121,18 @@ async def test_everything_comes_to_new_computer(old: GuiState, new: GuiState):
     assert (extension.title, extension.is_shared) == (MANIFEST['name'], True)
 
 
+async def test_place_of_extension_moves(old: GuiState, new: GuiState):
+    """Тег расширения и самообновление едут на новый компьютер вместе с ним."""
+    catalog = ConfigFiles(old.ai).catalog
+    notes = catalog.install(package=open_wallet(name='Notes'), is_shared=False)
+    catalog.change_record(name=notes.name, changes={'tags': ['shop'], 'updates_itself': True})
+    await move(await export(old), new)
+    catalog = ConfigFiles(new.ai).catalog
+    [notes] = [extension for extension in catalog.list_extensions() if extension.title == 'Notes']
+    assert (notes.is_shared, notes.tags) == (False, ('shop',))
+    assert catalog.find_record(notes.name).updates_itself
+
+
 async def test_profiles_and_runs_stay(old: GuiState, new: GuiState):
     """Профили, прогоны и пути этого компьютера в файл не попадают."""
     content = await export(old)

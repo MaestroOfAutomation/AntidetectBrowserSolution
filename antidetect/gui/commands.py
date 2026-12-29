@@ -335,6 +335,7 @@ class CommandBook:
         pages: list[tuple[str, str, str]] = [
             ('profiles', say('Profiles'), 'sym_o_group'),
             ('proxies', say('Proxies'), 'sym_o_dns'),
+            ('extensions', say('Extensions'), 'sym_o_extension'),
             ('tasks', say('AI automation'), 'sym_o_smart_toy'),
             ('settings', say('Settings'), 'sym_o_settings'),
             ('logs', say('Logs'), 'sym_o_article'),

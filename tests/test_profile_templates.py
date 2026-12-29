@@ -3,6 +3,8 @@ from pathlib import Path
 
 import pytest
 
+from antidetect.constants import TEMPLATE_PROFILE_FIELDS
+from antidetect.extensions import ExtensionCatalog
 from antidetect.manager import ProfileManager
 from antidetect.profile_list import ProfileImporter
 from antidetect.profile_templates import ProfileTemplates
@@ -11,6 +13,7 @@ from antidetect.structures import (
     BrowserKind,
     FingerprintPlatform,
     Profile,
+    ProfileTemplate,
     WebRtcPolicy,
 )
 from antidetect.two_factor import TwoFactorBook, TwoFactorMaker
@@ -127,6 +130,27 @@ def test_deleted_extensions_left_out(store: Store, templates: ProfileTemplates):
     only_gone = template.model_copy(update={'extension_names': ['gone']})
     profile = templates.generate_profile(template=only_gone, name='New')
     assert (profile.extensions, profile.extension_names) == (False, [])
+
+
+def test_choice_with_shared_extensions(store: Store, templates: ProfileTemplates):
+    """Профиль берёт общие расширения, кроме одного, и ещё своё: новый из шаблона загружает те же."""
+    for name in ('wallet', 'shared', 'unwanted'):
+        make_folder(store.picked_extensions_path / name)
+    catalog = ExtensionCatalog(store)
+    for name in ('shared', 'unwanted'):
+        catalog.change_record(name=name, changes={'every_profile': True})
+    source = Profile(
+        name='Shop', extension_names=['wallet', 'gone'], extensions_left_out=['unwanted'],
+    )
+    template = templates.generate_template(name='Shop', profile=source)
+    profile = templates.generate_profile(template=template, name='New')
+    assert [folder.name for folder in store.list_loaded_folders(profile)] == ['wallet', 'shared']
+    assert templates.count_extensions(template) == 2
+
+
+def test_template_has_every_kept_field():
+    """Новая настройка профиля, которую берёт копия, не теряется молча в шаблоне."""
+    assert set(ProfileTemplate.model_fields) == TEMPLATE_PROFILE_FIELDS | {'name'}
 
 
 def test_broken_file_set_aside(store: Store, templates: ProfileTemplates):

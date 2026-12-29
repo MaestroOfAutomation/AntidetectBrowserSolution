@@ -120,11 +120,14 @@ class ProfileTemplates:
                 path.name
                 for path in self.store.list_extension_folders()
             }
-            settings |= ExtensionCatalog.generate_changes([
+            names: list[str] = [
                 name
                 for name in template.extension_names
                 if name in known_names
-            ])
+            ]
+            settings['extension_names'] = names
+            if template.extensions_left_out is None:
+                settings |= ExtensionCatalog.generate_changes(names)
 
         return settings
 
@@ -135,3 +138,16 @@ class ProfileTemplates:
         return Profile.model_validate(
             self.generate_settings(template) | {'name': name},
         )
+
+    def count_extensions(self, template: ProfileTemplate) -> int:
+        """
+        Count the extensions that a new profile loads now.
+        """
+        profile: Profile = self.generate_profile(
+            template=template,
+            name=template.name,
+        )
+        if not profile.extensions:
+            return 0
+
+        return len(self.store.list_loaded_folders(profile))

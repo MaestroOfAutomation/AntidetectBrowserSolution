@@ -407,6 +407,14 @@
     "one": "{names} vanishes when it closes. Press Keep beside its name first.",
     "other": "{names} vanish when they close. Press Keep beside their names first."
   },
+  "It loads in {count} profiles.": {
+    "one": "It loads in {count} profile.",
+    "other": "It loads in {count} profiles."
+  },
+  "Type a name to see the other {count}.": {
+    "one": "Type a name to see the other one.",
+    "other": "Type a name to see the other {count}."
+  },
   "{count} profiles found": {
     "one": "{count} profile found",
     "other": "{count} profiles found"
