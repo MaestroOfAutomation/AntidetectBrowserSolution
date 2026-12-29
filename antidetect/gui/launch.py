@@ -535,7 +535,10 @@ class ProfileStarter:
         self.state.restarting_profile_ids.add(profile_id)
         self.state.mark_changed()
         try:
-            await self.state.manager.stop(profile_id)
+            await self.state.manager.stop(
+                profile_id=profile_id,
+                is_restarting=True,
+            )
 
         finally:
             is_wanted: bool = profile_id in self.state.restarting_profile_ids

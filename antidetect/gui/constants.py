@@ -542,7 +542,8 @@ WINDOW_NEEDED_TEXT = (
 WINDOWLESS_PROFILES_TEXT = (
     '{names}: sites can notice that their browser has no window. Start them with one.'
 )
-THROWAWAY_NOTE = 'Made by a script, vanishes after it closes. Give it another name to keep it.'
+THROWAWAY_NOTE = 'Vanishes when it closes'
+ONE_TIME_TEXT = 'It opens now and vanishes with everything in it when you close it.'
 BROWSER_PATH_FIELDS: frozenset[str] = frozenset({'chrome_path', 'abs_path'})
 TYPED_SETTINGS_FIELDS: frozenset[str] = BROWSER_PATH_FIELDS | {'start_urls'}
 TYPED_PROXY_FIELDS: frozenset[str] = frozenset({

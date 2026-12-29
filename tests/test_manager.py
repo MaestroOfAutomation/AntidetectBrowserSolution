@@ -1081,6 +1081,24 @@ async def test_throwaway_vanishes_with_browser(tmp_path: Path, monkeypatch: pyte
     assert not manager.store.determine_profile_path(profile).exists()
 
 
+async def test_restarted_throwaway_stays(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Одноразовый профиль перезапустили с новым прокси: данные остаются до настоящего закрытия."""
+    manager = ProfileManager(tmp_path)
+    manager.tab_interval_s = 0.01
+    profile = add_throwaway(manager, name='once', port=1080)
+
+    async def launch(**_) -> BrowserSession:
+        return make_session(tmp_path, profile, pages=[], headless=True)
+
+    monkeypatch.setattr(manager, '_launch', launch)
+    await manager.start(profile.profile_id, headless=True)
+    await manager.stop(profile.profile_id, is_restarting=True)
+    assert manager.store.find_profile('once')
+    await manager.start(profile.profile_id, headless=True)
+    await manager.stop(profile.profile_id)
+    assert not manager.store.find_profile('once')
+
+
 async def test_closing_browser_is_started_again(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Браузер только что закрыли, менеджер ещё убирает за ним: новый старт ждёт и открывает профиль."""
     manager = ProfileManager(tmp_path)

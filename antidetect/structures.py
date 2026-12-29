@@ -1322,6 +1322,14 @@ class AiSource(StoredModel):
     model: str = ''
 
 
+class OneTimeChoice(StoredModel):
+    """
+    Proxy and template of the last one-time profile, the next one takes them too.
+    """
+    proxy_id: str | None = None
+    template: str = ''
+
+
 class Settings(StoredModel):
     """
     Settings shared by all profiles.
@@ -1343,6 +1351,7 @@ class Settings(StoredModel):
     stops_pages_on_new_ip: bool = False
     legacy_converted: int = 0
     is_warm_up_known: bool = False
+    one_time: OneTimeChoice | None = None
     ai_sources: list[AiSource] = Field(default_factory=list)
     ai_rules: str = ''
     ai_max_cost_usd: float = 0.5

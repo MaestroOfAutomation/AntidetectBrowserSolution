@@ -147,6 +147,16 @@ The editor shows what sites see of a profile:
 **⋮ → Save the list as CSV** writes the names, tags, proxies, countries and notes of all profiles for a spreadsheet,
 without passwords and cookies.
 
+### One-time profile
+
+**One-time** beside **New profile** opens a clean browser at once. When you close it, its cookies, logins, history and
+settings are gone: it does not go into the trash either. Files that you downloaded stay in your downloads folder.
+
+- With saved proxies the first click asks which one to take, the next ones take the same. The arrow beside the button
+  changes the proxy and the [template](#templates).
+- **Keep** in the row of an open one makes it a usual profile with everything that is in it.
+- One that did not start, or that a crash has left, goes by itself after 10 minutes.
+
 ### Templates
 
 **Save as a template…** in the menu of a profile keeps its settings under a name: browser, system, tags, start

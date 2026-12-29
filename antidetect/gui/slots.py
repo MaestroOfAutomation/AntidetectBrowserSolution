@@ -365,6 +365,9 @@ PROFILE_NAME_SLOT = """
             @click="() => $parent.$emit('open_run', props.row)">{{ props.row.run_title }}</button>
     <button v-else-if="props.row.has_warm_up" type="button" class="text-button link"
             @click="() => $parent.$emit('warm_up_journal', props.row)">Show</button>
+    <button v-else-if="props.row.is_throwaway" type="button" class="text-button link"
+            title="Keep this profile with its cookies and logins"
+            @click="() => $parent.$emit('keep', props.row)">Keep</button>
   </div>
 </q-td>
 """

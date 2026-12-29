@@ -146,6 +146,7 @@ class RuntimeState:
     error: str = ''
     tracker: asyncio.Task | None = None
     stop_count: int = 0
+    is_restarting: bool = False
     changed_at: datetime | None = None
 
 
@@ -1042,7 +1043,7 @@ class ProfileManager:
                 profile_id=profile_id,
                 started_at=session.started_at,
             )
-            if session.profile.throwaway:
+            if session.profile.throwaway and not state.is_restarting:
                 await self._delete_throwaway(session.profile)
 
     def _raise_if_stopped(self, profile: Profile, stop_count: int):
@@ -1230,13 +1231,18 @@ class ProfileManager:
         if state.tracker:
             await asyncio.shield(state.tracker)
 
-    async def stop(self, profile_id: str):
+    async def stop(self, profile_id: str, is_restarting: bool = False):
         """
         Close the browser of a profile and cancel the starts that wait for it.
         """
         state: RuntimeState = self.determine_state(profile_id)
         state.stop_count += 1
-        await self._close(state)
+        state.is_restarting = is_restarting
+        try:
+            await self._close(state)
+
+        finally:
+            state.is_restarting = False
 
     @staticmethod
     def _delete_again(

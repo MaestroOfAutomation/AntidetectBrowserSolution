@@ -17,6 +17,7 @@ from antidetect.gui.constants import (
 )
 from antidetect.gui.device import DeviceFields
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say
 from antidetect.gui.session_text import SessionText
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import ChildCounts, ExitNotice
@@ -487,14 +488,12 @@ class RowGenerator:
         """
         Generate a table row of a profile, with whose device it shows when there is no other news.
         """
-        notes: str = profile.notes
-        if profile.throwaway:
-            notes = f'{THROWAWAY_NOTE} {notes}'.rstrip()
         row: dict = {
             'profile_id': profile.profile_id,
             'name': profile.name,
             'name_sort': self.formatter.sort_name(profile.name),
-            'notes': notes,
+            'notes': profile.notes,
+            'is_throwaway': profile.throwaway,
             'browser_title': self._generate_browser_title(profile),
             'can_renew': profile.browser is BrowserKind.ABS,
             **self._generate_tag_cells(tags=profile.tags, limit=2),
@@ -518,6 +517,8 @@ class RowGenerator:
             row |= self._generate_update_cells(profile.profile_id)
         if is_windowless and not row['reason']:
             row |= {'reason': RUNNING_HEADLESS_TEXT, 'reason_class': 'muted'}
+        if profile.throwaway and not row['reason']:
+            row |= {'reason': say(THROWAWAY_NOTE), 'reason_class': 'muted'}
         row_classes: list[str] = []
         if row['reason']:
             row_classes.append('row-tall')

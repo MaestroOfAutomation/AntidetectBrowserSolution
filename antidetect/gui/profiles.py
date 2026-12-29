@@ -33,6 +33,7 @@ from antidetect.gui.formatter import Formatter
 from antidetect.gui.history import HistoryDialog
 from antidetect.gui.language import say
 from antidetect.gui.launch import ProfileStarter
+from antidetect.gui.one_time import OneTimeProfile
 from antidetect.gui.profile_import import ProfileImportDialog
 from antidetect.gui.proxy_dialog import ProxyDialog
 from antidetect.gui.proxy_field import ProxyActions, ProxyField
@@ -253,6 +254,11 @@ class ProfilesPage(TablePage):
             warm_up_hint=self.warm_up_hint,
             on_created=self._show_created,
         )
+        self.one_time: OneTimeProfile = OneTimeProfile(
+            state=state,
+            starter=self.starter,
+            on_created=self._show_created,
+        )
         self.bookmarks_dialog: SharedBookmarksDialog = SharedBookmarksDialog(
             state,
         )
@@ -421,6 +427,7 @@ class ProfilesPage(TablePage):
         self.table.set_visibility(bool(profiles))
         for tool in self.header_tools:
             tool.set_visibility(bool(profiles))
+        self.one_time.refresh()
         self._show_tags(profiles)
         running_count: int = sum(
             self.state.manager.is_running(profile.profile_id)
@@ -572,6 +579,17 @@ class ProfilesPage(TablePage):
             client=ui.context.client,
         )
         self.warm_up_hint.show([clone.profile_id])
+
+    def _keep_profile(self, profile_id: str):
+        """
+        Turn a one-time profile into a usual one.
+        """
+        profile: Profile = self.store.update_profile(
+            profile_id=profile_id,
+            changes={'throwaway': False},
+        )
+        self.state.mark_changed()
+        Toast.show(say('{profile} stays after you close it.', profile=profile.name))
 
     async def _delete_profile(self, profile_id: str) -> Deletion:
         """
@@ -859,6 +877,8 @@ class ProfilesPage(TablePage):
             self.fingerprint.show_reset([profile_id])
         elif event_name == 'clone':
             self._clone_profile(profile_id)
+        elif event_name == 'keep':
+            self._keep_profile(profile_id)
         elif event_name == 'template':
             self.template_dialog.show(self.store.get_profile(profile_id))
         elif event_name == 'delete':
@@ -906,6 +926,7 @@ class ProfilesPage(TablePage):
             self.tag_select.classes('tags')
             PropertySheet.name_control(control=self.tag_select, title='Filter by tags')
             ui.element('div').classes('space')
+            self.one_time.render()
             new_button: ui.button = Buttons.primary(
                 'New profile',
                 on_click=lambda: self.editor.show(None),
@@ -1046,6 +1067,7 @@ class ProfilesPage(TablePage):
             'fingerprint',
             'reset',
             'clone',
+            'keep',
             'template',
             'delete',
         )

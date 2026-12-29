@@ -101,6 +101,10 @@ a:hover, .nicegui-link:hover { text-decoration: underline; opacity: 1; }
 .q-btn.btn-link:hover .block { text-decoration: underline; }
 .q-btn.btn-icon { width: 28px; min-width: 28px; min-height: 28px; padding: 0; }
 .q-btn .q-btn__content { flex-wrap: nowrap; }
+.split-button { flex: none; display: flex; }
+.split-button .q-btn.btn-default { border-right: 0; border-radius: 6px 0 0 6px; }
+.split-button .q-btn.btn-icon { min-height: 32px; border: 1px solid var(--line-control);
+                                border-radius: 0 6px 6px 0; }
 .q-btn.btn-row { min-height: 28px; border-color: var(--line); }
 tr.selected .q-btn.btn-row { border-color: color-mix(in srgb, var(--accent) 35%, transparent); }
 tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line-control); }
@@ -581,6 +585,10 @@ body:has(.tasks:not(.one, .hidden, .hidden *)) .q-notification { max-width: 220p
 @media (max-width: 1439px) { .col-notes { display: none; } }
 @media (max-width: 1259px) { .col-label { display: none; } }
 @media (max-width: 1199px) { .col-browser { display: none; } }
+@media (max-width: 1199px) {
+  .split-button .on-left { margin: 0; }
+  @layer overrides { .split-button .block { display: none !important; } }
+}
 @media (max-width: 1099px) { .col-used { display: none; } }
 @media (max-width: 1059px) { .col-tags, .run-body > .run-page { display: none; } }
 @media (max-width: 999px) { .col-last { display: none; } }

@@ -94,7 +94,7 @@ class FakeManager(ProfileManager):
             relay=None,
         )
 
-    async def stop(self, profile_id: str):
+    async def stop(self, profile_id: str, is_restarting: bool = False):
         self.calls.append('stop')
         if self.is_stop_slow:
             await asyncio.sleep(0.05)
