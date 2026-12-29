@@ -4,6 +4,7 @@ from antidetect.gui.constants import (
     ADDRESS_IP_TEXT,
     IP_CHANGES_TEXT,
     IP_STILL_CHANGES_TEXT,
+    KEPT_IP_LIFETIME_TEXT,
     KEPT_IP_TEXT,
     LINK_IP_TEXT,
     NO_PORT_TEXT,
@@ -15,6 +16,8 @@ from antidetect.gui.constants import (
     SESSION_REFUSED_TEXT,
     SHARED_LINK_TEXT,
 )
+from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say, say_finished
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import ExitNotice
 from antidetect.proxy_family import ProxyFamilies
@@ -79,15 +82,17 @@ class SessionText:
 
         if is_session:
             return ExitNotice(
-                text=IP_STILL_CHANGES_TEXT.format(
+                text=say(
+                    IP_STILL_CHANGES_TEXT,
                     provider=self.name_provider(entry),
                 ),
                 is_warning=True,
             )
 
         return ExitNotice(
-            text=IP_CHANGES_TEXT.format(
-                provider=self.find_provider(entry) or 'the provider',
+            text=say(
+                IP_CHANGES_TEXT,
+                provider=self.find_provider(entry) or say('the provider'),
             ),
             is_warning=True,
         )
@@ -122,24 +127,25 @@ class SessionText:
         holder_name: str = self._find_same_ip(profile=profile, login=login)
         if holder_name:
             return ExitNotice(
-                text=SAME_IP_NOTICE.format(name=holder_name),
+                text=say(SAME_IP_NOTICE, name=holder_name),
                 is_warning=True,
                 has_new_ip=True,
             )
 
         if login.port:
-            text: str = PORT_IP_TEXT.format(port=login.port)
+            text: str = say(PORT_IP_TEXT, port=login.port)
         elif login.state is StickyState.OWN:
-            text = ADDRESS_IP_TEXT
+            text = say(ADDRESS_IP_TEXT)
         elif not self.families.has_choice(entry):
-            text = PROFILE_IP_TEXT
+            text = say(PROFILE_IP_TEXT)
         else:
             lifetime: str = self.sticky.builder.describe_lifetime(
                 login.lifetime_s,
             )
-            text = KEPT_IP_TEXT.format(
+            text = say(
+                KEPT_IP_LIFETIME_TEXT if lifetime else KEPT_IP_TEXT,
                 provider=self.name_provider(entry),
-                lifetime=f' for {lifetime}' if lifetime else '',
+                lifetime=say_finished(lifetime),
             )
 
         return ExitNotice(text=text, has_new_ip=True)
@@ -186,14 +192,15 @@ class SessionText:
 
         kind: FamilyKind = self.families.determine_kind(entry)
         if kind is FamilyKind.ROTATION:
-            return ExitNotice(text=LINK_IP_TEXT, has_new_ip=True)
+            return ExitNotice(text=say(LINK_IP_TEXT), has_new_ip=True)
 
         login: StickyLogin = self.sticky.determine_login(profile)
         if login.state is StickyState.FULL:
-            return ExitNotice(text=NO_PORT_TEXT, is_warning=True)
+            return ExitNotice(text=say(NO_PORT_TEXT), is_warning=True)
 
         if is_refused and login.state is not StickyState.ACTIVE:
-            text: str = SESSION_REFUSED_TEXT.format(
+            text: str = say(
+                SESSION_REFUSED_TEXT,
                 provider=self.name_provider(entry),
             )
 
@@ -201,7 +208,8 @@ class SessionText:
 
         if login.state is StickyState.OFF and self.families.has_choice(entry):
             return ExitNotice(
-                text=PROVIDER_CHANGES_TEXT.format(
+                text=say(
+                    PROVIDER_CHANGES_TEXT,
                     provider=self.name_provider(entry),
                 ),
             )
@@ -231,7 +239,11 @@ class SessionText:
         """
         port_count: int = len(self.store.parse_proxy(entry).ports)
 
-        return f'{self.families.count_free_exits(entry)} of {port_count} ports'
+        return say(
+            '{free_count} of {count} ports',
+            free_count=self.families.count_free_exits(entry),
+            count=port_count,
+        )
 
     def describe_address(self, entry: ProxyEntry) -> ExitNotice:
         """
@@ -240,27 +252,34 @@ class SessionText:
         kind: FamilyKind = self.families.determine_kind(entry)
         if kind is FamilyKind.PORTS:
             return ExitNotice(
-                text=f'{OWN_IP_TEXT} {self.describe_ports(entry)} are free.',
+                text=say(
+                    'Each profile gets its own IP. {ports} are free.',
+                    ports=self.describe_ports(entry),
+                ),
             )
 
         if kind is FamilyKind.ROTATION:
-            return ExitNotice(text=SHARED_LINK_TEXT)
+            return ExitNotice(text=say(SHARED_LINK_TEXT))
 
         if kind is FamilyKind.SESSION:
             provider: str = self.find_provider(entry)
+            text: str = say(OWN_IP_TEXT)
 
-            return ExitNotice(
-                text=f'{provider}. {OWN_IP_TEXT}' if provider else OWN_IP_TEXT,
-            )
+            return ExitNotice(text=f'{provider}. {text}' if provider else text)
 
         if entry.check and entry.check.ip_changes:
-            return ExitNotice(text='The IP changes with each request.', is_warning=True)
+            return ExitNotice(
+                text=say('The IP changes with each request.'),
+                is_warning=True,
+            )
 
         count: int = len(self.families.list_profiles(entry.proxy_id))
         is_shared: bool = bool(count > 1 and entry.check and entry.check.is_ok)
 
         return ExitNotice(
-            text=f'All {count} profiles have the same IP.' if is_shared else '',
+            text=say('All {count} profiles have the same IP.', count=count)
+            if is_shared
+            else '',
         )
 
     def _count_kept(self, entry: ProxyEntry, profiles: list[Profile]) -> str:
@@ -271,10 +290,13 @@ class SessionText:
         kept_count: int = sum(profile.sticky_session for profile in profiles)
         if self.families.has_choice(entry):
             if kept_count == count:
-                return 'own IP for each profile'
+                return say('own IP for each profile')
 
-            verb: str = 'keeps' if kept_count == 1 else 'keep'
-            return f'{kept_count} of {count} profiles {verb} one IP'
+            return say(
+                '{count} of {profile_count} profiles keep one IP',
+                count=kept_count,
+                profile_count=count,
+            )
 
         count_by_login: Counter[Proxy | None] = Counter(
             self.sticky.determine_login(profile).proxy
@@ -282,9 +304,13 @@ class SessionText:
         )
         shared_count: int = max(count_by_login.values(), default=0)
         if shared_count < 2:
-            return 'own IP for each profile'
+            return say('own IP for each profile')
 
-        return f'{shared_count} of {count} profiles have the same IP'
+        return say(
+            '{shared_count} of {count} profiles have the same IP',
+            shared_count=shared_count,
+            count=count,
+        )
 
     def describe_row(
         self,
@@ -298,17 +324,20 @@ class SessionText:
         kind: FamilyKind = self.families.determine_kind(entry)
         if kind is FamilyKind.PORTS:
             return ExitNotice(
-                text=f'Own IP for each profile · {self.describe_ports(entry)} free',
+                text=say(
+                    'Own IP for each profile · {ports} free',
+                    ports=self.describe_ports(entry),
+                ),
             )
 
         if kind is FamilyKind.ROTATION:
-            return ExitNotice(text='One IP for all profiles · the link changes it')
+            return ExitNotice(text=say('One IP for all profiles · the link changes it'))
 
         if kind is FamilyKind.SINGLE:
             is_changing: bool = bool(entry.check and entry.check.ip_changes)
 
             return ExitNotice(
-                text='IP changes with each request' if is_changing else '',
+                text=say('IP changes with each request') if is_changing else '',
                 is_warning=is_changing,
             )
 
@@ -322,7 +351,7 @@ class SessionText:
         kept: str = self._count_kept(entry=entry, profiles=profiles)
 
         return ExitNotice(
-            text=f'{provider} · {kept}' if provider else f'{kept[0].upper()}{kept[1:]}',
+            text=f'{provider} · {kept}' if provider else Formatter.upper_start(kept),
         )
 
     def describe_option(self, entry: ProxyEntry) -> str:
@@ -331,9 +360,12 @@ class SessionText:
         """
         kind: FamilyKind = self.families.determine_kind(entry)
         if kind is FamilyKind.PORTS:
-            return f'{self.families.count_free_exits(entry)} ports free'
+            return say(
+                '{count} ports free',
+                count=self.families.count_free_exits(entry),
+            )
 
         if kind is FamilyKind.SESSION:
-            return self.find_provider(entry) or 'own IP for each profile'
+            return self.find_provider(entry) or say('own IP for each profile')
 
         return ''

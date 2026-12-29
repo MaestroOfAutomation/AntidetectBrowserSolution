@@ -212,7 +212,7 @@ class PasskeySite:
         return key.user
 
 
-PAGE = '''<!doctype html><title>Shop</title>
+PAGE = """<!doctype html><title>Shop</title>
 <form onsubmit="return false"><input id=email name=email autocomplete="username webauthn" placeholder=Email>
 <button id=create type=button>Create a passkey</button><button id=enter type=button>Sign in with a passkey</button></form>
 <pre id=answer></pre><script>
@@ -235,7 +235,7 @@ const run = async (action) => {
 };
 document.querySelector('#create').onclick = () => run('create');
 document.querySelector('#enter').onclick = () => run('get');
-</script>'''
+</script>"""
 
 
 class SiteServer:

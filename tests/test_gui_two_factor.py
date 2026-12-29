@@ -5,12 +5,12 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from antidetect.gui.two_factor import TwoFactorDialog
 from nicegui import ui
 from nicegui.testing import User, UserInteraction
 from nicegui.testing.user_simulation import user_simulation
 
 from antidetect.gui.state import GuiState
-from antidetect.gui.two_factor import TwoFactorDialog
 from antidetect.manager import ProfileManager
 from antidetect.structures import Profile
 from antidetect.two_factor import TwoFactorBook, TwoFactorMaker

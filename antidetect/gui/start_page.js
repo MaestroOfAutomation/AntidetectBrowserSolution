@@ -20,23 +20,28 @@ function make(tag, className, ...children) {
 
 /* 'Dallas' and 'US' -> 'Dallas, United States', 'Singapore' and 'SG' -> 'Singapore'. */
 function namePlace(city, countryCode) {
-  const country = new Intl.DisplayNames(['en'], {type: 'region'}).of(countryCode);
+  const country = new Intl.DisplayNames([facts.language], {type: 'region'}).of(countryCode);
   return city && city !== country ? `${city}, ${country}` : country;
 }
 
 function describeOffset() {
   const minutes = -new Date().getTimezoneOffset() - facts.computer_offset_min;
-  if (!minutes) return 'The same as on your computer';
+  if (!minutes) return '[[The same as on your computer]]';
   const hours = Math.floor(Math.abs(minutes) / 60);
   const rest = Math.abs(minutes) % 60;
-  const length = [hours && `${hours} h`, rest && `${rest} min`].filter(Boolean).join(' ');
-  return `${length} ${minutes < 0 ? 'behind' : 'ahead of'} your computer`;
+  const length = [
+    hours && '[[{hours} h]]'.replace('{hours}', hours),
+    rest && '[[{minutes} min]]'.replace('{minutes}', rest),
+  ].filter(Boolean).join(' ');
+  const text = minutes < 0 ? '[[{length} behind your computer]]' : '[[{length} ahead of your computer]]';
+  return text.replace('{length}', length);
 }
 
 function describeTime() {
   const now = new Date();
-  const time = now.toLocaleTimeString('en-GB', {hour: '2-digit', minute: '2-digit'});
-  return `${time}, ${now.toLocaleDateString('en-GB', {weekday: 'short', day: 'numeric', month: 'long'})}`;
+  const locale = facts.language === 'en' ? 'en-GB' : facts.language;
+  const time = now.toLocaleTimeString(locale, {hour: '2-digit', minute: '2-digit'});
+  return `${time}, ${now.toLocaleDateString(locale, {weekday: 'short', day: 'numeric', month: 'long'})}`;
 }
 
 /* What a site reads in this window. */
@@ -44,7 +49,7 @@ const readerByName = {
   time: describeTime,
   offset: describeOffset,
   timezone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
-  language: () => new Intl.DisplayNames(['en'], {type: 'language', languageDisplay: 'standard'}).of(navigator.language),
+  language: () => new Intl.DisplayNames([facts.language], {type: 'language', languageDisplay: 'standard'}).of(navigator.language),
   languages: () => navigator.languages.join(', '),
   screen: () => `${screen.width} × ${screen.height}`,
   browser: () => `Chrome ${navigator.userAgent.match(/Chrome\/(\d+)/)[1]}`,
@@ -68,8 +73,8 @@ function makeReading(className, name) {
 function copy(event) {
   const button = event.currentTarget;
   getSelection().selectAllChildren(button.parentNode.firstChild);
-  button.textContent = document.execCommand('copy') ? 'Copied' : 'Selected';
-  setTimeout(() => { button.textContent = 'Copy'; }, 2000);
+  button.textContent = document.execCommand('copy') ? '[[Copied]]' : '[[Selected]]';
+  setTimeout(() => { button.textContent = '[[Copy]]'; }, 2000);
 }
 
 function makeLine(line) {
@@ -78,7 +83,7 @@ function makeLine(line) {
   const cell = make('dd', '', value);
   if (line.mark) value.append(make('span', 'mark', line.mark));
   if (line.look === 'address') {
-    const button = make('button', 'copy', 'Copy');
+    const button = make('button', 'copy', '[[Copy]]');
     button.addEventListener('click', copy);
     value.append(button);
   }
@@ -112,7 +117,7 @@ function makeHeader({name, tags, notes}) {
   if (notes) {
     const text = make('p', '', notes);
     text.title = notes;
-    parts.push(make('div', 'notes', make('h2', '', 'Your notes'), text));
+    parts.push(make('div', 'notes', make('h2', '', '[[Your notes]]'), text));
   }
   return parts;
 }
@@ -131,7 +136,7 @@ function showTheme() {
 }
 
 function start() {
-  document.documentElement.lang = 'en';
+  document.documentElement.lang = facts.language;
   document.body.innerHTML = markup;
   main = document.querySelector('main');
   main.querySelector('.more').open = innerHeight >= 900 && innerWidth >= 960;

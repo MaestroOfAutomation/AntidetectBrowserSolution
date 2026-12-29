@@ -16,6 +16,9 @@ body { --bg: #ffffff; --bg-side: #f4f6f6; --surface: #ffffff; --hover: #f2f5f5; 
               --float-shadow: 0 8px 24px rgba(0, 0, 0, 0.5);
               --q-primary: #7cc0da !important; --q-positive: #4cc26b !important;
               --q-negative: #ff8a7a !important; --q-warning: #e3b341 !important; }
+body { --start-width: 76px; --last-width: 100px; }
+body:not(:lang(en)) { --start-width: 108px; --last-width: 122px; }
+body:is(:lang(zh), :lang(ja), :lang(ko)) { --start-width: 76px; }
 .nicegui-content { padding: 0; }
 .q-ripple, .q-focus-helper { display: none; }
 /* Quasar hides outlines with !important in the last layer: only !important of an earlier one wins. */
@@ -61,6 +64,8 @@ a:hover, .nicegui-link:hover { text-decoration: underline; opacity: 1; }
 .side-item .q-btn__content { justify-content: flex-start; flex-wrap: nowrap; gap: 10px; }
 .side-item .q-icon { font-size: 18px; color: var(--text-2); }
 .side-item .side-count { margin-left: auto; font-size: 12px; color: var(--ok); white-space: nowrap; }
+.side-item .side-count.on:not(:empty)::before { content: ''; display: inline-block; width: 8px; height: 8px;
+                                               margin-right: 6px; border-radius: 4px; background: var(--ok); }
 .side-item.active { font-weight: 600; background: color-mix(in srgb, var(--text) 8%, transparent); }
 .side-item.q-btn.active:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
 .side-item.active::after { content: ''; position: absolute; left: 0; top: 6px; bottom: 6px;
@@ -401,7 +406,7 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
        font-size: 12px; line-height: 20px; }
 tr:hover .tag { background: var(--bg); }
 .row-actions { justify-content: flex-end; }
-.row-actions .btn-start { width: 76px; padding: 0; }
+.row-actions .btn-start { width: var(--start-width); padding: 0; }
 /* The word says what happens: it stays as readable as the other states. */
 @layer overrides {
   .q-btn.btn-stopping.disabled { opacity: 1 !important; color: var(--text-2) !important;
@@ -603,6 +608,9 @@ body:has(.tasks:not(.one, .hidden, .hidden *)) .q-notification { max-width: 220p
   .side { padding: 12px 6px; }
   .side-title, .side-item .side-word, .side-item .side-count { display: none; }
   .side-item .q-btn__content { justify-content: center; }
+}
+@media (max-width: 1159px) {
+  body:not(:lang(en), :lang(zh)) .page-header:not(.bulk) > .page-title { display: none; }
 }
 @media (max-width: 1079px) {
   .page-header { gap: 8px; }

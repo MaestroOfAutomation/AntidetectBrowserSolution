@@ -1,5 +1,6 @@
 import errno
 import re
+from pathlib import Path
 
 from antidetect.ai.structures import (
     AfterRun,
@@ -35,6 +36,7 @@ from antidetect.structures import (
     GuiTheme,
     HistoryChangeCode,
     HistoryEventKind,
+    ProfileStatus,
     StartPageKind,
     WebRtcPolicy,
 )
@@ -95,6 +97,14 @@ LIGHT_WARN_COLOR = '#8a5a00'
 DARK_SURFACE_COLOR = '#1b1f21'
 DARK_PAGE_COLOR = '#141718'
 CHROME_DOWNLOAD_URL = 'https://www.google.com/chrome/'
+NO_ROW_FOUND_TEXT_BY_NOUN: dict[str, str] = {
+    'profile': 'No profile matches "{search}".',
+    'proxy': 'No proxy matches "{search}".',
+}
+NO_ROW_FILTERED_TEXT_BY_NOUN: dict[str, str] = {
+    'profile': 'No profile matches these filters.',
+    'proxy': 'No proxy matches these filters.',
+}
 REFRESH_INTERVAL_S = 0.5
 AI_PROVIDER_TITLES: dict[str, str] = {
     'venice': 'Venice',
@@ -378,18 +388,32 @@ RUN_LOOK_BY_STATUS: dict[RunStatus, str] = {
     RunStatus.STOPPED: 'muted',
 }
 OPENING_RUN_TITLE = 'Opening the browser'
+DELETE_RUN_TEXT = 'Its result and screenshots go too. The task and the profile stay.'
+DELETE_BIG_RUN_TEXT = (
+    'Its result and screenshots go too, {size} on the disk. The task and the profile stay.'
+)
+DELETE_RUNS_TEXT = 'Their results and screenshots go too. The tasks and the profiles stay.'
+DELETE_BIG_RUNS_TEXT = (
+    'Their results and screenshots go too, {size} on the disk. The tasks and the profiles stay.'
+)
 SECRET_DOTS = '••••••••'
 TRIAL_HINT = 'Starts the first run alone, the others wait until you have seen how it goes'
 TRIAL_FAILED_TEXT = (
     'The first run did not succeed. Change the task with “Repeat…”, or start the others as it is.'
 )
 RUN_GROUP_TITLES: dict[str, str] = {
-    'all': 'All',
+    'all': 'runs|All',
     'asking': 'Needs you',
     'working': 'Working',
     'waiting': 'Waiting',
     **VERDICT_TITLES,
     'stopped': 'Stopped',
+}
+RUN_COUNT_TEXT_BY_GROUP: dict[str, str] = {
+    Verdict.SUCCESS.value: '{count} success',
+    Verdict.FAILED.value: 'runs|{count} failed',
+    Verdict.UNCLEAR.value: '{count} unclear',
+    'stopped': '{count} stopped',
 }
 RUN_GROUP_BY_STATUS: dict[RunStatus, str] = {
     RunStatus.WAITING: 'waiting',
@@ -510,6 +534,12 @@ SILENT_FAILURES: frozenset[ExitFailure | None] = frozenset({
 })
 DEAD_PROXY_TEXT = 'The proxy did not answer: pages will not load until it does.'
 RUNNING_HEADLESS_TEXT = 'Running, no window'
+STATUS_TITLE_BY_NAME: dict[ProfileStatus, str] = {
+    ProfileStatus.STOPPED: '',
+    ProfileStatus.STARTING: 'Starting',
+    ProfileStatus.RUNNING: 'Running',
+    ProfileStatus.FAILED: 'Failed',
+}
 AI_WORKS_TEXT = 'AI works here'
 AI_ASKS_TEXT = 'The AI asks you something'
 STOP_RUN_TEXT = (
@@ -571,15 +601,44 @@ FORM_FIELDS_BY_PROFILE_FIELD: dict[str, tuple[str, ...]] = {
     'window_height': WINDOW_FORM_FIELDS,
 }
 
+LANGUAGES_PATH: Path = Path(__file__).with_name('languages')
 LANGUAGE_TITLE_BY_CODE: dict[str, str] = {
     'en': 'English',
+    'de': 'Deutsch',
+    'es': 'Español',
+    'fr': 'Français',
+    'pt-BR': 'Português (Brasil)',
+    'tr': 'Türkçe',
+    'vi': 'Tiếng Việt',
     'ru': 'Русский',
+    'uk': 'Українська',
     'zh-CN': '简体中文',
+    'zh-TW': '繁體中文',
+    'ja': '日本語',
+    'ko': '한국어',
 }
-LANGUAGES_WITHOUT_PLURAL: frozenset[str] = frozenset({'zh-CN'})
-SLAVIC_LANGUAGES: frozenset[str] = frozenset({'ru'})
+# Quasar has 'ko-KR.umd.prod.js' and no 'ko.umd.prod.js'.
+QUASAR_LANGUAGE_BY_CODE: dict[str, str] = {'en': 'en-US', 'ko': 'ko-KR'}
+TRADITIONAL_CHINESE_TAGS: tuple[str, ...] = ('zh-hant', 'zh-tw', 'zh-hk', 'zh-mo')
+# Turkish has a plural, but not after a number: '1 profil', '5 profil'.
+LANGUAGES_WITHOUT_PLURAL: frozenset[str] = frozenset({
+    'ja', 'ko', 'tr', 'vi', 'zh-CN', 'zh-TW',
+})
+SLAVIC_LANGUAGES: frozenset[str] = frozenset({'ru', 'uk'})
+# '0 profil' and '1 profil', but '2 profils'.
+ZERO_IS_ONE_LANGUAGES: frozenset[str] = frozenset({'fr', 'pt-BR'})
 # 'verb|Open' and 'state|Open' are two keys of one English text: 'Открыть' and 'Открыт'.
 TEXT_HINT_MARK = '|'
+MESSAGE_HINT = 'message|'
+# '[[Stop {name}]]' in the HTML and the JavaScript of the window, not 'items[[0]]'.
+TEMPLATE_TEXT_PATTERN = r'\[\[(?P<text>[^\[\]]*[^\W\d][^\[\]]*)\]\]'
+MONTH_TITLES: tuple[str, ...] = (
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+)
+LONG_MONTH_TITLES: tuple[str, ...] = (
+    'January', 'February', 'March', 'April', 'long month|May', 'June', 'July', 'August',
+    'September', 'October', 'November', 'December',
+)
 THEME_TITLE_BY_NAME: dict[GuiTheme, str] = {
     GuiTheme.SYSTEM: 'Theme: system',
     GuiTheme.LIGHT: 'Theme: light',
@@ -669,7 +728,7 @@ OTHER_CHIP_HINT = (
     'safer.'
 )
 OTHER_CHIPS_TITLE = 'Other chips, less safe'
-DEVICE_OPTION_DISABLE = f'(option) => option.label === "{OTHER_CHIPS_TITLE}"'
+DEVICE_OPTION_DISABLE = f'(option) => option.label === "[[{OTHER_CHIPS_TITLE}]]"'
 PICKER_LEFT_HANDLER = """(event) => {
   const next = event.relatedTarget;
   if (next?.closest('.q-menu') || event.target.closest('.q-field').contains(next)) return;
@@ -935,7 +994,7 @@ RENEW_MAC_TEXT = (
 )
 RESET_TEXT = (
     'Cookies, logins, visited pages, saved tabs and what extensions keep, such as a wallet, are '
-    'deleted. Settings, proxy, tags and history stay.'
+    'deleted. Settings, proxy, tags and the history of starts stay.'
 )
 DELETE_TEXT = (
     'Their cookies, logins and what extensions keep, such as a wallet, are deleted from this '
@@ -971,6 +1030,7 @@ DRIVER_CALL_PATTERN = r'BrowserType\.\w+: '
 BROWSER_ENDED_ERROR = 'browser has been closed'
 # '[pid=7526][err] libnss3.so: cannot open shared object file'
 BROWSER_OUTPUT_PATTERN = r'(?m)^\[pid=\d+\]\[err\] (.+)$'
+BROWSER_NOT_DOWNLOADED_TEXT = '{title} did not download: {reason}'
 BROWSER_ENDED_TEXT = 'The browser closed as soon as it started. Its output is in Logs.'
 BROWSER_ENDED_WORDS_TEXT = (
     'The browser closed as soon as it started: {words}. Its whole output is in Logs.'
@@ -998,7 +1058,8 @@ PROXY_CHILD_EVENTS: tuple[str, ...] = (
     'open_child',
     'renew_child',
 )
-KEPT_IP_TEXT = '{provider} keeps the IP of this profile{lifetime}.'
+KEPT_IP_TEXT = '{provider} keeps the IP of this profile.'
+KEPT_IP_LIFETIME_TEXT = '{provider} keeps the IP of this profile for {lifetime}.'
 PROVIDER_CHANGES_TEXT = '{provider} changes the IP by itself.'
 PROVIDER_CHANGES_IPS_TEXT = '{provider} changes the IPs by itself.'
 SESSION_REFUSED_TEXT = (
@@ -1009,7 +1070,8 @@ SESSION_LOGIN_REFUSED_TEXT = (
     '{provider} refused the login with a session id. Turn Keep one IP off.'
 )
 SESSIONS_REFUSED_TEXT = (
-    '{provider} refused the login with a session id. {count} use the address as it is saved.'
+    '{provider} refused the login with a session id. {count} profiles use the address as it is '
+    'saved.'
 )
 IP_STILL_CHANGES_TEXT = (
     'The IP still changes. Paste an address with a sticky session from the dashboard of '
@@ -1031,9 +1093,23 @@ SHARED_IP_TEXT_BY_KIND: dict[FamilyKind, str] = {
     FamilyKind.ROTATION: 'All {count} profiles get the same IP, the link changes it for all.',
     FamilyKind.SINGLE: 'All {count} profiles get the same IP.',
 }
+SHARED_PROXIES_TEXT = (
+    '{count} profiles on {proxy_count} proxies: several of them get the same IP, and sites can '
+    'link them.'
+)
 NO_PORT_TEXT = 'Every port of this proxy has another profile. Add ports or pick another proxy.'
-REPLACED_PROXY_TEXT = '{subject} another proxy now, it is replaced.'
-SAME_EXIT_TEXT = '{count} of these proxies have {exits}: sites can link their profiles.'
+USED_PROXY_TEXT = '{count} profiles use it. They will not start until you pick another one.'
+USED_PROXIES_TEXT = (
+    '{count} profiles use these proxies. They will not start until you pick another one.'
+)
+REPLACED_PROXY_TEXT = '{count} of them have another proxy now, it is replaced.'
+REPLACED_PROXIES_TEXT = 'All of them have another proxy now, it is replaced.'
+SAME_EXIT_TEXT = (
+    '{count} of these proxies have the same exit IP: sites can link their profiles.'
+)
+SAME_EXITS_TEXT = (
+    '{count} of these proxies have only {exit_count} exit IPs: sites can link their profiles.'
+)
 PORTS_SHORT_TEXT = (
     'No free port for {left_count} of {count} profiles. Add ports or pick fewer profiles.'
 )
@@ -1057,7 +1133,7 @@ document.addEventListener('click', (event) => {
   if (source.dataset.copyOrigin === 'ws') text = location.origin.replace(/^http/, 'ws') + text;
   const report = (isCopied) => emitEvent('clipboard', {
     ok: isCopied,
-    note: source.dataset.copyNote || 'Copied',
+    note: source.dataset.copyNote || '[[Copied]]',
   });
   const copyByCommand = () => {
     const area = document.createElement('textarea');
@@ -1157,13 +1233,13 @@ function showNotice(notice) {
 function offerNotices() {
   if (window.Notification?.permission !== 'default' || localStorage.getItem('notices')) return;
   Quasar.Notify.create({
-    message: 'Get a message when a run needs you or all of them have ended?',
+    message: '[[Get a message when a run needs you or all of them have ended?]]',
     position: 'bottom-left',
     timeout: 20000,
     group: 'notices',
     actions: [
-      {label: 'Turn on', noCaps: true, handler: () => Notification.requestPermission()},
-      {label: 'No', noCaps: true, handler: () => localStorage.setItem('notices', 'no')},
+      {label: '[[Turn on]]', noCaps: true, handler: () => Notification.requestPermission()},
+      {label: '[[No]]', noCaps: true, handler: () => localStorage.setItem('notices', 'no')},
     ],
   });
 }
@@ -1238,6 +1314,8 @@ START_PAGE_HINT_BY_KIND: dict[StartPageKind, str] = {
     StartPageKind.NEW_TAB: 'The new tab page of the browser.',
     StartPageKind.ADDRESSES: 'One address on each line. Without one the profile page opens.',
 }
+API_LOCAL_TEXT = 'The local API runs on port {port}, only for programs on this computer.'
+API_TOKEN_TEXT = 'The local API runs on port {port}, with the X-Token header.'
 START_PAGE_ORDER_HINT = 'Saved tabs and the start pages of a profile come first.'
 START_NOTE_TONES: tuple[str, ...] = ('bad', 'warn', 'ok', 'hint')
 START_READY_TITLE = 'Ready to use'
@@ -1345,6 +1423,7 @@ COOKIE_FORMAT_HINT_BY_NAME: dict[CookieFormat, str] = {
 }
 PROFILE_COUNT_ERROR = 'Write a number from 1 to 500.'
 IMPORT_STOPS_TEXT = 'An import into {title} is not finished. Quitting stops it.'
+IMPORTS_STOP_TEXT = 'An import into {count} profiles is not finished. Quitting stops it.'
 COOKIE_SITE_ERROR = 'The profile has no cookies of this site.'
 COOKIE_FILE_SIZE_LIMIT = 50_000_000
 COOKIE_FILE_SIZE_ERROR = 'The file is over 50 MB. Export only the sites that you need.'
@@ -1396,9 +1475,9 @@ VISITS_HINT = (
     'read them: they know you by your cookies.'
 )
 VISITS_OPEN_TEXT = 'An open browser keeps its history file to itself. Close it for the import.'
-OLD_VISITS_TEXT = 'Left out: {count} older than 90 days. The browser keeps nothing older.'
-WRONG_VISITS_TEXT = 'Left out: {count} without a web address or a right time.'
-KNOWN_VISITS_TEXT = 'Already there: {count}.'
+OLD_VISITS_TEXT = 'Left out: {number} older than 90 days. The browser keeps nothing older.'
+WRONG_VISITS_TEXT = 'Left out: {number} without a web address or a right time.'
+KNOWN_VISITS_TEXT = 'Already there: {visits}.'
 FILE_PICK_HANDLER = '() => getElement(UPLOAD_ID).$refs.qRef.pickFiles()'
 UPLOAD_RESET_HANDLER = '() => getElement(UPLOAD_ID).$refs.qRef.reset()'
 
@@ -1417,6 +1496,11 @@ WARM_UP_OPEN_TEXT = (
 # 115 and 135 MB to two without videos.
 WARM_UP_MB_PER_MINUTE = 25
 WARM_UP_MB_WITHOUT_VIDEOS = 13
+DEED_TEXT_BY_VERB: dict[str, str] = {
+    'Searched': 'Searched {text}',
+    'Read': 'Read {text}',
+    'Watched': 'Watched {text}',
+}
 WARM_UP_NO_PROXY_TEXT = 'Yours: the profile has no proxy'
 WARM_UP_NO_PROXIES_TEXT = 'Yours: these profiles have no proxy'
 WARM_UP_NEW_EXIT_TEXT = 'Known after the first check of the proxy'

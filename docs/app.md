@@ -173,7 +173,7 @@ tell.
 
 ### History of a profile
 
-When a site suddenly asks to confirm a login, **History…** in the menu of the profile says what changed for it:
+When a site suddenly asks to confirm a login, **History of starts…** in the menu of the profile says what changed for it:
 
 <p>
 <picture>
@@ -291,7 +291,7 @@ journal with every search, site and video:
 </picture>
 </p>
 
-The journal stays until you close the app. **History…** keeps the numbers without the names, such as
+The journal stays until you close the app. **History of starts…** keeps the numbers without the names, such as
 `Warmed up: 4 searches, 6 sites, 2 videos, 38 new cookies`.
 
 | The app says | What to do |
@@ -838,7 +838,7 @@ formats come from the documentation of the providers, not from tests with their 
 ### Start over with a profile
 
 - **Reset browser data…** deletes cookies, logins, visited pages, saved tabs and what extensions keep, such as a
-  wallet. The next start has a new exit IP where the proxy has another one. Settings, proxy, tags and **History…** stay. In a terminal it is `antidetect reset shop-1`, and `--keep-ip` keeps the IP.
+  wallet. The next start has a new exit IP where the proxy has another one. Settings, proxy, tags and **History of starts…** stay. In a terminal it is `antidetect reset shop-1`, and `--keep-ip` keeps the IP.
 - **New fingerprint…** draws the device of an ABS profile anew. **Also delete cookies and logins** and **Also
   take a new IP** are switches in its dialog: with the old cookies or the old IP, sites can link the two devices.
   **Change fingerprint** remembers both for the next time.

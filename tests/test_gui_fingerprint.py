@@ -240,7 +240,7 @@ async def test_reset_takes_new_ip(manager: ProfileManager, toasts: list[str]):
     actions = FingerprintActions(GuiState(manager))
     async with user_simulation(lambda: actions.show_reset([profile.profile_id])) as user:
         await user.open('/')
-        await user.should_see('Settings, proxy, tags and history stay.')
+        await user.should_see('Settings, proxy, tags and the history of starts stay.')
         await user.should_see('New exit IP at the next start: a new session of')
         user.find('Delete data').click()
         await wait_until(lambda: toasts, 'Данные не удалились')
