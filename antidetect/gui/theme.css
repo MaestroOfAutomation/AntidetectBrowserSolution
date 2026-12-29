@@ -242,6 +242,7 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
 .dialog-line { display: flex; align-items: center; gap: 8px; }
 .dialog-warning { display: grid; grid-template-columns: 26px minmax(0, 1fr); overflow-wrap: anywhere; }
 .dialog-warning .q-icon { padding-top: 1px; }
+.moved-profiles { max-height: 40vh; overflow: auto; }
 .code-lines { width: 100%; display: flex; flex-direction: column; gap: 4px; }
 .code-lines:empty { display: none; }
 .code-lines .hint { overflow-wrap: anywhere; }

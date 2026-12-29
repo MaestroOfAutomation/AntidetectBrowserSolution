@@ -1,4 +1,5 @@
 """Перенос профилей с логинами: что едет, что честно остаётся, и ни следа от негодного файла."""
+import asyncio
 import base64
 import json
 import os
@@ -390,6 +391,38 @@ async def test_broken_export_leaves_nothing(old: ProfileManager, monkeypatch: py
         await export(old, profile)
     assert [child.name for child in path.parent.glob('*absprofiles*')] == ['moved.absprofiles']
     assert path.read_bytes() == b'older file'
+
+
+@pytest.mark.parametrize('step', ['export', 'import'])
+async def test_cancelled_work_leaves_nothing(old: ProfileManager, new: ProfileManager, monkeypatch: pytest.MonkeyPatch, step: str):
+    """Человек нажал «Cancel» посреди большого профиля: поток встаёт на ближайшем файле, недописанного нет нигде."""
+    fake_launches(monkeypatch)
+    profile = fill_profile(old)
+    progress = TransferProgress()
+    path = old.store.data_path.parent / 'moved.absprofiles'
+    work = ProfileExport(old).export([profile.profile_id], path=path, password=PASSWORD, progress=progress)
+    if step == 'import':
+        await work
+        work = ProfileImport(new).take(path=path, password=PASSWORD, progress=progress)
+    shares, show = [], progress.show
+
+    def show_slowly(share: float):
+        time.sleep(0.02)
+        show(share)
+        shares.append(share)
+
+    monkeypatch.setattr(progress, 'show', show_slowly)
+    task = asyncio.create_task(work)
+    while not shares:
+        await asyncio.sleep(0.005)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert len(shares) < 5
+    assert [found.name for found in path.parent.glob('moved*')] == (['moved.absprofiles'] if step == 'import' else [])
+    assert not new.store.profile_by_id
+    assert not list_files(new.store.data_path / 'profiles')
+    assert not old.is_open(profile.profile_id)
 
 
 def make_parts(**profile_fields) -> list[tuple[str, bytes, str]]:

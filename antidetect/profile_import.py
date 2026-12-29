@@ -53,7 +53,6 @@ from antidetect.structures import (
 )
 from antidetect.two_factor import TwoFactorBook
 
-
 EXTENSION_ERRORS: tuple[type[Exception], ...] = (
     ExtensionFormatError,
     ExtensionInUseError,
@@ -139,7 +138,7 @@ class ProfileImport:
                     raise reader.sealed.generate_damage()
 
                 file_names.add(file_name)
-            progress.share = reader.sealed.passed_share * 0.3
+            progress.show(reader.sealed.passed_share * 0.3)
         if profile_count != len(contents.titles):
             raise reader.sealed.generate_damage()
 
@@ -213,7 +212,7 @@ class ProfileImport:
                 archives.append((part.name, reader.read_content(part)))
             else:
                 reader.copy_to(part=part, folder=folder)
-            progress.share = 0.3 + reader.sealed.passed_share * 0.7
+            progress.show(0.3 + reader.sealed.passed_share * 0.7)
 
         return archives, None
 
@@ -363,7 +362,7 @@ class ProfileImport:
         folder.mkdir(mode=0o700, parents=True)
         try:
             mark_path.touch()
-            archives, next_head = await finish(
+            archives, next_head = await progress.finish(
                 asyncio.to_thread(
                     self._take_files,
                     reader=reader,
@@ -419,7 +418,7 @@ class ProfileImport:
             self._check_version(sealed)
             await finish(asyncio.to_thread(sealed.unlock, password))
             reader: PartReader = PartReader(sealed)
-            contents: PackedContents = await finish(
+            contents: PackedContents = await progress.finish(
                 asyncio.to_thread(
                     self._check_file,
                     reader=reader,

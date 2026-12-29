@@ -1,5 +1,6 @@
+import asyncio
 import shutil
-from collections.abc import Iterator
+from collections.abc import Coroutine, Iterator
 from pathlib import Path
 from typing import TypeVar
 
@@ -16,9 +17,11 @@ from antidetect.constants import (
     MOVED_PREFERENCES,
     SQLITE_FILE_SUFFIXES,
 )
+from antidetect.leftovers import finish
 from antidetect.sealed_file import SealedReader, SealedWriter
 from antidetect.structures import PackedPart, PartKind
 
+Outcome = TypeVar('Outcome')
 Packed = TypeVar('Packed', bound=BaseModel)
 
 
@@ -35,6 +38,31 @@ class TransferProgress:
 
     def __init__(self):
         self.share: float = 0.0
+        self.is_stopped: bool = False
+
+    def show(self, share: float):
+        """
+        Show a new share, the thread of a stopped work ends here.
+        """
+        if self.is_stopped:
+            raise TransferError('Stopped.')
+
+        self.share = min(share, 1.0)
+
+    async def finish(self, work: Coroutine[None, None, Outcome]) -> Outcome:
+        """
+        Wait for the thread of a work, a cancelled one stops at its next file.
+        """
+        task: asyncio.Task[Outcome] = asyncio.create_task(work)
+        try:
+            return await asyncio.shield(task)
+
+        except asyncio.CancelledError:
+            self.is_stopped = True
+            await finish(asyncio.wait([task]))
+            # Without a look asyncio writes 'Task exception was never retrieved'.
+            task.exception()
+            raise
 
 
 class MovedFiles:

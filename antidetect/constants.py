@@ -118,6 +118,7 @@ TWO_FACTOR_FILE = 'two-factor.json'
 SEALED_FILE_KIND = 'abs-profiles'
 SEALED_FILE_FORMAT = 1
 SEALED_FILE_SUFFIX = '.absprofiles'
+PASSWORDS_DIFFER_TEXT = 'The two passwords are not the same.'
 TRANSFER_PASSWORD_ENV = 'ANTIDETECT_FILE_PASSWORD'
 TRANSFERS_DIR = 'transfers'
 NEWER_FILE_TEXT = (

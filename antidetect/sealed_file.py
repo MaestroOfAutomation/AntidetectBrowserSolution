@@ -162,6 +162,13 @@ class SealedReader:
         self.opened: bytearray = bytearray()
         self.is_ended: bool = False
 
+    @staticmethod
+    def is_sealed(start: bytes) -> bool:
+        """
+        Check if a file is one under a password by its first bytes.
+        """
+        return start.startswith(b'{"kind":"%b"' % SEALED_FILE_KIND.encode())
+
     @property
     def passed_share(self) -> float:
         """

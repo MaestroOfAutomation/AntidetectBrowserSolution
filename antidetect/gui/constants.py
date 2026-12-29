@@ -1432,8 +1432,8 @@ TWO_FACTOR_TEXT = (
 )
 TWO_FACTOR_CLOCK_TEXT = 'A site refuses the codes when the clock of this computer is wrong.'
 TWO_FACTOR_FILE_TEXT = (
-    'The keys stay on this computer in the folder of the profile, readable for your user only. '
-    'The AI never gets them.'
+    'The keys are in the folder of the profile on this computer, readable for your user only. The '
+    'AI never gets them. Only Export with logins… takes them along.'
 )
 TWO_FACTOR_SITE_ERROR = 'Write the site of this key, such as github.com.'
 TWO_FACTOR_DELETE_TEXT = (
@@ -1444,11 +1444,31 @@ CONFIG_TEXT = (
     'Export the settings, AIs, proxies, AI tasks, lists and extensions into one file and import it '
     'in the app on another computer. The profiles and the runs of the tasks stay here.'
 )
+CONFIG_LOGINS_TEXT = (
+    'Profiles with their logins go into a file of their own: select them on the Profiles page and '
+    'choose Export with logins… under More. Import… here takes that file too.'
+)
 CONFIG_SECRET_TEXT = (
     'The file has your passwords and keys in plain text: delete it after the import.'
 )
 CONFIG_FILE_SIZE_LIMIT = 500_000_000
 CONFIG_FILE_SIZE_ERROR = 'The file is over 500 MB: this is no export of the app.'
+TRANSFER_FILE_SIZE_LIMIT = 100_000_000_000
+EXPORT_LOGINS_TEXT = (
+    'Take the file to another computer with Windows, macOS or Linux. It has the cookies, the data '
+    'of sites, extensions, history, tabs, proxy, device and 2FA keys.'
+)
+EXPORT_LOGINS_SECRET_TEXT = 'Whoever has the file and its password gets into your accounts.'
+EXPORT_PASSWORD_HINT = 'Nobody can open the file without the password, and nobody can restore it.'
+EXPORT_READY_TEXT = (
+    'On the other computer open Settings, choose Import… under Another computer and pick this file.'
+)
+EXPORT_OPEN_TEXT = 'Close these profiles first: {names}'
+IMPORT_LOGINS_TEXT = (
+    'The profiles of the file come with their logins, those that are here stay as they are. Import '
+    'only a file that you trust: its extensions see every page.'
+)
+TWO_COMPUTERS_TEXT = 'Use a profile on one computer at a time: sites see two at once.'
 CONFIG_IMPORT_TEXT = (
     'Import only a file that you have exported yourself. Its settings replace those here, the rest '
     'is added. Proxies and tasks that you have imported from the same computer before are replaced.'

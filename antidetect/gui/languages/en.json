@@ -2,5 +2,13 @@
   "{count} profiles": {
     "one": "{count} profile",
     "other": "{count} profiles"
+  },
+  "Export {count} profiles with logins": {
+    "one": "Export {count} profile with logins",
+    "other": "Export {count} profiles with logins"
+  },
+  "Imported {count} profiles": {
+    "one": "Imported {count} profile",
+    "other": "Imported {count} profiles"
   }
 }

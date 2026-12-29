@@ -29,7 +29,9 @@ from antidetect.gui.editor import ProfileEditor
 from antidetect.gui.fingerprint import FingerprintActions
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.history import HistoryDialog
+from antidetect.gui.language import say
 from antidetect.gui.launch import ProfileStarter
+from antidetect.gui.moved_profiles import ExportDialog, ProfileUpload
 from antidetect.gui.proxy_dialog import ProxyDialog
 from antidetect.gui.proxy_field import ProxyActions, ProxyField
 from antidetect.gui.rows import RowGenerator
@@ -195,6 +197,11 @@ class FirstRun:
                 Buttons.link(
                     'Add a list of proxies and make one profile for each',
                     on_click=self.open_proxies,
+                )
+            with ui.element('div').classes('sheet-line hint'):
+                ui.label(say('Profiles on another computer?'))
+                ProfileUpload(self.state).add_link(
+                    say('Import them with their logins'),
                 )
         self.refresh()
 
@@ -794,6 +801,8 @@ class ProfilesPage(TablePage):
                 starter=self.starter,
                 profile=self.store.get_profile(profile_id),
             ).show()
+        elif event_name == 'export':
+            ExportDialog(state=self.state, profile_ids=[profile_id]).show()
         elif event_name == 'warm_up':
             self._open_warm_up([profile_id])
         elif event_name == 'warm_up_journal':
@@ -862,6 +871,14 @@ class ProfilesPage(TablePage):
                 on_click=lambda: self.alike_dialog.show(self.alike_by_id),
             )
 
+    def _export_selected(self):
+        """
+        Ask for the password of a file with the selected profiles.
+        """
+        profile_ids: list[str] = self.list_selected_ids()
+        if profile_ids:
+            ExportDialog(state=self.state, profile_ids=profile_ids).show()
+
     def _add_bulk_bar(self):
         """
         Add the bar of actions on selected profiles.
@@ -880,6 +897,10 @@ class ProfilesPage(TablePage):
             ui.menu_item(
                 'Warm up…',
                 on_click=lambda: self._open_warm_up(self.list_selected_ids()),
+            )
+            ui.menu_item(
+                say('Export with logins…'),
+                on_click=self._export_selected,
             )
             ui.menu_item(
                 'New fingerprint…',
@@ -958,6 +979,7 @@ class ProfilesPage(TablePage):
             'cookies',
             'two_factor',
             'visits',
+            'export',
             'warm_up',
             'warm_up_journal',
             'renew_ip',

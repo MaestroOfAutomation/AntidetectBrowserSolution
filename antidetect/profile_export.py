@@ -21,14 +21,17 @@ from antidetect.constants import (
     PASSWORDS_FILE,
     PERSON_EXTENSION_LOCATIONS,
 )
+from antidetect.cookie_jar import UnreadableCookiesError
 from antidetect.extension_files import (
     ExtensionFormatError,
     ExtensionPackage,
     ExtensionReader,
 )
 from antidetect.extensions import ExtensionCatalog
+from antidetect.launcher import LAUNCH_ERRORS
 from antidetect.leftovers import finish
 from antidetect.manager import (
+    ProfileAlreadyRunningError,
     ProfileManager,
     ProfileOpenElsewhereError,
     ProfileOpenError,
@@ -40,9 +43,9 @@ from antidetect.profile_parts import (
     TransferError,
     TransferProgress,
 )
-from antidetect.sealed_file import SealedWriter
+from antidetect.sealed_file import SealedFileError, SealedWriter
 from antidetect.shown_identity import MovedIdentity
-from antidetect.store import Store
+from antidetect.store import ProfileNotFoundError, Store
 from antidetect.structures import (
     PackedContents,
     PackedProfile,
@@ -53,7 +56,17 @@ from antidetect.structures import (
     ProxyEntry,
     TransferredProfile,
 )
-from antidetect.two_factor import TwoFactorBook
+from antidetect.two_factor import TwoFactorBook, TwoFactorError
+
+TRANSFER_ERRORS: tuple[type[Exception], ...] = (
+    *LAUNCH_ERRORS,
+    ProfileAlreadyRunningError,
+    ProfileNotFoundError,
+    SealedFileError,
+    TransferError,
+    TwoFactorError,
+    UnreadableCookiesError,
+)
 
 
 class ProfileExport:
@@ -75,8 +88,7 @@ class ProfileExport:
         """
         if len(password) < self.password_length:
             raise TransferError(
-                f'Take a password of {self.password_length} characters or more: with the file and '
-                'the password anyone is in your accounts.',
+                f'Take a password of {self.password_length} characters or more.',
             )
 
     @staticmethod
@@ -287,7 +299,7 @@ class ProfileExport:
         )
         for name, path in path_by_name.items():
             writer.write_file(name=name, path=path)
-            progress.share = min(writer.written_size / total_size, 1.0)
+            progress.show(writer.written_size / total_size)
         if ChromeProcess(browser_path).is_running():
             raise ProfileOpenElsewhereError(
                 OPEN_ELSEWHERE_TEXT.format(profile=profile.name),
@@ -315,7 +327,7 @@ class ProfileExport:
                 session=None,
             )
 
-            return await finish(
+            return await progress.finish(
                 asyncio.to_thread(
                     self._write_profile,
                     writer=writer,
@@ -383,14 +395,20 @@ class ProfileExport:
 
         total_size: int = await asyncio.to_thread(self._measure, profiles)
         PartReader.check_space(folder=path.parent, size=total_size)
-        sealed: SealedWriter = await asyncio.to_thread(
-            SealedWriter,
-            path=path.with_name(f'{path.name}.{secrets.token_hex(4)}.part'),
-            password=password,
-            version=antidetect.__version__,
+        part_path: Path = path.with_name(
+            f'{path.name}.{secrets.token_hex(4)}.part',
         )
+        sealed: SealedWriter | None = None
         transferred: list[TransferredProfile] = []
         try:
+            sealed = await finish(
+                asyncio.to_thread(
+                    SealedWriter,
+                    path=part_path,
+                    password=password,
+                    version=antidetect.__version__,
+                ),
+            )
             writer: PartWriter = PartWriter(sealed)
             writer.write_model(
                 kind=PartKind.CONTENTS,
@@ -406,10 +424,12 @@ class ProfileExport:
                     ),
                 )
             await finish(asyncio.to_thread(sealed.finish))
-            os.replace(sealed.path, path)
+            os.replace(part_path, path)
 
         except BaseException:
-            sealed.drop()
+            if sealed:
+                sealed.drop()
+            part_path.unlink(missing_ok=True)
             raise
 
         logger.info('Profiles exported with logins', count=len(transferred))
