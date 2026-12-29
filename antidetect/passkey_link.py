@@ -252,7 +252,8 @@ class PasskeyLink:
         Free a site from a request that the app cannot handle, else it waits for minutes.
         """
         known: PasskeyRequest | None = self.request_by_id.get(event.request_id)
-        if not known and event.kind not in PasskeyAction:
+        # Trap: `'end' in PasskeyAction` raises TypeError before Python 3.12.
+        if not known and event.kind not in set(PasskeyAction):
             return
 
         await self._send_answer(
@@ -451,6 +452,22 @@ class PasskeyLink:
             logger.warning('Passkey not used', error=str(error))
             await self._answer(request=request, error=PASSKEY_REFUSED_ERROR)
 
+    async def _answer_event(self, raw_event: dict[str, JsonValue]):
+        """
+        Handle an event of the extension, a site gets an answer also when that fails.
+        """
+        event: PasskeyEvent = PasskeyEvent(
+            kind=raw_event['kind'],
+            request_id=raw_event['requestId'],
+            text=raw_event['text'],
+        )
+        try:
+            await self._take_event(event)
+
+        except Exception:
+            await self._refuse(event)
+            raise
+
     async def _listen_worker(self):
         """
         Handle the requests of sites until the browser closes.
@@ -465,22 +482,15 @@ class PasskeyLink:
                 logger.debug('Passkeys of a browser end', error=error.message)
                 return
 
-            event: PasskeyEvent = PasskeyEvent(
-                kind=raw_event['kind'],
-                request_id=raw_event['requestId'],
-                text=raw_event['text'],
-            )
             try:
-                await self._take_event(event)
+                await self._answer_event(raw_event)
 
             except (PasskeyRequestError, PlaywrightError) as error:
                 logger.warning('Request of a passkey failed', error=str(error))
-                await self._refuse(event)
                 continue
 
             except Exception:
                 logger.exception('Failed to handle a passkey')
-                await self._refuse(event)
                 continue
 
     async def _attach(self):
