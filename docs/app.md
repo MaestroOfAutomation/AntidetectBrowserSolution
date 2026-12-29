@@ -625,8 +625,8 @@ text, any other address gets JSON:
 
 `event` is `question`, `paused` (the AI needs you: a key, money), `not_started`, `ended` or `check`. `state` is
 `success`, `failed`, `unclear`, `stopped`, `asking`, `waiting` or `working`. An address that is busy or silent gets two
-more tries. Keep the address to yourself: whoever has it can write to your chat. The file for
-another computer does not have it.
+more tries. One that answers with a redirect gets nothing: write the address that it leads to. Keep the address to
+yourself: whoever has it can write to your chat. The file for another computer does not have it.
 
 The orange line on a screenshot is the way of the mouse, a ring is a click, and the arrow is where the mouse stands. In
 the window of a profile an orange dot moves with the mouse of the AI. Sites do not see it.

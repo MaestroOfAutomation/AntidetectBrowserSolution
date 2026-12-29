@@ -1281,6 +1281,10 @@ WEBHOOK_ADDRESS_ERROR = 'The address starts with https:// or http://.'
 WEBHOOK_SILENCE_ERROR = 'No answer from this address.'
 WEBHOOK_STATUS_ERROR = 'The address answered with the error {status}.'
 WEBHOOK_CHECK_TEXT = 'ABS writes here when an AI task ends or waits for you.'
+WEBHOOK_MOVED_ERROR = (
+    'Not delivered: this address only leads to another one. Often the right one is the same with '
+    'https:// at its start.'
+)
 NOTICE_COMMAND_BY_PLATFORM: dict[str, tuple[str, ...]] = {
     'darwin': (
         'osascript',

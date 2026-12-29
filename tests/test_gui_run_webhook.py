@@ -1,12 +1,11 @@
 import asyncio
 import stat
 import sys
-from collections.abc import AsyncIterator, Iterator
+from collections.abc import AsyncIterator
 from pathlib import Path
 
 import pytest
 from fastapi import FastAPI, Request, Response
-from loguru import logger
 from nicegui.testing import user_simulation
 
 from antidetect.ai.config_files import ConfigFiles
@@ -15,6 +14,7 @@ from antidetect.gui import run_webhook
 from antidetect.gui.constants import (
     WEBHOOK_ADDRESS_ERROR,
     WEBHOOK_CHECK_TEXT,
+    WEBHOOK_MOVED_ERROR,
     WEBHOOK_SILENCE_ERROR,
 )
 from antidetect.gui.run_webhook import RunWebhook, WebhookField
@@ -73,17 +73,6 @@ def state(tmp_path: Path) -> GuiState:
     ))
 
     return state
-
-
-@pytest.fixture
-def logs() -> Iterator[list[str]]:
-    """Строки журнала."""
-    lines: list[str] = []
-    logger.enable('antidetect')
-    sink_id = logger.add(lines.append, format='{message} {extra}')
-    yield lines
-    logger.remove(sink_id)
-    logger.disable('antidetect')
 
 
 async def run_workers(webhook: RunWebhook) -> list[asyncio.Task]:
@@ -176,6 +165,7 @@ def test_task_without_name_keeps_its_text(state: GuiState):
     ([500, 429], 3),
     ([500, 500, 500], 3),
     ([404], 1),
+    ([302], 1),
 ])
 async def test_tries_of_message(
     state: GuiState,
@@ -235,6 +225,14 @@ async def test_chat_gets_text_alone(
 async def test_check_names_problem(state: GuiState, address: str, problem: str):
     """Проверка говорит, что не так, словами, без адреса."""
     assert await RunWebhook(state).check(address) == problem
+
+
+@pytest.mark.parametrize('status', [301, 302, 307])
+async def test_redirect_is_not_delivery(state: GuiState, receiver: Receiver, status: int):
+    """Адрес только отсылает к другому: сообщение никто не получил, и проверка так и говорит."""
+    receiver.statuses = [status]
+    assert await RunWebhook(state).check(receiver.address) == WEBHOOK_MOVED_ERROR
+    assert len(receiver.messages) == 1
 
 
 async def test_check_survives_long_name(state: GuiState, monkeypatch: pytest.MonkeyPatch):

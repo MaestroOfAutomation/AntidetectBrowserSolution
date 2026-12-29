@@ -12,6 +12,7 @@ from antidetect.gui.constants import (
     WEBHOOK_ADDRESS_ERROR,
     WEBHOOK_CHECK_TEXT,
     WEBHOOK_IP_HINT,
+    WEBHOOK_MOVED_ERROR,
     WEBHOOK_SILENCE_ERROR,
     WEBHOOK_STATUS_ERROR,
     WEBHOOK_TEXT,
@@ -151,8 +152,12 @@ class RunWebhook:
             # Trap: aiohttp names the secret address: 'Cannot connect to host hooks.example:443'.
             raise WebhookError(WEBHOOK_SILENCE_ERROR) from None
 
-        if status < HTTPStatus.BAD_REQUEST:
+        if HTTPStatus.OK <= status < HTTPStatus.MULTIPLE_CHOICES:
             return
+
+        # 'http://hooks.example' answers 301 with 'Location: https://hooks.example'.
+        if status < HTTPStatus.BAD_REQUEST:
+            raise WebhookError(WEBHOOK_MOVED_ERROR, is_final=True)
 
         is_busy: bool = status == HTTPStatus.TOO_MANY_REQUESTS
         raise WebhookError(
