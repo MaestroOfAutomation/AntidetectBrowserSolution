@@ -1588,6 +1588,7 @@ ABS_PATHS_BY_PLATFORM: dict[str, tuple[str, ...]] = {
     ),
 }
 ABS_BUNDLE_ID = 'io.github.maestroofautomation.abs'
+ABS_PROCESS_PATTERN = r'abs\.app/Contents/MacOS/abs( |$)'
 ABS_COMMAND_HINT = ' or run antidetect abs install'
 ABS_MISSING_HINT = f'ABS is not downloaded: get it in Settings{ABS_COMMAND_HINT}'
 ABS_NO_BUILD_HINT = (

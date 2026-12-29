@@ -1,5 +1,8 @@
 import asyncio
+import os
 import shutil
+import subprocess
+import sys
 import tempfile
 import time
 from collections.abc import Coroutine
@@ -11,6 +14,8 @@ from loguru import logger
 
 from antidetect.browser import ChromeProcess
 from antidetect.constants import (
+    ABS_BUNDLE_ID,
+    ABS_PROCESS_PATTERN,
     CHECK_COPY_PREFIX,
     COOKIES_COPY_DIR,
     OLD_BROWSER_DIR_PREFIX,
@@ -76,7 +81,32 @@ class Leftovers:
             *self.store.profiles_path.glob(f'*/{OLD_BROWSER_DIR_PREFIX}*'),
             *Path(tempfile.gettempdir()).glob(f'{CHECK_COPY_PREFIX}*'),
             *self._list_script_folders(),
+            *self._list_app_copies(),
         ]
+
+    @staticmethod
+    def _list_app_copies() -> list[Path]:
+        """
+        Return the copies of abs.app of 400 MB that killed browsers have left on macOS.
+        """
+        # Trap: a killed Chrome leaves the clone of its app that it makes at every start:
+        # '/var/folders/c4/…/X/com.google.Chrome.code_sign_clone/code_sign_clone.a1B2c3'.
+        if sys.platform != 'darwin':
+            return []
+
+        completed: subprocess.CompletedProcess = subprocess.run(
+            ['/usr/bin/pgrep', '-f', ABS_PROCESS_PATTERN],
+            capture_output=True,
+            check=False,
+        )
+        if completed.returncode != 1:
+            return []
+
+        # Workaround: Python has no name for _CS_DARWIN_USER_TEMP_DIR: 65537 -> '/var/folders/…/T/'.
+        temp_path: Path = Path(os.confstr(65537))
+        clones_path: Path = temp_path.parent / 'X' / f'{ABS_BUNDLE_ID}.code_sign_clone'
+
+        return list(clones_path.glob('code_sign_clone.*'))
 
     def delete_cookies_copy(self, profile: Profile, min_age_s: float = 0.0):
         """
