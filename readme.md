@@ -9,8 +9,14 @@
 
 ### Free antidetect browser with AI automation
 
-Run as many accounts as you need. Sites see a separate computer in each profile, and AI does the routine work in all of them.
-No sign-up, no subscription, no telemetry.
+A separate PC for every account, and AI does the routine work in all of them. Unlimited profiles, no sign-up, no subscription,
+no telemetry.
+
+[![ABS](https://img.shields.io/github/v/release/MaestroOfAutomation/AntidetectBrowserSolution?filter=abs*&display_name=release&label=engine&style=flat-square&labelColor=566067&color=0f5c7a)](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/abs.md)
+[![PyPI](https://img.shields.io/pypi/v/antidetect?label=pypi&style=flat-square&labelColor=566067&color=0f5c7a)](https://pypi.org/project/antidetect/)
+[![App and library: MIT license](https://img.shields.io/badge/app%20and%20library-MIT-0f5c7a?style=flat-square&labelColor=566067)](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/LICENSE)
+
+[Install](#install) · [Move in](#move-in-from-another-browser) · [Detectors](#tests-against-detectors) · [AI automation](#ai-automation) · [AI agents](#ai-agents-in-your-profiles) · [Logins](#logins-2fa-codes-and-passkeys) · [Proxies](#proxies) · [Scripts](#playwright-puppeteer-and-python) · [Everything](#everything-in-it) · [Limits](#limits) · [Telegram](https://t.me/maestroofautomation)
 
 <p>
 <img alt="An animated story: five Instagram accounts on one computer look like one computer. With ABS each account has its own profile and looks like another computer, and one sentence makes the AI reply to every comment in all five" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/media/five.webp">
@@ -18,17 +24,8 @@ No sign-up, no subscription, no telemetry.
 
 <sub>An animated story with accounts that we made up, not a test at Instagram, which has nothing to do with this project.</sub>
 
-**New in 6.1:** a password that you save in the browser goes to the page Logins by itself, it needs the next ABS, 160.
-[Changes in 6.1](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/releases/tag/v6.1.0)
-
-**New in 6.0:** Claude Code, Codex and Cursor work in your profiles, profiles move in from eight antidetect browsers, one place for
-logins and 2FA codes, 13 languages. [Changes in 6.0](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/releases/tag/v6.0.0)
-
-[Install](#install) · [Move in](#move-in-from-another-browser) · [Detectors](#tests-against-detectors) · [AI automation](#ai-automation) · [AI agents](#ai-agents-in-your-profiles) · [Logins](#logins-2fa-codes-and-passkeys) · [Proxies](#proxies) · [Scripts](#playwright-puppeteer-and-python) · [Everything](#everything-in-it) · [Limits](#limits) · [Telegram](https://t.me/maestroofautomation)
-
-[![ABS](https://img.shields.io/github/v/release/MaestroOfAutomation/AntidetectBrowserSolution?filter=abs*&display_name=release&label=engine&style=flat-square&labelColor=566067&color=0f5c7a)](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/abs.md)
-[![PyPI](https://img.shields.io/pypi/v/antidetect?label=pypi&style=flat-square&labelColor=566067&color=0f5c7a)](https://pypi.org/project/antidetect/)
-[![App and library: MIT license](https://img.shields.io/badge/app%20and%20library-MIT-0f5c7a?style=flat-square&labelColor=566067)](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/LICENSE)
+**New in 6:** Claude Code, Codex and Cursor work in your profiles, profiles move in from eight antidetect browsers, one place for
+logins and 2FA codes, 13 languages. [All changes](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/CHANGELOG.md)
 
 ## What it does
 
@@ -67,6 +64,13 @@ ABS, our own build of Chromium, runs on Macs with Apple silicon, on Windows 11 a
 Profiles come from Dolphin{anty}, AdsPower, Octo Browser, GoLogin, Multilogin, MoreLogin, Vision and Undetectable, with
 their names, folders, tags, proxies and cookies. Excel, CSV and files with cookies work too. You see every profile before it
 is made, and a second import adds only the new ones.
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-import-dark.png">
+  <img alt="The window Import profiles: eight antidetect browsers to choose from, and a place for files" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-import-light.png">
+</picture>
+</p>
 
 <sub>Beta: made by the documentation of these browsers, not tried with real accounts yet. [How to import](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#import-profiles)</sub>
 
@@ -114,8 +118,8 @@ Chrome and its incognito window got one. [What a page reads](https://github.com/
 
 Google Chrome passes them too, but every profile shows sites your real computer.
 
-<sub>December 2026, one Mac, no proxy. ABS got the same marks as a Mac, as a Windows PC and as a Linux PC. ⚠️ is a warning. The reason for
-each ❌ and how to run the tests yourself: [docs/benchmarks.md](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/benchmarks.md)</sub>
+<sub>December 2026, one Mac, no proxy. ABS got the same marks as a Mac, as a Windows PC and as a Linux PC. ⚠️ is a warning. Camoufox
+is called Camoucat now. The reason for each ❌ and how to run the tests yourself: [docs/benchmarks.md](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/benchmarks.md)</sub>
 
 ## AI automation
 
@@ -151,7 +155,7 @@ opens your profiles, reads pages, clicks and types.
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-agents-dark.png">
-  <img width="760" alt="Programs with an AI agent on this computer, each with the button Connect" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-agents-light.png">
+  <img alt="Programs with an AI agent on this computer, each with the button Connect" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-agents-light.png">
 </picture>
 </p>
 
@@ -164,10 +168,12 @@ opens your profiles, reads pages, clicks and types.
 
 ## Logins, 2FA codes and passkeys
 
+Save a login once, and any profile signs in with it. Everything is encrypted on your computer.
+
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-logins-dark.png">
-  <img width="760" alt="The page Logins: accounts of several profiles, each with its 2FA code and the button Sign in" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-logins-light.png">
+  <img alt="The page Logins: accounts of several profiles, each with its 2FA code and the button Sign in" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-logins-light.png">
 </picture>
 </p>
 
@@ -182,6 +188,15 @@ opens your profiles, reads pages, clicks and types.
 
 ## Proxies
 
+Paste a proxy in any format. The app checks it and shows its country, IP and speed.
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-proxies-dark.png">
+  <img alt="The page Proxies: location, address, speed and profiles of each proxy, one of them gives every profile an IP of its own" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-proxies-light.png">
+</picture>
+</p>
+
 - **Sticky IPs from one login:** paste the proxy once, and each profile gets its own port or session. Sessions are experimental.
 - **36 providers** built in. HTTP, HTTPS and SOCKS5, with or without a password.
 - **Your own VPN server is a proxy too:** paste a `vless://`, `vmess://`, `trojan://`, `ss://` or `hysteria2://` link, a WireGuard
@@ -194,10 +209,12 @@ opens your profiles, reads pages, clicks and types.
 
 ## Profiles
 
+Each profile keeps its own cookies, logins, tabs, proxy and device.
+
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-profiles-dark.png">
-  <img width="760" alt="The table of profiles with their tags, location and last start" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-profiles-light.png">
+  <img alt="The table of profiles with their tags, location and last start" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-profiles-light.png">
 </picture>
 </p>
 
@@ -210,9 +227,8 @@ opens your profiles, reads pages, clicks and types.
 - **One-time profile:** a clean browser that vanishes when you close it.
 - **Templates, shared bookmarks, a color for every profile, a wall of live screens** and **Ctrl+K** to find anything.
 - **Headless** profiles show sites the same screen as profiles with a window.
-
-The window speaks English, Russian, Ukrainian, Chinese, Spanish, Portuguese, French, German, Vietnamese, Turkish, Japanese and
-Korean.
+- **13 languages:** English, Russian, Ukrainian, Chinese (simplified and traditional), Spanish, Portuguese, French, German,
+  Vietnamese, Turkish, Japanese and Korean.
 
 [More about profiles](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#profiles)
 
