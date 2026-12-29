@@ -82,12 +82,16 @@ class MoreLoginSource(ProfileSource):
             self._generate_problem(REQUEST_REFUSED_TEXT, reason),
         )
 
-    def _parse_proxy(self, proxy: MoreLoginProxy | None) -> SourceProxy | None:
+    def _parse_proxy(self, profile: MoreLoginProfile) -> SourceProxy | None:
         """
         Parse the proxy of a profile, a member of a team gets no password of it.
         """
+        proxy: MoreLoginProxy | None = profile.proxy
         if not proxy:
-            return None
+            return self._find_proxy_doubt(
+                answer=profile,
+                field_names=('proxy', 'proxyId'),
+            )
 
         scheme: str = MORELOGIN_SCHEME_BY_NUMBER.get(proxy.kind, '')
         if not proxy.host or not scheme:
@@ -120,7 +124,7 @@ class MoreLoginSource(ProfileSource):
             folder=profile.group_name,
             tags=tuple(tag.name for tag in profile.tags),
             notes=profile.notes,
-            proxy=self._parse_proxy(profile.proxy),
+            proxy=self._parse_proxy(profile),
             pages=tuple(profile.start.pages),
             platform=self._find_platform(system),
             is_phone=self._is_phone(system),

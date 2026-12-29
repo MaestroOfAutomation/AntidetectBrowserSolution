@@ -1,9 +1,11 @@
 from collections.abc import Callable
 from functools import partial
+from urllib.parse import urlencode
 
 from nicegui import background_tasks, ui
 from pydantic import SecretStr
 
+from antidetect import __version__
 from antidetect.gui.constants import (
     LOST_PROXIES_TEXT,
     MISSING_EXTENSIONS_TEXT,
@@ -13,6 +15,9 @@ from antidetect.gui.constants import (
     MOVE_NOTE_COLUMNS,
     MOVE_NOTHING_TEXT,
     REFRESH_INTERVAL_S,
+    REPORT_BODY,
+    REPORT_TITLE,
+    REPORT_URL,
     SOURCE_LOOK_BY_KIND,
 )
 from antidetect.gui.import_run import ProfileImportRun
@@ -20,11 +25,16 @@ from antidetect.gui.language import say, say_columns, say_finished
 from antidetect.gui.slots import IMPORT_NAME_SLOT, IMPORT_NOTE_SLOT
 from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import Buttons, PropertySheet
-from antidetect.moving.constants import SOURCE_INFO_BY_KIND
+from antidetect.moving.constants import BETA_TEXT, SOURCE_INFO_BY_KIND
 from antidetect.moving.installed import ProgramFinder
 from antidetect.moving.mover import SOURCE_BY_KIND, ProfileMover
 from antidetect.moving.source import SourceError, SourceStoppedError
-from antidetect.moving.structures import SourceAccess, SourceInfo, SourceKind
+from antidetect.moving.structures import (
+    SourceAccess,
+    SourceExtension,
+    SourceInfo,
+    SourceKind,
+)
 from antidetect.structures import ProfileList
 
 
@@ -62,7 +72,10 @@ class SourceTiles:
                 with tile:
                     self.add_mark(kind)
                     with ui.element('span').classes('source-words'):
-                        ui.label(info.title).classes('source-title')
+                        with ui.element('span').classes('source-name'):
+                            ui.label(info.title).classes('source-title')
+                            if info.is_beta:
+                                ui.label(say('Beta')).classes('tag')
                         if kind in self.found_kinds:
                             found_text: str = say('Found on this computer')
                             ui.label(found_text).classes('hint ok')
@@ -82,6 +95,7 @@ class ProfileMovePanel:
         card: ui.card,
         kind: SourceKind,
         on_back: Callable[[], object],
+        on_files: Callable[[], object],
     ):
         self.state: GuiState = state
         self.dialog: ui.dialog = dialog
@@ -89,9 +103,11 @@ class ProfileMovePanel:
         self.kind: SourceKind = kind
         self.info: SourceInfo = SOURCE_INFO_BY_KIND[kind]
         self.on_back: Callable[[], object] = on_back
+        self.on_files: Callable[[], object] = on_files
         self.token: str = ''
         self.port: int | None = self.info.port
         self.takes_cookies: bool = True
+        self.known_count: int = 0
         self.mover: ProfileMover | None = None
         self.run: ProfileImportRun | None = None
         self.port_sheet: ui.element | None = None
@@ -100,6 +116,8 @@ class ProfileMovePanel:
         self.move_button: ui.button | None = None
         self.status_label: ui.label | None = None
         self.problem_label: ui.label | None = None
+        self.help_line: ui.element | None = None
+        self.cookies_button: ui.button | None = None
         self.progress_bar: ui.linear_progress | None = None
         self.table: ui.table | None = None
 
@@ -156,18 +174,70 @@ class ProfileMovePanel:
 
         return table
 
+    @staticmethod
+    def _add_extension(extension: SourceExtension):
+        """
+        Add an extension that the app does not have with its page in the store.
+        """
+        title: str = extension.title or extension.extension_id
+        if extension.url:
+            ui.link(title, extension.url, new_tab=True)
+        else:
+            ui.label(title)
+
     def _add_extensions(self):
         """
-        Add the links of the extensions that the app does not have.
+        Add the extensions of the profiles that the app does not have.
         """
         ui.label(say(MISSING_EXTENSIONS_TEXT)).classes('hint')
         with ui.element('div').classes('source-links'):
             for extension in sorted(self.mover.missing_extensions):
-                title: str = extension.title or extension.extension_id
-                if extension.url:
-                    ui.link(title, extension.url, new_tab=True)
-                else:
-                    ui.label(title)
+                self._add_extension(extension)
+
+    def _generate_report_url(self) -> str:
+        """
+        Generate the link of a report, it has nothing of the person and of the profiles.
+        """
+        fields: list[str] = sorted(self.mover.missing_fields)
+        report: dict[str, str] = {
+            'title': REPORT_TITLE.format(title=self.title, field=fields[0]),
+            'body': REPORT_BODY.format(
+                version=__version__,
+                title=self.title,
+                fields=', '.join(fields),
+            ),
+        }
+
+        return f'{REPORT_URL}?{urlencode(report)}'
+
+    def _take_files(self):
+        """
+        Go to the files in place of this browser.
+        """
+        self.close()
+        self.on_files()
+
+    def _show_help(self):
+        """
+        Show the way with files, and a link for a report when an answer has an unknown form.
+        """
+        self.help_line.clear()
+        with self.help_line:
+            ui.label(say('Does not work?'))
+            Buttons.link(say('Take a file instead'), on_click=self._take_files)
+            if self.mover and self.mover.missing_fields:
+                ui.link(
+                    say('Tell us on GitHub'),
+                    self._generate_report_url(),
+                    new_tab=True,
+                )
+
+    def _add_help(self):
+        """
+        Add the line with the way out of an import that does not work.
+        """
+        self.help_line = ui.element('div').classes('sheet-line hint')
+        self._show_help()
 
     def _show_end(self):
         """
@@ -200,6 +270,8 @@ class ProfileMovePanel:
             self._add_title(title).props('role=status')
             if run.problem:
                 ui.label(say_finished(run.problem)).classes('bad')
+            if run.problem or self.mover.missing_fields:
+                self._add_help()
             if self.mover.left_out:
                 stay_text: str = say(
                     '{count} profiles stay in {title}',
@@ -289,7 +361,12 @@ class ProfileMovePanel:
         Show the number of ticked profiles on the button.
         """
         count: int = len(self.table.selected)
-        self.move_button.set_text(say('Import {count} profiles', count=count))
+        title: str = say('Import {count} profiles', count=count)
+        if not count:
+            has_good: bool = not all(row['is_bad'] for row in self.table.rows)
+            is_done: bool = self.known_count > 0 and not has_good
+            title = say('Nothing new to import') if is_done else say('Import')
+        self.move_button.set_text(title)
         self.move_button.set_enabled(count > 0)
 
     def _show_nothing(self, plan: ProfileList):
@@ -319,6 +396,7 @@ class ProfileMovePanel:
             return
 
         lost_count: int = sum(listed.needs_proxy for listed in plan.profiles)
+        self.known_count = len(plan.left_out)
         self.card.clear()
         with self.card:
             self._add_title(say('{count} profiles found', count=len(plan.profiles)))
@@ -330,6 +408,8 @@ class ProfileMovePanel:
                 ui.label(known_text).classes('hint')
             if lost_count:
                 ui.label(say(LOST_PROXIES_TEXT, count=lost_count)).classes('warn')
+            if self.mover.missing_fields:
+                self._add_help()
             search_input: ui.input = ui.input(placeholder=say('Search'))
             search_input.props('outlined dense clearable debounce=200')
             search_input.props['aria-label'] = say('Search')
@@ -394,6 +474,7 @@ class ProfileMovePanel:
         )
         self.mover.takes_cookies = self.takes_cookies
         self.problem_label.set_text('')
+        self.cookies_button.set_visibility(False)
         self.find_button.disable()
         self._show_search()
         problem: str = ''
@@ -416,6 +497,8 @@ class ProfileMovePanel:
 
         self.status_label.set_text('')
         self.problem_label.set_text(say_finished(problem))
+        self.cookies_button.set_visibility(self.mover.has_cookie_problem)
+        self._show_help()
         self.find_button.enable()
         if self.info.port:
             PropertySheet.open_sheet(
@@ -430,6 +513,13 @@ class ProfileMovePanel:
         self.token = ''
         if self.mover and not self.run:
             self.mover.source.stop()
+
+    async def _find_without_cookies(self):
+        """
+        Fetch the list of profiles again, they come without their cookies.
+        """
+        self.takes_cookies = False
+        await self._find()
 
     def _go_back(self):
         """
@@ -482,6 +572,8 @@ class ProfileMovePanel:
         self.card.clear()
         with self.card:
             self._add_title(say('Import from {title}', title=self.title))
+            if self.info.is_beta:
+                ui.label(say(BETA_TEXT, title=self.title)).classes('hint')
             with ui.element('ol').classes('source-steps'):
                 for step in self.info.steps:
                     with ui.element('li'):
@@ -489,6 +581,12 @@ class ProfileMovePanel:
             with ui.element('div').classes('sheet'):
                 self._add_access_fields()
             self.problem_label = ui.label().classes('bad').props('role=alert')
+            self.cookies_button = Buttons.default(
+                say('Continue without cookies'),
+                on_click=self._find_without_cookies,
+            )
+            self.cookies_button.classes('self-start').set_visibility(False)
+            self._add_help()
             with ui.element('div').classes('dialog-buttons'):
                 self.status_label = ui.label().classes('hint')
                 ui.element('div').classes('space')

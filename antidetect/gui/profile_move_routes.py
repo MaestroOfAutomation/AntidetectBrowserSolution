@@ -151,7 +151,8 @@ class ProfileMoveRoutes:
             description=(
                 'Add the profiles of your account in Dolphin{anty}, AdsPower, Octo Browser, '
                 'GoLogin, Multilogin, MoreLogin, Vision or Undetectable: names, folders as tags, '
-                'notes, proxies, start pages and cookies. Each profile gets a new fingerprint. '
+                'notes, proxies, start pages and cookies. Beta: made by the documentation of these '
+                'browsers. Each profile gets a new fingerprint. '
                 'The token goes only to that browser and is saved nowhere. A profile that is here '
                 'already is left out, so the same request can be sent again. A profile whose '
                 'proxy cannot come is left out too: it would show your own IP. Cookies take a few '

@@ -52,8 +52,14 @@ class GoLoginSource(ProfileSource):
         """
         proxy: GoLoginProxy = profile.proxy
         kind: str = proxy.mode or profile.proxy_kind
-        if not profile.is_proxy_on or kind in ('', 'none'):
+        if not profile.is_proxy_on or kind == 'none':
             return None
+
+        if not kind:
+            return self._find_proxy_doubt(
+                answer=profile,
+                field_names=('proxy', 'proxyType'),
+            )
 
         if kind in GOLOGIN_OWN_PROXY_KINDS:
             return SourceProxy(problem=self._generate_problem(OWN_PROXY_TEXT))

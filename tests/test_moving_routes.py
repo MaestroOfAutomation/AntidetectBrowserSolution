@@ -77,7 +77,7 @@ async def test_api_moves_profiles(manager, monkeypatch):
             },
         ]
         assert moved['missing_extensions'] == [
-            {'title': '', 'url': f'https://chromewebstore.google.com/detail/{WALLET_ID}'},
+            {'title': 'Metamask', 'url': f'https://chromewebstore.google.com/detail/{WALLET_ID}'},
         ]
 
         _, repeated = await post(manager, 'dolphin', token=TOKEN)
@@ -186,12 +186,14 @@ async def test_cli_asks_for_token(is_terminal: bool, tmp_path, monkeypatch, caps
 
 
 async def test_cli_names_closed_app(tmp_path, monkeypatch, capsys):
-    """Закрытая программа — это строка с советом и код 1, а не трассировка."""
+    """Закрытая программа — это пометка Beta, строка с советом и код 1, а не трассировка."""
     monkeypatch.setenv('ANTIDETECT_IMPORT_TOKEN', TOKEN)
     with pytest.raises(SystemExit) as caught:
         await asyncio.to_thread(run_cli, tmp_path, 'undetectable', '--port', '1')
 
     assert caught.value.code == 1
-    assert capsys.readouterr().err.strip() == (
+    beta, error = capsys.readouterr().err.strip().splitlines()
+    assert beta.startswith('Beta: this import is made by the documentation of Undetectable')
+    assert error == (
         'error: Undetectable does not answer on port 1 of this computer. Open it and sign in'
     )

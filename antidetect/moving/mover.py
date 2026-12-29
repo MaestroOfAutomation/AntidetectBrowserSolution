@@ -33,6 +33,7 @@ from antidetect.moving.octo import OctoSource
 from antidetect.moving.source import (
     ProfileSource,
     SourceError,
+    SourceFieldError,
     SourceProfileError,
     SourceSilentError,
     SourceStoppedError,
@@ -96,6 +97,8 @@ class ProfileMover:
         self.left_out: list[LeftOutProfile] = []
         self.failure: SourceError | None = None
         self.missing_extensions: set[SourceExtension] = set()
+        self.missing_fields: set[str] = set()
+        self.has_cookie_problem: bool = False
 
     def _parse_proxy(self, proxy: SourceProxy | None) -> tuple[str, str]:
         """
@@ -219,7 +222,7 @@ class ProfileMover:
 
         except ProxyFormatError as error:
             needs_proxy = True
-            warnings.append(f'{error}. {OWN_IP_TEXT}')
+            warnings += [str(error), OWN_IP_TEXT]
 
         pages, wrong_pages = self._parse_pages(profile.pages)
         if wrong_pages:
@@ -331,7 +334,7 @@ class ProfileMover:
             LeftOutProfile(
                 line=listed.line,
                 name=listed.name,
-                reason=listed.warnings[0],
+                reason=f'{listed.warnings[0]}. {OWN_IP_TEXT}',
             )
             for listed in chosen.profiles
             if listed.needs_proxy
@@ -346,19 +349,45 @@ class ProfileMover:
             left_out=sorted([*chosen.left_out, *unsafe_profiles]),
         )
 
+    async def _check_cookies(self, profiles: list[SourceProfile]):
+        """
+        Raise when the browser gives no cookies now, the profiles can come without them.
+        """
+        asked_profile: SourceProfile | None = next(
+            (profile for profile in profiles if not profile.cookie_problem),
+            None,
+        )
+        if not self.takes_cookies or not asked_profile:
+            return
+
+        try:
+            await self.source.check_cookies(asked_profile)
+
+        except SourceError:
+            self.has_cookie_problem = True
+            raise
+
     async def find_profiles(self) -> ProfileList:
         """
         Fetch the profiles of the other browser and plan them, nothing is saved.
         """
-        async with self.source:
-            profiles: list[SourceProfile] = await self.source.fetch_profiles()
-            asked_profile: SourceProfile | None = next(
-                (profile for profile in profiles if not profile.cookie_problem),
-                None,
-            )
-            if self.takes_cookies and asked_profile:
-                await self.source.check_cookies(asked_profile)
+        try:
+            async with self.source:
+                profiles: list[SourceProfile] = (
+                    await self.source.fetch_profiles()
+                )
+                await self._check_cookies(profiles)
+
+        except SourceFieldError as error:
+            self.missing_fields.add(error.missing_field)
+            raise
+
         self.profile_by_line = dict(enumerate(profiles, start=1))
+        self.missing_fields.update(
+            profile.proxy.missing_field
+            for profile in profiles
+            if profile.proxy and profile.proxy.missing_field
+        )
         self.installed = await asyncio.to_thread(self.catalog.list_extensions)
         setup: ChromeSetup = ChromeSetup(self.store.settings)
         self.takes_platform = (
@@ -427,10 +456,11 @@ class ProfileMover:
         """
         Fetch what the list does not have, raise when the profile would lose its proxy by surprise.
         """
-        profile: SourceProfile = await self.source.fetch_rest(
-            self.profile_by_line[listed.line],
-        )
-        if profile.proxy and profile.proxy.is_pending:
+        known: SourceProfile = self.profile_by_line[listed.line]
+        profile: SourceProfile = await self.source.fetch_rest(known)
+        is_lost: bool = bool(known.proxy) and not profile.proxy
+        is_pending: bool = bool(profile.proxy) and profile.proxy.is_pending
+        if is_pending or (is_lost and not listed.needs_proxy):
             raise SourceProfileError(
                 HIDDEN_PROXY_TEXT.format(title=self.source.title),
             )
@@ -440,6 +470,8 @@ class ProfileMover:
             profile=profile,
         )
         if whole.needs_proxy and not listed.needs_proxy:
+            if profile.proxy.missing_field:
+                self.missing_fields.add(profile.proxy.missing_field)
             raise SourceProfileError(whole.warnings[0])
 
         self.missing_extensions.update(
@@ -479,6 +511,8 @@ class ProfileMover:
 
         except SourceError as error:
             self.failure = error
+            if isinstance(error, SourceFieldError):
+                self.missing_fields.add(error.missing_field)
 
         return None
 

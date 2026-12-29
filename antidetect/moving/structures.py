@@ -1,16 +1,19 @@
 from enum import StrEnum
-from typing import NamedTuple
+from typing import NamedTuple, Self
 
 from pydantic import (
     BaseModel,
     ConfigDict,
     Field,
     JsonValue,
+    ModelWrapValidatorHandler,
+    PrivateAttr,
     SecretStr,
     ValidationError,
     ValidationInfo,
     ValidatorFunctionWrapHandler,
     field_validator,
+    model_validator,
 )
 
 from antidetect.constants import EXTENSION_PAGE_URL
@@ -42,6 +45,7 @@ class SourceInfo(NamedTuple):
     needs_token: bool = True
     port: int | None = None
     note: str = ''
+    is_beta: bool = False  # no real account has given its profiles yet
 
 
 class SourceAccess(NamedTuple):
@@ -63,6 +67,7 @@ class SourceProxy(NamedTuple):
     password: str = ''
     rotate_url: str = ''
     problem: str = ''
+    missing_field: str = ''
     is_pending: bool = False
 
 
@@ -121,6 +126,30 @@ class SourceAnswer(BaseModel):
         coerce_numbers_to_str=True,
         populate_by_name=True,
     )
+    _content: dict[str, JsonValue] = PrivateAttr(default_factory=dict)
+
+    @property
+    def content(self) -> dict[str, JsonValue]:
+        """
+        Return the answer as it came.
+        """
+        return self._content
+
+    @model_validator(mode='wrap')
+    @classmethod
+    def keep_content(
+        cls,
+        content: JsonValue,
+        handler: ModelWrapValidatorHandler[Self],
+    ) -> Self:
+        """
+        Keep the answer, the model has only the fields that it knows.
+        """
+        answer: Self = handler(content)
+        if isinstance(content, dict):
+            answer._content = content
+
+        return answer
 
     @field_validator('*', mode='wrap')
     @classmethod

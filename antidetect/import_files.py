@@ -1,3 +1,4 @@
+from collections import Counter
 from pathlib import Path
 
 from antidetect.constants import (
@@ -5,6 +6,7 @@ from antidetect.constants import (
     BARE_LIST_TEXT,
     IMPORT_PROFILE_LIMIT,
     LARGE_IMPORT_TEXT,
+    LONELY_COOKIES_TEXT,
     SEALED_FILE_TEXT,
     SETTINGS_FILE_TEXT,
     UNKNOWN_FILE_TEXT,
@@ -119,7 +121,16 @@ class ImportFileReader:
         )
 
     @staticmethod
-    def _join_jars(found_profiles: list[ListedProfile]) -> list[ListedProfile]:
+    def _fold(name: str) -> str:
+        """
+        Return a name for the search of the same one: ' Shop  7' -> 'shop 7'.
+        """
+        return ' '.join(name.split()).casefold()
+
+    def _join_jars(
+        self,
+        found_profiles: list[ListedProfile],
+    ) -> tuple[list[ListedProfile], list[ListedProfile]]:
         """
         Give the profiles of tables the cookies of the files that are called like them.
         """
@@ -128,27 +139,41 @@ class ImportFileReader:
             for listed in found_profiles
             if not listed.line
         ]
-        joined: list[ListedProfile] = []
-        for listed in found_profiles:
-            if not listed.line:
-                continue
+        joined: list[ListedProfile] = [
+            listed
+            for listed in found_profiles
+            if listed.line
+        ]
+        count_by_name: Counter[str] = Counter(
+            self._fold(listed.name)
+            for listed in joined
+        )
+        for simplify in (str, self._fold):
+            for index, listed in enumerate(joined):
+                jar: ListedProfile | None = next(
+                    (
+                        jar
+                        for jar in jars
+                        if simplify(jar.name) == simplify(listed.name)
+                    ),
+                    None,
+                )
+                # 'shop 7.json' says nothing between 'Shop 7' and 'SHOP 7'.
+                is_clear: bool = (
+                    simplify is str
+                    or count_by_name[self._fold(listed.name)] == 1
+                )
+                if jar and is_clear and not listed.cookies:
+                    jars.remove(jar)
+                    joined[index] = listed._replace(cookies=jar.cookies)
 
-            jar: ListedProfile | None = next(
-                (jar for jar in jars if jar.name == listed.name),
-                None,
-            )
-            if jar and not listed.cookies:
-                jars.remove(jar)
-                listed = listed._replace(cookies=jar.cookies)
-            joined.append(listed)
-
-        return joined + jars
+        return joined, jars
 
     def _join(self, lists: list[ProfileList]) -> ProfileList:
         """
         Join the profiles of files under new numbers.
         """
-        profiles: list[ListedProfile] = self._join_jars([
+        profiles, jars = self._join_jars([
             listed
             for profile_list in lists
             for listed in profile_list.profiles
@@ -158,6 +183,22 @@ class ImportFileReader:
             for profile_list in lists
             for left_out in profile_list.left_out
         ]
+        # 'line' is 0 for a whole file that stays out: 'notes.txt'.
+        has_proxies: bool = any(listed.proxy for listed in profiles) or any(
+            line.line
+            for line in left_out
+        )
+        if has_proxies:
+            left_out += [
+                LeftOutProfile(
+                    line=0,
+                    name=jar.name,
+                    reason=LONELY_COOKIES_TEXT,
+                )
+                for jar in jars
+            ]
+        else:
+            profiles += jars
 
         return ProfileList(
             profiles=[

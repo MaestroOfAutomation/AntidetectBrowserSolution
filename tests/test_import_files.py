@@ -86,13 +86,14 @@ def test_folder_joins_files(reader: ImportFileReader):
     assert [(listed.line, listed.name, bool(listed.cookies)) for listed in found.profiles] == [
         (1, 'Shop 7', True),
         (2, 'News', False),
-        (3, 'Old', True),
     ]
     assert [(left_out.line, left_out.name) for left_out in found.left_out] == [
-        (4, 'readme.txt'),
-        (5, 'package.json'),
-        (6, 'logins.absprofiles'),
+        (3, 'readme.txt'),
+        (4, 'package.json'),
+        (5, 'logins.absprofiles'),
+        (6, 'Old'),
     ]
+    assert 'sites see your own IP' in found.left_out[-1].reason
 
 
 def test_folder_names_unclear_line(reader: ImportFileReader):
@@ -101,11 +102,11 @@ def test_folder_names_unclear_line(reader: ImportFileReader):
         'all.csv': b'ann,203.0.113.5:80\nkim secret,203.0.113.7:80',
         'Old.txt': NETSCAPE,
     })
-    assert [left_out.name for left_out in found.left_out] == ['all.csv:2']
+    assert [left_out.name for left_out in found.left_out] == ['all.csv:2', 'Old']
 
 
 def test_folder_keeps_same_names(reader: ImportFileReader):
-    """Два файла cookies с одним именем: первый у профиля таблицы, второй не пропадает."""
+    """Два файла cookies с одним именем: первый у профиля таблицы, второй назван с причиной."""
     files = [
         ImportFile(name='all.csv', content=TABLE),
         ImportFile(name='News.json', content=COOKIES),
@@ -115,5 +116,35 @@ def test_folder_keeps_same_names(reader: ImportFileReader):
     assert [(listed.name, bool(listed.cookies)) for listed in found.profiles] == [
         ('Shop 7', False),
         ('News', True),
-        ('News', True),
     ]
+    assert [left_out.name for left_out in found.left_out] == ['News']
+
+
+@pytest.mark.parametrize('file_name', ['shop 7.json', 'SHOP 7.json', ' Shop 7 .json', 'Shop  7.json'])
+def test_folder_joins_similar_names(file_name: str, reader: ImportFileReader):
+    """Регистр и пробелы в имени файла не делают из него второй профиль со своим IP."""
+    found = read(reader, {'all.csv': TABLE, file_name: COOKIES})
+    assert [(listed.name, bool(listed.proxy), bool(listed.cookies)) for listed in found.profiles] == [
+        ('Shop 7', True, True),
+        ('News', False, False),
+    ]
+    assert found.left_out == []
+
+
+def test_folder_gives_login_to_its_own_name(reader: ImportFileReader):
+    """Имена разнятся одним регистром: вход достаётся точному имени, а при споре никому."""
+    table = b'name,proxy\nShop 7,203.0.113.5:1080\nshop 7,203.0.113.6:1080'
+    exact = read(reader, {'all.csv': table, 'shop 7.json': COOKIES})
+    assert [(listed.name, bool(listed.cookies)) for listed in exact.profiles] == [
+        ('Shop 7', False),
+        ('shop 7', True),
+    ]
+    unclear = read(reader, {'all.csv': table, 'SHOP 7.json': COOKIES})
+    assert not any(listed.cookies for listed in unclear.profiles)
+    assert [left_out.name for left_out in unclear.left_out] == ['SHOP 7']
+
+
+def test_folder_without_proxies_keeps_cookies(reader: ImportFileReader):
+    """В таблице нет ни одного прокси: файл cookies без строки остаётся своим профилем."""
+    found = read(reader, {'all.csv': b'name\tcookies\nShop 7\t' + COOKIES, 'Old.txt': NETSCAPE})
+    assert [listed.name for listed in found.profiles] == ['Shop 7', 'Old']

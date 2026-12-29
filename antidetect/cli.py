@@ -69,7 +69,7 @@ from antidetect.gui.constants import (
 from antidetect.install import Installation, ShortcutError
 from antidetect.launcher import LAUNCH_ERRORS, BrowserSession
 from antidetect.manager import ProfileAlreadyRunningError, ProfileManager
-from antidetect.moving.constants import SOURCE_INFO_BY_KIND
+from antidetect.moving.constants import BETA_TEXT, SOURCE_INFO_BY_KIND
 from antidetect.moving.mover import SOURCE_BY_KIND, ProfileMover
 from antidetect.moving.source import SourceError
 from antidetect.moving.structures import SourceAccess, SourceInfo, SourceKind
@@ -1098,7 +1098,10 @@ class Cli:
         Add the profiles of another antidetect browser and write which ones stay there.
         """
         source: SourceKind = SourceKind(arguments.source)
-        token: str = self._read_import_token(SOURCE_INFO_BY_KIND[source])
+        info: SourceInfo = SOURCE_INFO_BY_KIND[source]
+        if info.is_beta:
+            self.write_note(BETA_TEXT.format(title=info.title))
+        token: str = self._read_import_token(info)
         access: SourceAccess = SourceAccess(
             token=SecretStr(token),
             port=arguments.port,

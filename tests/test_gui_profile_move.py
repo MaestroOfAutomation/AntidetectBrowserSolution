@@ -1,5 +1,6 @@
 import asyncio
 from pathlib import Path
+from urllib.parse import unquote_plus
 
 import pytest
 from nicegui import ui
@@ -8,6 +9,7 @@ from nicegui.testing import User, UserInteraction, user_simulation
 from antidetect.gui.profile_import import ProfileImportDialog
 from antidetect.gui.state import GuiState
 from antidetect.manager import ProfileManager
+from antidetect.moving.constants import SOURCE_INFO_BY_KIND
 from antidetect.moving.installed import ProgramFinder
 from antidetect.moving.source import ProfileSource
 from antidetect.moving.structures import SourceKind
@@ -93,6 +95,74 @@ async def test_move_shows_refusal_and_keeps_token(state: GuiState, monkeypatch: 
         await wait_until(lambda: not dialog.panel.token, 'Токен остался после закрытия')
 
 
+async def test_free_plan_goes_on_without_cookies(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Бесплатный Dolphin cookies не даёт: профили приходят без них одной кнопкой."""
+    fake = FAKE_BY_KIND[SourceKind.DOLPHIN](make_profiles(2))
+    fake.status_by_path = {'/cookies/export': 402}
+    dialog = ProfileImportDialog(state)
+    async with fake.serve(monkeypatch), user_simulation(lambda: None) as user:
+        await open_browser(user, dialog, 'Dolphin{anty}')
+        await user.should_see('cookies only on a paid plan', retries=30)
+        user.find('Continue without cookies').click()
+        await user.should_see('2 profiles found', retries=30)
+        assert not dialog.panel.takes_cookies
+
+
+async def test_cookies_button_is_only_for_cookies(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """При неверном токене cookies ни при чём: кнопки нет, но путь через файлы есть."""
+    fake = FAKE_BY_KIND[SourceKind.DOLPHIN](make_profiles(1))
+    dialog = ProfileImportDialog(state)
+    async with fake.serve(monkeypatch), user_simulation(lambda: None) as user:
+        await open_browser(user, dialog, 'Dolphin{anty}', token='wrong-secret')
+        await user.should_see('does not accept the token', retries=30)
+        await user.should_not_see('Continue without cookies')
+        await user.should_not_see('Tell us on GitHub')
+        user.find('Take a file instead').click()
+        await user.should_see('If Dolphin{anty} can save its profiles')
+        await user.should_see('Choose files…')
+        assert (dialog.panel.token, dialog.takes_files) == ('', True)
+
+
+async def test_report_has_only_field(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Ссылка для нас называет поле и версию, а не токен, имена и прокси человека."""
+    fake = FAKE_BY_KIND[SourceKind.OCTO](make_profiles(1))
+    fake.value_by_field = {'proxy': 'socks5://bob:p:w@203.0.113.5:1080'}
+    dialog = ProfileImportDialog(state)
+    async with fake.serve(monkeypatch), user_simulation(lambda: None) as user:
+        await user.open('/')
+        with user:
+            dialog.show()
+        pick_tile(user, 'Octo Browser')
+        dialog.panel.port = fake.port
+        user.find(kind=ui.input).type(TOKEN)
+        user.find('Find profiles').click()
+        await user.should_see('1 profile would come without its proxy', retries=30)
+        [link] = user.find('Tell us on GitHub').elements
+        assert get_table(user).selected == []
+
+    url = unquote_plus(link.props['href'])
+    assert 'Import from Octo Browser: no proxy of OctoProfile' in url
+    assert not any(secret in url for secret in (TOKEN, 'Shop 1', '203.0.113.5', 'bob'))
+
+
+async def test_beta_is_told_before_token(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Пометка стоит у каждой программы своя: у проверенной её нет ни в списке, ни на шаге токена."""
+    checked = SOURCE_INFO_BY_KIND[SourceKind.VISION]._replace(is_beta=False)
+    monkeypatch.setitem(SOURCE_INFO_BY_KIND, SourceKind.VISION, checked)
+    dialog = ProfileImportDialog(state)
+    async with user_simulation(lambda: None) as user:
+        await user.open('/')
+        with user:
+            dialog.show()
+        assert len(user.find('Beta').elements) == len(SourceKind) - 1
+        pick_tile(user, 'Vision')
+        await user.should_see('Import from Vision')
+        await user.should_not_see('nobody has tried it')
+        user.find('Back').click()
+        pick_tile(user, 'GoLogin')
+        await user.should_see('nobody has tried it with a real account yet')
+
+
 async def test_move_leaves_what_is_here(state: GuiState, monkeypatch: pytest.MonkeyPatch):
     """Перенесённые раньше только посчитаны, а если новых нет, об этом сказано."""
     state.manager.store.save_profile(Profile(name='Mine', moved_from='vision:1'))
@@ -108,6 +178,11 @@ async def test_move_leaves_what_is_here(state: GuiState, monkeypatch: pytest.Mon
 
         await open_browser(user, dialog, 'Vision')
         await user.should_see('All 2 profiles are here already.', retries=30)
+
+    fake.profiles.append(make_profiles(3)[2]._replace(proxy_kind='ssh'))
+    async with fake.serve(monkeypatch), user_simulation(lambda: None) as user:
+        await open_browser(user, dialog, 'Vision')
+        await user.should_see('Nothing new to import', retries=30)
 
 
 async def test_move_goes_on_after_break(state: GuiState, monkeypatch: pytest.MonkeyPatch):

@@ -2,7 +2,7 @@ import contextlib
 import html
 import re
 from typing import ClassVar
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import parse_qs, unquote, urlsplit
 
 from pydantic import JsonValue
 
@@ -14,7 +14,7 @@ from antidetect.moving.constants import (
     LOCAL_PROFILE_TEXT,
     OLD_LIST_TEXT,
     PASSWORD_TEXT,
-    STORE_ID_PATTERN,
+    STORE_PAGE_PATTERN,
 )
 from antidetect.moving.source import (
     ProfileSource,
@@ -46,6 +46,7 @@ class DolphinSource(ProfileSource):
         self.interval_s: float = 0.15  # API: 500 requests a minute
         self.folder_by_id: dict[str, str] = {}
         self.page_by_id: dict[str, str] = {}
+        self.names_proxies: bool = False
 
     @staticmethod
     def _parse_notes(notes: JsonValue) -> str:
@@ -63,13 +64,17 @@ class DolphinSource(ProfileSource):
 
         return text.strip()
 
-    @staticmethod
-    def _parse_proxy(proxy: DolphinProxy | None) -> SourceProxy | None:
+    def _parse_proxy(self, profile: DolphinProfile) -> SourceProxy | None:
         """
         Parse the proxy of a profile.
         """
+        proxy: DolphinProxy | None = profile.proxy
         if not proxy or not proxy.host:
-            return None
+            # The documents do not promise the field to a profile without a proxy.
+            if self.names_proxies and 'proxy' not in profile.content:
+                return None
+
+            return self._find_proxy_doubt(profile)
 
         return SourceProxy(
             scheme=proxy.kind,
@@ -90,11 +95,6 @@ class DolphinSource(ProfileSource):
             cookie_problem = self._generate_problem(PASSWORD_TEXT)
         elif profile.is_local:
             cookie_problem = self._generate_problem(LOCAL_PROFILE_TEXT)
-        extension_ids: list[str] = [
-            extension_id
-            for extension in profile.extensions
-            for extension_id in STORE_ID_PATTERN.findall(extension.url)
-        ]
         language: str = self._generate_language(profile.locale.value)
 
         return SourceProfile(
@@ -103,14 +103,18 @@ class DolphinSource(ProfileSource):
             folder=self.folder_by_id.get(profile.folder_id, ''),
             tags=tuple(profile.tags),
             notes=self._parse_notes(profile.notes),
-            proxy=self._parse_proxy(profile.proxy),
+            proxy=self._parse_proxy(profile),
             pages=tuple(
                 self.page_by_id.get(page.answer_id) or page.url or page.name
                 for page in profile.pages
             ),
             extensions=tuple(
-                SourceExtension(extension_id=extension_id)
-                for extension_id in extension_ids
+                SourceExtension(
+                    extension_id=found['extension_id'],
+                    title=unquote(found['name'] or '').replace('-', ' ').title(),
+                )
+                for extension in profile.extensions
+                for found in STORE_PAGE_PATTERN.finditer(extension.url)
             ),
             platform=self._find_platform(profile.platform),
             is_phone=self._is_phone(profile.platform),
@@ -182,6 +186,10 @@ class DolphinSource(ProfileSource):
                 break
 
             params['cursor'] = cursors[0]
+        self.names_proxies = any(
+            isinstance(item, dict) and 'proxy' in item
+            for item in items
+        )
         if items:
             await self._fetch_folders()
             await self._fetch_pages()
@@ -203,8 +211,11 @@ class DolphinSource(ProfileSource):
             return profile
 
         rest: SourceProfile = self._parse_profile(content.get('data', content))
+        is_known: bool = bool(rest.proxy) and not rest.proxy.problem
 
-        return rest._replace(proxy=rest.proxy or profile.proxy)
+        return rest._replace(
+            proxy=rest.proxy if is_known else profile.proxy or rest.proxy,
+        )
 
     async def fetch_cookies(self, profile: SourceProfile) -> list[JsonValue]:
         """

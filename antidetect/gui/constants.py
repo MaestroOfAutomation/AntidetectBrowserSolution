@@ -1142,6 +1142,11 @@ TRASH_COLUMNS: tuple[dict[str, str], ...] = (
 IMPORT_FILE_SIZE_LIMIT = 50_000_000
 IMPORT_FILE_SIZE_ERROR = 'This is over 50 MB: split it into smaller parts.'
 IMPORT_TEXT = 'Copy the cells of a table and paste them here.'
+IMPORT_LINES_TEXT = 'A list of accounts fits too, one on each line: login:password:proxy.'
+FILES_INSTEAD_TEXT = (
+    'If {title} can save its profiles or their cookies as files, give these files here. You can '
+    'also copy the names and the proxies into a table by hand.'
+)
 IMPORT_TITLES_TEXT = (
     'The first line has the titles: name, proxy, tags, notes, cookies, start pages. Only the name '
     'or the proxy is needed. The titles of AdsPower fit too.'
@@ -1271,6 +1276,12 @@ MOVE_FINGERPRINT_TEXT = (
     'Each profile gets a new fingerprint here, the old one does not come. Some sites will ask you '
     'to sign in again.'
 )
+REPORT_TITLE = 'Import from {title}: no {field}'
+REPORT_BODY = (
+    'App {version}. {title} has answered without: {fields}\n\n'
+    'What I did and what I saw:\n'
+)
+REPORT_URL = f'{REPOSITORY_URL}/issues/new'
 MOVE_NOTHING_TEXT = '{title} shows no profiles to this account.'
 MOVE_CHECK_TEXT = (
     'Open a few of them and look at your sites before you delete anything in {title}.'
