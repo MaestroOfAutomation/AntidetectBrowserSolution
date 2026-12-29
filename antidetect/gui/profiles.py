@@ -21,6 +21,7 @@ from antidetect.gui.constants import (
     DELETE_MANY_PLANNED_TEXT,
     DELETE_OPEN_TEXT,
     DELETE_PLANNED_TEXT,
+    DELETE_QUESTION_COUNT,
     SEARCHED_CELLS,
     TRASH_MANY_TEXT,
     TRASH_ONE_TEXT,
@@ -617,7 +618,7 @@ class ProfilesPage(TablePage):
 
     def _generate_delete_text(self, profile_ids: list[str]) -> str:
         """
-        Generate which open browsers and planned AI tasks a deletion touches, empty for none.
+        Generate the question before a deletion with what it closes and stops, empty for none.
         """
         is_single: bool = len(profile_ids) == 1
         sentences: list[str] = []
@@ -641,7 +642,7 @@ class ProfilesPage(TablePage):
                 else DELETE_MANY_PLANNED_TEXT
             )
             sentences.append(planned_text.format(names=Formatter.names(names)))
-        if not sentences:
+        if not sentences and len(profile_ids) < DELETE_QUESTION_COUNT:
             return ''
 
         trash_text: str = TRASH_ONE_TEXT if is_single else TRASH_MANY_TEXT
@@ -651,14 +652,14 @@ class ProfilesPage(TablePage):
 
     async def _confirm_delete(self, profile_ids: list[str]):
         """
-        Move profiles into the trash, ask first when that closes a browser or stops a planned task.
+        Move profiles into the trash, ask first about many or about what goes on in them.
         """
         text: str = self._generate_delete_text(profile_ids)
         if not text:
             await self._delete_profiles(profile_ids)
             return
 
-        title: str = f'Delete {len(profile_ids)} profiles?'
+        title: str = say('Delete {count} profiles?', count=len(profile_ids))
         if len(profile_ids) == 1:
             title = f'Delete {self.store.get_profile(profile_ids[0]).name}?'
         ConfirmDialog.show(

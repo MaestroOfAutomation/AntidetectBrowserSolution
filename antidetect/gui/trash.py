@@ -38,6 +38,7 @@ class TrashDialog:
         self.seen_version: int = -1
         self.table: ui.table | None = None
         self.hint: ui.label | None = None
+        self.restore_button: ui.button | None = None
         self.empty_button: ui.button | None = None
 
     def _generate_row(self, trashed: TrashedProfile) -> dict[str, object]:
@@ -73,6 +74,7 @@ class TrashDialog:
         self.table.update_rows(list(map(self._generate_row, trashed_profiles)))
         self.table.set_visibility(bool(trashed_profiles))
         self.empty_button.set_visibility(bool(trashed_profiles))
+        self.restore_button.set_visibility(len(trashed_profiles) > 1)
         self.hint.set_text(
             say(TRASH_TEXT, days=TRASH_DAYS)
             if trashed_profiles
@@ -130,6 +132,19 @@ class TrashDialog:
 
         self.state.mark_changed()
         self._report_restored(restored_profiles)
+
+    async def _restore_all(self):
+        """
+        Bring every deleted profile back.
+        """
+        self.restore_button.disable()
+        self.table.props('loading')
+        try:
+            await self.restore([row['trash_id'] for row in self.table.rows])
+
+        finally:
+            self.table.props(remove='loading')
+            self.restore_button.enable()
 
     async def _delete(self, delete: Callable[[], object]):
         """
@@ -217,6 +232,10 @@ class TrashDialog:
             self.hint = ui.label()
             self._add_table()
             with ui.element('div').classes('dialog-buttons'):
+                self.restore_button = Buttons.default(
+                    say('Restore all'),
+                    on_click=self._restore_all,
+                )
                 self.empty_button = Buttons.quiet(
                     say('Empty trash…'),
                     on_click=self._confirm_empty,

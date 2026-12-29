@@ -15,6 +15,10 @@
     "one": "{count} profile is in the trash.",
     "other": "{count} profiles are in the trash."
   },
+  "Delete {count} profiles?": {
+    "one": "Delete {count} profile?",
+    "other": "Delete {count} profiles?"
+  },
   "Delete {count} profiles forever?": {
     "one": "Delete {count} profile forever?",
     "other": "Delete {count} profiles forever?"

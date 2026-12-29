@@ -94,6 +94,21 @@ async def test_delete_forever_asks_first(state: GuiState, is_all: bool):
             await user.should_see('The trash is empty.')
 
 
+async def test_restore_all(state: GuiState):
+    """Одна кнопка возвращает все удалённые профили, для одного её нет."""
+    trash_ids = await fill_trash(state)
+    dialog = TrashDialog(state)
+    async with user_simulation(lambda: None) as user:
+        await open_dialog(user, dialog)
+        user.find('Restore all').click()
+        await wait_until(lambda: len(state.manager.store.profile_by_id) == 2, 'Профили не вернулись')
+        await user.should_see('The trash is empty.')
+        await state.manager.delete_profile(trash_ids[0])
+        state.mark_changed()
+        await wait_until(lambda: dialog.table.rows, 'Удалённый профиль не показан')
+        assert (dialog.restore_button.visible, dialog.empty_button.visible) == (False, True)
+
+
 async def test_empty_app_still_opens_trash(state: GuiState):
     """Удалён последний профиль: таблицы нет, а корзина в меню страницы остаётся."""
     await fill_trash(state)

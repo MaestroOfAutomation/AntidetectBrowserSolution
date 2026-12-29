@@ -959,6 +959,7 @@ TRASH_TEXT = (
 TRASH_EMPTY_TEXT = (
     'The trash is empty. A deleted profile waits here for {days} days and can come back.'
 )
+DELETE_QUESTION_COUNT = 5
 TRASH_COLUMNS: tuple[dict[str, str], ...] = (
     {'name': 'name', 'label': 'Name', 'field': 'name', 'align': 'left'},
     {
