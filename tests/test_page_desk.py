@@ -1,4 +1,5 @@
 """Страница открытого профиля для программы снаружи: номера, короткие ответы, шаги и отказы, без браузера."""
+import asyncio
 from collections.abc import Callable
 from pathlib import Path
 from types import SimpleNamespace
@@ -58,6 +59,8 @@ class FakeReader:
         self.dialog: object = None
         self.mouse: AsyncMock = AsyncMock()
         self.watch: SimpleNamespace = SimpleNamespace(wait_answer=AsyncMock())
+        self.wait_site: AsyncMock = AsyncMock()
+        self.is_site_silent: bool = False
         self.attach: Mock = Mock()
         self.detach: Mock = Mock()
         self.describe_field = PageReader.describe_field
@@ -463,6 +466,81 @@ async def test_silent_site_is_left(monkeypatch: pytest.MonkeyPatch):
         await runner._open(page=reader.page, action=AgentAction(do='open', text='https://shop.example/'))
     assert caught.value.code == 'site_silent'
     reader.stop_loading.assert_awaited_once_with(reader.page)
+
+
+class FakeSession:
+    """Вкладка по протоколу Chrome: отвечает или молчит, пока её загрузку не остановят."""
+
+    def __init__(self, is_silent: bool, is_hung: bool = False):
+        self.is_silent: bool = is_silent
+        self.is_hung: bool = is_hung
+        self.detach: AsyncMock = AsyncMock()
+
+    async def send(self, method: str) -> dict:
+        """Chrome держит команды вкладки, пока сайт не ответит, кроме остановки загрузки."""
+        if method == 'Page.stopLoading':
+            self.is_silent = self.is_hung
+        elif self.is_silent:
+            await asyncio.sleep(60)
+
+        return {}
+
+
+def make_stable_reader(session: FakeSession) -> StableReader:
+    """Чтение вкладки с быстрыми сроками."""
+    context = SimpleNamespace(new_cdp_session=AsyncMock(return_value=session))
+    reader = StableReader(context=context, page=SimpleNamespace(url=SHOP), book=ValueBook({}))
+    reader.get_page = AsyncMock(return_value=reader.page)
+    reader.site_wait_s = reader.stop_timeout_s = 0.05
+    reader.dialog_interval_s = 0.01
+
+    return reader
+
+
+@pytest.mark.parametrize('is_silent', [True, False])
+async def test_silent_site_after_click(is_silent: bool):
+    """Щелчок увёл на молчащий сайт: загрузка остановлена, прежняя страница снова читается. Сайт, который ответил, не трогают."""
+    session = FakeSession(is_silent=is_silent)
+    reader = make_stable_reader(session)
+    await reader.wait_site()
+    assert reader.is_site_silent is is_silent
+    assert not session.is_silent
+
+
+async def test_window_of_site_needs_no_wait():
+    """Окно confirm() держит вкладку: это не молчание сайта, загрузку не останавливают."""
+    session = FakeSession(is_silent=True)
+    reader = make_stable_reader(session)
+    reader.site_wait_s = 5.0
+    asyncio.get_running_loop().call_later(0.03, setattr, reader, 'dialog', object())
+    await reader.wait_site()
+    assert session.is_silent
+    assert not reader.is_site_silent
+
+
+async def test_hung_page_is_named():
+    """Страница зависла в своём скрипте: отказ говорит, что делать, а не ждёт минуту."""
+    with pytest.raises(PlaywrightError, match='Open the address again'):
+        await make_stable_reader(FakeSession(is_silent=True, is_hung=True)).wait_site()
+
+
+async def test_outcomes_survive_silent_site():
+    """Сайт замолчал после второго шага: исходы первых двух на месте, третий не идёт по прежней странице."""
+    desk = make_desk(FakeReader([make_element(1, 'Buy')]))
+    clicks = iter((False, True))
+
+    async def run(**_) -> str:
+        desk.reader.is_site_silent = next(clicks)
+
+        return 'ok'
+
+    desk.runner.run = AsyncMock(side_effect=run)
+    done = await desk.do_steps(steps=make_steps(*[{'do': 'click', 'on': 'Buy'}] * 3), detail=PageDetail.WHOLE)
+    assert [step.is_done for step in done.steps] == [True, False]
+    assert done.steps[1].refusal == 'site_silent'
+    assert 'look before you send it again' in done.steps[1].outcome
+    assert done.left_out.startswith('1 step did not run: the site has not answered')
+    assert '[1] button "Buy"' in done.page.text
 
 
 @pytest.fixture

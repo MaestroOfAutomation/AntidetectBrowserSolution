@@ -189,6 +189,10 @@ NETWORK_WINDOW_TEXT = (
     'This address is in the network of your person, such as a router or a disk, and it is not open '
     'to you. Only they can open it: Settings, AI agents, in the window of the app.'
 )
+SILENT_SITE_TEXT = (
+    'the site has not answered in 20 seconds, the page of before is back. What was sent can have '
+    'arrived: look before you send it again'
+)
 CLOSED_FILE_TEXT = (
     '{file} is not there or not open to sites. A site gets files only from {folders}. Your person '
     'can add a folder: Settings, AI agents, in the window of the app. Never move a file there '

@@ -14,6 +14,7 @@ from patchright.async_api import (
     CDPSession,
     Dialog,
     Download,
+    Error as PlaywrightError,
     Page,
     TimeoutError as PlaywrightTimeoutError,
 )
@@ -39,6 +40,7 @@ from antidetect.ai.constants import (
     FORM_ROLES,
     NETWORK_WINDOW_TEXT,
     OWN_WINDOW_TEXT,
+    SILENT_SITE_TEXT,
     URL_LENGTH,
 )
 from antidetect.ai.handover import HandoverBook
@@ -206,7 +208,7 @@ class StepRunner(ActionRunner):
             await self.reader.stop_loading(page)
             raise StepError(
                 code=StepRefusal.SITE_SILENT,
-                text=f'the site has not answered in {self.load_timeout_ms / 1000:g} seconds',
+                text=SILENT_SITE_TEXT,
             ) from error
 
     async def _upload(self, page: Page, action: AgentAction, view: PageView):
@@ -235,7 +237,10 @@ class StableReader(PageReader):
         )
         self.numbered_url: str = ''
         self.number_by_ref: dict[str, int] = {}
+        self.is_site_silent: bool = False
+        self.site_wait_s: float = 20.0
         self.stop_timeout_s: float = 5.0
+        self.dialog_interval_s: float = 0.2
 
     async def stop_loading(self, page: Page):
         """
@@ -251,6 +256,51 @@ class StableReader(PageReader):
 
         finally:
             await self._leave(session)
+
+    async def _is_answering(self, page: Page, wait_s: float) -> bool:
+        """
+        Check if a tab answers in some time, one with a window of the site needs no answer.
+        """
+        # Chrome keeps every command for a tab until the site that it goes to has answered.
+        session: CDPSession = await self.context.new_cdp_session(page)
+        question: asyncio.Task[dict] = asyncio.create_task(
+            session.send('Page.getLayoutMetrics'),
+        )
+        deadline: float = monotonic() + wait_s
+        try:
+            while not question.done() and not self.dialog and monotonic() < deadline:
+                await asyncio.wait({question}, timeout=self.dialog_interval_s)
+
+            return question.done() or self.dialog is not None
+
+        finally:
+            question.cancel()
+            await asyncio.gather(question, return_exceptions=True)
+            await self._leave(session)
+
+    async def wait_site(self):
+        """
+        Wait for the site that a step leads to, after some time the page of before comes back.
+        """
+        page: Page = await self.get_page()
+        if self.dialog or await self._is_answering(page=page, wait_s=self.site_wait_s):
+            return
+
+        await self.stop_loading(page)
+        self.is_site_silent = True
+        if not await self._is_answering(page=page, wait_s=self.stop_timeout_s):
+            raise PlaywrightError(
+                'The tab does not answer, a script of the page hangs or it has crashed. Open the '
+                'address again, or stop the profile and start it',
+            )
+
+    async def read_elements(self) -> list[PageElement]:
+        """
+        Return the controls and texts of the page once its site has answered.
+        """
+        await self.wait_site()
+
+        return await super().read_elements()
 
     async def settle(self) -> list[PageElement]:
         """
@@ -772,6 +822,10 @@ class PageDesk:
             )
 
         await self.reader.watch.wait_answer()
+        await self.reader.wait_site()
+        if self.reader.is_site_silent:
+            return SILENT_SITE_TEXT
+
         if self.reader.dialog and step.do is not StepKind.DIALOG:
             return f'the browser shows a window: {self.reader.describe_window()}'
 
@@ -870,12 +924,19 @@ class PageDesk:
             self.files.client_path = client_path
             page: Page = await self.reader.get_page()
             self.runner.start_batch(page_url=page.url, steps=steps)
+            self.reader.is_site_silent = False
             await self.reader.mouse.follow(page)
             outcomes, left_out = await self._run_steps(
                 steps=steps,
                 is_cancelled=is_cancelled,
             )
             await self._look_for_answer(steps[len(outcomes) - 1])
+            if self.reader.is_site_silent and outcomes[-1].is_done:
+                outcomes[-1] = outcomes[-1].model_copy(update={
+                    'outcome': f'did not work: {SILENT_SITE_TEXT}',
+                    'is_done': False,
+                    'refusal': StepRefusal.SITE_SILENT,
+                })
 
             done: DoneSteps = DoneSteps(
                 steps=outcomes,
