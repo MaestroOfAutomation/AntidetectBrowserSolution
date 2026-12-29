@@ -84,11 +84,11 @@ class LoginImport:
         if login.password:
             parts.append(say('password'))
         if login.two_factor:
-            parts.append(say('2FA key'))
+            parts.append(say('message|2FA key'))
         if login.backup_codes:
             parts.append(say('backup codes'))
 
-        return ', '.join(parts)
+        return Formatter.join(parts)
 
     def _save(self):
         """
