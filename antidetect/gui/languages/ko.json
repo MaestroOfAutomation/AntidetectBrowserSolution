@@ -6,6 +6,7 @@
   "Quit?": "종료할까요?",
   "Quit": "종료",
   "The update did not start: {reason}.": "업데이트를 시작하지 못했습니다: {reason}.",
+  "Windows cannot update the app while another program runs it. Quit the AI agents, such as Claude Code or Codex, and the terminals that use it, then press Update to {version} on the left again.": "다른 프로그램이 앱을 쓰는 동안에는 Windows가 앱을 업데이트할 수 없습니다. Claude Code나 Codex 같은 AI 에이전트와 앱을 쓰는 터미널을 종료한 뒤 왼쪽의 “{version} 업데이트”를 다시 누르세요.",
   "Updating. The app opens again by itself.": "업데이트 중입니다. 끝나면 앱이 자동으로 다시 열립니다.",
   "The app quits, runs this command and opens again.": "앱이 종료된 뒤 이 명령을 실행하고 다시 열립니다.",
   "Quit the app, then run this command.": "먼저 앱을 종료한 다음 이 명령을 실행하세요.",

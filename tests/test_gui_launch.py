@@ -686,6 +686,39 @@ async def test_double_click_updates_once(state: GuiState, monkeypatch: pytest.Mo
     assert updates == ['99.0.0']
 
 
+async def test_update_asks_to_quit_agent(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """ИИ-агент держит программу: браузеры не закрываются, окно говорит, что закрыть, и обновляет потом."""
+    updates: list[str] = []
+    errors: list[str] = []
+    monkeypatch.setattr(Toast, 'error', errors.append)
+    monkeypatch.setattr(state.installation, 'determine_update_argv', lambda: ['uv', 'tool', 'upgrade', 'antidetect'])
+    monkeypatch.setattr(state.installation, 'start_update', lambda **fields: updates.append(fields['version']))
+    monkeypatch.setattr(state.installation, 'is_in_use', lambda: not errors)
+    state.latest_version = '99.0.0'
+    shell = GuiShell(state=state, api_port=8188, api_token=None)
+    async with user_simulation(shell._show_update) as user:
+        await user.open('/')
+        user.find('Update and restart').click()
+        await wait_until(lambda: errors, 'Окно не сказало об агенте')
+        assert 'Quit the AI agents, such as Claude Code or Codex' in errors[0]
+        assert updates == []
+        user.find('Update and restart').click()
+        await wait_until(lambda: updates, 'Обновление не началось')
+    assert updates == ['99.0.0']
+
+
+def test_failed_update_names_agent(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Обновление не встало, потому что программу держали: вместо «подождите» сказано, что закрыть."""
+    errors: list[str] = []
+    monkeypatch.setattr(Toast, 'error', errors.append)
+    monkeypatch.setattr(state.installation, 'is_in_use', lambda: True)
+    state.updated_to = '99.0.0'
+    GuiShell(state=state, api_port=8188, api_token=None)._show_update_result()
+    [error] = errors
+    assert 'Quit the AI agents' in error
+    assert 'press Update to 99.0.0' in error
+
+
 async def test_update_names_move_to_arm(state: GuiState, monkeypatch: pytest.MonkeyPatch):
     """С Python для Intel на Apple silicon окно обновления говорит, что приложение переедет на родной Python."""
     monkeypatch.setattr(state.installation, 'kind', InstallKind.UV_TOOL)

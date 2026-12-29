@@ -39,6 +39,7 @@ from antidetect.gui.connect import ConnectDialog
 from antidetect.gui.constants import (
     APP_CLOSED_TEXT,
     APP_END_SCRIPT,
+    APP_IN_USE_TEXT,
     APP_UPDATES_TEXT,
     BRAND_MARK,
     BRAND_NAME,
@@ -399,6 +400,10 @@ class GuiShell:
         """
         Quit the app so that the updater installs the new version and starts the app again.
         """
+        if self.state.installation.is_in_use():
+            Toast.error(say(APP_IN_USE_TEXT, version=self.state.latest_version))
+            return
+
         dialog.close()
         try:
             self.state.installation.start_update(
@@ -474,6 +479,10 @@ class GuiShell:
             return
 
         if self.state.installation.is_newer(version):
+            if self.state.installation.is_in_use():
+                Toast.error(say(APP_IN_USE_TEXT, version=version))
+                return
+
             Toast.error(
                 say(
                     'Version {version} did not install, the app is still {old_version}. Wait a '

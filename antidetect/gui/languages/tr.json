@@ -6,6 +6,7 @@
   "Quit?": "Çıkılsın mı?",
   "Quit": "Çık",
   "The update did not start: {reason}.": "Güncelleme başlamadı: {reason}.",
+  "Windows cannot update the app while another program runs it. Quit the AI agents, such as Claude Code or Codex, and the terminals that use it, then press Update to {version} on the left again.": "Başka bir program uygulamayı kullanırken Windows onu güncelleyemez. Claude Code veya Codex gibi AI ajanlarından ve uygulamayı kullanan terminallerden çıkın, sonra soldaki “{version} sürümüne güncelle” düğmesine yeniden basın.",
   "Updating. The app opens again by itself.": "Güncelleniyor. Uygulama kendiliğinden yeniden açılacak.",
   "The app quits, runs this command and opens again.": "Uygulama kapanır, bu komutu çalıştırır ve yeniden açılır.",
   "Quit the app, then run this command.": "Uygulamadan çıkın, sonra bu komutu çalıştırın.",

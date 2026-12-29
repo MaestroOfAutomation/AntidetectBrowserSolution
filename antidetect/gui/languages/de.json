@@ -15,6 +15,7 @@
   "Quit?": "App beenden?",
   "Quit": "Beenden",
   "The update did not start: {reason}.": "Das Update ist nicht gestartet: {reason}.",
+  "Windows cannot update the app while another program runs it. Quit the AI agents, such as Claude Code or Codex, and the terminals that use it, then press Update to {version} on the left again.": "Windows kann die App nicht aktualisieren, solange ein anderes Programm sie benutzt. Beende die KI-Agenten, etwa Claude Code oder Codex, und die Terminals, in denen sie läuft, und klicke dann links noch einmal auf „Update auf {version}“.",
   "Updating. The app opens again by itself.": "Update läuft. Die App öffnet sich danach von selbst.",
   "The app quits, runs this command and opens again.": "Die App beendet sich, führt diesen Befehl aus und öffnet sich wieder.",
   "Quit the app, then run this command.": "Beende die App und führe dann diesen Befehl aus.",

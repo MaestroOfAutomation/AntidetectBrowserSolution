@@ -4,6 +4,7 @@ import os
 import platform
 import plistlib
 import shlex
+import shutil
 import subprocess
 import sys
 import time
@@ -33,9 +34,12 @@ def gui_script(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     return bin_path / 'antidetect-gui'
 
 
-def write_receipt(monkeypatch: pytest.MonkeyPatch, prefix_path: Path, requirements: str):
+def write_receipt(monkeypatch: pytest.MonkeyPatch, prefix_path: Path, requirements: str, entrypoints: str = ''):
     """Кладёт в окружение запись, по которой uv обновляет инструмент."""
-    (prefix_path / 'uv-receipt.toml').write_text(f'[tool]\nrequirements = [{requirements}]\n', encoding='utf-8')
+    (prefix_path / 'uv-receipt.toml').write_text(
+        f'[tool]\nrequirements = [{requirements}]\nentrypoints = [{entrypoints}]\n',
+        encoding='utf-8',
+    )
     monkeypatch.setattr(sys, 'prefix', str(prefix_path))
 
 
@@ -479,7 +483,7 @@ def test_move_to_arm_falls_back(
     installation = make_intel_tool(monkeypatch, tmp_path, '{ name = "antidetect", extras = ["native"] }')
     monkeypatch.setattr(install.shutil, 'which', {'uv': str(uv_path)}.get)
     log_path = tmp_path / 'update.log'
-    plan = {'start': [], 'cwd': str(tmp_path), 'log_path': str(log_path), 'env': {}}
+    plan = {'start': [], 'cwd': str(tmp_path), 'log_path': str(log_path), 'env': {}, 'program_paths': []}
     Updater({'update': installation.determine_update_argv(), **plan}).run_update()
     assert (tmp_path / 'calls').read_text(encoding='utf-8').splitlines() == calls
     assert log_path.read_text(encoding='utf-8').splitlines()[-1] == f'Exit code: {exit_code}'
@@ -543,6 +547,7 @@ def test_updater_logs_update_then_starts_gui(tmp_path: Path):
         'cwd': str(tmp_path),
         'log_path': str(log_path),
         'env': {UPDATED_TO_ENV: '2.2.0'},
+        'program_paths': [],
     })
     updater.run_update()
     updater.start_gui()
@@ -561,6 +566,7 @@ def test_updater_starts_gui_after_failed_update(tmp_path: Path):
         'cwd': str(tmp_path),
         'log_path': str(log_path),
         'env': {UPDATED_TO_ENV: '2.2.0'},
+        'program_paths': [],
     })
     updater.run_update()
     updater.start_gui()
@@ -569,6 +575,82 @@ def test_updater_starts_gui_after_failed_update(tmp_path: Path):
     command_line, error_line = log_path.read_text(encoding='utf-8').splitlines()
     assert 'missing-uv' in command_line
     assert not error_line.startswith('Exit code')
+
+
+@pytest.mark.parametrize(('busy_count', 'is_updated'), [(3, True), (1000, False)])
+def test_update_waits_for_agent(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    busy_count: int,
+    is_updated: bool,
+):
+    """Программу держит ИИ-агент: uv оставил бы сломанное приложение, поэтому без неё он не запускается."""
+    answers = iter([True] * busy_count)
+    monkeypatch.setattr(Updater, 'is_in_use', staticmethod(lambda path: next(answers, False)))
+    monkeypatch.setattr(time, 'sleep', lambda pause_s: None)
+    log_path = tmp_path / 'update.log'
+    updater = Updater({
+        'update': [sys.executable, '-c', 'print("upgraded")'],
+        'start': [],
+        'cwd': str(tmp_path),
+        'log_path': str(log_path),
+        'env': {},
+        'program_paths': [str(tmp_path / 'antidetect.exe')],
+    })
+    updater.run_update()
+    lines = log_path.read_text(encoding='utf-8').splitlines()
+    assert lines[1:] == (
+        ['upgraded', 'Exit code: 0']
+        if is_updated
+        else [f'Another program runs {tmp_path / "antidetect.exe"}']
+    )
+
+
+@needs_windows
+def test_running_program_is_in_use(tmp_path: Path):
+    """Файл запущенной программы Windows не открывает на запись, после её конца открывает."""
+    program_path = tmp_path / 'antidetect.exe'
+    shutil.copy(Path(os.environ['SYSTEMROOT']) / 'System32' / 'PING.EXE', program_path)
+    assert not Updater.is_in_use(program_path)
+    program = subprocess.Popen([program_path, '-n', '60', '127.0.0.1'], stdout=subprocess.DEVNULL)
+    try:
+        assert Updater.is_in_use(program_path)
+    finally:
+        program.kill()
+        program.wait()
+    assert not Updater.is_in_use(tmp_path / 'missing.exe')
+
+
+@pytest.mark.parametrize(('used_name', 'is_in_use'), [('antidetect-gui.exe', False), ('antidetect.exe', True)])
+def test_own_program_is_not_foreign(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    used_name: str,
+    is_in_use: bool,
+):
+    """Окно держит свою программу само, чужой остаётся только другая; Python окружения uv не меняет."""
+    scripts_path = tmp_path / 'Scripts'
+    scripts_path.mkdir()
+    for name in ('python.exe', 'antidetect.exe', 'antidetect-gui.exe'):
+        (scripts_path / name).touch()
+    copy_path = tmp_path / 'bin' / 'antidetect.exe'
+    write_receipt(
+        monkeypatch,
+        tmp_path,
+        requirements='{ name = "antidetect" }',
+        entrypoints=f"{{ name = 'antidetect', install-path = '{copy_path}' }}",
+    )
+    monkeypatch.setattr(sys, 'platform', 'win32')
+    monkeypatch.setattr(sys, 'orig_argv', ['python.exe', str(scripts_path / 'antidetect-gui.exe')])
+    monkeypatch.setattr(Installation, 'determine_kind', staticmethod(lambda: InstallKind.UV_TOOL))
+    monkeypatch.setattr(Updater, 'is_in_use', staticmethod(lambda path: path.name == used_name))
+    installation = Installation()
+    assert {path.relative_to(tmp_path.resolve()).as_posix() for path in installation.program_paths} == {
+        'Scripts/antidetect.exe',
+        'Scripts/antidetect-gui.exe',
+        'bin/antidetect.exe',
+    }
+    assert installation.is_in_use() is is_in_use
 
 
 def test_update_waits_for_app_to_quit(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):

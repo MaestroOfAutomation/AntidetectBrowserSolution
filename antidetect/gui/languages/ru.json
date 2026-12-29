@@ -21,6 +21,7 @@
   "Quit?": "Выйти?",
   "Quit": "Выйти",
   "The update did not start: {reason}.": "Обновление не началось: {reason}.",
+  "Windows cannot update the app while another program runs it. Quit the AI agents, such as Claude Code or Codex, and the terminals that use it, then press Update to {version} on the left again.": "Windows не может обновить приложение, пока его использует другая программа. Закройте ИИ-агентов, например Claude Code или Codex, и терминалы, где оно работает, и снова нажмите «Обновить до {version}» слева.",
   "Updating. The app opens again by itself.": "Идёт обновление. Приложение откроется само.",
   "The app quits, runs this command and opens again.": "Приложение закроется, выполнит эту команду и откроется снова.",
   "Quit the app, then run this command.": "Закройте приложение, затем выполните эту команду.",

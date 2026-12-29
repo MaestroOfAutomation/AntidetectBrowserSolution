@@ -76,6 +76,10 @@ script again, or the command of your install:
 uv tool upgrade antidetect    # pipx upgrade antidetect, pip install -U antidetect
 ```
 
+On Windows quit the AI agents and the terminals that use the app before this command: uv cannot replace a program
+that runs, stops halfway, and the app does not start. Then quit them and run the command again.
+**Update and restart** checks this by itself and says what to quit.
+
 An app installed with a fixed version, such as `antidetect==2.10.0`, stays on it:
 `uv tool install --upgrade "antidetect[native]"` or the install script takes the newest one.
 

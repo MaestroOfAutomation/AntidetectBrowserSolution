@@ -45,7 +45,7 @@ from antidetect.constants import (
 )
 from antidetect.device import HostDevice
 from antidetect.structures import InstallKind, UpdatePlan
-from antidetect.updater import CREATION_FLAGS
+from antidetect.updater import CREATION_FLAGS, Updater
 
 
 class ShortcutError(Exception):
@@ -63,6 +63,7 @@ class Installation:
         self.kind: InstallKind = self.determine_kind()
         self.arm_package: str | None = None
         self.pinned_package: str | None = None
+        self.program_paths: list[Path] = []
         self.timeout_s: float = 10.0
         self.update_process: subprocess.Popen | None = None
         self.clock_shift_s: float = 0.0
@@ -123,6 +124,24 @@ class Installation:
 
         return InstallKind.PIP
 
+    @staticmethod
+    def _list_program_paths(receipt: dict) -> list[Path]:
+        """
+        Return the programs that uv replaces, those of the tool folder and their copies on PATH.
+        """
+        paths: list[Path] = [
+            path
+            for path in (Path(sys.prefix) / 'Scripts').glob('*.exe')
+            if not path.name.startswith('python')
+        ]
+        # uv puts copies on PATH: 'C:\Users\user\.local\bin\antidetect.exe'.
+        paths += [
+            Path(entrypoint['install-path'])
+            for entrypoint in receipt['tool'].get('entrypoints', [])
+        ]
+
+        return [path.resolve() for path in paths]
+
     def _read_receipt(self):
         """
         Find the package that a plain 'uv tool upgrade' does not update as it should.
@@ -130,6 +149,8 @@ class Installation:
         is_native: bool = platform.machine() == AbsInstallation.determine_machine()
         receipt_path: Path = Path(sys.prefix) / UV_RECEIPT_FILE
         receipt: dict = tomllib.loads(receipt_path.read_text(encoding='utf-8'))
+        if sys.platform == 'win32':
+            self.program_paths = self._list_program_paths(receipt)
         for requirement in receipt['tool']['requirements']:
             if requirement['name'] != PACKAGE_NAME:
                 continue
@@ -248,6 +269,19 @@ class Installation:
 
         return None
 
+    def is_in_use(self) -> bool:
+        """
+        Check if another program on Windows runs the app, such as an AI agent with its MCP server.
+        """
+        # uv starts Python with the path of the program: 'python.exe …\antidetect-gui.exe'.
+        own_paths: set[Path] = {Path(argument).resolve() for argument in sys.orig_argv[:2]}
+
+        return any(
+            Updater.is_in_use(path)
+            for path in self.program_paths
+            if path not in own_paths
+        )
+
     def determine_start_argv(self, env: dict[str, str]) -> list[str]:
         """
         Return the command that starts the GUI again the way it runs now.
@@ -285,6 +319,7 @@ class Installation:
             cwd=os.getcwd(),
             log_path=str(log_path),
             env=env,
+            program_paths=[str(path) for path in self.program_paths],
         )
         # The updater reads its standard input to the end: the pipe closes when this process quits.
         self.update_process = subprocess.Popen(

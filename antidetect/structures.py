@@ -2479,6 +2479,7 @@ class UpdatePlan(TypedDict):
     cwd: str
     log_path: str
     env: dict[str, str]
+    program_paths: list[str]
 
 
 class LaunchOptions(TypedDict, total=False):

@@ -6,6 +6,7 @@
   "Quit?": "要結束嗎？",
   "Quit": "結束",
   "The update did not start: {reason}.": "更新沒有開始：{reason}。",
+  "Windows cannot update the app while another program runs it. Quit the AI agents, such as Claude Code or Codex, and the terminals that use it, then press Update to {version} on the left again.": "其他程式正在使用本程式時，Windows 無法更新它。請先結束 Claude Code、Codex 等 AI Agent，以及正在使用本程式的終端機，再按一次左側的「更新到 {version}」。",
   "Updating. The app opens again by itself.": "更新中，完成後程式會自動重新開啟。",
   "The app quits, runs this command and opens again.": "程式會先結束、執行這道指令，然後重新開啟。",
   "Quit the app, then run this command.": "請先結束程式，再執行這道指令。",

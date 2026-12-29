@@ -1577,6 +1577,11 @@ for (const element of document.body.children) element.inert = true;
 document.body.append(box);
 """
 APP_CLOSED_TEXT = 'ABS is closed. You can close this tab.'
+APP_IN_USE_TEXT = (
+    'Windows cannot update the app while another program runs it. Quit the AI agents, such as '
+    'Claude Code or Codex, and the terminals that use it, then press Update to {version} on the '
+    'left again.'
+)
 APP_UPDATES_TEXT = 'ABS updates itself. This page opens again in a minute.'
 PAGE_CLOSED_SCRIPT = """
 <script>

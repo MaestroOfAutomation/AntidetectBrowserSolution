@@ -6,6 +6,7 @@
   "Quit?": "Thoát ứng dụng?",
   "Quit": "Thoát",
   "The update did not start: {reason}.": "Chưa chạy được bản cập nhật: {reason}.",
+  "Windows cannot update the app while another program runs it. Quit the AI agents, such as Claude Code or Codex, and the terminals that use it, then press Update to {version} on the left again.": "Windows không thể cập nhật ứng dụng khi chương trình khác đang dùng nó. Hãy thoát các AI agent như Claude Code hoặc Codex và các terminal đang dùng ứng dụng, rồi bấm lại “Cập nhật lên {version}” ở bên trái.",
   "Updating. The app opens again by itself.": "Đang cập nhật. Ứng dụng sẽ tự mở lại.",
   "The app quits, runs this command and opens again.": "Ứng dụng sẽ thoát, chạy lệnh này rồi mở lại.",
   "Quit the app, then run this command.": "Thoát ứng dụng rồi chạy lệnh này.",
