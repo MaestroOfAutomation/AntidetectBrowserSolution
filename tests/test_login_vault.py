@@ -9,6 +9,7 @@ from datetime import datetime
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
 
 from antidetect.constants import BACKUP_PATTERNS, LOGINS_PASSWORD_ENV
 from antidetect.login_vault import DamagedVaultError, LockedVaultError, LoginVault, LoginVaultError
@@ -235,6 +236,50 @@ def test_start_anew_keeps_closed_file(vault: LoginVault, keychain):
     keychain.key_by_id.update(keys)
     assert open_again(vault).restore(locked.name) == (1, 0)
     assert sorted(list_sites(open_again(vault))) == ['new.example', 'shop.example']
+
+
+def test_copy_opens_after_new_start_without_keychain(store: Store, keychain):
+    """Linux и Docker: файл испорчен, человек начал заново, а вчерашняя копия открывается своим прежним ключом."""
+    keychain.is_broken = True
+    vault = LoginVault(store)
+    with vault.change() as records:
+        records.logins.append(make_login())
+    put_copy(vault, name='2026-11-01 10-15-03')
+    vault.path.write_text('{"kind": "abs-lo')
+    damaged = open_again(vault)
+    damaged.start_anew()
+    with damaged.change() as records:
+        records.logins.append(make_login(site='new.example'))
+    assert open_again(vault).restore('2026-11-01 10-15-03') == (1, 0)
+    assert sorted(list_sites(open_again(vault))) == ['new.example', 'shop.example']
+
+
+def test_killed_save_leaves_nothing(vault: LoginVault):
+    """Процесс убит посреди записи: следующая запись убирает половины файлов, и в папке, и среди копий."""
+    vault.copies_path.mkdir(exist_ok=True)
+    halves = [vault.folder / '.tmp-x7k2', vault.copies_path / '.tmp-y8m3']
+    for half in halves:
+        half.write_text('sealed')
+    with vault.change() as records:
+        records.logins[0].password = 'newer'
+    assert not [half for half in halves if half.exists()]
+    assert open_again(vault).read().logins[0].password == 'newer'
+
+
+@pytest.mark.parametrize('vault_id', ['', '../../evil', 'a" -s other', '0123456789ABCDEF', '0123456789abcdef\n'])
+def test_foreign_id_is_refused(vault: LoginVault, vault_id: str):
+    """Номер хранилища из чужого файла идёт в команду связки ключей и в имя файла: берётся только свой вид."""
+    vault.path.write_text(vault.vault.model_copy(update={'vault_id': vault_id}).model_dump_json())
+    assert open_again(vault).determine_state().is_damaged
+
+
+def test_wrong_field_is_not_quoted():
+    """Запись новой версии с другим видом поля: ошибка называет поле, а его содержимого в журнале нет."""
+    content = make_login().model_dump_json().replace('"password":"Kq7-violet"', '"password":["Kq7-violet"]')
+    with pytest.raises(ValidationError) as error:
+        LoginRecords.model_validate_json(f'{{"logins": [{content}]}}')
+    assert 'logins.0.password' in str(error.value)
+    assert 'violet' not in str(error.value)
 
 
 def test_change_with_error_saves_nothing(vault: LoginVault):

@@ -49,15 +49,16 @@ def test_dpapi_opens_only_its_vault():
 
 
 def test_key_file_belongs_to_owner(tmp_path: Path):
-    """Файл с ключом читает только хозяин, ключ чужого хранилища за свой не выдаётся."""
+    """Файл с ключом читает только хозяин, у каждого хранилища он свой, и новый прежнего не затирает."""
     key_file = KeyFile(tmp_path)
     key_file.save(vault_id='one', key=KEY)
-    assert key_file.load(vault_id='one', sealed_key='') == KEY
-    if sys.platform != 'win32':
-        assert stat.S_IMODE(key_file.path.stat().st_mode) == 0o600
-    with pytest.raises(ValueError, match='another vault'):
+    with pytest.raises(FileNotFoundError):
         key_file.load(vault_id='two', sealed_key='')
-    assert len(list(tmp_path.iterdir())) == 1
+    key_file.save(vault_id='two', key=KEY[::-1])
+    assert [key_file.load(vault_id=vault_id, sealed_key='') for vault_id in ('one', 'two')] == [KEY, KEY[::-1]]
+    assert sorted(path.name for path in tmp_path.iterdir()) == ['one.key', 'two.key']
+    if sys.platform != 'win32':
+        assert {stat.S_IMODE(path.stat().st_mode) for path in tmp_path.iterdir()} == {0o600}
 
 
 @pytest.mark.parametrize(('is_broken', 'can_use_file', 'place'), [

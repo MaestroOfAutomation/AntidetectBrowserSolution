@@ -22,6 +22,7 @@ from antidetect.constants import (
     LOGINS_DIR,
     LOGINS_FILE,
     LOGINS_FILE_FORMAT,
+    LOGINS_HALF_PREFIX,
     LOGINS_PASSWORD_ENV,
 )
 from antidetect.store import Store
@@ -344,6 +345,9 @@ class LoginVault:
         """
         Save the file, only its owner reads it.
         """
+        # A process that is killed in the middle of a save leaves '.tmp-x7k2' beside the file.
+        for half_path in self.folder.rglob(f'{LOGINS_HALF_PREFIX}*'):
+            half_path.unlink(missing_ok=True)
         self.store.write_atomic(
             path=self.path,
             text=self.vault.model_dump_json(),

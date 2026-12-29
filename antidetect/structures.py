@@ -379,6 +379,13 @@ class StoredModel(BaseModel):
     model_config = ConfigDict(extra='allow')
 
 
+class SecretModel(StoredModel):
+    """
+    Record with secret texts, an error about a wrong field does not quote them.
+    """
+    model_config = ConfigDict(hide_input_in_errors=True)
+
+
 class GeoInfo(StoredModel):
     """
     Location of an exit IP.
@@ -919,7 +926,7 @@ class InstallPages(StoredModel):
     urls: list[str] = Field(default_factory=list)
 
 
-class TwoFactorKey(StoredModel):
+class TwoFactorKey(SecretModel):
     """
     Key of an authenticator app, the codes of 2FA come from it and from the time.
     """
@@ -961,7 +968,7 @@ class VaultState(NamedTuple):
     place: KeyPlace | None = None
 
 
-class Passkey(StoredModel):
+class Passkey(SecretModel):
     """
     Passkey of an account, it opens the account in every profile that may use the account.
     """
@@ -1021,7 +1028,7 @@ class NewPasskey(NamedTuple):
     answer: str
 
 
-class SiteLogin(StoredModel):
+class SiteLogin(SecretModel):
     """
     Account on a site with everything that signs in to it.
     """
@@ -1071,7 +1078,7 @@ class SiteLogin(StoredModel):
         return bool(self.profile_ids or self.tags)
 
 
-class DeletedLogin(StoredModel):
+class DeletedLogin(SecretModel):
     """
     Account in the trash, or a passkey of it with the names of its account.
     """
@@ -1081,7 +1088,7 @@ class DeletedLogin(StoredModel):
     deleted_at: datetime = Field(default_factory=utc_now)
 
 
-class LoginRecords(StoredModel):
+class LoginRecords(SecretModel):
     """
     Accounts of the vault, the disk has them only encrypted.
     """
@@ -1185,7 +1192,8 @@ class VaultFile(StoredModel):
     """
     kind: Literal['abs-logins'] = 'abs-logins'
     format_number: int = 1
-    vault_id: str
+    # The name of a key file and an argument of the keychain: a file of another person has it too.
+    vault_id: str = Field(pattern='^[0-9a-f]{16}$')
     computers: list[ComputerSlot] = Field(default_factory=list)
     password: PasswordSlot | None = None
     nonce: str

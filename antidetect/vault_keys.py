@@ -12,8 +12,9 @@ from typing import Protocol
 from loguru import logger
 
 from antidetect.constants import (
-    LOGINS_KEY_FILE,
+    LOGINS_HALF_PREFIX,
     LOGINS_KEY_SERVICE,
+    LOGINS_KEY_SUFFIX,
 )
 from antidetect.structures import ComputerSlot, KeyPlace
 
@@ -243,19 +244,25 @@ class KeyFile:
     place: KeyPlace = KeyPlace.FILE
 
     def __init__(self, folder: Path):
-        self.path: Path = folder / LOGINS_KEY_FILE
+        self.folder: Path = folder
+
+    def _determine_path(self, vault_id: str) -> Path:
+        """
+        Return the file for the key of a vault, the copies of an older vault still need its own.
+        """
+        return self.folder / f'{vault_id}{LOGINS_KEY_SUFFIX}'
 
     def save(self, vault_id: str, key: bytes) -> str:
         """
         Write a key into a file of its owner.
         """
-        part_path: Path = self.path.with_suffix(f'.{secrets.token_hex(4)}')
+        part_path: Path = self.folder / f'{LOGINS_HALF_PREFIX}{secrets.token_hex(4)}'
         with os.fdopen(
             os.open(part_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600),
             'w',
         ) as file:
-            file.write(f'{vault_id} {key.hex()}')
-        os.replace(part_path, self.path)
+            file.write(key.hex())
+        os.replace(part_path, self._determine_path(vault_id))
 
         return ''
 
@@ -263,11 +270,7 @@ class KeyFile:
         """
         Return the key of a vault from the file.
         """
-        saved_id, _, key_text = self.path.read_text(encoding='utf-8').partition(' ')
-        if saved_id != vault_id:
-            raise ValueError('The key file belongs to another vault')
-
-        return bytes.fromhex(key_text)
+        return bytes.fromhex(self._determine_path(vault_id).read_text(encoding='utf-8'))
 
 
 class ComputerKeys:
