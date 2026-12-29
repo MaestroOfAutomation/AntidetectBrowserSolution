@@ -190,6 +190,7 @@ class ProfileManager:
         self.trash: Trash = Trash(self.store)
         self.jobs: set[asyncio.Task[object]] = set()
         self.importing_ids: list[str] = []
+        self.move_lock: asyncio.Lock = asyncio.Lock()
         self.warm_up_stop_by_id: dict[str, Callable[[], Awaitable[None]]] = {}
         self.history: ProfileHistory = ProfileHistory(self.store)
         self.shared_folder: SharedFolder = SharedFolder(self.store)

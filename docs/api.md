@@ -713,7 +713,7 @@ with open('places.sqlite', 'rb') as file:
 
 The profiles of your account in Dolphin{anty}, AdsPower, Octo Browser, GoLogin, Multilogin, MoreLogin, Vision or
 Undetectable come with their proxies and cookies. The [guide of the app](app.md#import-profiles) says what each of them
-needs:
+needs. All of them are in beta: made by the documentation of these browsers, not tried with a real account yet.
 
 ```python
 options = {'token': os.environ['DOLPHIN_TOKEN'], 'dry_run': True}
@@ -731,8 +731,8 @@ for line in answer['left_out']:
 - Cookies take a few seconds for each profile, and each browser has a limit of requests a minute. Move hundreds in
   parts with `source_ids`. `"cookies": false` takes the profiles alone.
 - A profile that is here already is in `left_out`, also when you have renamed it. The same request can be sent again.
-- A profile whose proxy cannot come is in `left_out` too: it would show your own IP. `"without_proxy": true` adds it,
-  and its first start needs `?allow_own_ip=true`.
+- A profile whose proxy cannot come or cannot be read is in `left_out` too: it would show your own IP.
+  `"without_proxy": true` adds it, and its first start needs `?allow_own_ip=true`.
 - `problem` says why the other browser gave no more in the middle. The profiles that came before stay.
 - `port` is for an app that does not use the usual port of its API: AdsPower 50325, Octo Browser 58888, MoreLogin 40000,
   Undetectable 25325.

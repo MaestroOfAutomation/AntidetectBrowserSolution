@@ -1,4 +1,5 @@
 import asyncio
+import contextlib
 import re
 import sys
 from collections.abc import Callable
@@ -25,6 +26,7 @@ from antidetect.structures import (
 )
 from tests.conftest import wait_until
 from tests.fake_antidetects import (
+    ABSENT,
     EXPIRES,
     FAKE_BY_KIND,
     TOKEN,
@@ -262,8 +264,8 @@ async def test_closed_browser(kind: SourceKind, text: str, manager, monkeypatch)
 
 @pytest.mark.parametrize(('content', 'text'), [
     (b'<html>Just a moment...</html>', 'something that this version does not know'),
-    (b'{"result": []}', 'something that this version does not know'),
-    (b'{"data": [{"name": "no id"}]}', 'something that this version does not know'),
+    (b'{"result": []}', 'without the field data of /folders'),
+    (b'{"data": [{"name": "no id"}]}', 'without the field id of VisionFolder'),
 ])
 async def test_unknown_answer(content: bytes, text: str, manager, monkeypatch):
     """Изменившийся API назван словами, а не падением."""
@@ -282,7 +284,7 @@ async def test_unknown_answer(content: bytes, text: str, manager, monkeypatch):
 async def test_missing_and_strange_fields(manager, monkeypatch):
     """Пропавшие поля, null и другой тип у необязательных не мешают перенести остальное."""
     fake = FAKE_BY_KIND[SourceKind.DOLPHIN](make_profiles(1))
-    strange = {'id': 1, 'name': None, 'tags': None, 'proxy': {'type': 5}, 'notes': 'Old text', 'locale': ''}
+    strange = {'id': 1, 'name': None, 'tags': None, 'proxy': None, 'notes': 'Old text', 'locale': ''}
     monkeypatch.setattr(fake, 'make_item', lambda *_, **__: strange)
     async with fake.serve(monkeypatch):
         source = make_source(fake)
@@ -375,9 +377,153 @@ async def test_lost_proxy_is_told_before(
     [listed] = plan.profiles
     assert (listed.needs_proxy, listed.fields.proxy) == (True, None)
     assert reason in listed.warnings[0]
-    assert 'sites see your own IP' in listed.warnings[0]
+    assert 'sites see your own IP' in listed.warnings[1]
     # Человек взял его и таким: первый запуск всё равно спросит.
     assert manager.own_ip.has_lost_proxy(manager.store.get_profile(added.profile_id))
+
+
+@pytest.mark.parametrize('value', [
+    pytest.param(ABSENT, id='absent'),
+    pytest.param('203.0.113.5:1080:bob:p:w', id='text'),
+    pytest.param({'server': '203.0.113.5', 'scheme': 'socks5'}, id='other names'),
+    pytest.param(['203.0.113.5'], id='list'),
+])
+@pytest.mark.parametrize(('kind', 'field_name'), [
+    (SourceKind.DOLPHIN, 'proxy'),
+    (SourceKind.ADSPOWER, 'user_proxy_config'),
+    (SourceKind.OCTO, 'proxy'),
+    (SourceKind.GOLOGIN, 'proxyType'),
+    (SourceKind.MULTILOGIN, 'proxy'),
+    (SourceKind.MULTILOGIN, 'proxy_masking'),
+    (SourceKind.MULTILOGIN, 'flags'),
+    (SourceKind.MULTILOGIN, 'parameters'),
+    (SourceKind.MORELOGIN, 'proxy'),
+    (SourceKind.VISION, 'proxy_id'),
+    (SourceKind.UNDETECTABLE, 'proxy'),
+])
+async def test_changed_proxy_is_told_before(
+    kind: SourceKind,
+    field_name: str,
+    value: object,
+    manager,
+    monkeypatch,
+):
+    """API стал отдавать прокси иначе: профиль не отмечен, а не «без прокси»."""
+    fake = FAKE_BY_KIND[kind](make_profiles(2))
+    fake.value_by_field = {field_name: value}
+    async with fake.serve(monkeypatch):
+        mover = ProfileMover(manager=manager, source=make_source(fake))
+        plan = await mover.find_profiles()
+
+    for listed in plan.profiles:
+        assert listed.fields.proxy or listed.needs_proxy
+
+
+@pytest.mark.parametrize('value', [
+    pytest.param(ABSENT, id='absent'),
+    pytest.param(None, id='null'),
+    pytest.param('203.0.113.5:1080:bob:p:w', id='text'),
+    pytest.param({'server': '203.0.113.5', 'scheme': 'socks5'}, id='other names'),
+])
+@ALL_KINDS
+async def test_whole_profile_keeps_proxy(kind: SourceKind, value: object, manager, monkeypatch):
+    """В списке прокси был, а в подробном ответе его нет: профиль не приходит со своим IP."""
+    fake = FAKE_BY_KIND[kind](make_profiles(2))
+    async with fake.serve(monkeypatch):
+        mover = ProfileMover(manager=manager, source=make_source(fake))
+        plan = await mover.find_profiles()
+        fake.value_by_field = {'proxy': value}
+        async for _ in mover.move(plan.profiles):
+            pass
+
+    saved = manager.store.list_profiles()
+    assert all(profile.proxy_id for profile in saved)
+    assert len(saved) + len(mover.left_out) == 2
+
+
+async def test_dolphin_names_proxy_by_number(manager, monkeypatch):
+    """Прокси есть только номером: это прокси, которого нам не дали, а не его отсутствие."""
+    fake = FAKE_BY_KIND[SourceKind.DOLPHIN](make_profiles(1))
+    item = fake.make_item(fake.profiles[0], is_whole=True)
+    monkeypatch.setattr(fake, 'make_item', lambda *_, **__: item | {'proxy': None, 'proxyId': 123})
+    async with fake.serve(monkeypatch):
+        mover = ProfileMover(manager=manager, source=make_source(fake))
+        [listed] = (await mover.find_profiles()).profiles
+
+    assert (listed.needs_proxy, mover.missing_fields) == (True, {'proxyId of DolphinProfile'})
+
+
+async def test_gologin_port_comes_later(manager, monkeypatch):
+    """В списке GoLogin нет порта, он в подробном ответе: профиль отмечен и приходит с прокси."""
+    fake = FAKE_BY_KIND[SourceKind.GOLOGIN](make_profiles(1))
+    async with fake.serve(monkeypatch):
+        mover = ProfileMover(manager=manager, source=make_source(fake))
+        fake.value_by_field = {'port': ABSENT}
+        plan = await mover.find_profiles()
+        fake.value_by_field = {}
+        assert not plan.profiles[0].needs_proxy
+        async for _ in mover.move(plan.profiles):
+            pass
+
+    [profile] = manager.store.list_profiles()
+    assert manager.store.get_proxy(profile.proxy_id).url.endswith(':1080')
+
+
+@pytest.mark.parametrize('answer', [[], ['x'], 'text', 5, {'data': ['x']}, {'data': {'list': 5}}, {'data': 'x'}])
+@ALL_KINDS
+async def test_strange_answer_is_told(kind: SourceKind, answer: object, manager, monkeypatch):
+    """Ответ любого вида кончается словами или пустым списком: окно не ждёт его вечно."""
+    fake = FAKE_BY_KIND[kind](make_profiles(1))
+    async with fake.serve(monkeypatch):
+
+        async def reply(*_) -> web.Response:
+            return web.json_response(answer)
+
+        monkeypatch.setattr(fake, 'answer', reply)
+        mover = ProfileMover(manager=manager, source=make_source(fake))
+        with contextlib.suppress(SourceError):
+            assert (await asyncio.wait_for(mover.find_profiles(), timeout=5)).profiles == []
+
+
+async def test_huge_pause_is_told(manager, monkeypatch):
+    """Просьба ждать вечность — это слова «попробуйте позже», а не падение."""
+    fake = FAKE_BY_KIND[SourceKind.VISION](make_profiles(1))
+    async with fake.serve(monkeypatch):
+
+        async def reply(*_) -> web.Response:
+            return web.json_response({}, status=429, headers={'Retry-After': '9' * 400})
+
+        monkeypatch.setattr(fake, 'answer', reply)
+        with pytest.raises(SourceError, match='Try again in'):
+            await ProfileMover(manager=manager, source=make_source(fake)).find_profiles()
+
+
+async def test_two_moves_at_once(manager, monkeypatch):
+    """Один перенос идёт дважды сразу: у обоих нет обрыва, каждый профиль приходит один раз."""
+    fake = FAKE_BY_KIND[SourceKind.VISION](make_profiles(7))
+    async with fake.serve(monkeypatch):
+        movers = [ProfileMover(manager=manager, source=make_source(fake)) for _ in range(2)]
+        added = await asyncio.gather(*map(move_all, movers))
+
+    names = sorted(profile.name for profile in manager.store.list_profiles())
+    assert names == [f'Shop {number}' for number in range(1, 8)]
+    assert sum(map(len, added)) == 7
+    assert all('here already' in left_out.reason for mover in movers for left_out in mover.left_out)
+
+
+async def test_unknown_proxy_names_field(manager, monkeypatch):
+    """Причина называет поле, но не то, что в нём пришло: это можно прислать нам."""
+    fake = FAKE_BY_KIND[SourceKind.OCTO](make_profiles(1))
+    fake.value_by_field = {'proxy': 'socks5://bob:p:w@203.0.113.5:1080'}
+    async with fake.serve(monkeypatch):
+        mover = ProfileMover(manager=manager, source=make_source(fake))
+        [listed] = (await mover.find_profiles()).profiles
+
+    assert mover.missing_fields == {'proxy of OctoProfile'}
+    assert listed.warnings == [
+        'Its proxy cannot be read: Octo Browser has changed the field proxy',
+        'Without a proxy sites see your own IP',
+    ]
 
 
 async def test_profile_without_proxy(manager, monkeypatch):
@@ -529,14 +675,17 @@ async def test_extensions_are_found_here(manager, monkeypatch):
         mover = ProfileMover(manager=manager, source=source)
         await move_all(mover)
     [profile] = manager.store.list_profiles()
-    assert (profile.extension_names, mover.missing_extensions) == (['translate'], set())
+    assert (profile.extension_names, mover.missing_extensions) == (['translate'], {})
 
     dolphin = FAKE_BY_KIND[SourceKind.DOLPHIN](make_profiles(1))
     async with dolphin.serve(monkeypatch):
         source = make_source(dolphin)
         mover = ProfileMover(manager=manager, source=source)
         await move_all(mover)
-    assert mover.missing_extensions == {SourceExtension(extension_id=WALLET_ID)}
+    moved = next(profile for profile in manager.store.list_profiles() if profile.name == 'Shop 1 2')
+    assert mover.missing_extensions == {
+        SourceExtension(extension_id=WALLET_ID, title='Metamask'): [moved.profile_id],
+    }
 
 
 @pytest.mark.parametrize(('names', 'expected'), [
