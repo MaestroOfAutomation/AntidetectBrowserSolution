@@ -22,6 +22,7 @@ from antidetect.gui.structures import (
     NumberRow,
     PagePlace,
     ScriptExample,
+    ShelfEntry,
     StartRisk,
     SummaryNote,
     TaskExample,
@@ -1686,6 +1687,7 @@ PALETTE_WORDS: dict[str, str] = {
     'theme': 'theme dark light night black white colors look',
     'profiles': 'profiles accounts browsers',
     'proxies': 'proxies proxy ip servers',
+    'extensions': 'extensions addons plugins wallet chrome web store update',
     'tasks': 'ai automation tasks agent robot results',
     'settings': 'settings options preferences language theme browser folder api token update',
     'logs': 'logs errors problems debug',
@@ -2100,11 +2102,101 @@ EXTENSION_FOLDER_ERROR = 'A folder cannot be dropped here: write its path or dro
 EXTENSION_PLACE_TEXT = (
     'Or paste its link in the Chrome Web Store, or the path of its folder on this computer.'
 )
+EXTENSION_ICON_SIZE_LIMIT = 200_000
+EXTENSION_ICON_TYPE_BY_SUFFIX: dict[str, str] = {
+    '.png': 'image/png',
+    '.svg': 'image/svg+xml',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.webp': 'image/webp',
+    '.gif': 'image/gif',
+}
+EXTENSIONS_PAGE_HINT = (
+    'Each extension is here once. Every profile keeps its own data in it, such as a wallet or a '
+    'login.'
+)
+EXTENSION_DROP_HINT = 'A .zip or .crx file can be dropped anywhere on this page.'
+EXTENSION_PLACE_TITLES: dict[str, str] = {
+    'all': 'Every profile',
+    'tags': 'By tag',
+    'profiles': 'Chosen profiles',
+    'none': 'No profile',
+}
+VISIBLE_EXTENSION_HINT = (
+    'Any site can find out that it is installed. The same rare extension in many profiles can link '
+    'them.'
+)
+STORE_WINDOW_TEXT = (
+    'Find an extension in the window that opens and press “Add to Chrome” there. The window closes '
+    'by itself, then you choose where the extension loads.'
+)
+STORE_WINDOW_HINT = 'The window works without your profiles and without a proxy.'
+# Each id is from the site of its author: a fake wallet in the store takes the money.
+EXTENSION_SHELF: tuple[ShelfEntry, ...] = (
+    ShelfEntry(
+        extension_id='ddkjiahejlhfcafbddmgiahcphecmpfh',
+        title='uBlock Origin Lite',
+        text='Blocks ads',
+        icon='sym_o_block',
+    ),
+    ShelfEntry(
+        extension_id='nngceckbapebfimnlniiiahkandclblb',
+        title='Bitwarden',
+        text='Keeps passwords',
+        icon='sym_o_key',
+    ),
+    ShelfEntry(
+        extension_id='aeblfdkhhhdcdjpifhhbdiojplfjncoa',
+        title='1Password',
+        text='Keeps passwords',
+        icon='sym_o_key',
+    ),
+    ShelfEntry(
+        extension_id='ghmbeldphafepmbegfdlkpapadhbakde',
+        title='Proton Pass',
+        text='Keeps passwords',
+        icon='sym_o_key',
+    ),
+    ShelfEntry(
+        extension_id='bhghoamapcdpbohphigoooaddinpkbai',
+        title='Authenticator',
+        text='Codes of two-step login',
+        icon='sym_o_pin',
+    ),
+    ShelfEntry(
+        extension_id='nkbihfbeogaeaoehlefnkodbefgpgknn',
+        title='MetaMask',
+        text='Crypto wallet',
+        icon='sym_o_account_balance_wallet',
+    ),
+    ShelfEntry(
+        extension_id='bfnaelmomeimhlpmgjnjophhpkkoljpa',
+        title='Phantom',
+        text='Crypto wallet',
+        icon='sym_o_account_balance_wallet',
+    ),
+    ShelfEntry(
+        extension_id='hlkenndednhfkekhgcdicdfddnkalmdm',
+        title='Cookie-Editor',
+        text='Shows and changes cookies',
+        icon='sym_o_cookie',
+    ),
+    ShelfEntry(
+        extension_id='cofdbpoegempjloogbagkncekinflcnj',
+        title='DeepL',
+        text='Translates pages',
+        icon='sym_o_translate',
+    ),
+    ShelfEntry(
+        extension_id='eimadpbcbfnmbkopoojfekhnkhdbieeh',
+        title='Dark Reader',
+        text='Dark theme for every site',
+        icon='sym_o_dark_mode',
+    ),
+)
 EXTENSION_LINK_TEXT = 'Or paste its link in the Chrome Web Store.'
 EXTENSION_LINK_ERROR = 'This is not a link of an extension in the Chrome Web Store.'
 REMOTE_EXTENSION_FOLDER_ERROR = 'A folder cannot be dropped here: drop a .zip of it.'
-# '<all_urls>', '*://*/*', 'https://*/' in the permissions of an extension.
-EVERY_PAGE_PATTERN = r'<all_urls>|(\*|https?)://\*/.*'
 EXTENSIONS_HINT = (
     'Checked ones load in this profile. A site can notice an extension that changes its pages.'
 )
@@ -2143,10 +2235,7 @@ DELETE_EXTENSION_TEXT = (
     'It {users}.\nThe app deletes its folder {path}. What it saved in the profiles, such as a '
     'wallet or a login, can be lost.'
 )
-SHARED_EXTENSION_HINT = (
-    'Each profile without a choice of its own loads it. A site that sees the same extension in two '
-    'profiles can link them.'
-)
+SHARED_EXTENSION_HINT = 'New profiles load it too.'
 EXAMPLE_TASK_ID = 'c81e728d'
 EXAMPLE_TASK_TITLE = 'Check the balance'
 TASK_SCRIPT_HINT = (
