@@ -1,6 +1,7 @@
 """Строка команд: поиск, недавние, действия над профилем, клавиши."""
 import json
 from pathlib import Path
+from time import monotonic
 
 import pytest
 from nicegui import ui
@@ -8,7 +9,12 @@ from nicegui.testing import User, user_simulation
 
 from antidetect.ai.structures import AiTask
 from antidetect.gui.app import GuiShell
-from antidetect.gui.constants import PALETTE_SCRIPT, RECENT_COMMANDS_FILE
+from antidetect.gui.constants import (
+    PALETTE_SCRIPT,
+    PALETTE_WORDS,
+    RECENT_COMMANDS_FILE,
+)
+from antidetect.gui.language import LANGUAGE
 from antidetect.gui.palette_search import CommandSearch, RecentCommands
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import Command
@@ -20,7 +26,7 @@ from tests.test_manager import make_session
 
 COMMANDS = [
     Command(key='new', title='New profile', icon='', words='new profile create'),
-    Command(key='start', title='Start Shop DE', icon='', words='start open run shoes', is_main=True),
+    Command(key='start', title='Start Shop DE', icon='', words='start open run shoes', bonus=0.5),
     Command(key='edit', title='Settings of Shop DE', icon='', words='settings edit shoes'),
     Command(key='dark', title='Тёмная тема', icon='', words='Dark theme colors'),
     Command(key='proxies', title='Proxies', icon='', words='Proxies page'),
@@ -61,6 +67,14 @@ def shell(tmp_path: Path) -> GuiShell:
 def test_search_forgives(query: str, keys: list[str]):
     """Находятся все слова запроса в любом порядке, лучшее сверху."""
     assert [command.key for command in CommandSearch(commands=COMMANDS, recent_keys=[]).find(query)] == keys
+
+
+def test_search_is_fast():
+    """Длинное имя из одной буквы не заставляет поиск перебирать всё подряд."""
+    commands = [Command(key='start', title=f'Start {"a" * 40}', icon='', words='')]
+    started_at = monotonic()
+    assert not CommandSearch(commands=commands, recent_keys=[]).find('a' * 17 + 'b')
+    assert monotonic() - started_at < 0.5
 
 
 def test_recent_go_first(tmp_path: Path):
@@ -113,13 +127,58 @@ async def test_palette_runs_commands(shell: GuiShell):
     assert RecentCommands(shell.store.data_path).keys[0] == 'edit:mail0001'
 
 
+@pytest.mark.parametrize(
+    ('query', 'title'),
+    [
+        ('import', 'Import an automation'),
+        ('export', 'Move settings, proxies and tasks to another computer'),
+        ('backup', 'Move settings, proxies and tasks to another computer'),
+        ('help', 'Help'),
+        ('support', 'Help'),
+        ('proxy', 'Proxies'),
+        ('schedule', 'Planned warm-ups'),
+        ('language', 'Settings'),
+        ('version', 'What is new'),
+        ('exit', 'Quit'),
+        ('delete', 'Delete Shop DE'),
+        ('remove shop', 'Delete Shop DE'),
+        ('rename shop', 'Settings of Shop DE'),
+        ('duplicate mail', 'Clone Mail Anna'),
+        ('playwright shop', 'Connect a script to Shop DE'),
+        ('export mail', 'Cookies of Mail Anna'),
+        # Ничего похожего: вместо тупика справка.
+        ('zebra', 'Help'),
+    ],
+)
+async def test_palette_knows_usual_words(shell: GuiShell, query: str, title: str):
+    """Находится по слову, которым это называет человек, а не только по заголовку."""
+    async with user_simulation(shell.render) as user:
+        await user.open('/')
+        await type_query(user, shell, query)
+        assert shell.palette.found[0].title == title
+
+
+async def test_palette_knows_words_of_language(shell: GuiShell, monkeypatch: pytest.MonkeyPatch):
+    """Окно на другом языке: ищут его словами, английские тоже работают."""
+    monkeypatch.setitem(LANGUAGE.catalog.text_by_english, PALETTE_WORDS['delete'], 'удалить стереть')
+    async with user_simulation(shell.render) as user:
+        await user.open('/')
+        for query in ('стереть shop', 'erase shop'):
+            await type_query(user, shell, query)
+            assert shell.palette.found[0].title == 'Delete Shop DE'
+            with user:
+                shell.palette.toggle()
+
+
 async def test_actions_follow_state(shell: GuiShell, tmp_path: Path):
     """Закрытый профиль запускают, у запущенного показывают окно, останавливают его и берут адрес для скрипта."""
     profile = shell.store.get_profile('shop0001')
     async with user_simulation(shell.render) as user:
         await user.open('/')
         await type_query(user, shell, 'shop')
-        assert [command.title for command in shell.palette.found] == ['Start Shop DE', 'Settings of Shop DE', 'Warm up Shop DE']
+        titles = [command.title for command in shell.palette.found]
+        assert titles[:3] == ['Start Shop DE', 'Settings of Shop DE', 'Warm up Shop DE']
+        assert 'Restart Shop DE' not in {command.title for command in shell.palette.search.commands}
         with user:
             shell.palette.toggle()
         session = make_session(tmp_path, profile, pages=[SitePage('https://shop.example/')], headless=False)
@@ -127,8 +186,9 @@ async def test_actions_follow_state(shell: GuiShell, tmp_path: Path):
         session.cdp_url = 'ws://127.0.0.1:9222/devtools/browser/1'
         show_running(shell.state, session)
         await type_query(user, shell, 'shop')
-        assert {command.key.partition(':')[0] for command in shell.palette.found} == {'open', 'stop', 'edit', 'warm-up', 'cdp'}
-        assert shell.palette.found[0].title == 'Show Shop DE'
+        assert [command.title for command in shell.palette.found[:2]] == ['Show Shop DE', 'Stop Shop DE']
+        titles = {command.title for command in shell.palette.search.commands}
+        assert titles >= {'Restart Shop DE', 'Copy the CDP address of Shop DE', 'Stop all running profiles'}
 
 
 def press_keys(script: str) -> dict:

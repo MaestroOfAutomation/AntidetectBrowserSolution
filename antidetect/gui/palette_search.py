@@ -46,13 +46,14 @@ class CommandSearch:
     def __init__(self, commands: list[Command], recent_keys: list[str]):
         self.commands: list[Command] = commands
         self.recent_keys: list[str] = recent_keys
-        self.least_fuzzy_length: int = 3
+        self.fuzzy_lengths: range = range(3, 13)
 
     @staticmethod
     def _generate_fuzzy_pattern(word: str) -> re.Pattern[str]:
         """
         Generate the pattern of a word with missing letters: 'shp' fits 'shop' and not 's 4 h p'.
         """
+        # Trap: 17 letters 'a' and a 'b' take 8 seconds on a name of 40 letters 'a'.
         return re.compile(r'\w{0,2}?'.join(map(re.escape, word)))
 
     def _rank_word(self, word: str, title: str, words: str) -> float:
@@ -65,7 +66,7 @@ class CommandSearch:
         if word in words:
             return 2.0 if TablePage.find_word(word, words) else 1.0
 
-        if len(word) < self.least_fuzzy_length:
+        if len(word) not in self.fuzzy_lengths:
             return 0.0
 
         return 0.5 if self._generate_fuzzy_pattern(word).search(title) else 0.0
@@ -76,15 +77,13 @@ class CommandSearch:
         """
         title: str = command.title.casefold()
         words: str = command.words.casefold()
-        total: float = 0.0
+        total: float = command.bonus
         for word in query_words:
             rank: float = self._rank_word(word=word, title=title, words=words)
             if not rank:
                 return 0.0
 
             total += rank
-        if command.is_main:
-            total += 0.5
         if command.key in self.recent_keys:
             total += 0.6
 

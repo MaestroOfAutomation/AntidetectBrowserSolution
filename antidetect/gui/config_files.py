@@ -166,6 +166,13 @@ class ConfigSection:
         self.state: GuiState = state
         self.files: ConfigFiles = ConfigFiles(state.ai)
         self.upload: ui.upload | None = None
+        self.box: ui.element | None = None
+
+    def show(self):
+        """
+        Scroll the page to the section.
+        """
+        self.box.run_method('scrollIntoView', {'block': 'center'})
 
     async def _export(self):
         """
@@ -214,7 +221,7 @@ class ConfigSection:
             auto_upload=True,
         )
         self.upload.classes('hidden')
-        with ui.element('div').classes('settings-section'):
+        with ui.element('div').classes('settings-section') as self.box:
             PropertySheet.add_title('Another computer')
             ui.label(CONFIG_TEXT)
             with ui.element('div').classes('sheet-line'):

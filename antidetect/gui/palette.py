@@ -85,13 +85,27 @@ class CommandPalette:
                 ui.label(command.hint).classes('hint')
         self.rows.append(row)
 
+    def _list_help(self) -> list[Command]:
+        """
+        Return what helps a person when nothing fits the query.
+        """
+        return [
+            command
+            for command in self.search.commands
+            if command.key == 'help'
+        ]
+
     def _show_found(self, query: str):
         """
         Show the commands that fit a query, without one the last and the usual ones.
         """
         recent: list[Command] = []
+        is_lost: bool = False
         if query.strip():
             self.found = self.search.find(query)[:self.row_limit]
+            is_lost = not self.found
+            if is_lost:
+                self.found = self._list_help()
         else:
             recent = self.search.list_recent()[:self.recent_limit]
             usual: list[Command] = [
@@ -106,12 +120,12 @@ class CommandPalette:
         with self.list_box:
             if recent:
                 ui.label(say('Recent')).classes('hint palette-title')
+            if is_lost:
+                ui.label(say('Nothing found')).classes('hint palette-title')
             for index, command in enumerate(self.found):
                 if recent and index == len(recent):
                     ui.label(say('Actions')).classes('hint palette-title')
                 self._add_row(command)
-            if not self.found:
-                ui.label(say('Nothing found')).classes('hint palette-title')
         self._mark_chosen(0)
 
     def _search(self, event: ValueChangeEventArguments):

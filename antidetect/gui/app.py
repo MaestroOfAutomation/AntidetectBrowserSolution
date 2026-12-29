@@ -83,7 +83,7 @@ from antidetect.gui.run_news import RunNews, SystemNotice, WarmUpNews
 from antidetect.gui.run_pictures import RunPictures
 from antidetect.gui.settings import LogsPage, SettingsPage
 from antidetect.gui.state import GuiState
-from antidetect.gui.structures import PagePlace
+from antidetect.gui.structures import PagePlace, SideMenu
 from antidetect.gui.table_page import TablePage
 from antidetect.gui.tasks import TasksPage
 from antidetect.gui.widgets import Buttons, CodeBlock, ConfirmDialog, Toast
@@ -197,6 +197,7 @@ class GuiShell:
         self.running_label: ui.label | None = None
         self.asking_label: ui.label | None = None
         self.update_item: SideItem | None = None
+        self.help_menu: ui.menu | None = None
         self.theme_item: SideItem | None = None
         self.dark: ui.dark_mode | None = None
         self.update_pause_s: float = 1.0
@@ -631,7 +632,7 @@ class GuiShell:
                 icon='dark_mode',
                 on_click=self._switch_theme,
             )
-            with SideItem(title='Help', icon='help', on_click=None), ui.menu():
+            with SideItem(title='Help', icon='help', on_click=None), ui.menu() as self.help_menu:
                 ui.menu_item(
                     CHANGELOG_BUTTON_TITLE,
                     on_click=self.changelog_dialog.show,
@@ -655,6 +656,13 @@ class GuiShell:
         """
         self._open_page('tasks')
         self.tasks_page.show_run(run)
+
+    def _show_config(self):
+        """
+        Show where the settings, proxies and tasks go to another computer.
+        """
+        self._open_page('settings')
+        self.settings_page.config_section.show()
 
     def _add_pages(self):
         """
@@ -696,7 +704,17 @@ class GuiShell:
                 proxies_page=self.proxies_page,
                 tasks_page=self.tasks_page,
                 open_page=self._open_page,
-                choose_theme=self._choose_theme,
+                menu=SideMenu(
+                    open_help=self.help_menu.open,
+                    show_news=self.changelog_dialog.show,
+                    show_config=self._show_config,
+                    choose_theme=self._choose_theme,
+                    quit_app=(
+                        self._confirm_quit
+                        if self.state.is_local
+                        else None
+                    ),
+                ),
             ).list_commands,
         )
         self.palette.render()
