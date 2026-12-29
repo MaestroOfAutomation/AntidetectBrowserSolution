@@ -30,6 +30,7 @@ from antidetect.constants import (
     REOPEN_ENV,
     UPDATED_TO_ENV,
 )
+from antidetect.gui.agents_dialog import AgentsDialog
 from antidetect.gui.api import LocalApi
 from antidetect.gui.changelog_view import ChangelogDialog, ChangelogView
 from antidetect.gui.connect import ConnectDialog
@@ -69,7 +70,7 @@ from antidetect.gui.constants import (
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.guard import ChangeMarker
-from antidetect.gui.language import LANGUAGE, Language
+from antidetect.gui.language import LANGUAGE, Language, say
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.proxies import ProxiesPage
@@ -168,6 +169,11 @@ class GuiShell:
         self.connect_dialog: ConnectDialog = ConnectDialog(
             state=state,
             has_token=bool(api_token),
+        )
+        self.agents_dialog: AgentsDialog = AgentsDialog(
+            state=state,
+            api_port=api_port,
+            api_token=api_token,
         )
         self.panels: ui.tab_panels | None = None
         self.proxies_page: ProxiesPage | None = None
@@ -603,6 +609,11 @@ class GuiShell:
                 on_click=self._show_update,
             )
             self.update_item.classes('side-update')
+            SideItem(
+                title=say('Connect an AI agent'),
+                icon='cable',
+                on_click=self.agents_dialog.show,
+            )
             self.dark = ui.dark_mode(
                 DARK_MODE_BY_THEME[self.store.settings.theme],
             )

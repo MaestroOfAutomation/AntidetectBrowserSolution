@@ -249,6 +249,8 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
 .finding .finding-title { font-weight: 600; overflow-wrap: anywhere; }
 .finding .hint { overflow-wrap: anywhere; }
 .finding .btn-link { margin-left: 16px; }
+.finding.agent { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.agent-phrase { padding: 6px 0; }
 .picks { width: calc(100% + 8px); margin: 0 -4px; padding: 0 4px; max-height: 40vh; overflow: auto;
          border-block: 1px solid var(--line); }
 .pick { padding: 8px 0; }

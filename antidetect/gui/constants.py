@@ -792,6 +792,20 @@ CDP_ADDRESS_HINT = (
 )
 CONNECT_STOP_TEXT = 'The profile is open without a CDP port, no script can connect to it now.'
 CONNECT_TOKEN_TEXT = 'This app has a token: set ANTIDETECT_TOKEN before you run the script.'
+AGENTS_TEXT = (
+    'Claude Code, Codex and Cursor can make profiles, open sites and do things there for you. '
+    'Press Connect and start the agent again.'
+)
+AGENT_PHRASE = 'Make a profile "Test", open example.com in it and tell me what is there.'
+AGENT_OTHER_TEXT = 'Any other program with MCP: put this into its settings.'
+AGENT_AWAY_TEXT = (
+    'The app runs on another computer or in a container. For Claude Code run this command on the '
+    'computer with the agent:'
+)
+AGENT_ACCESS_TEXT = (
+    'A connected agent can do in your profiles what you can, also where you are logged in. It '
+    'does not see cookies and proxy passwords.'
+)
 NO_WINDOW_TEXT = (
     'In a window sites see the screen of this computer, without one a drawn screen. Use one way '
     'for one account, or ABS: it shows one screen in both.'
