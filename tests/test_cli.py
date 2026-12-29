@@ -700,6 +700,18 @@ def test_deleted_profile_comes_back_by_command(
     assert run_cli(monkeypatch, tmp_path, 'trash') == 'The trash is empty\n'
 
 
+@pytest.mark.parametrize('argv', [('trash',), ('delete', 'shop-2')])
+def test_commands_clean_trash(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, argv: tuple[str, ...]):
+    """Без окна просроченный профиль стирают сами команды."""
+    run_cli(monkeypatch, tmp_path, 'create', 'shop-1')
+    run_cli(monkeypatch, tmp_path, 'create', 'shop-2')
+    run_cli(monkeypatch, tmp_path, 'delete', 'shop-1')
+    [mark_path] = tmp_path.glob('profiles/*/*/trash.json')
+    mark_path.write_text('{"deleted_at": "2020-01-01T00:00:00Z"}', encoding='utf-8')
+    run_cli(monkeypatch, tmp_path, *argv)
+    assert not mark_path.parent.exists()
+
+
 @pytest.mark.parametrize(('argv', 'code'), [(['restore'], 2), (['restore', 'shop-9'], 1)])
 def test_restore_of_unknown_profile(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, argv: list[str], code: int):
     """Вернуть нечего: код ошибки, а не след в консоли."""

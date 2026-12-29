@@ -1385,10 +1385,17 @@ class Store:
         """
         profile: Profile = self.get_profile(profile_id)
         profile_path: Path = self.determine_profile_path(profile)
+        is_gone: bool = False
         with self.lock_profiles():
-            profile_path.rename(new_path)
+            try:
+                profile_path.rename(new_path)
+
+            except FileNotFoundError:
+                is_gone = True
         self.stamp_by_path.pop(profile_path / PROFILE_FILE, None)
         self.profile_by_id.pop(profile.profile_id)
+        if is_gone:
+            raise ProfileNotFoundError(f'No profile {profile.name}')
 
     def _change_record(self, path: Path, changes: dict[str, object]):
         """

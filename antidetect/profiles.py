@@ -237,11 +237,14 @@ class Profiles:
                 is_forever=forever,
             ),
         )
+        self.manager.trash.clean()
 
     def list_deleted(self) -> list[TrashedProfile]:
         """
         Return the profiles of the trash, the last deleted one first.
         """
+        self.manager.trash.clean()
+
         return self.manager.trash.list_profiles()
 
     def restore(self, reference: str) -> RestoredProfile:

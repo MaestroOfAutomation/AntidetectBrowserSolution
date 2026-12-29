@@ -237,7 +237,8 @@ class Trash:
             reasons.append(
                 RESTORED_EXTENSIONS_TEXT.format(names=', '.join(lost_names)),
             )
-        if profile.profile_id in self.store.profile_by_id:
+        # A killed browser or a cloud disk makes the folder again after the profile has left it.
+        if (self.store.profiles_path / profile.profile_id).exists():
             changes['profile_id'] = generate_short_id()
 
         return changes, reasons
@@ -279,8 +280,15 @@ class Trash:
                 f'No deleted profile {trashed.name}',
             ) from error
 
-        profile_path: Path = self.store.determine_profile_path(restored)
-        (profile_path / TRASH_FILE).unlink(missing_ok=True)
+        mark_path: Path = (
+            self.store.determine_profile_path(restored) / TRASH_FILE
+        )
+        try:
+            mark_path.unlink(missing_ok=True)
+
+        except OSError as error:
+            # Windows refuses it while a virus scanner reads the file, the profile is back already.
+            logger.warning('Time of the deletion not removed', path=str(mark_path), error=str(error))
 
         return restored
 
@@ -348,10 +356,21 @@ class Trash:
             shutil.rmtree(path, ignore_errors=True)
         deleted_count: int = 0
         for trashed in self.list_profiles():
-            if trashed.expires_at <= utc_now():
+            if trashed.expires_at > utc_now():
+                if trashed.size_bytes is None:
+                    self.shrink(trashed.trash_id)
+                continue
+
+            try:
                 self.delete(trashed.trash_id)
                 deleted_count += 1
-            elif trashed.size_bytes is None:
-                self.shrink(trashed.trash_id)
+
+            except (NotInTrashError, OSError) as error:
+                logger.warning(
+                    'Old deleted profile not removed',
+                    profile=trashed.name,
+                    error=str(error),
+                )
+                continue
 
         return deleted_count

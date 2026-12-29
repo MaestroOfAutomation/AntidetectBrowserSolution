@@ -656,6 +656,7 @@ class Cli:
             self.write_note(
                 TRASHED_PROFILE_HINT.format(days=TRASH_DAYS, trash_id=trash_id),
             )
+        self.manager.trash.clean()
 
     def _list_trash(self):
         """
@@ -681,6 +682,7 @@ class Cli:
         List deleted profiles, take one back or empty the trash.
         """
         if arguments.action == 'list':
+            self.manager.trash.clean()
             self._list_trash()
             return
 
