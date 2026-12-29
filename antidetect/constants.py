@@ -98,6 +98,7 @@ VIRTUAL_SCREEN = '1920x1080x24'
 # :0, :1 and the next ones belong to the desktop and the VNC servers of the machine.
 DISPLAY_NUMBERS: range = range(100, 1000)
 TOKEN_ENV = 'ANTIDETECT_TOKEN'
+IMPORT_TOKEN_ENV = 'ANTIDETECT_IMPORT_TOKEN'
 LOGS_DIR = 'logs'
 GUI_LOG_FILE = 'app.log'
 # Version 2.10 wrote 'Proxy-Authorization: Basic ...' of proxies there.
@@ -268,6 +269,7 @@ OLD_SPREADSHEET_TEXT = (
 )
 UNKNOWN_SPREADSHEET_TEXT = 'This is no table: save it as .xlsx or CSV'
 
+EXTENSION_PAGE_URL = 'https://chromewebstore.google.com/detail/{extension_id}'
 IMPORT_PROFILE_LIMIT = 2_000
 # Titles of the columns of other programs without their case and signs, 'acc_id' is of AdsPower.
 IMPORT_FIELD_BY_TITLE: dict[str, str] = {

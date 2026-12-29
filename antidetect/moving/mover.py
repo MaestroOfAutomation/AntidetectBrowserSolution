@@ -20,9 +20,10 @@ from antidetect.manager import ProfileManager
 from antidetect.moving.adspower import AdsPowerSource
 from antidetect.moving.constants import (
     HIDDEN_PROXY_TEXT,
-    LOST_PROXY_TEXT,
     MOVED_TEXT,
+    OWN_IP_TEXT,
     PHONE_TEXT,
+    PROXY_TYPE_TEXT,
 )
 from antidetect.moving.dolphin import DolphinSource
 from antidetect.moving.gologin import GoLoginSource
@@ -112,6 +113,11 @@ class ProfileMover:
         if not proxy.host:
             raise ProxyFormatError(
                 HIDDEN_PROXY_TEXT.format(title=self.source.title),
+            )
+
+        if proxy.scheme in ('ssh', 'socks4'):
+            raise ProxyFormatError(
+                PROXY_TYPE_TEXT.format(scheme=proxy.scheme.upper()),
             )
 
         parsed: Proxy = self.store.parser.parse_settings({
@@ -213,7 +219,7 @@ class ProfileMover:
 
         except ProxyFormatError as error:
             needs_proxy = True
-            warnings.append(LOST_PROXY_TEXT.format(reason=error))
+            warnings.append(f'{error}. {OWN_IP_TEXT}')
 
         pages, wrong_pages = self._parse_pages(profile.pages)
         if wrong_pages:
@@ -288,6 +294,56 @@ class ProfileMover:
                 unknown_columns=[],
             ),
             renames_taken=True,
+        )
+
+    def choose(
+        self,
+        plan: ProfileList,
+        source_ids: list[str] | None,
+        takes_without_proxy: bool,
+    ) -> ProfileList:
+        """
+        Keep the profiles with the given ids, leave out those that would show the own IP.
+        """
+        chosen: ProfileList = plan
+        if source_ids is not None:
+            lines: set[int] = {
+                line
+                for line, profile in self.profile_by_line.items()
+                if profile.source_id in source_ids
+            }
+            chosen = plan._replace(
+                profiles=[
+                    listed
+                    for listed in plan.profiles
+                    if listed.line in lines
+                ],
+                left_out=[
+                    left_out
+                    for left_out in plan.left_out
+                    if left_out.line in lines
+                ],
+            )
+        if takes_without_proxy:
+            return chosen
+
+        unsafe_profiles: list[LeftOutProfile] = [
+            LeftOutProfile(
+                line=listed.line,
+                name=listed.name,
+                reason=listed.warnings[0],
+            )
+            for listed in chosen.profiles
+            if listed.needs_proxy
+        ]
+
+        return chosen._replace(
+            profiles=[
+                listed
+                for listed in chosen.profiles
+                if not listed.needs_proxy
+            ],
+            left_out=sorted([*chosen.left_out, *unsafe_profiles]),
         )
 
     async def find_profiles(self) -> ProfileList:

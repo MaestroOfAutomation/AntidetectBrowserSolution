@@ -219,6 +219,23 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
 .dialog.import { width: 860px; }
 .events.import .q-table__middle { max-height: 44vh; }
 .notice-text { white-space: pre-line; }
+.source-tiles { width: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.source-tile { min-width: 0; padding: 10px 12px; display: flex; align-items: center; gap: 10px; text-align: left;
+               font: inherit; color: inherit; background: none; border: 1px solid var(--line); border-radius: 8px;
+               cursor: pointer; }
+.source-tile:hover { border-color: var(--line-control); background: var(--hover); }
+.dialog > .source-tile { width: 100%; }
+.source-mark { flex: none; width: 32px; height: 32px; border-radius: 8px; font-size: 14px; line-height: 32px;
+               font-weight: 600; text-align: center; color: #ffffff; }
+.source-mark.q-icon { font-size: 20px; color: var(--accent); background: var(--selected); }
+.source-words { min-width: 0; display: flex; flex-direction: column; }
+.source-title { font-weight: 600; }
+.source-header { display: flex; align-items: center; gap: 10px; }
+.source-steps { margin: 0; padding-left: 20px; list-style: decimal; display: flex; flex-direction: column; gap: 4px; }
+.source-access { width: 100%; display: flex; gap: 8px; }
+.source-access .source-port { flex: 0 0 104px; }
+.source-links { display: flex; flex-wrap: wrap; gap: 4px 16px; overflow-wrap: anywhere; }
+@media (max-width: 760px) { .source-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .import-text { width: 100%; }
 .import-text textarea { height: 132px; resize: vertical; white-space: pre; overflow: auto; }
 .trash-actions { display: flex; justify-content: flex-end; gap: 20px; }

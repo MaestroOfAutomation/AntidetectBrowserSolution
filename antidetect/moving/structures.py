@@ -13,6 +13,7 @@ from pydantic import (
     field_validator,
 )
 
+from antidetect.constants import EXTENSION_PAGE_URL
 from antidetect.structures import FingerprintPlatform
 
 
@@ -35,6 +36,7 @@ class SourceInfo(NamedTuple):
     Name of another browser and the steps of a person before its profiles come here.
     """
     title: str
+    need: str
     steps: tuple[str, ...]
     takes_token: bool = True
     needs_token: bool = True
@@ -70,6 +72,16 @@ class SourceExtension(NamedTuple):
     """
     extension_id: str = ''
     title: str = ''
+
+    @property
+    def url(self) -> str:
+        """
+        Return its page in the Chrome Web Store, '' for an extension without an id.
+        """
+        if not self.extension_id:
+            return ''
+
+        return EXTENSION_PAGE_URL.format(extension_id=self.extension_id)
 
 
 class SourceProfile(NamedTuple):

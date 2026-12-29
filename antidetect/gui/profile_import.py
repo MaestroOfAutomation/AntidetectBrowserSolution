@@ -2,7 +2,6 @@ import asyncio
 from collections.abc import Callable
 from functools import partial
 
-from loguru import logger
 from nicegui import background_tasks, ui
 from nicegui.events import UploadEventArguments
 
@@ -13,15 +12,18 @@ from antidetect.gui.constants import (
     IMPORT_FILE_SIZE_LIMIT,
     IMPORT_FOLDER_ERROR,
     IMPORT_PLACEHOLDER,
+    IMPORT_TABLE_HINT,
     IMPORT_TEXT,
     IMPORT_TITLES_TEXT,
     REFRESH_INTERVAL_S,
 )
-from antidetect.gui.formatter import Formatter
+from antidetect.gui.import_run import ProfileImportRun
 from antidetect.gui.language import say, say_finished
+from antidetect.gui.profile_move import ProfileMovePanel, SourceTiles
 from antidetect.gui.slots import IMPORT_NOTE_SLOT
 from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import Buttons, FileDrop, Toast
+from antidetect.moving.structures import SourceKind
 from antidetect.profile_list import ProfileImporter
 from antidetect.spreadsheet import CellFileError
 from antidetect.structures import (
@@ -30,44 +32,6 @@ from antidetect.structures import (
     ListedProfile,
     ProfileList,
 )
-
-
-class ProfileImportRun:
-    """
-    Import that goes on when its window is closed.
-    """
-
-    def __init__(
-        self,
-        state: GuiState,
-        importer: ProfileImporter,
-        profiles: list[ListedProfile],
-    ):
-        self.state: GuiState = state
-        self.importer: ProfileImporter = importer
-        self.profiles: list[ListedProfile] = profiles
-        self.added: list[AddedProfile] = []
-        self.problem: str = ''
-        self.is_stopped: bool = False
-        self.is_done: bool = False
-
-    async def run(self):
-        """
-        Add the profiles until the end or until a person stops it.
-        """
-        try:
-            async for added_profiles in self.importer.add(self.profiles):
-                self.added.extend(added_profiles)
-                self.state.mark_changed()
-                if self.is_stopped:
-                    break
-
-        except Exception as error:
-            logger.exception('Profiles not imported', added=len(self.added))
-            self.problem = Formatter.save_error(error)
-
-        finally:
-            self.is_done = True
 
 
 class ProfileImportDialog:
@@ -82,6 +46,8 @@ class ProfileImportDialog:
         self.renames_taken: bool = False
         self.found: ProfileList | None = None
         self.run: ProfileImportRun | None = None
+        self.panel: ProfileMovePanel | None = None
+        self.takes_files: bool = True
         self.dialog: ui.dialog | None = None
         self.card: ui.card | None = None
         self.upload: ui.upload | None = None
@@ -169,15 +135,14 @@ class ProfileImportDialog:
             self._show_end()
             return
 
-        count: int = len(run.profiles)
         self.progress_label.set_text(
             say(
                 'Added {number} of {total}…',
                 number=len(run.added),
-                total=count,
+                total=run.total,
             ),
         )
-        self.progress_bar.set_value(len(run.added) / count)
+        self.progress_bar.set_value(len(run.added) / run.total)
 
     def _stop(self):
         """
@@ -191,10 +156,11 @@ class ProfileImportDialog:
         """
         self.run = ProfileImportRun(
             state=self.state,
-            importer=self.importer,
-            profiles=plan.profiles,
+            groups=self.importer.add(plan.profiles),
+            total=len(plan.profiles),
         )
         self.dialog.props('persistent')
+        self.takes_files = False
         self.card.clear()
         with self.card:
             self.progress_label = ui.label().classes('dialog-title')
@@ -251,7 +217,7 @@ class ProfileImportDialog:
                 )
                 names_switch.props('dense')
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.quiet(say('Back'), on_click=self._show_source)
+                Buttons.quiet(say('Back'), on_click=self._show_table_source)
                 import_button: ui.button = Buttons.primary(
                     say('Import'),
                     on_click=partial(self._start, plan),
@@ -285,15 +251,19 @@ class ProfileImportDialog:
         """
         content: bytes = await event.file.read()
         self.upload.reset()
+        if not self.takes_files:
+            return
+
         await self._read(partial(self.importer.parser.parse_file, content))
 
-    def _show_source(self):
+    def _show_table_source(self):
         """
         Show the field for a pasted text and the button for a file.
         """
+        self.takes_files = True
         self.card.clear()
         with self.card:
-            ui.label(say('Import profiles')).classes('dialog-title')
+            ui.label(say('Import from a table')).classes('dialog-title')
             ui.label(say(IMPORT_TEXT))
             text_input: ui.textarea = ui.textarea(placeholder=say(IMPORT_PLACEHOLDER))
             text_input.bind_value(self, 'text').classes('import-text')
@@ -306,7 +276,7 @@ class ProfileImportDialog:
                     js_handler=FILE_PICK_HANDLER.replace('UPLOAD_ID', str(self.upload.id)),
                 )
                 ui.element('div').classes('space')
-                Buttons.quiet(say('Cancel'), on_click=self.dialog.close)
+                Buttons.quiet(say('Back'), on_click=self._show_sources)
                 next_button: ui.button = Buttons.primary(
                     say('Next'),
                     on_click=self._take_text,
@@ -317,11 +287,55 @@ class ProfileImportDialog:
                     backward=lambda text: bool(text.strip()),
                 )
 
+    def _show_browser(self, kind: SourceKind):
+        """
+        Show what another antidetect browser needs.
+        """
+        self.takes_files = False
+        self.panel = ProfileMovePanel(
+            state=self.state,
+            dialog=self.dialog,
+            card=self.card,
+            kind=kind,
+            on_back=self._show_sources,
+        )
+        self.panel.show_access()
+
+    def _show_sources(self):
+        """
+        Show the browsers and the table that profiles come from.
+        """
+        self.takes_files = True
+        self.card.clear()
+        with self.card:
+            ui.label(say('Import profiles')).classes('dialog-title')
+            ui.label(say('Where are they now?')).classes('section-title')
+            SourceTiles(self._show_browser).render()
+            table_tile: ui.element = ui.element('button').props('type=button')
+            table_tile.classes('source-tile')
+            table_tile.on('click', self._show_table_source)
+            with table_tile:
+                ui.icon('sym_o_table').classes('source-mark')
+                with ui.element('span').classes('source-words'):
+                    ui.label(say('Table or text')).classes('source-title')
+                    ui.label(say(IMPORT_TABLE_HINT)).classes('hint')
+            with ui.element('div').classes('dialog-buttons'):
+                Buttons.quiet(say('Cancel'), on_click=self.dialog.close)
+
+    def _close(self):
+        """
+        Forget the token of another browser with the window.
+        """
+        if self.panel:
+            self.panel.close()
+        self.dialog.delete()
+
     def show(self):
         """
         Ask for the profiles.
         """
         self.text = ''
+        self.panel = None
         with ui.dialog() as self.dialog:
             self.card = ui.card().props('flat').classes('dialog import')
             self.upload = ui.upload(
@@ -336,6 +350,6 @@ class ProfileImportDialog:
             upload=self.upload,
             on_folder=partial(Toast.error, say(IMPORT_FOLDER_ERROR)),
         )
-        self._show_source()
-        self.dialog.on('hide', self.dialog.delete)
+        self._show_sources()
+        self.dialog.on('hide', self._close)
         self.dialog.open()

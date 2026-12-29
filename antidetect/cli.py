@@ -1,6 +1,7 @@
 import argparse
 import asyncio
 import contextlib
+import getpass
 import importlib.util
 import io
 import json
@@ -15,7 +16,7 @@ from functools import partial
 from pathlib import Path
 
 from loguru import logger
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 
 from antidetect import __version__
 from antidetect.abs_install import AbsInstallation, AbsInstallError
@@ -28,6 +29,7 @@ from antidetect.constants import (
     CLOSED_DATA_TEXT,
     CONTAINER_MARK_PATHS,
     GUI_LOG_FILE,
+    IMPORT_TOKEN_ENV,
     LEFT_OUT_COOKIES_TEXT,
     LIBRARY_PATH_ENV,
     LOCAL_HOSTS,
@@ -52,6 +54,10 @@ from antidetect.gui.constants import BROWSER_TITLE_BY_KIND
 from antidetect.install import Installation, ShortcutError
 from antidetect.launcher import LAUNCH_ERRORS, BrowserSession
 from antidetect.manager import ProfileAlreadyRunningError, ProfileManager
+from antidetect.moving.constants import SOURCE_INFO_BY_KIND
+from antidetect.moving.mover import SOURCE_BY_KIND, ProfileMover
+from antidetect.moving.source import SourceError
+from antidetect.moving.structures import SourceAccess, SourceInfo, SourceKind
 from antidetect.profile_list import ProfileImporter
 from antidetect.profile_table import ProfileTable
 from antidetect.profile_writer import IdentityConflictError, ProfileNameError
@@ -291,6 +297,45 @@ class Cli:
         export.add_argument('file', help='profiles.csv, - for stdout')
 
     @staticmethod
+    def _add_import_command(commands: argparse._SubParsersAction):
+        """
+        Add the command that takes the profiles of another antidetect browser.
+        """
+        import_command: argparse.ArgumentParser = commands.add_parser(
+            'import',
+            help='add the profiles of another antidetect browser with their proxies and cookies',
+            description=(
+                'Add the profiles of your account in another antidetect browser. The command asks '
+                f'for the token, or takes it from stdin or from the env {IMPORT_TOKEN_ENV}. Run '
+                'it again for the rest after a break: profiles that are here stay as they are.'
+            ),
+        )
+        import_command.add_argument(
+            'source',
+            choices=[kind.value for kind in SourceKind],
+        )
+        import_command.add_argument(
+            '--dry-run',
+            action='store_true',
+            help='only show what the import would do',
+        )
+        import_command.add_argument(
+            '--port',
+            type=int,
+            help='port of the API of its app, for one that does not use the usual port',
+        )
+        import_command.add_argument(
+            '--no-cookies',
+            action='store_true',
+            help='take the profiles without their cookies',
+        )
+        import_command.add_argument(
+            '--without-proxy',
+            action='store_true',
+            help='add a profile whose proxy cannot come too, sites see your own IP in it',
+        )
+
+    @staticmethod
     def _add_warm_up_command(commands: argparse._SubParsersAction):
         """
         Add the command that lets profiles live by themselves for a time.
@@ -459,6 +504,7 @@ class Cli:
         self._add_history_commands(commands)
         self._add_warm_up_command(commands)
         self._add_table_commands(commands)
+        self._add_import_command(commands)
         proxies = commands.add_parser('proxies', help='list, add or check saved proxies')
         proxies.add_argument('action', choices=['list', 'add', 'check'], nargs='?', default='list')
         proxies.add_argument(
@@ -874,6 +920,78 @@ class Cli:
         self.write(f'Added {count}, left out {len(plan.left_out)}')
         if not count:
             raise SystemExit(1)
+
+    def _read_import_token(self, info: SourceInfo) -> str:
+        """
+        Read the token of another browser from the env, a question without an echo or stdin.
+        """
+        token: str = os.environ.get(IMPORT_TOKEN_ENV, '')
+        if token or not info.takes_token:
+            return token
+
+        for number, step in enumerate(info.steps, start=1):
+            self.write_note(f'{number}. {step}')
+        if not sys.stdin.isatty():
+            return sys.stdin.readline().strip()
+
+        ending: str = '' if info.needs_token else ', or Enter without one'
+
+        return getpass.getpass(f'Token of {info.title}{ending}: ')
+
+    def _write_move_end(self, mover: ProfileMover):
+        """
+        Write what did not come from the other browser.
+        """
+        for left_out in mover.left_out:
+            self.write_error(f'  - {left_out.name}: {left_out.reason}')
+        if mover.missing_extensions:
+            self.write('Extensions that are not here yet:')
+        for extension in sorted(mover.missing_extensions):
+            self.write(f'  {extension.url or extension.title}')
+
+    async def _import_profiles(self, arguments: argparse.Namespace):
+        """
+        Add the profiles of another antidetect browser and write which ones stay there.
+        """
+        source: SourceKind = SourceKind(arguments.source)
+        access: SourceAccess = SourceAccess(
+            token=SecretStr(self._read_import_token(SOURCE_INFO_BY_KIND[source])),
+            port=arguments.port,
+        )
+        mover: ProfileMover = ProfileMover(
+            manager=self.manager,
+            source=SOURCE_BY_KIND[source](access),
+        )
+        mover.takes_cookies = not arguments.no_cookies
+        plan: ProfileList = mover.choose(
+            plan=await mover.find_profiles(),
+            source_ids=None,
+            takes_without_proxy=arguments.without_proxy,
+        )
+        for left_out in plan.left_out:
+            self.write_error(f'  - {left_out.name}: {left_out.reason}')
+        if arguments.dry_run:
+            for listed in plan.profiles:
+                self.write(f'  + {listed.name}  {listed.proxy or "no proxy"}')
+                for warning in listed.warnings:
+                    self.write(f'      {warning}')
+            counts: str = f'{len(plan.profiles)}, leave out {len(plan.left_out)}'
+            self.write(f'Would add {counts}')
+            return
+
+        count: int = 0
+        try:
+            async for added_profiles in mover.move(plan.profiles):
+                count += len(added_profiles)
+                for added in added_profiles:
+                    self.write(f'  + {added.name}  cookies: {added.cookie_count}')
+                    for warning in added.warnings:
+                        self.write(f'      {warning}')
+
+        finally:
+            self._write_move_end(mover)
+            left_out_count: int = len(plan.left_out) + len(mover.left_out)
+            self.write(f'Added {count}, left out {left_out_count}')
 
     def _export_table(self, target: str):
         """
@@ -1302,6 +1420,8 @@ class Cli:
             asyncio.run(self._import_cookies(arguments))
         elif arguments.command == 'browsing-history':
             asyncio.run(self._import_history(arguments))
+        elif arguments.command == 'import':
+            asyncio.run(self._import_profiles(arguments))
         elif arguments.command == 'table' and arguments.action == 'import':
             asyncio.run(self._import_table(arguments))
         elif arguments.command == 'table':
@@ -1376,6 +1496,7 @@ class Cli:
             StickyTemplateError,
             AbsInstallError,
             CellFileError,
+            SourceError,
             CookieFormatError,
             DamagedProfileError,
             NotInTrashError,

@@ -204,7 +204,7 @@ class FirstRun:
                     on_click=self.open_proxies,
                 )
                 Buttons.link(
-                    say('Import profiles from a table or AdsPower'),
+                    say('Import profiles from another browser or a table'),
                     on_click=self.open_import,
                 )
         self.refresh()

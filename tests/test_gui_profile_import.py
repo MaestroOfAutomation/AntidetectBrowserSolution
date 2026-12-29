@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 from nicegui import ui
-from nicegui.testing import User, user_simulation
+from nicegui.testing import User, UserInteraction, user_simulation
 
 from antidetect.gui.profile_import import ProfileImportDialog
 from antidetect.gui.profiles import ProfilesPage
@@ -30,14 +30,22 @@ def state(tmp_path: Path) -> GuiState:
     return state
 
 
+def pick_tile(user: User, title: str):
+    """Нажимает плитку по её названию: симуляция не передаёт клик с надписи на кнопку."""
+    label = next(label for label in user.find(title).elements if label.text == title)
+    tile = next(element for element in label.ancestors() if element.tag == 'button')
+    UserInteraction(user=user, elements={tile}, target=None).click()
+
+
 async def show_plan(user: User, dialog: ProfileImportDialog):
     """Открывает импорт и читает вставленную таблицу."""
     await user.open('/')
     with user:
         dialog.show()
+    pick_tile(user, 'Table or text')
     user.find(kind=ui.textarea).type(TABLE)
     user.find('Next').click()
-    await user.should_see('Back')
+    await user.should_see(kind=ui.table)
 
 
 def list_rows(user: User) -> list[tuple[str, bool]]:
@@ -125,6 +133,7 @@ async def test_import_empty_text(state: GuiState, monkeypatch: pytest.MonkeyPatc
         await user.open('/')
         with user:
             dialog.show()
+        pick_tile(user, 'Table or text')
         user.find(kind=ui.textarea).type('name,proxy\n')
         user.find('Next').click()
         await wait_until(lambda: errors, 'Ошибки нет')
@@ -142,5 +151,6 @@ async def test_first_run_offers_import(tmp_path: Path):
     )
     async with user_simulation(page.render) as user:
         await user.open('/')
-        user.find('Import profiles from a table or AdsPower').click()
-        await user.should_see('Choose a file…')
+        user.find('Import profiles from another browser or a table').click()
+        await user.should_see('Where are they now?')
+        await user.should_see('Dolphin{anty}')

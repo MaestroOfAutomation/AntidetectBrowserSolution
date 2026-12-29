@@ -346,12 +346,12 @@ async def test_taken_name_gets_number(manager, monkeypatch):
 
 
 @pytest.mark.parametrize(('kind', 'proxy_kind', 'reason'), [
-    (SourceKind.DOLPHIN, 'ssh', 'Unsupported proxy type ssh'),
-    (SourceKind.DOLPHIN, 'socks4', 'Unsupported proxy type socks4'),
-    (SourceKind.MORELOGIN, 'ssh', 'Unsupported proxy type ssh'),
-    (SourceKind.GOLOGIN, 'geolocation', 'GoLogin rents this proxy to you'),
-    (SourceKind.GOLOGIN, 'possh', 'Unsupported proxy type ssh'),
-    (SourceKind.OCTO, 'vpn', 'Octo Browser rents this proxy to you'),
+    (SourceKind.DOLPHIN, 'ssh', 'Its SSH proxy does not work here'),
+    (SourceKind.DOLPHIN, 'socks4', 'Its SOCKS4 proxy does not work here'),
+    (SourceKind.MORELOGIN, 'ssh', 'Its SSH proxy does not work here'),
+    (SourceKind.GOLOGIN, 'geolocation', 'GoLogin rents its proxy to you'),
+    (SourceKind.GOLOGIN, 'possh', 'Its SSH proxy does not work here'),
+    (SourceKind.OCTO, 'vpn', 'Octo Browser rents its proxy to you'),
 ])
 async def test_lost_proxy_is_told_before(
     kind: SourceKind,
@@ -406,7 +406,7 @@ async def test_refused_cookies(manager, monkeypatch):
 
     assert [profile.warnings for profile in added] == [
         [],
-        ['Without cookies. Vision answers: Not today'],
+        ['Without cookies. Vision gives an error: Not today'],
         [],
     ]
 

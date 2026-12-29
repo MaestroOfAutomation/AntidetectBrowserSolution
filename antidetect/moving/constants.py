@@ -17,6 +17,7 @@ LOCAL_URL = 'http://127.0.0.1:{port}'
 SOURCE_INFO_BY_KIND: dict[SourceKind, SourceInfo] = {
     SourceKind.DOLPHIN: SourceInfo(
         title='Dolphin{anty}',
+        need='Its token',
         steps=(
             'Sign in at dolphin-anty.com and open the section API',
             'Give the token a name, choose how long it works and press Generate',
@@ -29,6 +30,7 @@ SOURCE_INFO_BY_KIND: dict[SourceKind, SourceInfo] = {
     ),
     SourceKind.ADSPOWER: SourceInfo(
         title='AdsPower',
+        need='Its app on this computer',
         steps=(
             'Open AdsPower on this computer and sign in: its API comes with a paid plan',
             'If security verification of the API is on there, copy the API key and paste it here',
@@ -39,6 +41,7 @@ SOURCE_INFO_BY_KIND: dict[SourceKind, SourceInfo] = {
     ),
     SourceKind.OCTO: SourceInfo(
         title='Octo Browser',
+        need='Its token and its app',
         steps=(
             'Open Octo Browser on this computer and sign in',
             'Open Team settings → API tokens there',
@@ -52,6 +55,7 @@ SOURCE_INFO_BY_KIND: dict[SourceKind, SourceInfo] = {
     ),
     SourceKind.GOLOGIN: SourceInfo(
         title='GoLogin',
+        need='Its token',
         steps=(
             'Open GoLogin, then the menu API & MCP',
             'Press New Token on the tab API',
@@ -61,6 +65,7 @@ SOURCE_INFO_BY_KIND: dict[SourceKind, SourceInfo] = {
     ),
     SourceKind.MULTILOGIN: SourceInfo(
         title='Multilogin',
+        need='Its token and its app',
         steps=(
             'Open Multilogin on this computer and sign in',
             'Press Info at the bottom on the left',
@@ -70,6 +75,7 @@ SOURCE_INFO_BY_KIND: dict[SourceKind, SourceInfo] = {
     ),
     SourceKind.MORELOGIN: SourceInfo(
         title='MoreLogin',
+        need='Its app on this computer',
         steps=(
             'Open MoreLogin on this computer and sign in',
             'If Settings → API & MCP asks for a token there, copy it and paste it here',
@@ -79,6 +85,7 @@ SOURCE_INFO_BY_KIND: dict[SourceKind, SourceInfo] = {
     ),
     SourceKind.VISION: SourceInfo(
         title='Vision',
+        need='Its token',
         steps=(
             'Open Vision, then Settings there',
             'Press Copy next to X-Token',
@@ -86,6 +93,7 @@ SOURCE_INFO_BY_KIND: dict[SourceKind, SourceInfo] = {
     ),
     SourceKind.UNDETECTABLE: SourceInfo(
         title='Undetectable',
+        need='Its app on this computer',
         steps=(
             'Open Undetectable on this computer and sign in',
             'If its settings show another port of the API, write it here',
@@ -122,14 +130,13 @@ GOLOGIN_OWN_PROXY_KINDS: frozenset[str] = frozenset({'geolocation', 'gologin', '
 ENTRY_ID_PATTERN: re.Pattern = re.compile(r'[0-9a-f-]{24,36}')
 STORE_ID_PATTERN: re.Pattern = re.compile(r'(?<![a-z])[a-p]{32}(?![a-z])')
 LANGUAGE_PATTERN: re.Pattern = re.compile(r'[a-z]{2,3}(?:-[A-Za-z]{4})?(?:-(?:[A-Z]{2}|\d{3}))?')
-STORE_PAGE_URL = 'https://chromewebstore.google.com/detail/{extension_id}'
 
-TOKEN_NEEDED_TEXT = '{title} needs a token'
+TOKEN_NEEDED_TEXT = 'Paste the token of {title}'
 TOKEN_REFUSED_TEXT = '{title} does not accept the token. Copy it again, without spaces around it'
 PLAN_TEXT = '{title} gives no access for programs on your plan, or the plan has ended'
 COOKIE_PLAN_TEXT = '{title} gives cookies only on a paid plan. Move the profiles without cookies'
-ACCESS_REFUSED_TEXT = '{title} refuses: {reason}'
-REQUEST_REFUSED_TEXT = '{title} answers: {reason}'
+ACCESS_REFUSED_TEXT = '{title} does not allow this: {reason}'
+REQUEST_REFUSED_TEXT = '{title} gives an error: {reason}'
 APP_CLOSED_TEXT = (
     '{title} does not answer on port {port} of this computer. Open it and sign in'
 )
@@ -149,10 +156,12 @@ OLD_LIST_TEXT = (
     'turn on cursor pagination'
 )
 MOVED_TEXT = 'It is here already: {name}'
-OWN_PROXY_TEXT = '{title} rents this proxy to you, and it works only there'
+ABSENT_TEXT = 'There is no profile with this id in {title}'
+OWN_PROXY_TEXT = '{title} rents its proxy to you, and it works only there'
+PROXY_TYPE_TEXT = 'Its {scheme} proxy does not work here, only HTTP and SOCKS5 do'
 HIDDEN_PROXY_TEXT = '{title} does not show the address of its proxy'
 HIDDEN_LOGIN_TEXT = '{title} hides the password of its proxy from you'
-LOST_PROXY_TEXT = 'Its proxy does not come: {reason}. Without one sites see your own IP'
+OWN_IP_TEXT = 'Without a proxy sites see your own IP'
 PHONE_TEXT = 'It was a phone, here it is a computer'
 PASSWORD_TEXT = '{title} keeps it under a password'
 LOCAL_PROFILE_TEXT = 'Its cloud sync is off in {title}'

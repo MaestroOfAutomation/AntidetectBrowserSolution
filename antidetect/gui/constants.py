@@ -23,6 +23,7 @@ from antidetect.gui.structures import (
     SummaryNote,
     TaskExample,
 )
+from antidetect.moving.structures import SourceKind
 from antidetect.structures import (
     BrowserKind,
     CookieFormat,
@@ -987,6 +988,62 @@ IMPORT_TITLES_TEXT = (
     'or the proxy is needed. The titles of AdsPower fit too.'
 )
 IMPORT_PLACEHOLDER = 'Paste the cells here'
+IMPORT_TABLE_HINT = (
+    'Excel, CSV, the text file of AdsPower or copied cells. You can drop a file here.'
+)
+SOURCE_MARK_BY_KIND: dict[SourceKind, tuple[str, str]] = {
+    SourceKind.DOLPHIN: ('D', '#0f6f8f'),
+    SourceKind.ADSPOWER: ('A', '#3a5fb8'),
+    SourceKind.OCTO: ('O', '#7a4bb0'),
+    SourceKind.GOLOGIN: ('G', '#1f7a52'),
+    SourceKind.MULTILOGIN: ('Mu', '#a04668'),
+    SourceKind.MORELOGIN: ('Mo', '#9a5a10'),
+    SourceKind.VISION: ('V', '#5b6570'),
+    SourceKind.UNDETECTABLE: ('U', '#a8432f'),
+}
+MOVE_COLUMNS: tuple[dict[str, str], ...] = (
+    {
+        'name': 'name',
+        'label': 'Name',
+        'field': 'name',
+        'align': 'left',
+        'headerStyle': 'width: 200px',
+    },
+    {
+        'name': 'tags',
+        'label': 'Tags',
+        'field': 'tags',
+        'align': 'left',
+        'headerStyle': 'width: 136px',
+    },
+    {
+        'name': 'proxy',
+        'label': 'Proxy',
+        'field': 'proxy',
+        'align': 'left',
+        'headerStyle': 'width: 232px',
+    },
+    {'name': 'note', 'label': 'Note', 'field': 'note', 'align': 'left'},
+)
+MOVE_NOTE_COLUMNS: tuple[dict[str, str], ...] = (
+    MOVE_COLUMNS[0],
+    MOVE_COLUMNS[-1],
+)
+MOVE_FINGERPRINT_TEXT = (
+    'Each profile gets a new fingerprint here, the old one does not come. Some sites will ask you '
+    'to sign in again.'
+)
+MOVE_NOTHING_TEXT = '{title} shows no profiles to this account.'
+MOVE_CHECK_TEXT = (
+    'Open a few of them and look at your sites before you delete anything in {title}.'
+)
+LOST_PROXIES_TEXT = (
+    '{count} profiles would come without their proxy, and sites would see your own IP. They are '
+    'not ticked.'
+)
+MISSING_EXTENSIONS_TEXT = (
+    'These extensions are not here yet. Install them from their pages in the browser of a profile:'
+)
 IMPORT_COLUMNS: tuple[dict[str, str], ...] = (
     {
         'name': 'line',
