@@ -4,6 +4,7 @@ from functools import partial
 
 from antidetect.browser import BrowserUnavailableError
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say, say_finished
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import StartChange, StartRisk, StartWish
@@ -141,7 +142,7 @@ class WarmUpStarter:
             ProfileBusyError,
             ProfileOpenError,
         ) as error:
-            return str(error)
+            return say_finished(str(error))
 
         return ''
 
@@ -159,8 +160,12 @@ class WarmUpStarter:
 
         count_text: str = ''
         if len(profile_ids) > 1:
-            count_text = f'{len(reasons)} of {len(profile_ids)} did not start. '
-        Toast.error(f'{count_text}{reasons[0]}.')
+            count_text = say(
+                '{count} of {profile_count} did not start.',
+                count=len(reasons),
+                profile_count=len(profile_ids),
+            )
+        Toast.error(f'{count_text} {reasons[0]}.'.lstrip())
 
     async def _start_agreed(
         self,
@@ -190,7 +195,7 @@ class WarmUpStarter:
         self.starter.ask(
             change_by_profile=change_by_profile,
             wish=StartWish(
-                verb='Warm up',
+                verb=say('Warm up'),
                 go_on=partial(self._start_agreed, request),
             ),
             agreed_risks=frozenset(),

@@ -4,6 +4,7 @@ from antidetect.gui.constants import (
     WARM_UP_WAITS_TEXT,
 )
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say
 from antidetect.gui.state import GuiState
 from antidetect.structures import utc_now
 from antidetect.warm_up.service import WarmUpService
@@ -40,12 +41,12 @@ class WarmUpWords:
         Describe why a warm-up does not work yet.
         """
         if run.profile_id in self.state.manager.warm_up_stop_by_id:
-            return WARM_UP_STARTS_TEXT
+            return say(WARM_UP_STARTS_TEXT)
 
         if self.state.manager.is_open(run.profile_id):
-            return WARM_UP_BLOCKED_TEXT
+            return say(WARM_UP_BLOCKED_TEXT)
 
-        return WARM_UP_WAITS_TEXT
+        return say(WARM_UP_WAITS_TEXT)
 
     @staticmethod
     def generate_progress(run: WarmUpRun) -> str:
@@ -57,7 +58,11 @@ class WarmUpWords:
         ).total_seconds()
         minutes: int = min(int(passed_s // 60), run.plan.minutes)
 
-        return f'{minutes} of {run.plan.minutes} min'
+        return say(
+            '{minutes} of {plan_minutes} min',
+            minutes=minutes,
+            plan_minutes=run.plan.minutes,
+        )
 
     def generate_reason(self, run: WarmUpRun) -> str:
         """
@@ -73,20 +78,28 @@ class WarmUpWords:
             return self._describe_wait(run)
 
         if run.status is WarmUpStatus.WORKING:
-            text: str = f'Warming up, {self.generate_progress(run)}'
+            text: str = say('Warming up, {progress}', progress=self.generate_progress(run))
             deeds: list[Deed] = [deed for deed in run.deeds if not deed.problem]
             return f'{text}: {self._describe_deed(deeds[-1])}' if deeds else text
 
         if run.status is WarmUpStatus.FAILED:
             reason: str = self.generate_reason(run)
             if any(run.counts):
-                return f'Warm-up ended after {self.generate_progress(run)}. {reason}'
+                return say(
+                    'Warm-up ended after {progress}. {reason}',
+                    progress=self.generate_progress(run),
+                    reason=reason,
+                )
 
-            return f'Not warmed up. {reason}'
+            return say('Not warmed up. {reason}', reason=reason)
 
         day: str = self.formatter.day(run.ended_at)
 
-        return f'Warmed up {day[0].lower()}{day[1:]}: {run.counts.describe()}'
+        return say(
+            'Warmed up {day}: {counts}',
+            day=f'{day[0].lower()}{day[1:]}',
+            counts=self.formatter.deeds(run.counts),
+        )
 
     def generate_cells(self, run: WarmUpRun) -> dict:
         """
@@ -110,30 +123,36 @@ class WarmUpWords:
         Describe how the warm-ups of a queue have ended: '38 warmed up, 2 failed, 1 stopped'.
         """
         statuses: list[WarmUpStatus] = [run.status for run in runs]
-        counts: list[tuple[int, str]] = [
-            (statuses.count(WarmUpStatus.DONE), 'warmed up'),
-            (statuses.count(WarmUpStatus.FAILED), 'failed'),
-            (statuses.count(WarmUpStatus.STOPPED), 'stopped'),
-        ]
-        if counts[0][0] == len(runs):
-            return f'{len(runs)} profiles warmed up'
+        done_count: int = statuses.count(WarmUpStatus.DONE)
+        if done_count == len(runs):
+            return say('{count} profiles warmed up', count=done_count)
 
-        return ', '.join(f'{count} {title}' for count, title in counts if count)
+        count_by_text: dict[str, int] = {
+            '{count} warmed up': done_count,
+            '{count} failed': statuses.count(WarmUpStatus.FAILED),
+            '{count} stopped': statuses.count(WarmUpStatus.STOPPED),
+        }
+
+        return ', '.join(
+            say(text, count=count)
+            for text, count in count_by_text.items()
+            if count
+        )
 
     def describe_end(self, runs: list[WarmUpRun]) -> tuple[str, str]:
         """
         Describe the end of a queue: ('Shop 1 is warmed up', '4 searches, 6 sites, 2 videos').
         """
         if len(runs) > 1:
-            return 'Warm-ups have ended', self.describe_queue(runs)
+            return say('Warm-ups have ended'), self.describe_queue(runs)
 
         run: WarmUpRun = runs[0]
-        counts: str = run.counts.describe()
+        counts: str = self.formatter.deeds(run.counts)
         if run.status is WarmUpStatus.DONE:
-            return f'{run.profile_name} is warmed up', counts
+            return say('{name} is warmed up', name=run.profile_name), counts
 
-        title: str = f'{run.profile_name} is not warmed up'
+        title: str = say('{name} is not warmed up', name=run.profile_name)
         if counts:
-            title = f'The warm-up of {run.profile_name} ended early'
+            title = say('The warm-up of {name} ended early', name=run.profile_name)
 
         return title, self.generate_reason(run)

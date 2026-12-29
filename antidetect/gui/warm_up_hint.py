@@ -2,6 +2,7 @@ from collections.abc import Callable
 from functools import partial
 
 from antidetect.gui.constants import WARM_UP_NEW_ONES_TEXT, WARM_UP_NEW_TEXT
+from antidetect.gui.language import say
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.state import GuiState
 from antidetect.gui.warm_up_dialog import WarmUpDialog
@@ -53,13 +54,13 @@ class WarmUpHint:
         if not profile_ids or self.store.settings.is_warm_up_known:
             return False
 
-        text: str = WARM_UP_NEW_ONES_TEXT.format(count=len(profile_ids))
+        text: str = say(WARM_UP_NEW_ONES_TEXT, count=len(profile_ids))
         if len(profile_ids) == 1:
             profile: Profile = self.store.get_profile(profile_ids[0])
-            text = WARM_UP_NEW_TEXT.format(profile=profile.name)
+            text = say(WARM_UP_NEW_TEXT, profile=profile.name)
         Toast.show_button(
             text=text,
-            button_title='Warm up…',
+            button_title=say('Warm up…'),
             on_click=partial(self._open, profile_ids),
             timeout_ms=15000,
         )
