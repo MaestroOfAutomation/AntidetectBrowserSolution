@@ -201,7 +201,7 @@ a folder on its bookmarks bar, from its next start.
 - **Add from a browser file…** takes the page that **Export bookmarks** of Chrome or another browser saves.
 - Bookmarks that a profile already has stay as they are, also those that you put into the shared folder. A shared
   bookmark that you change or delete in one profile comes back at its next start: change the list.
-- A line whose link is not understood stays in the window, which names it, and nothing is saved until it is right.
+- A line whose link is not understood stays in the window, which says its number, and nothing is saved until it is right.
 - An empty list takes the folder out of every profile.
 
 ### Deleted profiles

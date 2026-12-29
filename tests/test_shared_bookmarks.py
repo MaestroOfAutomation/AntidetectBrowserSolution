@@ -177,7 +177,7 @@ def test_line_without_site(line: str):
     links: list[SharedLink] = BookmarkText.parse(f'{line}\nhttps://a.example/')
     assert [link.url for link in links] == ['https://a.example/']
     assert links[0].folder == line.strip(' :/')
-    assert BookmarkText.list_unknown_lines(line) == []
+    assert BookmarkText.find_unknown_lines(line) == {}
 
 
 @pytest.mark.parametrize(
@@ -191,7 +191,7 @@ def test_link_not_understood(line: str):
     text: str = f'Shops\n{line}\nhttps://a.example/'
     [link] = BookmarkText.parse(text)
     assert (link.url, link.folder) == ('https://a.example/', 'Shops')
-    assert BookmarkText.list_unknown_lines(text) == [line]
+    assert BookmarkText.find_unknown_lines(text) == {2: line}
 
 
 def test_text_saved_unchanged():

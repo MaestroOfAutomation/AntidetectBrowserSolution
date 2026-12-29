@@ -379,9 +379,9 @@
     "one": "{count} extension",
     "other": "{count} extensions"
   },
-  "{count} lines are not understood. The first one: {line}": {
-    "one": "{count} line is not understood: {line}",
-    "other": "{count} lines are not understood. The first one: {line}"
+  "{count} lines are not understood: {numbers}. The first one: {line}": {
+    "one": "Line {numbers} is not understood: {line}",
+    "other": "{count} lines are not understood: {numbers}. The first one: {line}"
   },
   "{count} profiles are added. They have no proxy yet.": {
     "one": "{count} profile is added. It has no proxy yet.",

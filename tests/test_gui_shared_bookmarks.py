@@ -142,7 +142,7 @@ async def test_unknown_line_stays(state: GuiState, toasts: list[str]):
         await user.should_see(BOOKMARKS_HINT)
         with user:
             dialog.text_input.set_value('Shops\nebay https://ebay.example hello\nB b.example')
-        assert dialog.count_label.text == '1 line is not understood: ebay https://ebay.example hello'
+        assert dialog.count_label.text == 'Line 2 is not understood: ebay https://ebay.example hello'
         assert not dialog.save_button.enabled
         with user:
             await dialog._take_file(PickedFile(page))
@@ -153,6 +153,11 @@ async def test_unknown_line_stays(state: GuiState, toasts: list[str]):
             'B https://b.example/',
             'ebay https://ebay.example hello',
         ]
+        with user:
+            dialog.text_input.set_value('Shops\nebay https://ebay.example hello\n\nB b.example\nfile:///etc/hosts')
+        assert dialog.count_label.text == (
+            '2 lines are not understood: 2, 5. The first one: ebay https://ebay.example hello'
+        )
         with user:
             dialog.text_input.set_value('Shops\nebay https://ebay.example\nB b.example')
         assert dialog.count_label.text == '2 bookmarks, folders: Shops'

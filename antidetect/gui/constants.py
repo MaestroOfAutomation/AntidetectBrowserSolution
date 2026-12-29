@@ -1060,7 +1060,7 @@ BOOKMARKS_PLACEHOLDER = (
     'https://ebay.example'
 )
 BOOKMARKS_LIMIT_ERROR = 'Up to 1000 bookmarks and folders.'
-BOOKMARKS_LINE_ERROR = '{count} lines are not understood. The first one: {line}'
+BOOKMARKS_LINE_ERROR = '{count} lines are not understood: {numbers}. The first one: {line}'
 BOOKMARKS_FILE_ERROR = (
     'No bookmarks in this file. In the browser open the bookmark manager, choose “Export '
     'bookmarks” and take that file.'

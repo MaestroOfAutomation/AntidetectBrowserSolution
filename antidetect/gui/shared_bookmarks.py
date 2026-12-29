@@ -67,9 +67,9 @@ class SharedBookmarksDialog:
         """
         text: str = self.text_input.value
         links: list[SharedLink] = BookmarkText.parse(text)
-        unknown_lines: list[str] = BookmarkText.list_unknown_lines(text)
+        line_by_number: dict[int, str] = BookmarkText.find_unknown_lines(text)
         is_too_long: bool = BookmarkText.is_too_long(links)
-        is_problem: bool = is_too_long or bool(unknown_lines)
+        is_problem: bool = is_too_long or bool(line_by_number)
         folders: dict[str, None] = dict.fromkeys(
             link.folder
             for link in links
@@ -78,11 +78,13 @@ class SharedBookmarksDialog:
         answer: str = say(BOOKMARKS_HINT)
         if is_too_long:
             answer = say(BOOKMARKS_LIMIT_ERROR)
-        elif unknown_lines:
+        elif line_by_number:
+            first_line: str = next(iter(line_by_number.values()))
             answer = say(
                 BOOKMARKS_LINE_ERROR,
-                count=len(unknown_lines),
-                line=Formatter.cut(text=unknown_lines[0], limit=100),
+                count=len(line_by_number),
+                numbers=Formatter.names(list(map(str, line_by_number))),
+                line=Formatter.cut(text=first_line, limit=100),
             )
         elif folders:
             answer = say(
@@ -122,7 +124,7 @@ class SharedBookmarksDialog:
         ]
         parts: list[str] = [
             BookmarkText.generate([*known, *new_links]),
-            *BookmarkText.list_unknown_lines(text),
+            *BookmarkText.find_unknown_lines(text).values(),
         ]
         self.text_input.set_value('\n'.join(parts))
 

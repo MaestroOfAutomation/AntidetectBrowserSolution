@@ -171,15 +171,17 @@ class BookmarkText:
         return links
 
     @classmethod
-    def list_unknown_lines(cls, text: str) -> list[str]:
+    def find_unknown_lines(cls, text: str) -> dict[int, str]:
         """
-        List the lines whose link is not understood: 'Shop https://shop.example hello'.
+        Find the lines whose link is not understood: {3: 'Shop https://shop.example hello'}.
         """
-        return [
-            line
-            for line in map(str.strip, text.splitlines())
+        lines: map[str] = map(str.strip, text.splitlines())
+
+        return {
+            number: line
+            for number, line in enumerate(lines, start=1)
             if '://' in line and not cls._parse_link(line=line, folder='')
-        ]
+        }
 
     @classmethod
     def parse_page(cls, content: bytes) -> list[SharedLink]:
