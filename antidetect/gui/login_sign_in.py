@@ -1,9 +1,7 @@
 from datetime import datetime
 from functools import partial
 
-from loguru import logger
 from nicegui import background_tasks, ui
-from patchright.async_api import Error as PlaywrightError
 
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_finished
@@ -103,12 +101,6 @@ class SignInDialog:
 
         except (SignInError, *VAULT_ERRORS) as error:
             Toast.error(say_finished(str(error)))
-            return
-
-        except PlaywrightError as error:
-            logger.warning('Login not typed', error=error.message[:300])
-            reason: str = Formatter.save_error(error)
-            Toast.error(say('The sign-in stopped: {reason}', reason=reason))
             return
 
         self.state.mark_changed()

@@ -1,10 +1,12 @@
 import asyncio
 import re
 import time
+from functools import partial
 from urllib.parse import SplitResult, urlsplit
 
 from loguru import logger
 from patchright.async_api import (
+    ElementHandle,
     Error as PlaywrightError,
     Frame,
     Locator,
@@ -15,13 +17,16 @@ from antidetect.browser import ChromeSetup
 from antidetect.constants import (
     LOCAL_HOSTS,
     SIGN_IN_ADDRESS_PATTERN,
+    SIGN_IN_CHANGED_ERROR,
     SIGN_IN_FIELDS,
+    SIGN_IN_LOCKED_ERRORS,
     SIGN_IN_NAMED_FIELD,
     SIGN_IN_PASSWORD_FIELD,
 )
 from antidetect.humanize import attach_humanize
 from antidetect.launcher import BrowserSession, Launcher
 from antidetect.logins import LoginBook
+from antidetect.secret_text import hide_secrets
 from antidetect.structures import (
     BrowserKind,
     SignInEnd,
@@ -30,6 +35,7 @@ from antidetect.structures import (
     TypedPart,
 )
 from antidetect.two_factor import TwoFactorMaker
+from antidetect.typing_guard import TypingGuard, TypingStoppedError
 
 
 class SignInError(RuntimeError):
@@ -55,6 +61,7 @@ class SignIn:
         self.maker: TwoFactorMaker = TwoFactorMaker()
         self.typed: list[TypedPart] = []
         self.load_timeout_ms: float = 45000.0
+        self.reach_timeout_ms: float = 5000.0
         self.type_timeout_ms: float = 30000.0
         self.look_interval_s: float = 0.4
         # A site shows the next field after an answer of its server.
@@ -103,6 +110,15 @@ class SignIn:
             if self.login.has_part(part) and part not in self.typed
         ]
 
+    def _describe_error(self, error: PlaywrightError, code: str = '') -> str:
+        """
+        Return the first line of an error without the secrets of the account.
+        """
+        return hide_secrets(
+            text=error.message.partition('\n')[0],
+            secrets=(self.login.password, self.login.login, code),
+        )
+
     async def _find_field(self, page: Page, part: TypedPart) -> Locator | None:
         """
         Return the visible field for a part of the account in the frames of the site.
@@ -141,43 +157,40 @@ class SignIn:
             await page.locator(SIGN_IN_NAMED_FIELD).filter(visible=True).count(),
         )
 
-    async def _find_fields(self, page: Page) -> dict[TypedPart, Locator]:
+    async def _find_parts(self, page: Page) -> list[TypedPart]:
         """
-        Return the visible fields that the account can fill.
+        Return the parts of the account that the page has visible fields for.
         """
-        field_by_part: dict[TypedPart, Locator] = {}
-        for part in self._list_wanted():
-            text_field: Locator | None = await self._find_field(page=page, part=part)
-            if text_field:
-                field_by_part[part] = text_field
-        is_login_alone: bool = field_by_part.keys() == {TypedPart.LOGIN}
-        is_sure: bool = not is_login_alone or bool(self.login.address)
+        parts: list[TypedPart] = [
+            part
+            for part in self._list_wanted()
+            if await self._find_field(page=page, part=part)
+        ]
+        is_sure: bool = parts != [TypedPart.LOGIN] or bool(self.login.address)
         if not is_sure and not await self._is_login_page(page):
-            return {}
+            return []
 
-        return field_by_part
+        return parts
 
-    async def _wait_fields(self, page: Page) -> dict[TypedPart, Locator]:
+    async def _wait_parts(self, page: Page) -> list[TypedPart]:
         """
         Wait until the site shows a field that the account can fill, nothing when it does not.
         """
         started_at: float = time.monotonic()
         while time.monotonic() - started_at < self.field_wait_s:
             try:
-                field_by_part: dict[TypedPart, Locator] = await self._find_fields(
-                    page,
-                )
+                parts: list[TypedPart] = await self._find_parts(page)
 
             except PlaywrightError as error:
                 # 'Execution context was destroyed': the page goes on to the next one.
-                logger.debug('Fields of a form not read', error=error.message)
-                field_by_part = {}
-            if field_by_part:
-                return field_by_part
+                logger.debug('Fields of a form not read', error=self._describe_error(error))
+                parts = []
+            if parts:
+                return parts
 
             await asyncio.sleep(self.look_interval_s)
 
-        return {}
+        return []
 
     async def _make_code(self) -> str:
         """
@@ -197,42 +210,110 @@ class SignIn:
 
         return code.text
 
-    async def _type(self, page: Page, part: TypedPart, text_field: Locator):
+    async def _find_ready_field(
+        self,
+        page: Page,
+        part: TypedPart,
+    ) -> ElementHandle | None:
         """
-        Type a part of the account into its field.
+        Wait until the field of a part takes typing and return its element, not its place.
         """
-        # The page can be another one since the field was found.
+        is_pressed: bool = False
+        started_at: float = time.monotonic()
+        while time.monotonic() - started_at < self.field_wait_s:
+            try:
+                found: Locator | None = await self._find_field(page=page, part=part)
+                text_field: ElementHandle | None = (
+                    await found.element_handle(timeout=self.reach_timeout_ms)
+                    if found
+                    else None
+                )
+                if text_field and await text_field.is_editable():
+                    return text_field
+
+                if text_field and not is_pressed and await text_field.is_enabled():
+                    # '<input readonly onfocus="this.readOnly = false">' keeps saved passwords out.
+                    is_pressed = True
+                    await text_field.click(timeout=self.reach_timeout_ms)
+                    continue
+
+            except PlaywrightError as error:
+                logger.debug('Field of a form not ready', error=self._describe_error(error))
+            await asyncio.sleep(self.look_interval_s)
+
+        return None
+
+    def _is_own_place(self, page: Page, address: str) -> bool:
+        """
+        Check that a document and the tab around it belong to the site of the account.
+        """
+        return self._is_own_address(address) and self._is_own_address(page.url)
+
+    def _generate_stop(self, page: Page, part: TypedPart) -> str:
+        """
+        Generate why a part is not typed.
+        """
         if not self._is_own_address(page.url):
-            raise SignInError(
-                f'The page is not {self.login.site} any more, nothing else is typed.',
-            )
+            return f'The page is not {self.login.site} any more, nothing else is typed.'
 
+        if part in self.typed:
+            return SIGN_IN_CHANGED_ERROR
+
+        return SIGN_IN_LOCKED_ERRORS[part]
+
+    async def _type(self, page: Page, part: TypedPart):
+        """
+        Type a part of the account into the element of the page that was checked.
+        """
+        text_field: ElementHandle | None = await self._find_ready_field(page=page, part=part)
+        is_code: bool = part is TypedPart.CODE
+        text: str = self.login.password if part is TypedPart.PASSWORD else self.login.login
+        if is_code and text_field:
+            text = await self._make_code()
+            # The site can draw the field again while the next code is on its way.
+            text_field = await self._find_ready_field(page=page, part=part)
+        if not text_field:
+            raise SignInError(self._generate_stop(page=page, part=part))
+
+        guard: TypingGuard = TypingGuard(
+            field=text_field,
+            is_allowed=partial(self._is_own_place, page),
+            is_row=is_code,
+        )
         self.typed.append(part)
-        if part is not TypedPart.CODE:
-            text: str = (
-                self.login.login
-                if part is TypedPart.LOGIN
-                else self.login.password
+        try:
+            async with guard.watch():
+                if is_code:
+                    # Some sites have a field for each digit and go on to the next one.
+                    await text_field.click(timeout=self.reach_timeout_ms)
+                    await page.keyboard.type(text)
+                else:
+                    await text_field.fill(text, timeout=self.type_timeout_ms)
+
+        except TypingStoppedError:
+            raise SignInError(self._generate_stop(page=page, part=part)) from None
+
+        except PlaywrightError as error:
+            # Trap: Playwright writes the typed text into its error, 'fill("Kq7-violet")'.
+            logger.warning(
+                'Login not typed',
+                site=self.login.site,
+                part=part.value,
+                error=self._describe_error(error, code=text if is_code else ''),
             )
-            await text_field.fill(text, timeout=self.type_timeout_ms)
-            return
+            raise SignInError(self._generate_stop(page=page, part=part)) from None
 
-        # Some sites have a field for each digit and go on to the next one by themselves.
-        code_text: str = await self._make_code()
-        await text_field.click(timeout=self.type_timeout_ms)
-        await page.keyboard.type(code_text)
-
-    async def _send(self, page: Page, text_field: Locator):
+    async def _send(self, page: Page):
         """
         Press Enter in a filled form that is still there.
         """
         await asyncio.sleep(self.look_interval_s)
         try:
-            if await text_field.is_visible():
+            if await self._find_field(page=page, part=self.typed[-1]):
                 await page.keyboard.press('Enter')
 
         except PlaywrightError as error:
-            logger.debug('Form gone before Enter', error=error.message)
+            logger.debug('Form gone before Enter', error=self._describe_error(error))
 
     async def _is_open_form(self, page: Page) -> bool:
         """
@@ -241,13 +322,11 @@ class SignIn:
         if not self._is_own_address(page.url):
             return False
 
-        parts: set[TypedPart] = set(await self._find_fields(page))
-        if parts - {TypedPart.LOGIN} or not self.login.address:
+        parts: list[TypedPart] = await self._find_parts(page)
+        if parts != [TypedPart.LOGIN] or not self.login.address:
             return bool(parts)
 
-        return bool(parts) and (
-            urlsplit(page.url).path == urlsplit(self.login.address).path
-        )
+        return urlsplit(page.url).path == urlsplit(self.login.address).path
 
     async def _find_open_page(self) -> Page | None:
         """
@@ -259,7 +338,7 @@ class SignIn:
                     return page
 
             except PlaywrightError as error:
-                logger.debug('Tab not read', error=error.message)
+                logger.debug('Tab not read', error=self._describe_error(error))
                 continue
 
         return None
@@ -311,7 +390,7 @@ class SignIn:
                 refused = await self._find_refused(page)
 
             except PlaywrightError as error:
-                logger.debug('Answer of a site not read', error=error.message)
+                logger.debug('Answer of a site not read', error=self._describe_error(error))
                 quiet_count = 0
                 continue
 
@@ -322,21 +401,17 @@ class SignIn:
 
         return refused
 
-    async def run(self) -> SignInEnd:
+    async def _sign_in(self) -> SignInEnd:
         """
-        Type the account where its site asks for it, return what is typed and what is not taken.
+        Type the account step by step and wait for the answer of the site.
         """
         self._attach_hand()
         page: Page = await self._find_open_page() or await self._open_page()
         await page.bring_to_front()
-        while self._list_wanted() and (field_by_part := await self._wait_fields(page)):
-            for part, text_field in field_by_part.items():
-                await self._type(
-                    page=page,
-                    part=part,
-                    text_field=text_field,
-                )
-            await self._send(page=page, text_field=text_field)
+        while self._list_wanted() and (parts := await self._wait_parts(page)):
+            for part in parts:
+                await self._type(page=page, part=part)
+            await self._send(page)
             self.book.mark_used(
                 login_id=self.login.login_id,
                 profile_id=self.session.profile.profile_id,
@@ -352,3 +427,15 @@ class SignIn:
         )
 
         return SignInEnd(typed=self.typed, refused=refused)
+
+    async def run(self) -> SignInEnd:
+        """
+        Type the account where its site asks for it, return what is typed and what is not taken.
+        """
+        try:
+            return await self._sign_in()
+
+        except PlaywrightError as error:
+            reason: str = self._describe_error(error)
+            logger.warning('Sign-in stopped', site=self.login.site, error=reason)
+            raise SignInError(f'The sign-in stopped: {reason}') from None

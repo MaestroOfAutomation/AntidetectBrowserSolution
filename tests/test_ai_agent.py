@@ -2,9 +2,11 @@ import asyncio
 import contextlib
 import io
 import json
+import traceback
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+from urllib.parse import quote_plus
 
 import pytest
 from patchright.async_api import (
@@ -46,6 +48,8 @@ from antidetect.ai.structures import (
     Verdict,
 )
 from antidetect.ai.value_book import ValueBook
+from antidetect.constants import TYPING_PLACE_JS
+from antidetect.humanize import KEY_CHECK
 from tests.conftest import wait_until
 
 PROMPT = 'Log in at https://shop.example/ with {email} and {password}'
@@ -1148,8 +1152,19 @@ class StubField:
         """Ставит фокус."""
         self.given.append('click')
 
-    async def evaluate(self, script: str, timeout: float = 0.0) -> str | list:
+    async def element_handle(self, timeout: float) -> 'StubField':
+        """Само поле, а не место, где оно стоит."""
+        return self
+
+    async def owner_frame(self) -> SimpleNamespace:
+        """Рамка вокруг поля."""
+        return SimpleNamespace(parent_frame=None)
+
+    async def evaluate(self, script: str, is_row: bool = False, timeout: float = 0.0) -> str | list:
         """Сайт фрейма, в котором стоит поле, его тип с длиной или то, что в нём видно."""
+        if script == TYPING_PLACE_JS:
+            return [f'https://{self.frame_host}/' if self.frame_host else self.url, self.has_focus]
+
         if script == FIELD_TRAITS_JS:
             return self.traits
 
@@ -1534,6 +1549,61 @@ async def test_other_site_gets_the_password_after_a_yes(url: str, frame_host: st
         await actions.run(AgentAction(do='type', on=2, text='{password}'), view=LOGIN_VIEW)
     assert field.given == [VALUES['password']] * 2
     assert len(trusted_hosts) == 1
+
+
+@pytest.mark.parametrize(('text', 'url', 'frame_host', 'is_typed'), [
+    ('{password}', 'https://shop.example/account', '', True),
+    ('{password}', 'https://evil.example/', '', False),
+    ('{password}', 'https://shop.example/', 'ads.example', False),
+    ('plain words', 'https://evil.example/', '', True),
+])
+@pytest.mark.parametrize('max_length', [-1, 1])
+async def test_page_leaves_while_a_secret_is_typed(text: str, url: str, frame_host: str, is_typed: bool, max_length: int):
+    """Страница ушла на третьей букве: дальше чужой сайт не получает ничего, а обычный текст печатается как раньше."""
+    field = StubField(url='https://shop.example/', max_length=max_length)
+    kept: list[str] = []
+
+    async def type_letters(text: str, timeout: float = 0.0):
+        for letter in text:
+            if len(kept) == 3:
+                field.url, field.frame_host = url, frame_host
+            check = KEY_CHECK.get()
+            if check:
+                await check()
+            kept.append(letter)
+        field.given.append(text)
+
+    field.fill = type_letters
+    field.keyboard = SimpleNamespace(type=type_letters)
+    actions = make_field_actions(field, answers=[], trusted_hosts=['shop.example'], task_text='')
+    actions.reader.password_refs = set()
+    field.row_text = VALUES['password'] if '{' in text else text
+    typing = actions.run(AgentAction(do='type', on=2, text=text), view=LOGIN_VIEW)
+    if is_typed:
+        assert await typing == 'ok'
+        return
+
+    with pytest.raises(ActionError, match='the page has changed under the hand, nothing else is typed'):
+        await typing
+    assert len(kept) == 3
+
+
+async def test_error_of_typing_has_no_secret():
+    """Playwright пишет введённое в свою ошибку: модель и файлы прогона видят имя значения, а не сам пароль."""
+    field = StubField(url='https://shop.example/')
+    password = 'K7"&q!-violet'
+
+    async def fail(text: str, timeout: float):
+        raise PlaywrightError(f'Locator.fill: {json.dumps(text)} is refused at https://shop.example/?p={quote_plus(text)}\nCall log: {text}')
+
+    field.fill = fail
+    actions = make_field_actions(field, answers=[], trusted_hosts=['shop.example'], task_text='')
+    actions.book.text_by_name['password'] = password
+    with pytest.raises(ActionError) as error:
+        await actions.run(AgentAction(do='type', on=2, text='{password}'), view=LOGIN_VIEW)
+    shown = ''.join(traceback.format_exception(error.value))
+    assert 'Locator.fill: "{password}" is refused at https://shop.example/?p={password}' in shown
+    assert 'violet' not in shown
 
 
 @pytest.mark.parametrize('answer', ['No', 'No, evil.example is not our site'])

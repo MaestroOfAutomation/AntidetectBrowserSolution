@@ -1,14 +1,20 @@
 """Кнопка «Sign in»: логин, пароль и код печатаются только на своём сайте и только туда, где их ждут."""
+import json
+from collections.abc import Callable
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
+from patchright.async_api import Error as PlaywrightError
 
-from antidetect.constants import SIGN_IN_FIELDS, SIGN_IN_NAMED_FIELD
+from antidetect.constants import SIGN_IN_FIELDS, SIGN_IN_NAMED_FIELD, TYPING_PLACE_JS
+from antidetect.humanize import KEY_CHECK
 from antidetect.logins import LoginBook
 from antidetect.sign_in import SignIn, SignInError
 from antidetect.store import Store
 from antidetect.structures import Profile, SiteLogin, TypedPart
 from antidetect.two_factor import TwoFactorMaker
+from antidetect.typing_guard import TypingStoppedError
 
 KEY = 'JBSWY3DPEHPK3PXP'
 SITE = 'https://shop.example/login'
@@ -41,13 +47,37 @@ class StubField:
         """Форма ещё на месте."""
         return self.part in self.page.steps[0]
 
+    async def element_handle(self, timeout: float) -> 'StubField':
+        """Само поле этого документа."""
+        return self
+
+    async def owner_frame(self) -> SimpleNamespace:
+        """Рамка вокруг поля."""
+        return SimpleNamespace(parent_frame=None)
+
+    async def is_enabled(self) -> bool:
+        """Поле не выключено."""
+        return True
+
+    async def is_editable(self) -> bool:
+        """Поле с readonly печатать не даёт."""
+        return self.part not in self.page.locked
+
+    async def evaluate(self, script: str, is_row: bool) -> list:
+        """Адрес документа и есть ли в поле курсор."""
+        assert (script, is_row) == (TYPING_PLACE_JS, self.part is CODE)
+
+        return [self.page.frames[0].url, self.page.focus is self.part]
+
     async def fill(self, text: str, timeout: float):
-        """Рука печатает в поле."""
-        self.page.typed.append((self.part, text))
+        """Рука печатает в поле по букве."""
+        self.page.focus = self.part
+        await self.page.type_keys(text)
 
     async def click(self, timeout: float):
-        """Рука ставит курсор в поле."""
+        """Рука ставит курсор в поле, сайт может снять с него readonly."""
         self.page.focus = self.part
+        self.page.locked -= self.page.unlocked_by_click
 
 
 class StubPage:
@@ -61,6 +91,9 @@ class StubPage:
         self.typed: list[tuple[TypedPart, str]] = []
         self.focus: TypedPart | None = None
         self.moves_to: str = ''
+        self.locked: set[TypedPart] = set()
+        self.unlocked_by_click: set[TypedPart] = set()
+        self.on_letter: Callable[[int], None] = lambda count: None
         self.is_named = False
 
     def locator(self, selector: str) -> StubField:
@@ -74,7 +107,17 @@ class StubPage:
         return StubField(self, next((part for part, known in SIGN_IN_FIELDS.items() if known == selector), None))
 
     async def type_keys(self, text: str):
-        """Код печатается клавишами."""
+        """Каждая буква идёт после проверки, как у настоящей руки, что-то на странице случается между ними."""
+        kept = ''
+        for letter in text:
+            self.on_letter(len(kept))
+            try:
+                await KEY_CHECK.get()()
+
+            except TypingStoppedError:
+                self.typed.append((self.focus, kept))
+                raise
+            kept += letter
         self.typed.append((self.focus, text))
 
     async def press(self, key: str):
@@ -224,14 +267,92 @@ async def test_open_form_is_taken(book: LoginBook):
     assert (len(own.typed), len(foreign.typed), len(new_tab.typed)) == (2, 0, 0)
 
 
-async def test_page_left_under_hand(book: LoginBook):
-    """Поле нашлось, а вкладка уже на чужом сайте: ввод останавливается с причиной."""
-    page = StubPage(SITE, [{LOGIN}, {PASSWORD}])
+@pytest.mark.parametrize('part', [LOGIN, PASSWORD, CODE])
+@pytest.mark.parametrize('at', [0, 2])
+async def test_page_left_under_hand(book: LoginBook, part: TypedPart, at: int):
+    """Страница ушла на чужой сайт до первой буквы или посреди ввода: дальше ни одной буквы, и сказано почему."""
+    page = StubPage(SITE, [{part}])
+
+    def leave(count: int):
+        if count == at:
+            page.url = page.frames[0].url = 'https://evil.example/login'
+
+    page.on_letter = leave
+    with pytest.raises(SignInError, match=r'not shop\.example any more, nothing else is typed'):
+        await make_sign_in(book, page).run()
+    [(_, kept)] = page.typed
+    assert len(kept) == at
+
+
+@pytest.mark.parametrize(('part', 'thief'), [(PASSWORD, LOGIN), (LOGIN, None)])
+async def test_focus_taken_under_hand(book: LoginBook, part: TypedPart, thief: TypedPart | None):
+    """Сайт тот же, а курсор уже не в поле: остаток пароля не уходит в поиск или в рамку с рекламой."""
+    page = StubPage(SITE, [{part}])
+    page.on_letter = lambda count: setattr(page, 'focus', thief) if count == 2 else None
+    with pytest.raises(SignInError, match='The page has changed, nothing else is typed'):
+        await make_sign_in(book, page).run()
+    assert len(page.typed[0][1]) == 2
+
+
+async def test_page_left_while_code_is_made(book: LoginBook, monkeypatch: pytest.MonkeyPatch):
+    """Пока рука ждала новый код, страница ушла: код чужому сайту не достаётся ни одной цифрой."""
+    page = StubPage(SITE, [{CODE}])
     sign_in = make_sign_in(book, page)
-    page.url = 'https://evil.example/'
+
+    async def make_code() -> str:
+        page.url = page.frames[0].url = 'https://evil.example/login'
+
+        return '123456'
+
+    monkeypatch.setattr(sign_in, '_make_code', make_code)
     with pytest.raises(SignInError, match=r'not shop\.example any more'):
-        await sign_in._type(page=page, part=PASSWORD, text_field=page.locate(SIGN_IN_FIELDS[PASSWORD]))
+        await sign_in.run()
     assert not page.typed
+
+
+@pytest.mark.parametrize('is_opened', [True, False])
+async def test_locked_field(book: LoginBook, is_opened: bool):
+    """Поле с readonly открывается от щелчка, а если нет, человек узнаёт, что делать, и не ждёт зря."""
+    page = StubPage(SITE, [{PASSWORD}])
+    page.locked = {PASSWORD}
+    page.unlocked_by_click = {PASSWORD} if is_opened else set()
+    sign_in = make_sign_in(book, page)
+    if is_opened:
+        assert (await sign_in.run()).typed == [PASSWORD]
+        return
+
+    with pytest.raises(SignInError, match='does not let the app type the password. Copy it from its card'):
+        await sign_in.run()
+    assert not page.typed
+
+
+@pytest.mark.parametrize('part', [LOGIN, PASSWORD, CODE])
+async def test_error_has_no_secret(book: LoginBook, monkeypatch: pytest.MonkeyPatch, logs: list[str], part: TypedPart):
+    """Playwright пишет введённое в свою ошибку: ни в сообщении, ни в журнале этого нет, и самой ошибки в цепочке тоже."""
+    page = StubPage(SITE, [{part}])
+    texts: list[str] = []
+
+    async def fail(text: str, **_: object):
+        texts.append(text)
+        raise PlaywrightError(f'ElementHandle.fill: {json.dumps(text)} Timeout 30000ms exceeded.\nCall log:\n  - fill({json.dumps(text)})')
+
+    monkeypatch.setattr(StubField, 'fill', lambda _, text, timeout: fail(text))
+    page.keyboard.type = fail
+    with pytest.raises(SignInError) as error:
+        await make_sign_in(book, page, password='Kq7-"violet"').run()
+    assert error.value.__suppress_context__
+    shown = ''.join([*logs, str(error.value)])
+    assert 'ElementHandle.fill: "***" Timeout' in shown
+    for text in (*texts, 'violet', KEY):
+        assert text not in shown
+
+
+async def test_closed_browser_is_said_plainly(book: LoginBook):
+    """Браузер закрыли посреди входа: окно говорит причину одной строкой."""
+    page = StubPage(SITE, [{PASSWORD}])
+    page.bring_to_front = AsyncMock(side_effect=PlaywrightError('Page.bring_to_front: Target page has been closed\nCall log: Kq7-violet'))
+    with pytest.raises(SignInError, match='^The sign-in stopped: Page.bring_to_front: Target page has been closed$'):
+        await make_sign_in(book, page).run()
 
 
 @pytest.mark.parametrize(('url', 'is_named', 'changes', 'is_typed'), [

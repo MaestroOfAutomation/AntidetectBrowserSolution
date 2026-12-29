@@ -88,6 +88,14 @@ PASSKEY_EXTENSION_PATH: Path = Path(__file__).resolve().parent / 'passkey_extens
 SIGN_IN_PASSWORD_FIELD = 'input[type="password"]:not([autocomplete="new-password"])'
 SIGN_IN_NAMED_FIELD = 'input[autocomplete~="username"]'
 SIGN_IN_ADDRESS_PATTERN = r'log-?in|sign-?in|auth|account|session|sso'
+SIGN_IN_CHANGED_ERROR = (
+    'The page has changed, nothing else is typed. Look at it and press Sign in again.'
+)
+SIGN_IN_LOCKED_ERRORS: dict[TypedPart, str] = {
+    TypedPart.LOGIN: 'The site does not let the app type the login. Copy it from its card.',
+    TypedPart.PASSWORD: 'The site does not let the app type the password. Copy it from its card.',
+    TypedPart.CODE: 'The site does not let the app type the 2FA code. Copy it from its card.',
+}
 SIGN_IN_FIELDS: dict[TypedPart, str] = {
     TypedPart.LOGIN: ', '.join((
         SIGN_IN_NAMED_FIELD,
@@ -2965,6 +2973,28 @@ HUMANIZE_FRAME_ORIGIN_JS = (
     'e => { if (window === window.top) return null; '
     'const r = e.getBoundingClientRect(); return [r.x, r.y]; }'
 )
+# The document of a field and whether the next key goes into it. With `isRow` the page may move the
+# focus to the next field of a code, but not into a frame: that can be another site.
+TYPING_PLACE_JS = """(field, isRow) => {
+  const page = field.ownerDocument;
+  const frames = 'iframe, frame, object, embed, fencedframe';
+  const inner = field.getRootNode().activeElement;
+  // An editor that a page draws by itself has the focus around the field or inside it.
+  let isFocused = (field.contains(inner) && !inner.matches(frames))
+    || Boolean(inner?.isContentEditable && inner.contains(field));
+  if (!isFocused && isRow) {
+    let focused = page.activeElement;
+    while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
+    isFocused = !focused?.matches(frames);
+  }
+  return [page.location.href, isFocused];
+}"""
+HUMANIZE_KEY_METHODS: frozenset[str] = frozenset({
+    'Input.dispatchKeyEvent',
+    'Input.imeSetComposition',
+    'Input.insertText',
+})
+FOCUSED_FRAME_JS = 'element => element.getRootNode().activeElement === element'
 # Chrome says '' for the value of `<input type="number">` with '12e' in it.
 HUMANIZE_FILLED_JS = 'e => e.value !== "" || e.validity.badInput'
 # What Chrome draws at a point, what holds a node and what a press on it presses.

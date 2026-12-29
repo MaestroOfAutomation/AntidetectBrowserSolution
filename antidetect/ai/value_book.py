@@ -1,12 +1,12 @@
 import re
 from collections.abc import Iterable
-from urllib.parse import quote, quote_plus
 
 from antidetect.ai.constants import (
     CARD_NAME_PATTERN,
     SECRET_FIELD_PATTERN,
     SECRET_VALUE_PATTERN,
 )
+from antidetect.secret_text import list_coded_forms
 
 PLACEHOLDER_PATTERN: re.Pattern = re.compile(r'\{([^{}\s][^{}]*)\}')
 
@@ -150,14 +150,7 @@ class ValueBook:
                 pattern = rf'(?<!\w){pattern}(?!\w)'
             shown_name: str = f'{{{name}}}'.replace('\\', r'\\')
             text = re.sub(pattern, shown_name, text)
-            # A form with method="get" puts 'K7&q!' into the address as 'K7%26q%21', the
-            # encodeURIComponent() of a script as 'K7%26q!'.
-            coded_values: set[str] = {
-                quote(value, ''),
-                quote_plus(value),
-                quote(value, "!'()*"),
-            }
-            for coded_value in coded_values - {value}:
+            for coded_value in list_coded_forms(value) - {value}:
                 text = text.replace(coded_value, f'{{{name}}}')
 
         return text
