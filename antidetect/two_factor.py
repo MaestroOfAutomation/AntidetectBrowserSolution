@@ -162,14 +162,14 @@ class TwoFactorMaker:
         return secret
 
     @staticmethod
-    def _parse_number(text: str, title: str, numbers: range) -> int:
+    def _parse_number(text: str, part_title: str, numbers: range) -> int:
         """
         Parse a number of a link of an authenticator app.
         """
         # Trap: int() raises an error of its own for more than 4300 digits.
         if not re.fullmatch(r'[0-9]{1,3}', text) or int(text) not in numbers:
             raise TwoFactorError(
-                f'The link has {title} that no authenticator app takes: copy the key itself.',
+                f'The link has {part_title} that no authenticator app takes: copy the key itself.',
             )
 
         return int(text)
@@ -214,12 +214,12 @@ class TwoFactorMaker:
             algorithm=algorithm,
             digit_count=self._parse_number(
                 text=text_by_name.get('digits', '6'),
-                title='a length of codes',
+                part_title='a length of codes',
                 numbers=range(6, 9),
             ),
             period_s=self._parse_number(
                 text=text_by_name.get('period', '30'),
-                title='a period',
+                part_title='a period',
                 numbers=range(10, 301),
             ),
             site=text_by_name.get('issuer', issuer).strip(),

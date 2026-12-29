@@ -123,8 +123,8 @@ ENGLISH_CORE_CONSTANTS = frozenset({
     'HINT_BY_FOREIGN_ARGUMENT', 'HTTP_IDENTITY_MISSING_HINT', 'HUMANIZE_MISSING_HINT',
     'LATER_WORDS_TEXT', 'LINK_TITLE_BY_SCHEME', 'LOOKS_TEXT', 'MISSING_EXECUTABLE_TEXT', 'MORE_LINES_TEXT',
     'NETWORK_WINDOW_TEXT', 'NO_INPUT_TEXT', 'ONLY_ABS_FINGERPRINT_TEXT', 'OPEN_HOST_HINT',
-    'OWN_DEVICE_HINT', 'OWN_WINDOW_TEXT', 'PLANNED_START_TEXT', 'PLATFORM_TITLE_BY_NAME',
-    'PROXY_FORMATS_HINT', 'PROXY_FORMATS_TEXT', 'RARE_PC_HINT', 'SAME_LINES_TEXT',
+    'OWN_DEVICE_HINT', 'OWN_WINDOW_TEXT', 'PASSKEY_VALUE_TEXT', 'PLANNED_START_TEXT',
+    'PLATFORM_TITLE_BY_NAME', 'PROXY_FORMATS_HINT', 'PROXY_FORMATS_TEXT', 'RARE_PC_HINT', 'SAME_LINES_TEXT',
     'SAVED_PROFILE_HINT', 'SILENT_SITE_TEXT', 'TOO_LONG_TEXT', 'TRASHED_PROFILE_HINT',
     'VISIBLE_PLATFORM_WARNING',
 })
@@ -138,7 +138,7 @@ ENGLISH_CORE_TEXTS = frozenset({
     'attach_humanize', 'User-Agent',
     'the person rents no number: ask for a number of their own',
     'the profile has no 2FA key for {host}, or several without the account of this task: ask the person for the code',
-    'Stopped.',
+    'Stopped.', 'The number is too long', 'The message is cut',
 })
 # Ядро клеит эти тексты из частей: здесь то, что из них получается.
 GLUED_TEXTS: dict[str, tuple[str, ...]] = {
@@ -188,6 +188,7 @@ SYSTEM_TEXTS = (
     '10 cores, 16 GB', 'Desktop', 'Laptop', 'Downloading', 'Unpacking',
     'Adding Widevine from Google Chrome', 'Waiting for another program that downloads ABS',
     'Mihomo does not start', 'Mihomo does not take this link', 'an unknown answer', 'no answer', 'GitHub: timed out', 'answered 503',
+    'a length of codes', 'a period',
     'NAME', 'TASK', 'VALUES', 'made up by the AI', '… and 5 more', 'its address changed',
     'ABS was closed or the computer slept', 'Skipped shop.example: asks for a captcha',
     'The file price.pdf is downloaded', 'The file price.pdf is not downloaded: timed out',

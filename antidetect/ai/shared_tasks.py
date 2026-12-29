@@ -267,12 +267,13 @@ class TaskSharing:
         number: NumberChoice = task.number
         lines: list[str] = []
         for name, source in task.source_by_name.items():
+            part_title: str = source.login_part.value
             text_by_kind: dict[ValueKind, str] = {
                 ValueKind.LIST: f'a line of the list {source.list_name}',
                 ValueKind.MADE: f'made up by the AI, {source.wish}',
                 ValueKind.NUMBER: f'{number.service_title}, {number.country_title}, at 5sim',
                 ValueKind.TWO_FACTOR: 'a 2FA code',
-                ValueKind.LOGIN: f'the {source.login_part.value} of an account',
+                ValueKind.LOGIN: f'the {part_title} of an account',
             }
             if source.kind in text_by_kind:
                 lines.append(f'{name}: {translate(text_by_kind[source.kind].strip(", "))}')
