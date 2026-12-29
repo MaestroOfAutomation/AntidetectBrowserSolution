@@ -3,7 +3,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from antidetect.constants import SIGN_IN_FIELDS
+from antidetect.constants import SIGN_IN_FIELDS, SIGN_IN_NAMED_FIELD
 from antidetect.logins import LoginBook
 from antidetect.sign_in import SignIn, SignInError
 from antidetect.store import Store
@@ -61,6 +61,13 @@ class StubPage:
         self.typed: list[tuple[TypedPart, str]] = []
         self.focus: TypedPart | None = None
         self.moves_to: str = ''
+        self.is_named = False
+
+    def locator(self, selector: str) -> StubField:
+        """Поле, которое сайт сам назвал логином."""
+        assert selector == SIGN_IN_NAMED_FIELD
+
+        return StubField(self, LOGIN if self.is_named else None)
 
     def locate(self, selector: str) -> StubField:
         """Поле по селектору части аккаунта."""
@@ -196,6 +203,28 @@ async def test_page_left_under_the_hand(book: LoginBook):
     with pytest.raises(SignInError, match=r'not shop\.example any more'):
         await sign_in._type(page=page, part=PASSWORD, text_field=page.locate(SIGN_IN_FIELDS[PASSWORD]))
     assert not page.typed
+
+
+@pytest.mark.parametrize(('url', 'is_named', 'changes', 'is_typed'), [
+    ('https://shop.example/', False, {}, False),
+    ('https://shop.example/', True, {}, True),
+    ('https://shop.example/login', False, {}, True),
+    ('https://accounts.shop.example/', False, {}, True),
+    ('https://shop.example/hello', False, {'address': 'https://shop.example/hello'}, True),
+])
+async def test_field_of_news_gets_no_login(book: LoginBook, url: str, is_named: bool, changes: dict[str, str], is_typed: bool):
+    """Одинокое поле почты на первой странице это подписка на новости: логин идёт только в форму входа."""
+    page = StubPage(url, [{LOGIN}])
+    page.is_named = is_named
+    assert await make_sign_in(book, page, **changes).run() == ([LOGIN] if is_typed else [])
+
+
+async def test_address_of_form_wins(book: LoginBook):
+    """У записи есть адрес формы: чужое поле почты в открытой вкладке того же сайта её не заменяет."""
+    news = StubPage('https://shop.example/', [{LOGIN}])
+    new_tab = StubPage(SITE, [{LOGIN, PASSWORD}])
+    await make_sign_in(book, new_tab, news, address=SITE).run()
+    assert (len(news.typed), len(new_tab.typed)) == (0, 2)
 
 
 @pytest.mark.parametrize(('changes', 'url'), [

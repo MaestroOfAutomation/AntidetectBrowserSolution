@@ -84,9 +84,11 @@ UPDATE_LOG_FILE = 'update.log'
 ICONS_PATH: Path = Path(__file__).resolve().parent / 'icons'
 PASSKEY_EXTENSION_PATH: Path = Path(__file__).resolve().parent / 'passkey_extension'
 SIGN_IN_PASSWORD_FIELD = 'input[type="password"]:not([autocomplete="new-password"])'
+SIGN_IN_NAMED_FIELD = 'input[autocomplete~="username"]'
+SIGN_IN_ADDRESS_PATTERN = r'log-?in|sign-?in|auth|account|session|sso'
 SIGN_IN_FIELDS: dict[TypedPart, str] = {
     TypedPart.LOGIN: ', '.join((
-        'input[autocomplete~="username"]',
+        SIGN_IN_NAMED_FIELD,
         'input[autocomplete~="email"]',
         'input[type="email"]',
         'input[type="tel"][autocomplete~="tel"]',

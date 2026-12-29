@@ -1,8 +1,10 @@
-"""Сайт с пасскеями для проверок: сервер сам проверяет ответы браузера по WebAuthn и приложения не знает."""
+"""Сайт для проверок: пасскеи по WebAuthn, логин, пароль и код 2FA он проверяет сам и приложения не знает."""
 import base64
 import hashlib
+import hmac
 import json
 import secrets
+import time
 from dataclasses import dataclass, field
 from typing import NamedTuple
 
@@ -238,19 +240,75 @@ document.querySelector('#enter').onclick = () => run('get');
 </script>"""
 
 
+FORM = """<!doctype html><title>Sign in to Shop</title><h1>{title}</h1>
+<form method=post action=/login>{fields}<button>Continue</button></form>"""
+STEPS = (
+    ('Who are you?', '<input name=user autocomplete=username aria-label=Email>'),
+    ('Password', '<input name=password type=password autocomplete=current-password aria-label=Password>'),
+    ('Code', '<input name=otp inputmode=numeric autocomplete=one-time-code maxlength=6 aria-label=Code>'),
+)
+
+
+def make_code(secret: str, at_s: float) -> str:
+    """Код 2FA, посчитанный без приложения."""
+    key = base64.b32decode(secret + '=' * (-len(secret) % 8))
+    digest = hmac.digest(key, int(at_s // 30).to_bytes(8, 'big'), 'sha1')
+    offset = digest[-1] & 0x0F
+    number = int.from_bytes(digest[offset:offset + 4], 'big') & 0x7FFFFFFF
+
+    return f'{number % 1_000_000:06}'
+
+
+@dataclass
+class SiteAccount:
+    """Аккаунт сайта: логин, пароль и ключ 2FA."""
+    user: str
+    password: str
+    secret: str
+
+
 class SiteServer:
     """Тот же сайт по сети, для живых проверок."""
 
-    def __init__(self, port: int, host: str = 'localhost'):
+    def __init__(self, port: int, host: str = 'localhost', account: SiteAccount | None = None):
         self.port = port
         self.site = PasskeySite(origin=f'http://{host}:{port}', rp_id=host)
+        self.account = account
+        self.step = 0
+        self.refused: list[str] = []
         self.app = web.Application()
         self.app.router.add_get('/', self.show_page)
+        self.app.router.add_get('/login', self.show_form)
+        self.app.router.add_post('/login', self.take_form)
         for path in ('start', 'create', 'get'):
             self.app.router.add_post(f'/{path}', getattr(self, path))
 
     async def show_page(self, _: web.Request) -> web.Response:
         return web.Response(text=PAGE, content_type='text/html')
+
+    async def show_form(self, _: web.Request) -> web.Response:
+        title, fields = STEPS[self.step]
+        return web.Response(text=FORM.format(title=title, fields=fields), content_type='text/html')
+
+    async def take_form(self, request: web.Request) -> web.Response:
+        """Один шаг входа, как у больших сайтов: логин, пароль и код на разных страницах."""
+        fields = await request.post()
+        codes = {make_code(self.account.secret, time.time() - shift_s) for shift_s in (0, 30)}
+        is_right = (
+            fields.get('user') == self.account.user,
+            fields.get('password') == self.account.password,
+            fields.get('otp') in codes,
+        )[self.step]
+        if not is_right:
+            self.refused.append(STEPS[self.step][0])
+            return await self.show_form(request)
+
+        self.step += 1
+        if self.step < len(STEPS):
+            return await self.show_form(request)
+
+        self.step = 0
+        return web.Response(text=f'<!doctype html><title>Shop</title><h1>Welcome, {self.account.user}</h1>', content_type='text/html')
 
     async def start(self, request: web.Request) -> web.Response:
         body = json.loads(await request.text())

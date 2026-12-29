@@ -1,6 +1,7 @@
 import asyncio
+import re
 import time
-from urllib.parse import urlsplit
+from urllib.parse import SplitResult, urlsplit
 
 from loguru import logger
 from patchright.async_api import (
@@ -13,7 +14,9 @@ from patchright.async_api import (
 from antidetect.browser import ChromeSetup
 from antidetect.constants import (
     LOCAL_HOSTS,
+    SIGN_IN_ADDRESS_PATTERN,
     SIGN_IN_FIELDS,
+    SIGN_IN_NAMED_FIELD,
     SIGN_IN_PASSWORD_FIELD,
 )
 from antidetect.humanize import attach_humanize
@@ -118,6 +121,24 @@ class SignIn:
 
         return None
 
+    async def _is_login_form(self, page: Page) -> bool:
+        """
+        Check if a lone field for an address of mail is no 'Get our news' of the first page.
+        """
+        parts: SplitResult = urlsplit(page.url)
+        is_named: bool = bool(
+            self.login.address
+            or re.search(
+                SIGN_IN_ADDRESS_PATTERN,
+                f'{parts.hostname}{parts.path}',
+                re.IGNORECASE,
+            ),
+        )
+
+        return is_named or bool(
+            await page.locator(SIGN_IN_NAMED_FIELD).filter(visible=True).count(),
+        )
+
     async def _find_fields(self, page: Page) -> dict[TypedPart, Locator]:
         """
         Return the visible fields that the account can fill.
@@ -127,6 +148,9 @@ class SignIn:
             text_field: Locator | None = await self._find_field(page=page, part=part)
             if text_field:
                 field_by_part[part] = text_field
+        is_login_alone: bool = field_by_part.keys() == {TypedPart.LOGIN}
+        if is_login_alone and not await self._is_login_form(page):
+            return {}
 
         return field_by_part
 
@@ -207,13 +231,28 @@ class SignIn:
         except PlaywrightError as error:
             logger.debug('Form gone before Enter', error=error.message)
 
+    async def _is_open_form(self, page: Page) -> bool:
+        """
+        Check if a tab shows the login form, a lone login field only at the address of the account.
+        """
+        if not self._is_own_address(page.url):
+            return False
+
+        parts: set[TypedPart] = set(await self._find_fields(page))
+        if parts - {TypedPart.LOGIN} or not self.login.address:
+            return bool(parts)
+
+        return bool(parts) and (
+            urlsplit(page.url).path == urlsplit(self.login.address).path
+        )
+
     async def _find_open_page(self) -> Page | None:
         """
         Return the tab where the form of the site is open already.
         """
         for page in reversed(self.session.context.pages):
             try:
-                if self._is_own_address(page.url) and await self._find_fields(page):
+                if await self._is_open_form(page):
                     return page
 
             except PlaywrightError as error:
