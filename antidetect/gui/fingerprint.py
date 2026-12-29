@@ -28,10 +28,12 @@ from antidetect.gui.constants import (
     RENEW_MAC_TEXT,
     RENEW_NOISE_TEXT,
     RENEW_NOTHING_TEXT,
+    RENEW_OWN_VALUES_TEXT,
     RENEW_PC_TEXT,
     RENEW_RUNNING_TEXT,
     RENEW_TEXT,
     RENEW_USED_TEXT,
+    RENEWED_KEYS_BY_TITLE,
     RESET_TEXT,
     SEED_OFF_NOTE,
     SERVER_CLOCK_NAMES,
@@ -631,6 +633,23 @@ class FingerprintActions:
 
         return f'{text} {others_text}'
 
+    @staticmethod
+    def _list_lost_values(profiles: list[Profile]) -> list[str]:
+        """
+        Return what a new fingerprint takes from profiles: ['screen', 'battery'].
+        """
+        own_keys: set[str] = {
+            key
+            for profile in profiles
+            for key in profile.fingerprint_config
+        }
+
+        return [
+            say(title)
+            for title, keys in RENEWED_KEYS_BY_TITLE.items()
+            if not keys.isdisjoint(own_keys)
+        ]
+
     def show_renew(
         self,
         profile_ids: list[str],
@@ -684,6 +703,9 @@ class FingerprintActions:
             if is_used and is_moved:
                 ui.label(say(RENEW_USED_TEXT))
             ui.label(text)
+            lost_values: list[str] = self._list_lost_values(profiles)
+            if lost_values:
+                ui.label(say(RENEW_OWN_VALUES_TEXT, names=', '.join(lost_values)))
             if len(profiles) == 1 and profiles[0].old_fingerprint:
                 with ui.element('div').classes('sheet-line hint'):
                     ui.label(say(OLD_FINGERPRINT_TEXT))

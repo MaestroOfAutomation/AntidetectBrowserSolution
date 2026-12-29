@@ -31,6 +31,7 @@ from antidetect.gui.formatter import Formatter
 from antidetect.gui.history import HistoryDialog
 from antidetect.gui.language import say, say_finished
 from antidetect.gui.launch import ProfileStarter
+from antidetect.gui.moved_profiles import ExportDialog, ProfileUpload
 from antidetect.gui.proxy_dialog import ProxyDialog
 from antidetect.gui.proxy_field import ProxyActions, ProxyField
 from antidetect.gui.rows import RowGenerator
@@ -53,6 +54,7 @@ from antidetect.gui.sticky_field import (
 )
 from antidetect.gui.structures import PagePlace, ProfileForm
 from antidetect.gui.table_page import TablePage
+from antidetect.gui.two_factor import TwoFactorDialog
 from antidetect.gui.visits import VisitsDialog
 from antidetect.gui.warm_up_bar import WarmUpBar
 from antidetect.gui.warm_up_dialog import WarmUpDialog
@@ -205,6 +207,11 @@ class FirstRun:
                 Buttons.link(
                     say('Add a list of proxies and make one profile for each'),
                     on_click=self.open_proxies,
+                )
+            with ui.element('div').classes('sheet-line hint'):
+                ui.label(say('Profiles on another computer?'))
+                ProfileUpload(self.state).add_link(
+                    say('Import them with their logins'),
                 )
         self.refresh()
 
@@ -797,12 +804,19 @@ class ProfilesPage(TablePage):
                 starter=self.starter,
                 profile=self.store.get_profile(profile_id),
             ).show()
+        elif event_name == 'two_factor':
+            TwoFactorDialog(
+                state=self.state,
+                profile=self.store.get_profile(profile_id),
+            ).show()
         elif event_name == 'visits':
             VisitsDialog(
                 state=self.state,
                 starter=self.starter,
                 profile=self.store.get_profile(profile_id),
             ).show()
+        elif event_name == 'export':
+            ExportDialog(state=self.state, profile_ids=[profile_id]).show()
         elif event_name == 'warm_up':
             self._open_warm_up([profile_id])
         elif event_name == 'warm_up_journal':
@@ -871,6 +885,14 @@ class ProfilesPage(TablePage):
                 on_click=lambda: self.alike_dialog.show(self.alike_by_id),
             )
 
+    def _export_selected(self):
+        """
+        Ask for the password of a file with the selected profiles.
+        """
+        profile_ids: list[str] = self.list_selected_ids()
+        if profile_ids:
+            ExportDialog(state=self.state, profile_ids=profile_ids).show()
+
     def _add_bulk_bar(self):
         """
         Add the bar of actions on selected profiles.
@@ -889,6 +911,10 @@ class ProfilesPage(TablePage):
             ui.menu_item(
                 say('Warm up…'),
                 on_click=lambda: self._open_warm_up(self.list_selected_ids()),
+            )
+            ui.menu_item(
+                say('Export with logins…'),
+                on_click=self._export_selected,
             )
             ui.menu_item(
                 say('New fingerprint…'),
@@ -971,7 +997,9 @@ class ProfilesPage(TablePage):
             'proxy',
             'connect',
             'cookies',
+            'two_factor',
             'visits',
+            'export',
             'warm_up',
             'warm_up_journal',
             'renew_ip',

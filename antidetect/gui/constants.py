@@ -14,6 +14,7 @@ from antidetect.constants import (
     EXTENSION_WEBRTC_PERMISSION,
     NEW_PROFILE_ID,
     PLATFORM_TITLE_BY_NAME,
+    SCREEN_KEYS,
 )
 from antidetect.gui.structures import (
     NumberRow,
@@ -224,6 +225,7 @@ VALUE_KIND_TITLES: dict[str, str] = {
     ValueKind.PASSWORD.value: 'Random password',
     ValueKind.NUMBER.value: '5sim number',
     ValueKind.CODE.value: '5sim code',
+    ValueKind.TWO_FACTOR.value: '2FA code',
 }
 CELLS_HINT = 'Paste cells from Excel or Google Sheets into any cell, or'
 ONE_RUN_CELLS_HINT = 'Several runs? Paste rows of a spreadsheet into a field, or'
@@ -475,6 +477,10 @@ FIVE_SIM_TEXT = (
     '{code} there and choose “5sim number” and “5sim code” for them. The money is yours.'
 )
 CODE_HINT = 'The code that the site sends to {{{number}}}.'
+TWO_FACTOR_HINT = (
+    'The app makes the code when it is typed. The AI sees neither the code nor the key.'
+)
+TWO_FACTOR_NEW_HINT = 'New profiles have no 2FA keys: take the keys from a list.'
 NUMBER_RUNS_HINT = 'Several profiles: each run asks you before it rents a number.'
 PASSWORD_HINT = (
     'Letters, digits and these symbols. A new one for each run, you find it in the results.'
@@ -955,7 +961,25 @@ RENEW_DELETED_TEXT = (
     'Deleted cookies and logins do not come back, nor does what extensions keep, such as a wallet.'
 )
 RENEW_RUNNING_TEXT = 'Deleting them closes a running browser.'
-OLD_FINGERPRINT_TEXT = 'Sites saw another fingerprint of this profile before.'
+OLD_FINGERPRINT_TEXT = 'This profile had another fingerprint before.'
+RENEW_OWN_VALUES_TEXT = 'Also goes back to Auto: {names}.'
+RENEWED_KEYS_BY_TITLE: dict[str, frozenset[str]] = {
+    'graphics card': frozenset({
+        'gpu_renderer',
+        'gpu_vendor',
+        'webgl_extensions',
+        'webgl_parameters',
+        'webgpu_architecture',
+        'webgpu_vendor',
+    }),
+    'CPU cores': frozenset({'hardware_concurrency'}),
+    'memory': frozenset({'device_memory'}),
+    'screen': SCREEN_KEYS,
+    'battery': frozenset({'battery'}),
+    'camera and microphone': frozenset({'media_devices'}),
+    'system version': frozenset({'platform_version'}),
+    'taskbar or Dock': frozenset({'dock_height', 'taskbar_height'}),
+}
 RENEW_NOTHING_TEXT = 'Sites see no change: the fingerprint keys of the profile turn it off.'
 RENEW_NOISE_TEXT = (
     'Only the noise of canvas and WebGL changes, the device stays the real one. Sites can still '
@@ -1499,15 +1523,56 @@ WARM_UP_BLOCKED_TEXT = 'Warm-up waits: close the browser first'
 WARM_UP_STARTS_TEXT = 'Warm-up starts'
 WARM_UPS_STOP_TEXT = 'Quitting ends the warm-up of {names}.'
 
+TWO_FACTOR_TEXT = (
+    'Add the key that a site shows next to its QR code when you turn on 2FA. The codes for this '
+    'account are here then, and an AI task can type them for you.'
+)
+TWO_FACTOR_CLOCK_TEXT = 'A site refuses the codes when the clock of this computer is wrong.'
+TWO_FACTOR_FILE_TEXT = (
+    'The keys are in the folder of the profile on this computer, readable for your user only. The '
+    'AI never gets them. Only Export with logins… takes them along.'
+)
+TWO_FACTOR_SITE_ERROR = 'Write the site of this key, such as github.com.'
+TWO_FACTOR_DELETE_TEXT = (
+    'If you have no other copy of this key, you can lose the way into the account. Turn 2FA off on '
+    'the site first, or keep its backup codes.'
+)
 CONFIG_TEXT = (
     'Export the settings, AIs, proxies, AI tasks, lists and extensions into one file and import it '
     'in the app on another computer. The profiles and the runs of the tasks stay here.'
+)
+CONFIG_LOGINS_TEXT = (
+    'Profiles with their logins go into a file of their own: select them on the Profiles page and '
+    'choose Export with logins… under More. Import… here takes that file too.'
 )
 CONFIG_SECRET_TEXT = (
     'The file has your passwords and keys in plain text: delete it after the import.'
 )
 CONFIG_FILE_SIZE_LIMIT = 500_000_000
 CONFIG_FILE_SIZE_ERROR = 'The file is over 500 MB: this is no export of the app.'
+TRANSFER_FILE_SIZE_LIMIT = 100_000_000_000
+EXPORT_LOGINS_TEXT = (
+    'Take the file to another computer with Windows, macOS or Linux. It has the cookies, the data '
+    'of sites, extensions, history, tabs, proxy, device and 2FA keys.'
+)
+EXPORT_LOGINS_SITES_TEXT = (
+    'Sites can notice another system or graphics card and ask you to confirm the login.'
+)
+EXPORT_LOGINS_SECRET_TEXT = 'Whoever has the file and its password gets into your accounts.'
+EXPORT_PASSWORD_HINT = 'Nobody can open the file without the password, and nobody can restore it.'
+EXPORT_READY_TEXT = (
+    'On the other computer open Settings, choose Import… under Another computer and pick this file.'
+)
+EXPORT_OPEN_TEXT = 'Close these profiles first: {names}'
+IMPORT_LOGINS_TEXT = (
+    'The profiles of the file come with their logins, those that are here stay as they are. Import '
+    'only a file that you trust: its extensions see every page.'
+)
+OTHER_SYSTEM_TEXT = (
+    'The file comes from a computer with another system. Sites can notice the change and ask you '
+    'to confirm the login.'
+)
+TWO_COMPUTERS_TEXT = 'Use a profile on one computer at a time: sites see two at once.'
 CONFIG_IMPORT_TEXT = (
     'Import only a file that you have exported yourself. Its settings replace those here, the rest '
     'is added. Proxies and tasks that you have imported from the same computer before are replaced.'

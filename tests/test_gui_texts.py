@@ -28,12 +28,12 @@ ENGLISH_TEXTS = frozenset({
     '{reason}. Try again.', 'Unknown error, see Logs.',
     # Куски ошибок и имён, по которым код ищет.
     ' does not work: ', 'Apple ?', 'Contents', 'MacOS', 'AppleInterfaceStyle',
-    # Примеры кода и пути.
-    '~/Downloads/my-extension', ' -H "X-Token: $ANTIDETECT_TOKEN"',
+    # Примеры кода, ключа и пути.
+    'JBSW Y3DP EHPK 3PXP', '~/Downloads/my-extension', ' -H "X-Token: $ANTIDETECT_TOKEN"',
     # Журнал, терминал и ответы сервера.
     'Port is busy: the app runs there already, or start it with --port', 'No such screenshot',
     'Profile not checked', 'Cookies not read', 'Extension not added', 'AI task not saved',
-    'Browsing history not imported', 'Cache-Control', 'private, max-age=3600',
+    'Browsing history not imported', 'Profiles not moved', 'Cache-Control', 'private, max-age=3600',
     'Cross-Origin-Resource-Policy',
     # Разметка, команды браузеру и поля таблиц.
     'title="{url}" target="_blank" rel="noopener noreferrer"', 'hint bad', 'hint warn',
@@ -49,16 +49,16 @@ SAID_LATER = frozenset({
     'COOKIE_FILE_SIZE_ERROR', 'COOKIE_FOLDER_ERROR', 'DEED_TEXT_BY_VERB', 'DELETE_BIG_RUNS_TEXT',
     'DELETE_BIG_RUN_TEXT', 'DELETE_MANY_PLANNED_TEXT', 'DELETE_PLANNED_TEXT', 'DELETE_RUNS_TEXT',
     'DELETE_RUN_TEXT', 'DISK_FULL_TEXT', 'EXAMPLE_TASK_TITLE', 'EXTENSION_NOTE_BY_PERMISSION',
-    'EXTENSION_TEXT_BY_PERMISSION', 'HELP_LINKS', 'LONG_MONTH_TITLES', 'MONTH_TITLES',
+    'EXTENSION_TEXT_BY_PERMISSION', 'HELP_LINKS', 'LIST_PART_TITLES', 'LONG_MONTH_TITLES', 'MONTH_TITLES',
     'NEAR_DAY_TITLE_BY_SHIFT', 'NEW_SYSTEM_TITLE_BY_NAME', 'NO_PROXY_TEXT',
     'NO_ROW_FILTERED_TEXT_BY_NOUN', 'NO_ROW_FOUND_TEXT_BY_NOUN', 'NUMBER_LIMIT_ROWS',
     'OTHER_CHIPS_TITLE', 'PROFILE_ACTIONS_SLOT', 'PROFILE_COLUMNS', 'PROFILE_LOCATION_SLOT',
-    'PROFILE_NAME_SLOT', 'PROXY_COLUMNS', 'RUN_COUNT_TEXT_BY_GROUP', 'RUN_GROUP_TITLES',
-    'RUN_VIEW_TITLES', 'START_CHANGE_NOTE_BY_CODE', 'START_DATA_CENTER_NOTE', 'START_DEAD_NOTE',
-    'START_EXIT_TEXT', 'START_IP_CHANGES_NOTE', 'START_OPEN_EXIT_TEXT', 'START_OWN_NOTE',
-    'START_SILENT_NOTE', 'START_STOPPED_NOTE', 'START_WEBRTC_NOTE', 'TASK_EXAMPLES',
-    'USED_PROXIES_TEXT', 'USED_PROXY_TEXT', 'VISIT_FILE_LOST_ERROR', 'VISIT_FILE_SIZE_ERROR',
-    'WEEK_DAY_TITLES',
+    'PROFILE_NAME_SLOT', 'PROXY_COLUMNS', 'RENEWED_KEYS_BY_TITLE', 'RUN_COUNT_TEXT_BY_GROUP',
+    'RUN_GROUP_TITLES', 'RUN_VIEW_TITLES', 'START_CHANGE_NOTE_BY_CODE', 'START_DATA_CENTER_NOTE',
+    'START_DEAD_NOTE', 'START_EXIT_TEXT', 'START_IP_CHANGES_NOTE', 'START_OPEN_EXIT_TEXT',
+    'START_OWN_NOTE', 'START_SILENT_NOTE', 'START_STOPPED_NOTE', 'START_WEBRTC_NOTE',
+    'TASK_EXAMPLES', 'USED_PROXIES_TEXT', 'USED_PROXY_TEXT', 'VISIT_FILE_LOST_ERROR',
+    'VISIT_FILE_SIZE_ERROR', 'WEEK_DAY_TITLES',
 })
 CODE_START = re.compile(r'curl -X POST|from antidetect import ')
 

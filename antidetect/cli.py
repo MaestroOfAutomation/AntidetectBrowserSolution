@@ -1,6 +1,7 @@
 import argparse
 import asyncio
 import contextlib
+import getpass
 import importlib.util
 import io
 import json
@@ -35,9 +36,11 @@ from antidetect.constants import (
     OPEN_HOST_HINT,
     ORIGINAL_LIBRARY_PATH_ENV,
     OWN_DEVICE_HINT,
+    PASSWORDS_DIFFER_TEXT,
     PROXY_FORMATS_TEXT,
     STORAGE_LEFT_OUT_TEXT,
     TOKEN_ENV,
+    TRANSFER_PASSWORD_ENV,
 )
 from antidetect.cookie_files import (
     CookieFileParser,
@@ -45,10 +48,17 @@ from antidetect.cookie_files import (
     CookieFormatError,
 )
 from antidetect.cookie_jar import CookieJar, UnreadableCookiesError
-from antidetect.gui.constants import BROWSER_TITLE_BY_KIND
+from antidetect.gui.constants import (
+    BROWSER_TITLE_BY_KIND,
+    OTHER_SYSTEM_TEXT,
+    TWO_COMPUTERS_TEXT,
+)
 from antidetect.install import Installation, ShortcutError
 from antidetect.launcher import LAUNCH_ERRORS, BrowserSession
 from antidetect.manager import ProfileAlreadyRunningError, ProfileManager
+from antidetect.profile_export import TRANSFER_ERRORS, ProfileExport
+from antidetect.profile_import import ProfileImport
+from antidetect.profile_parts import TransferError, TransferProgress
 from antidetect.profile_writer import IdentityConflictError, ProfileNameError
 from antidetect.proxy import ProxyFormatError
 from antidetect.sticky import StickySessionError, StickyTemplateError
@@ -72,6 +82,7 @@ from antidetect.structures import (
     SavedCookies,
     SavedVisits,
     StickyStatus,
+    TransferredProfile,
 )
 from antidetect.visit_files import VisitFileParser, VisitFormatError
 from antidetect.warm_up.service import (
@@ -212,6 +223,35 @@ class Cli:
             action='store_true',
             help='delete the old cookies of the sites in the file first',
         )
+
+    @staticmethod
+    def _add_transfer_commands(commands: argparse._SubParsersAction):
+        """
+        Add the commands that take profiles with their logins to another computer.
+        """
+        profiles: argparse.ArgumentParser = commands.add_parser(
+            'profiles',
+            help='move profiles with their logins to another computer',
+            description=(
+                f'The commands ask for the password of the file, or take it from '
+                f'{TRANSFER_PASSWORD_ENV}.'
+            ),
+        )
+        actions: argparse._SubParsersAction = profiles.add_subparsers(
+            dest='action',
+            required=True,
+        )
+        export: argparse.ArgumentParser = actions.add_parser(
+            'export',
+            help='write closed profiles with their logins into one file under a password',
+        )
+        export.add_argument('file', type=Path, help='new file: shop.absprofiles')
+        export.add_argument('names', nargs='+', metavar='name')
+        import_command: argparse.ArgumentParser = actions.add_parser(
+            'import',
+            help='add the profiles of such a file, the ones that are here stay as they are',
+        )
+        import_command.add_argument('file', type=Path)
 
     @staticmethod
     def _add_history_commands(commands: argparse._SubParsersAction):
@@ -382,6 +422,7 @@ class Cli:
         delete = commands.add_parser('delete', help='delete a profile with its browser data')
         delete.add_argument('name')
         self._add_cookie_commands(commands)
+        self._add_transfer_commands(commands)
         self._add_history_commands(commands)
         self._add_warm_up_command(commands)
         proxies = commands.add_parser('proxies', help='list, add or check saved proxies')
@@ -716,6 +757,73 @@ class Cli:
                 self.write(f'  left out {count:,}: {reason}')
         if not saved.saved and not saved.known:
             raise SystemExit(1)
+
+    @staticmethod
+    def _read_password(is_new: bool) -> str:
+        """
+        Return the password of a file with profiles, a typed new one is asked twice.
+        """
+        password: str | None = os.environ.get(TRANSFER_PASSWORD_ENV)
+        if password is not None:
+            return password
+
+        if not sys.stdin or not sys.stdin.isatty():
+            raise TransferError(
+                f'Put the password of the file into {TRANSFER_PASSWORD_ENV}: nobody can type it '
+                'here.',
+            )
+
+        password = getpass.getpass('Password of the file: ')
+        if is_new and getpass.getpass('The same password again: ') != password:
+            raise TransferError(PASSWORDS_DIFFER_TEXT)
+
+        return password
+
+    def _write_transferred(self, transferred: list[TransferredProfile]):
+        """
+        Write the moved profiles and what of them stays behind.
+        """
+        for profile in transferred:
+            self.write(profile.name)
+            for note in profile.notes:
+                self.write(f'  {note}')
+        if any(profile.is_from_other_system for profile in transferred):
+            self.write_note(OTHER_SYSTEM_TEXT)
+        self.write_note(TWO_COMPUTERS_TEXT)
+
+    async def _export_profiles(self, arguments: argparse.Namespace):
+        """
+        Write profiles with their logins into a new file.
+        """
+        profile_ids: list[str] = [
+            self.manager.store.get_profile(name).profile_id
+            for name in arguments.names
+        ]
+        if arguments.file.exists():
+            raise TransferError(
+                f'{arguments.file} is there already: choose another name.',
+            )
+
+        export: ProfileExport = ProfileExport(self.manager)
+        transferred: list[TransferredProfile] = await export.export(
+            profile_ids=list(dict.fromkeys(profile_ids)),
+            path=arguments.file,
+            password=self._read_password(is_new=True),
+            progress=TransferProgress(),
+        )
+        self._write_transferred(transferred)
+
+    async def _import_profiles(self, arguments: argparse.Namespace):
+        """
+        Add the profiles of a file with logins.
+        """
+        profile_import: ProfileImport = ProfileImport(self.manager)
+        transferred: list[TransferredProfile] = await profile_import.take(
+            path=arguments.file,
+            password=self._read_password(is_new=False),
+            progress=TransferProgress(),
+        )
+        self._write_transferred(transferred)
 
     def _write_warm_up_end(self, run: WarmUpRun):
         """
@@ -1127,6 +1235,10 @@ class Cli:
             asyncio.run(self._export_cookies(arguments))
         elif arguments.command == 'cookies':
             asyncio.run(self._import_cookies(arguments))
+        elif arguments.command == 'profiles' and arguments.action == 'export':
+            asyncio.run(self._export_profiles(arguments))
+        elif arguments.command == 'profiles':
+            asyncio.run(self._import_profiles(arguments))
         elif arguments.command == 'browsing-history':
             asyncio.run(self._import_history(arguments))
         elif arguments.command == 'warm-up':
@@ -1201,6 +1313,7 @@ class Cli:
             CookieFormatError,
             UnreadableCookiesError,
             VisitFormatError,
+            *TRANSFER_ERRORS,
             *LAUNCH_ERRORS,
         ) as error:
             self.write_error(str(error))

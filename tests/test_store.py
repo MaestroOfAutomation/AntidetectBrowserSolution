@@ -314,6 +314,25 @@ def test_old_fingerprint_comes_back(store: Store, monkeypatch: pytest.MonkeyPatc
     assert store.renew_fingerprint(profile_id=profile.profile_id, seed=9).old_fingerprint.seed == 8
 
 
+def test_own_values_come_back_before_start(store: Store):
+    """Профиль ни разу не открывали, а экран в нём свой: возврат отдаёт его и после двух замен подряд, даже если сайты не видели."""
+    own_screen = {'screen_width': 2560, 'screen_height': 1440}
+    profile = store.save_profile(Profile(name='Shop', seed=7, fingerprint_config=own_screen | {'fonts': 'all'}))
+    for seed in (8, 9):
+        renewed = store.renew_fingerprint(profile_id=profile.profile_id, seed=seed)
+        assert renewed.fingerprint_config == {'fonts': 'all'}
+    assert store.bring_fingerprint_back(profile.profile_id) == profile
+
+
+def test_seen_fingerprint_outlives_own_values(store: Store):
+    """Сайты видели прежний отпечаток, потом человек задал экран и передумал: возвращается то, что видели сайты."""
+    profile = store.save_profile(Profile(name='Shop', seed=7, last_started_at=utc_now()))
+    add_browser_data(store=store, profile=profile)
+    store.renew_fingerprint(profile_id=profile.profile_id, seed=8)
+    store.update_profile(profile_id=profile.profile_id, changes={'fingerprint_config': {'battery': '0.82,charging'}})
+    assert store.renew_fingerprint(profile_id=profile.profile_id, seed=9).old_fingerprint.seed == 7
+
+
 def test_device_of_interrupted_start_is_unseen(store: Store):
     """Первый старт прервали до страницы: возвращать после нового отпечатка нечего."""
     profile = store.save_profile(Profile(name='Shop', seed=7))

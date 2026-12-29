@@ -17,17 +17,21 @@ from antidetect.gui.constants import (
     CONFIG_FILE_SIZE_ERROR,
     CONFIG_FILE_SIZE_LIMIT,
     CONFIG_IMPORT_TEXT,
+    CONFIG_LOGINS_TEXT,
     CONFIG_PLANS_TITLE,
     CONFIG_PROFILES_TEXT,
     CONFIG_SECRET_TEXT,
     CONFIG_TEXT,
     EXTENSION_TRUST_TEXT,
     FILE_PICK_HANDLER,
+    TRANSFER_FILE_SIZE_LIMIT,
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_finished
+from antidetect.gui.moved_profiles import ProfileUpload
 from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import Buttons, PropertySheet, Toast
+from antidetect.sealed_file import SealedReader
 
 
 class ConfigImportDialog:
@@ -180,6 +184,7 @@ class ConfigSection:
     def __init__(self, state: GuiState):
         self.state: GuiState = state
         self.files: ConfigFiles = ConfigFiles(state.ai)
+        self.profile_upload: ProfileUpload = ProfileUpload(state)
         self.upload: ui.upload | None = None
 
     async def _export(self):
@@ -199,8 +204,17 @@ class ConfigSection:
         """
         Read a chosen file and show what it has.
         """
-        content: bytes = await event.file.read()
         self.upload.reset()
+        start: bytes = await anext(event.file.iterate(chunk_size=100), b'')
+        if SealedReader.is_sealed(start):
+            await self.profile_upload.take_file(event)
+            return
+
+        if event.file.size() > CONFIG_FILE_SIZE_LIMIT:
+            Toast.error(say(CONFIG_FILE_SIZE_ERROR))
+            return
+
+        content: bytes = await event.file.read()
         try:
             config: ConfigFile = await asyncio.to_thread(
                 self.files.parse,
@@ -223,12 +237,13 @@ class ConfigSection:
         Add the section to the current container.
         """
         self.upload = ui.upload(
-            max_file_size=CONFIG_FILE_SIZE_LIMIT,
+            max_file_size=TRANSFER_FILE_SIZE_LIMIT,
             on_upload=self._take_file,
             on_rejected=partial(Toast.error, say(CONFIG_FILE_SIZE_ERROR)),
             auto_upload=True,
         )
         self.upload.classes('hidden')
+        self.upload.on('uploading', ProfileUpload.show_reading, args=[])
         with ui.element('div').classes('settings-section'):
             PropertySheet.add_title(say('Another computer'))
             ui.label(say(CONFIG_TEXT))
@@ -239,3 +254,4 @@ class ConfigSection:
                     js_handler=FILE_PICK_HANDLER.replace('UPLOAD_ID', str(self.upload.id)),
                 )
             ui.label(say(CONFIG_SECRET_TEXT)).classes('hint')
+            ui.label(say(CONFIG_LOGINS_TEXT)).classes('hint')

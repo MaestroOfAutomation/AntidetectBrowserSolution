@@ -62,10 +62,12 @@ from antidetect.ai.structures import (
     PageView,
     WheelPlace,
 )
+from antidetect.ai.two_factor_values import TwoFactorValues
 from antidetect.ai.typing_check import TypingCheck
 from antidetect.ai.value_book import ValueBook
 from antidetect.constants import DIALOG_ANSWER_MAX_S, DIALOG_ANSWER_MIN_S
 from antidetect.network import NetworkCatalog
+from antidetect.two_factor import TwoFactorError
 
 
 class ActionError(RuntimeError):
@@ -79,6 +81,7 @@ ACTION_ERRORS: tuple[type[Exception], ...] = (
     FiveSimError,
     PhoneLineError,
     PlaywrightError,
+    TwoFactorError,
 )
 
 
@@ -114,6 +117,7 @@ class ActionRunner:
         phone: PhoneLine | None,
         ask_person: Callable[..., Awaitable[str]],
         find_given_text: Callable[[], str],
+        two_factor: TwoFactorValues | None = None,
     ):
         self.task_text: str = task_text
         self.is_allowed_by_place: dict[str, bool] = {}
@@ -121,6 +125,7 @@ class ActionRunner:
         self.book: ValueBook = reader.book
         self.guard: SecretGuard = guard
         self.phone: PhoneLine | None = phone
+        self.two_factor: TwoFactorValues | None = two_factor
         self.ask_person: Callable[..., Awaitable[str]] = ask_person
         self.presses: PressBook = PressBook(reader)
         self.origin: OriginCheck = OriginCheck(
@@ -556,6 +561,17 @@ class ActionRunner:
         )
         self.guard.on_trust(host, question)
 
+    async def _prepare_secrets(self, text: str, host: str):
+        """
+        Make the 2FA codes of a text once its site may have them.
+        """
+        await self._ask_secret(text=text, host=host)
+        if not self.two_factor:
+            return
+
+        with self._leave_page():
+            await self.two_factor.prepare(text=text, host=host)
+
     def _doubt(self, action: AgentAction, view: PageView, question: str):
         """
         Stop an action that looks wrong, the same one goes through when the model repeats it.
@@ -784,9 +800,14 @@ class ActionRunner:
 
         return await self._find_loss(field=field, text=text)
 
-    def _keep_row(self, element: PageElement, view: PageView, length: int):
+    @staticmethod
+    def _list_row_refs(
+        element: PageElement,
+        view: PageView,
+        length: int,
+    ) -> set[str]:
         """
-        Remember the fields that a code has filled from its first one on.
+        Return the fields after the first one of a code that has a field for each digit.
         """
         next_index: int = view.elements.index(element) + 1
         next_refs: list[str] = [
@@ -794,8 +815,8 @@ class ActionRunner:
             for field in view.elements[next_index:]
             if field.role in FIELD_ROLES
         ]
-        self.row_view = view
-        self.row_refs = set(next_refs[:length - 1])
+
+        return set(next_refs[:length - 1])
 
     def _generate_loss(self, action: AgentAction, text: str, state: FieldState) -> str:
         """
@@ -851,9 +872,17 @@ class ActionRunner:
             await self._click_element(page=page, target=field, element=element)
         state: FieldState | None
         if traits.max_length == 1 and len(text) > 1:
+            row_refs: set[str] = self._list_row_refs(
+                element=element,
+                view=view,
+                length=len(text),
+            )
+            if self.guard.list_secrets(action.text):
+                self.reader.password_refs |= {element.ref, *row_refs}
             state = await self._type_digits(page=page, field=field, text=text)
             if not state:
-                self._keep_row(element=element, view=view, length=len(text))
+                self.row_view = view
+                self.row_refs = row_refs
         else:
             fitted_text: str = self._fit(
                 text=text,
@@ -945,7 +974,7 @@ class ActionRunner:
 
         if self.guard.list_secrets(action.text):
             self.used_secrets.update(self.guard.list_secrets(action.text))
-            await self._ask_secret(
+            await self._prepare_secrets(
                 text=action.text,
                 host=await self._read_host(page=page, target=field),
             )
@@ -1445,7 +1474,10 @@ class ActionRunner:
         if not dialog:
             raise ActionError('there is no such window')
 
-        await self._ask_secret(text=action.text, host=urlsplit(page.url).hostname or '')
+        await self._prepare_secrets(
+            text=action.text,
+            host=urlsplit(page.url).hostname or '',
+        )
         await asyncio.sleep(random.uniform(DIALOG_ANSWER_MIN_S, DIALOG_ANSWER_MAX_S))
         self.reader.dialog = None
         if action.text == 'dismiss':
