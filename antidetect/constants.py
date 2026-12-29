@@ -297,102 +297,14 @@ UNKNOWN_SPREADSHEET_TEXT = 'This is no table: save it as .xlsx or CSV'
 
 EXTENSION_PAGE_URL = 'https://chromewebstore.google.com/detail/{extension_id}'
 IMPORT_PROFILE_LIMIT = 2_000
-# Titles of the columns of other programs without their case and signs, 'acc_id' is of AdsPower.
-IMPORT_FIELD_BY_TITLE: dict[str, str] = {
-    title: field_name
-    for field_name, titles in {
-        'name': (
-            'name',
-            'profile',
-            'profilename',
-            'title',
-            'windowname',
-            'имя',
-            'название',
-            'профиль',
-            '名称',
-            '环境名称',
-            '窗口名称',
-        ),
-        'number': ('accid', 'id', 'profileid', 'serialnumber', 'номер', '编号'),
-        'proxy': ('proxy', 'proxies', 'proxyaddress', 'proxystring', 'прокси', '代理'),
-        'proxy_type': ('proxytype', 'proxyprotocol', 'типпрокси', '代理类型'),
-        'proxy_host': ('proxyhost', 'proxyip', 'proxyserver', '代理主机'),
-        # 'Port' is of a proxy in every table, 'IP' and 'Login' are so only beside it.
-        'proxy_port': (
-            'proxyport',
-            'port',
-            'serverport',
-            'портпрокси',
-            'порт',
-            '代理端口',
-            '端口',
-        ),
-        'proxy_username': ('proxyuser', 'proxyusername', 'proxylogin', '代理账号'),
-        'proxy_password': ('proxypass', 'proxypassword', '代理密码'),
-        'proxy_link': ('proxyurl', 'proxychangeurl', 'changeipurl', 'changeiplink'),
-        'saved_proxy': ('proxyid', 'savedproxyid', '代理编号'),
-        'tags': ('tag', 'tags', 'label', 'labels', 'тег', 'теги', 'метки', '标签'),
-        'group': ('group', 'groupname', 'folder', 'группа', 'папка', '分组', '所属分组'),
-        'notes': (
-            'note',
-            'notes',
-            'remark',
-            'remarks',
-            'comment',
-            'description',
-            'заметка',
-            'заметки',
-            'комментарий',
-            '备注',
-        ),
-        'cookies': ('cookie', 'cookies', 'куки'),
-        'pages': (
-            'tab',
-            'tabs',
-            'page',
-            'pages',
-            'startpage',
-            'startpages',
-            'starturl',
-            'starturls',
-            'url',
-            'urls',
-            'website',
-            'страницы',
-            'стартовыестраницы',
-            '网址',
-        ),
-        'site': ('platform', 'site', 'платформа', 'сайт', '平台'),
-    }.items()
-    for title in titles
-}
-# 'IP', 'Port', 'Login', 'Password' in this order are a proxy, 'Login' and 'Password' elsewhere are
-# of the account, 'IP' without 'Port' is the exit.
-PROXY_PART_BY_TITLE: dict[str, str] = {
-    title: part
-    for part, titles in {
-        'proxy_type': ('type', 'protocol', 'scheme', 'тип', 'протокол', '类型', '协议'),
-        'proxy_host': (
-            'host',
-            'hostname',
-            'ip',
-            'ipaddress',
-            'server',
-            'serverip',
-            'serverhost',
-            'serveraddress',
-            'хост',
-            'сервер',
-            'ipадрес',
-            '主机',
-            '服务器',
-        ),
-        'proxy_username': ('login', 'user', 'username', 'логин', 'пользователь', '账号', '用户名'),
-        'proxy_password': ('pass', 'password', 'пароль', '密码'),
-    }.items()
-    for title in titles
-}
+# Trap: 'Login', 'Password', 'IP', 'Port' is an account and its proxy, 'IP', 'Port', 'Login',
+# 'Password' is one proxy.
+IMPORT_TITLES_PATH: Path = Path(__file__).resolve().parent / 'import_titles.json'
+# Trap: 'Ad' is a name in Turkish and 'Pasta' a folder in Portuguese, and a list without titles can
+# have such a profile in its first line.
+DOUBTFUL_TITLES: frozenset[str] = frozenset({'ad', 'ten', 'not', 'pasta', 'porta'})
+# Unicode has no accent in the Turkish 'ı' and the Vietnamese 'đ'.
+LETTER_BY_ODD_LETTER: dict[int, str] = str.maketrans({'ı': 'i', 'đ': 'd'})
 # AdsPower: 'acc_id=7', a line for each field, a line of stars after each profile.
 IMPORT_BLOCK_KEYS: frozenset[str] = frozenset({
     'acc_id',

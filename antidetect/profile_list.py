@@ -15,7 +15,6 @@ from antidetect.constants import (
     IMPORT_BLOCK_KEYS,
     IMPORT_BLOCK_PATTERN,
     IMPORT_COOKIES_TEXT,
-    IMPORT_FIELD_BY_TITLE,
     IMPORT_HIDDEN_PASSWORD_TEXT,
     IMPORT_HOST_PATTERN,
     IMPORT_LONG_COOKIES_PATTERN,
@@ -33,13 +32,13 @@ from antidetect.constants import (
     PACKED_WORDS_PATTERN,
     PACKED_WORDS_TEXT,
     PROXY_FORMAT_ERROR,
-    PROXY_PART_BY_TITLE,
     PROXY_PART_FIELDS,
     UNREADABLE_LINE_COOKIES_TEXT,
     UNTITLED_PROXY_TEXT,
 )
 from antidetect.cookie_files import CookieFileParser, CookieFormatError
 from antidetect.import_folders import ImportFolders
+from antidetect.import_titles import ImportTitles
 from antidetect.leftovers import finish
 from antidetect.manager import ProfileManager
 from antidetect.profile_writer import ProfileWriter
@@ -72,16 +71,10 @@ class ProfileListParser:
         self.parser: ProxyParser = store.parser
         self.cookies: CookieFileParser = CookieFileParser()
         self.accounts: AccountLine = AccountLine(self.parser)
+        self.titles: ImportTitles = ImportTitles()
         self.max_name_length: int = 200
         self.max_cell_length: int = 2_000
         self.max_shown_length: int = 80
-
-    @staticmethod
-    def _fold(title: str) -> str:
-        """
-        Return a title without its case and signs: 'Acc_ID' -> 'accid'.
-        """
-        return re.sub(r'[\W_]+', '', title.casefold())
 
     @staticmethod
     def _has_blocks(text: str) -> bool:
@@ -170,48 +163,6 @@ class ProfileListParser:
 
         return titles
 
-    def _name_proxy_parts(self, titles: list[str]) -> list[str]:
-        """
-        Name the columns that are a proxy together: 'IP', 'Port', 'Login', 'Password'.
-        """
-        fields: list[str] = [
-            IMPORT_FIELD_BY_TITLE.get(self._fold(title), '')
-            for title in titles
-        ]
-        parts: list[str] = [
-            field_name or PROXY_PART_BY_TITLE.get(self._fold(title), '')
-            for field_name, title in zip(fields, titles, strict=True)
-        ]
-        if 'proxy_port' not in fields:
-            return titles
-
-        port: int = fields.index('proxy_port')
-        named: dict[int, str] = {port: 'proxy_port'}
-        if 'proxy_host' in parts:
-            host: int = parts.index('proxy_host')
-            if port and parts[port - 1] == 'proxy_host':
-                host = port - 1
-            named[host] = 'proxy_host'
-
-        before: int = min(named) - 1
-        if before >= 0 and parts[before] == 'proxy_type':
-            named[before] = 'proxy_type'
-        for index in range(port + 1, len(titles)):
-            if parts[index] not in PROXY_PART_FIELDS or parts[index] in named.values():
-                break
-
-            named[index] = parts[index]
-        # 'Password' alone behind 'Port' is of the account, 'Login' beside 'Proxy login' is too.
-        taken: set[str] = set(fields)
-        login: set[str] = {'proxy_username', 'proxy_password'}
-        if not login <= set(named.values()):
-            taken |= login
-        for index, part in named.items():
-            if not fields[index] and part not in taken:
-                titles = [*titles[:index], part, *titles[index + 1:]]
-
-        return titles
-
     def _parse_table(self, lines: list[list[str]]) -> list[TableLine]:
         """
         Parse the lines of a table into the number of each line and its cells by their titles.
@@ -224,10 +175,10 @@ class ProfileListParser:
         if not rows:
             return []
 
-        titles: list[str] = self._name_proxy_parts(rows[0][1])
-        has_titles: bool = any(
-            self._fold(title) in IMPORT_FIELD_BY_TITLE
-            for title in titles
+        titles: list[str] = self.titles.name_proxy_parts(rows[0][1])
+        # 'Pasta,1.2.3.4:80' is the first profile, though 'Pasta' is a folder in Portuguese.
+        has_titles: bool = self.titles.has_titles(titles) and not any(
+            map(self.accounts.is_proxy_like, titles),
         )
         if has_titles:
             rows = rows[1:]
@@ -278,9 +229,7 @@ class ProfileListParser:
         """
         text_by_field: dict[str, str] = {}
         for title, text in text_by_title.items():
-            field_name: str | None = IMPORT_FIELD_BY_TITLE.get(
-                self._fold(title),
-            )
+            field_name: str | None = self.titles.find_field(title)
             cell: str = text.strip()
             # The app writes "'=1+1" into its own table.
             if cell.startswith("'") and FORMULA_PATTERN.match(cell[1:]):
@@ -335,7 +284,7 @@ class ProfileListParser:
         """
         proxy_text: str = self._generate_proxy_text(text_by_field)
         proxy_type: str = text_by_field.get('proxy_type', '')
-        if self._fold(proxy_type or proxy_text) in NO_PROXY_TYPES:
+        if self.titles.fold(proxy_type or proxy_text) in NO_PROXY_TYPES:
             return '', ''
 
         link: str = text_by_field.get('proxy_link', '')
@@ -450,7 +399,7 @@ class ProfileListParser:
         # 'ann|pass|bob:pw@1.2.3.4:80' below '1.2.3.5:80' has the login 'ann|pass|bob' then.
         proxy: str = text_by_title.get('proxy', '')
         is_known: bool = (
-            self._fold(proxy) in NO_PROXY_TYPES
+            self.titles.fold(proxy) in NO_PROXY_TYPES
             or self.accounts.is_proxy(proxy)
         )
         if proxy and not is_known:
@@ -501,7 +450,7 @@ class ProfileListParser:
         text_by_field: dict[str, str] = self._extract_fields(
             record.text_by_title,
         )
-        proxy_type: str = self._fold(text_by_field.get('proxy_type', ''))
+        proxy_type: str = self.titles.fold(text_by_field.get('proxy_type', ''))
         if text_by_field.keys() & {'proxy', 'proxy_host'} or proxy_type in NO_PROXY_TYPES:
             return None
 
@@ -511,7 +460,7 @@ class ProfileListParser:
             if len(text) <= self.max_cell_length
         ]
         for (title, text), (_, next_text) in pairwise([*cells, ('', '')]):
-            if self._fold(title) in IMPORT_FIELD_BY_TITLE:
+            if self.titles.find_field(title):
                 continue
 
             if (
@@ -626,7 +575,7 @@ class ProfileListParser:
                 title
                 for title, text in unpacked.text_by_title.items()
                 if text.strip()
-                and self._fold(title) not in IMPORT_FIELD_BY_TITLE
+                and not self.titles.find_field(title)
             ]
 
         return ProfileList(

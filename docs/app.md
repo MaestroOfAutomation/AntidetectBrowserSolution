@@ -191,9 +191,9 @@ what they are, the name of a file does not matter:
 | Folder | All its files together. Cookies go to the profile of a table with the name of their file |
 
 - **Paste a table…** takes the cells that you have copied.
-- The first line has the titles: `name`, `proxy`, `tags`, `notes`, `cookies`, `start pages`. The titles of AdsPower fit.
-  A proxy can also be in the columns `ip`, `port`, `login` and `password` side by side.
-  In AdsPower export as a text file: a table cuts long cookies.
+- The first line has the titles: `name`, `proxy`, `tags`, `notes`, `cookies`, `start pages`. The titles of AdsPower fit,
+  and those in any language of the window. A proxy can also be in the columns `ip`, `port`, `login` and `password` side
+  by side. In AdsPower export as a text file: a table cuts long cookies.
 - Before anything is saved you see which profiles will be added, and which stay out with the reason. A profile whose
   proxy cannot be read or has no title stays out, as it would show your own IP. One without readable cookies is added without them.
 - A profile whose name is taken stays out too, so after a stop you can import the same file again. A switch adds it with
