@@ -1,6 +1,7 @@
 import asyncio
 import gzip
 import hashlib
+import json
 import os
 import signal
 import subprocess
@@ -194,6 +195,12 @@ async def test_silent_server_has_reason(engine: list, site: int):
     assert not check.is_ok
     assert 'the server does not answer' in check.error
     assert KEY not in check.error
+
+
+def test_nothing_goes_past_server():
+    """Пакет UDP, который сервер не несёт, Mihomo пропускает мимо правила и шлёт сам: его ловит второе."""
+    settings = json.loads(Tunnel(proxy=make_proxy(), on_idle=lambda _: None)._generate_settings())
+    assert settings['rules'] == ['MATCH,server', 'MATCH,REJECT']
 
 
 async def test_key_stays_out_of_arguments(engine: list, site: int, monkeypatch: pytest.MonkeyPatch):

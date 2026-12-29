@@ -686,8 +686,8 @@ class LinkParser:
         except LinkError:
             raise
 
-        # Trap: 'pcs=,', 'aid=' with 5000 digits, 'extra=' with 50 000 brackets.
         except (IndexError, RecursionError, ValueError) as error:
+            # Trap: 'pcs=,', 'aid=' with 5000 digits, 'extra=' with 50 000 brackets.
             raise self._refuse_all() from error
 
     @classmethod
