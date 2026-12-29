@@ -28,23 +28,23 @@ def make_field(address: str = OWN, is_focused: bool = True, frames: tuple[bool, 
     )
 
 
-def make_guard(field: SimpleNamespace, is_row: bool = False) -> TypingGuard:
+def make_guard(text_field: SimpleNamespace, is_row: bool = False) -> TypingGuard:
     """Проверка для сайта shop.example."""
-    guard = TypingGuard(field=field, is_allowed=OWN.__eq__, is_row=is_row)
+    guard = TypingGuard(text_field=text_field, is_allowed=OWN.__eq__, is_row=is_row)
     guard.answer_limit_s = 0.05
 
     return guard
 
 
-@pytest.mark.parametrize('field', [
+@pytest.mark.parametrize('text_field', [
     make_field(address='https://evil.example/login'),
     make_field(is_focused=False),
     make_field(frames=(False,)),
     make_field(frames=(True, False)),
 ])
-async def test_other_place_stops_typing(field: SimpleNamespace):
+async def test_other_place_stops_typing(text_field: SimpleNamespace):
     """Чужой адрес, курсор в другом поле, рамка без курсора: следующей клавиши не будет."""
-    async with make_guard(field).watch():
+    async with make_guard(text_field).watch():
         with pytest.raises(TypingStoppedError):
             await KEY_CHECK.get()()
 
@@ -83,7 +83,7 @@ async def test_own_place_goes_on():
     ('Input.dispatchMouseEvent', {'type': 'mouseMoved'}, False),
 ])
 async def test_every_letter_is_checked(method: str, params: dict[str, str], is_checked: bool):
-    """Буква идёт клавишей, вставкой или составным знаком, и каждая после проверки; отпустить клавишу можно всегда."""
+    """Буква идёт клавишей, вставкой или составным знаком, и каждая после проверки, а отпустить клавишу можно всегда."""
     host = PageHost(SimpleNamespace(_impl_obj=AsyncMock(on=Mock())))
     host.session = AsyncMock()
     with watch_keys(AsyncMock(side_effect=TypingStoppedError('gone'))):

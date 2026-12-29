@@ -123,6 +123,14 @@ SIGN_IN_FIELDS: dict[TypedPart, str] = {
 PASSKEY_WORKER_NAME = '/passkeys.js'
 # This abs answers sites about passkeys in the login field as a browser without the vault.
 PASSKEY_FEATURE = 'passkey_store'
+# ES256, the only algorithm that every site takes.
+PASSKEY_ALGORITHM = -7
+# Zeros: a site does not learn what keeps the passkey.
+PASSKEY_MODEL_ID = bytes(16)
+# 'UP', 'UV', 'BE' and 'BS' of WebAuthn: a person has agreed, the key moves and has a copy.
+PASSKEY_SIGN_FLAGS = 0b0001_1101
+# 'AT' of WebAuthn: the new key is in the answer.
+PASSKEY_CREATE_FLAGS = 0b0101_1101
 PASSKEY_CREATE_TITLE = 'Create a passkey for {site}?'
 PASSKEY_CREATE_TEXT = (
     'Account: {login}. The app keeps the passkey on its page Logins, and all your profiles can '
@@ -215,6 +223,8 @@ LOGINS_DIR = 'logins'
 LOGINS_FILE = 'vault.json'
 LOGINS_FILE_FORMAT = 1
 LOGINS_KEY_SUFFIX = '.key'
+# 'CRYPTPROTECT_UI_FORBIDDEN': a service without a desktop gets an error, not a window.
+DPAPI_FLAGS = 1
 LOGINS_HALF_PREFIX = '.tmp-'
 LOGINS_COPIES_DIR = 'copies'
 COPY_TIME_FORMAT = '%Y-%m-%d %H-%M-%S'
@@ -264,7 +274,7 @@ LOGIN_COLUMN_NAMES: dict[LoginColumn, tuple[str, ...]] = {
     LoginColumn.NOTE: ('note', 'notes', 'comments', 'remark', 'заметка'),
 }
 CLOSED_LOGINS_TEXT = 'The file has logins. Open the page Logins first: {problem}'
-# Numbers of an export of Google Authenticator, it knows MD5 too.
+# Numbers of 'otpauth-migration://' of Google Authenticator, it knows MD5 too.
 MIGRATION_ALGORITHMS: dict[int, str] = {0: 'SHA1', 1: 'SHA1', 2: 'SHA256', 3: 'SHA512'}
 MIGRATION_DIGIT_COUNTS: dict[int, int] = {1: 6, 2: 8}
 # Names that sites give themselves in a QR code instead of an address.

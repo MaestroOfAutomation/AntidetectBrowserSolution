@@ -312,7 +312,11 @@ class TrashDialog:
                 for deleted in self._list_logins()
                 if deleted.deleted_id in login_ids
             )
-            text = say(ERASE_PASSKEY_TEXT) if is_passkey else say(ERASE_LOGIN_TEXT)
+            text = (
+                say(ERASE_PASSKEY_TEXT)
+                if is_passkey
+                else say(ERASE_LOGIN_TEXT)
+            )
             on_confirm = partial(self._erase_logins, login_ids)
         ConfirmDialog.show(
             title=say('Delete {name} forever?', name=name),

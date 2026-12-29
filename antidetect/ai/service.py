@@ -1523,11 +1523,10 @@ class AiService:
                 name: self.manager.logins.get_login(login_id)
                 for name, login_id in run.login_id_by_name.items()
             }
-            # A file of a run never has the password of an account, only its login.
             password_by_name: dict[str, str] = {
                 name: login.password
                 for name, login in login_by_name.items()
-                if self.logins.determine_part(run.source_by_name[name]) is TypedPart.PASSWORD
+                if self.logins.is_password(run.source_by_name[name])
             }
             book: ValueBook = ValueBook(
                 run.text_by_name | password_by_name,
@@ -1593,7 +1592,9 @@ class AiService:
             )
             files.attach()
             reader.attach()
-            session.login_ids_by_run_id[run.run_id] = set(run.login_id_by_name.values())
+            session.login_ids_by_run_id[run.run_id] = set(
+                run.login_id_by_name.values(),
+            )
             model.paused_s = 0.0
             started_at: float = monotonic()
             try:
@@ -1614,7 +1615,10 @@ class AiService:
                 reader.detach()
                 del self.agent_by_run_id[run.run_id]
                 session.login_ids_by_run_id.pop(run.run_id, None)
-                self._mark_logins(run=run, used_names=agent.actions.used_secrets)
+                self._mark_logins(
+                    run=run,
+                    used_names=agent.actions.used_secrets,
+                )
                 if phone:
                     await phone.give_back()
                 await reader.mouse.leave()

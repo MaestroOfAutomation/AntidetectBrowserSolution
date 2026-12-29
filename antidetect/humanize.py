@@ -88,7 +88,6 @@ PAGE_ATTRIBUTE = '_antidetect_humanize'
 TARGET: ContextVar[Any] = ContextVar('antidetect_target', default=None)
 IS_EXACT: ContextVar[bool] = ContextVar('antidetect_is_exact', default=False)
 DELAY: ContextVar[float | None] = ContextVar('antidetect_delay', default=None)
-# Runs before each key of a secret text.
 KEY_CHECK: ContextVar[Callable[[], Awaitable[None]] | None] = ContextVar(
     'antidetect_key_check',
     default=None,
@@ -423,7 +422,7 @@ class PageHost:
         """
         Send a command that patchright has no method for.
         """
-        # A released key writes nothing, and a stopped flow has to release the held ones.
+        # A 'keyUp' writes nothing, and a stopped flow has to release the held keys.
         if method in HUMANIZE_KEY_METHODS and params.get('type') != 'keyUp':
             await self.check_key()
         await self.open_session()
@@ -1621,6 +1620,7 @@ class PageHumanizer:
         element: Any = yield target.element_handle(timeout=timeout)
         yield element.focus()
         yield self.host.check_key()
+
         return (yield element.fill(text, timeout=timeout))
 
     def press(self, key: str) -> Flow:
@@ -1659,8 +1659,15 @@ class PageHumanizer:
 
         if self.drives('scroll') and kind != 'press':
             yield from self.actions.into_view(target)
+        fill_at_once: Callable[[], Flow] = partial(
+            self._fill_at_once,
+            target=target,
+            text=text,
+            timeout=timeout,
+            original=original,
+        )
         if kind == 'fill' and not (yield from self._is_typed(target, text, timeout)):
-            return (yield from self._fill_at_once(target, text, timeout, original))
+            return (yield from fill_at_once())
 
         if kind == 'fill' and self.drives('mouse'):
             is_focused: bool = yield target.evaluate(
@@ -1670,7 +1677,7 @@ class PageHumanizer:
             if not is_focused:
                 yield from self._reach(target, 'click', {'force': params.get('force')}, timeout)
         if not self.drives('keyboard') or text == '':
-            return (yield from self._fill_at_once(target, text, timeout, original))
+            return (yield from fill_at_once())
 
         yield self._take_hand()
         yield target.focus(timeout=timeout)

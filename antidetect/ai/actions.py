@@ -562,7 +562,11 @@ class ActionRunner:
         site: str | None = self.guard.site_by_name.get(foreign[0])
         question: str = ASK_SECRET_TEXT.format(host=host, names=names)
         if site:
-            question = ASK_SITE_SECRET_TEXT.format(host=host, names=names, site=site)
+            question = ASK_SITE_SECRET_TEXT.format(
+                host=host,
+                names=names,
+                site=site,
+            )
         await self._ask_leave(
             place=f'secrets of {host}',
             question=question,
@@ -873,7 +877,7 @@ class ActionRunner:
     async def _keep_secret(
         self,
         page: Page,
-        field: Locator,
+        text_field: Locator,
         action: AgentAction,
         is_row: bool,
     ) -> AsyncIterator[None]:
@@ -886,7 +890,9 @@ class ActionRunner:
 
         try:
             guard: TypingGuard = TypingGuard(
-                field=await field.element_handle(timeout=self.action_timeout_ms),
+                text_field=await text_field.element_handle(
+                    timeout=self.action_timeout_ms,
+                ),
                 is_allowed=partial(self._is_secret_place, page, action.text),
                 is_row=is_row,
             )
@@ -930,7 +936,7 @@ class ActionRunner:
         is_row: bool = traits.max_length == 1 and len(text) > 1
         async with self._keep_secret(
             page=page,
-            field=field,
+            text_field=field,
             action=action,
             is_row=is_row,
         ):
@@ -942,7 +948,11 @@ class ActionRunner:
                 )
                 if self.guard.list_secrets(action.text):
                     self.reader.password_refs |= {element.ref, *row_refs}
-                state = await self._type_digits(page=page, field=field, text=text)
+                state = await self._type_digits(
+                    page=page,
+                    field=field,
+                    text=text,
+                )
                 if not state:
                     self.row_view = view
                     self.row_refs = row_refs

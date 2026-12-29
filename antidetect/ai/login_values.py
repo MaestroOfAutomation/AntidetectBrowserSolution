@@ -45,6 +45,12 @@ class LoginValues:
 
         return source.login_part
 
+    def is_password(self, source: ValueSource) -> bool:
+        """
+        Check if a value is the password of an account.
+        """
+        return self.determine_part(source) is TypedPart.PASSWORD
+
     def list_given(self, source: ValueSource) -> list[SiteLogin]:
         """
         Return the accounts that the person has chosen for a value and has not deleted.

@@ -243,7 +243,9 @@ class CopiesDialog:
         """
         Show the copies.
         """
-        copies: list[VaultCopy] = await asyncio.to_thread(self.book.vault.list_copies)
+        copies: list[VaultCopy] = await asyncio.to_thread(
+            self.book.vault.list_copies,
+        )
         with ui.dialog() as self.dialog, ui.card().props('flat').classes('dialog'):
             ui.label(say('Copies of the logins')).classes('dialog-title')
             if not copies:

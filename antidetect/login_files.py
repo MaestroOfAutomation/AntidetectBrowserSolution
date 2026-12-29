@@ -89,7 +89,9 @@ class LoginReader:
         first_line: str = next(filter(str.strip, text.splitlines()), '')
         separator: str = self._find_separator(first_line)
         # Only a file with a header has quotes: '"Qw7!x' of a pasted line would swallow the next.
-        if not self._find_columns(self._cut_line(line=first_line, separator=separator)):
+        if not self._find_columns(
+            self._cut_line(line=first_line, separator=separator),
+        ):
             return [
                 (number, self._cut_line(line=line, separator=separator))
                 for number, line in enumerate(text.splitlines(), 1)
@@ -114,7 +116,11 @@ class LoginReader:
         """
         return {
             column: next(
-                (cells[index] for index in indexes if index < len(cells) and cells[index]),
+                (
+                    cells[index]
+                    for index in indexes
+                    if index < len(cells) and cells[index]
+                ),
                 '',
             )
             for column, indexes in columns.items()
@@ -130,7 +136,8 @@ class LoginReader:
             LoginColumn.TWO_FACTOR,
         ]
         # 'ann.smith:Kq7' looks like a site with a login, but nobody sends those without passwords.
-        has_site: bool = self._is_site(cells[0]) and len(list(filter(None, cells))) > 2
+        filled_count: int = sum(map(bool, cells))
+        has_site: bool = self._is_site(cells[0]) and filled_count > 2
 
         return [LoginColumn.SITE, *order] if has_site else order
 

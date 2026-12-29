@@ -21,7 +21,6 @@ class SecretGuard:
         self.book: ValueBook = book
         self.find_trusted_hosts: Callable[[], list[str]] = find_trusted_hosts
         self.on_trust: Callable[[str, str], None] = on_trust
-        # Sites of the values that come from accounts: {'password': 'shop.example'}.
         self.site_by_name: dict[str, str] = site_by_name
 
     @staticmethod

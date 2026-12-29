@@ -12,6 +12,7 @@ from typing import Protocol
 from loguru import logger
 
 from antidetect.constants import (
+    DPAPI_FLAGS,
     LOGINS_HALF_PREFIX,
     LOGINS_KEY_SERVICE,
     LOGINS_KEY_SUFFIX,
@@ -50,7 +51,6 @@ class Keychain:
 
     def __init__(self):
         self.tool: str = '/usr/bin/security'
-        # macOS can ask for the password of the keychain.
         self.timeout_s: float = 60.0
 
     def save(self, vault_id: str, key: bytes) -> str:
@@ -112,10 +112,6 @@ class Dpapi:
     """
     place: KeyPlace = KeyPlace.DPAPI
 
-    def __init__(self):
-        # CRYPTPROTECT_UI_FORBIDDEN: a service without a desktop gets an error, not a window.
-        self.flags: int = 1
-
     def _run(self, function_name: str, vault_id: str, content: bytes) -> bytes:
         """
         Encrypt or decrypt bytes, the id of the vault belongs to them.
@@ -137,7 +133,7 @@ class Dpapi:
             ctypes.byref(entropy),
             None,
             None,
-            self.flags,
+            DPAPI_FLAGS,
             ctypes.byref(target),
         )
         if not is_done:
@@ -182,7 +178,6 @@ class SecretService:
 
     def __init__(self):
         self.tool: str = 'secret-tool'
-        # The desktop asks for the password of a locked keyring.
         self.timeout_s: float = 60.0
 
     @staticmethod
@@ -359,7 +354,6 @@ class ComputerKeys:
                     )
 
                 except (*KEY_ERRORS, binascii.Error) as error:
-                    # A folder from another computer: its key is there.
                     logger.debug(
                         'No key of the logins here',
                         place=holder.place.value,

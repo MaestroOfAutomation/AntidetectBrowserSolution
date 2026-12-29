@@ -243,7 +243,10 @@ class LoginImport:
         self.card.clear()
         with self.card:
             ui.label(say('Which site are these logins for?')).classes('dialog-title')
-            count: int = sum(bool(row.login and not row.login.site) for row in parsed)
+            count: int = sum(
+                bool(row.login and not row.login.site)
+                for row in parsed
+            )
             ui.label(say('{count} logins come without a site.', count=count)).classes('hint')
             site_input: ui.input = ui.input(placeholder='shop.example')
             site_input.without_auto_validation()
@@ -279,12 +282,13 @@ class LoginImport:
             column.value: say(title)
             for column, title in LOGIN_COLUMN_TITLES.items()
         }
+        guessed: list[LoginColumn | None] = self.reader.guess_columns(self.table)
         selects: list[ui.select] = []
         self.card.clear()
         with self.card:
             ui.label(say('What is in these columns?')).classes('dialog-title')
             with ui.element('div').classes('import-columns'):
-                for index, column in enumerate(self.reader.guess_columns(self.table)):
+                for index, column in enumerate(guessed):
                     samples: list[str] = [
                         cells[index]
                         for _, cells in self.table.rows[:self.sample_count]
@@ -373,7 +377,9 @@ class LoginImport:
             )
 
         except VAULT_ERRORS as error:
-            self.password_input.error = say_finished(Formatter.save_error(error))
+            self.password_input.error = say_finished(
+                Formatter.save_error(error),
+            )
             return
 
         self.dialog.close()
@@ -440,7 +446,9 @@ class LoginImport:
                 self.book.vault.read_file(path)
 
             except VAULT_ERRORS as error:
-                self.text_input.error = say_finished(Formatter.save_error(error))
+                self.text_input.error = say_finished(
+                    Formatter.save_error(error),
+                )
                 return
 
             self._ask_password(path)

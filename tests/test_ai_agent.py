@@ -1558,7 +1558,7 @@ async def test_other_site_gets_the_password_after_a_yes(url: str, frame_host: st
     ('plain words', 'https://evil.example/', '', True),
 ])
 @pytest.mark.parametrize('max_length', [-1, 1])
-async def test_page_leaves_while_a_secret_is_typed(text: str, url: str, frame_host: str, is_typed: bool, max_length: int):
+async def test_page_leaves_under_secret(text: str, url: str, frame_host: str, is_typed: bool, max_length: int):
     """Страница ушла на третьей букве: дальше чужой сайт не получает ничего, а обычный текст печатается как раньше."""
     field = StubField(url='https://shop.example/', max_length=max_length)
     kept: list[str] = []

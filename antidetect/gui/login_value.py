@@ -83,7 +83,10 @@ class LoginValueFields:
         """
         old_ids: list[str] = self.task.source_by_name[name].login_ids
         for other_name, source in self.task.source_by_name.items():
-            is_shared: bool = source.has_logins and source.login_ids in ([], old_ids)
+            is_shared: bool = (
+                source.has_logins
+                and source.login_ids in ([], old_ids)
+            )
             if other_name == name or is_shared:
                 self.task.source_by_name[other_name] = source.model_copy(
                     update={'login_ids': login_ids},
@@ -127,9 +130,10 @@ class LoginValueFields:
             for source in self.task.source_by_name.values()
         )
         for name in ValueBook.list_names(self.task.prompt):
+            source: ValueSource = self.task.source_by_name.get(name, ValueSource())
             is_free: bool = (
                 name not in self.offered_names
-                and self.task.source_by_name.get(name, ValueSource()) == ValueSource()
+                and source == ValueSource()
                 and not any(
                     texts.get(name)
                     for texts in self.task.text_by_name_by_profile.values()
@@ -162,7 +166,8 @@ class LoginValueFields:
         """
         Remember which part of the account a value is.
         """
-        self.task.source_by_name[name] = self.task.source_by_name[name].model_copy(
+        source: ValueSource = self.task.source_by_name[name]
+        self.task.source_by_name[name] = source.model_copy(
             update={'login_part': TypedPart(event.value)},
         )
 
@@ -170,7 +175,7 @@ class LoginValueFields:
         """
         Show the form of a new account and take the account into the task.
         """
-        # The fields are drawn again after it, a dialog between them would go with the old ones.
+        # Trap: NiceGUI deletes a 'ui.dialog' together with the fields that are drawn again.
         with self.box.parent_slot:
             LoginForm(
                 state=self.state,
@@ -193,7 +198,11 @@ class LoginValueFields:
         run_count: int = len(self.list_row_ids())
         if 1 < chosen_count < run_count:
             ui.label(
-                say(LOGIN_VALUE_FEW_TEXT, login_count=chosen_count, run_count=run_count),
+                say(
+                    LOGIN_VALUE_FEW_TEXT,
+                    login_count=chosen_count,
+                    run_count=run_count,
+                ),
             ).classes('hint bad')
         elif chosen_count > 1:
             ui.label(say(LOGIN_VALUE_MANY_HINT)).classes('hint')

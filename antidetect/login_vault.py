@@ -91,7 +91,12 @@ class VaultCipher:
             dklen=32,
         )
 
-    def seal_key(self, vault_id: str, key: bytes, password: str) -> PasswordSlot:
+    def seal_key(
+        self,
+        vault_id: str,
+        key: bytes,
+        password: str,
+    ) -> PasswordSlot:
         """
         Encrypt the key of a vault with a password.
         """
@@ -287,7 +292,7 @@ class LoginVault:
             self.stamp = None
             return
 
-        # The keychain can ask the person each time: one answer is enough for one file.
+        # 'security' can ask the person each time, one answer is enough for one file.
         if stamp == self.refused_stamp:
             raise self.refusal
 
@@ -413,7 +418,7 @@ class LoginVault:
         )
         shutil.copyfile(self.path, copy_path)
         copy_path.chmod(0o600)
-        # A closed file waits for its key as long as it takes.
+        # A closed copy, '2026-12-29 10-15-03 closed.json', waits for its key.
         names: list[str] = [
             name
             for name in self._list_copy_names()
@@ -608,7 +613,7 @@ class LoginVault:
                 passkey.passkey_id
                 for passkey in login.passkeys
             }
-            # Nobody can make a passkey again: a later one stays.
+            # A site takes no copy of a lost passkey, so a later one stays.
             login.passkeys += [
                 passkey
                 for passkey in known.passkeys

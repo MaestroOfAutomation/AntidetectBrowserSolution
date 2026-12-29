@@ -73,7 +73,10 @@ class ProfileImport:
         self.catalog: ExtensionCatalog = ExtensionCatalog(self.store)
         self.folders: ImportFolders = ImportFolders(self.store)
         self.id_by_id: dict[str, str] = {}
-        self.taken_logins: TakenLogins = TakenLogins(added_count=0, united_count=0)
+        self.taken_logins: TakenLogins = TakenLogins(
+            added_count=0,
+            united_count=0,
+        )
 
     def _check_version(self, sealed: SealedReader):
         """
@@ -497,7 +500,6 @@ class ProfileImport:
                     )
 
             finally:
-                # An import that stops halfway leaves its profiles, their accounts come with them.
                 if contents.logins and transferred:
                     self.taken_logins = self.manager.logins.take(
                         logins=contents.logins,
