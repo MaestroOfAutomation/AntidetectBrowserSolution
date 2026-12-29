@@ -343,6 +343,9 @@ class HostDevice:
         """
         Find the display with the menu bar of this Mac as Chrome shows it to a page.
         """
+        if sys.platform != 'darwin':
+            return None
+
         core_graphics: ctypes.CDLL = ctypes.CDLL(
             '/System/Library/Frameworks/CoreGraphics.framework/CoreGraphics',
         )

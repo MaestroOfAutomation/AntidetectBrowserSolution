@@ -7,6 +7,7 @@ import sys
 import time
 from contextlib import closing
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from loguru import logger
@@ -825,6 +826,15 @@ def test_device_stays_same(
 def test_chrome_shows_this_computer(new: ProfileManager, browser: BrowserKind):
     """У Chrome и Chromium нет своего устройства, переносить нечего."""
     assert MovedIdentity(new.store.settings).find_identity(Profile(name='Shop', browser=browser)) is None
+
+
+def test_own_device_of_pc_is_described(new: ProfileManager, host_pc, monkeypatch: pytest.MonkeyPatch):
+    """Профиль ABS со своей системой на Windows едет без экрана: библиотеки Мака здесь нет, и её никто не зовёт."""
+    monkeypatch.setattr('antidetect.device.ctypes.CDLL', Mock(side_effect=FileNotFoundError('CoreGraphics')))
+    identity = MovedIdentity(new.store.settings).find_identity(Profile(name='Shop', browser=BrowserKind.ABS, device='windows-rtx-3060'))
+    assert identity.platform is FingerprintPlatform.WINDOWS
+    assert identity.keys
+    assert not SCREEN_KEYS & identity.keys.keys()
 
 
 def test_foreign_device_is_described(new: ProfileManager, abs_state, monkeypatch: pytest.MonkeyPatch):

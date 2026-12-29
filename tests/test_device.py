@@ -8,6 +8,7 @@ from fnmatch import fnmatch
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 
 import pytest
 
@@ -551,6 +552,14 @@ def test_mac_media_names_off_mac(monkeypatch: pytest.MonkeyPatch, system: str, d
         headless=True,
     )
     assert ('media_devices' in keys) is is_named
+
+
+@pytest.mark.parametrize('system', ['win32', 'linux'])
+def test_no_mac_display_elsewhere(monkeypatch: pytest.MonkeyPatch, system: str):
+    """Вне macOS нет CoreGraphics: монитор неизвестен, а загрузка библиотеки упала бы."""
+    monkeypatch.setattr(sys, 'platform', system)
+    monkeypatch.setattr('antidetect.device.ctypes.CDLL', Mock(side_effect=FileNotFoundError('CoreGraphics')))
+    assert HostDevice.find_host_display() is None
 
 
 @pytest.mark.skipif(sys.platform != 'darwin', reason='CoreGraphics есть только на macOS')
