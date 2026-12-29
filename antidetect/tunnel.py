@@ -122,7 +122,8 @@ class Tunnel:
                 },
             ],
             'proxies': [options | {'name': 'server'}],
-            'rules': ['MATCH,server'],
+            # Trap: UDP that a server cannot carry skips its rule and goes out past the tunnel.
+            'rules': ['MATCH,server', 'MATCH,REJECT'],
         }
 
         return json.dumps(settings)

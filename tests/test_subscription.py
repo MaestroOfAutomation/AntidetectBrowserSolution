@@ -1,14 +1,17 @@
 import base64
 from collections.abc import AsyncIterator
 from pathlib import Path
+from urllib.parse import quote
 
 import pytest
 from aiohttp import web
 
+from antidetect.proxy import ProxyFormatError
 from antidetect.store import Store
 from antidetect.structures import Profile
 from antidetect.subscription import SubscriptionError, Subscriptions
-from tests.test_links import WIREGUARD_FILE
+from antidetect.trash import Trash
+from tests.test_links import PRIVATE_KEY, PUBLIC_KEY, USER, WIREGUARD_FILE, make_vmess
 
 BERLIN = 'trojan://a@203.0.113.7:443?security=tls&sni=a.example#Berlin'
 PARIS = 'trojan://a@203.0.113.8:443?security=tls&sni=a.example#Paris'
@@ -76,6 +79,48 @@ async def test_subscription_gives_servers(
     assert subscriptions.list_urls() == [provider.url]
     # Провайдер не узнаёт из запроса, какой программой пользуется человек.
     assert 'antidetect' not in provider.agents[0].lower()
+
+
+@pytest.mark.parametrize('broken_link', [
+    pytest.param(f'vless://{USER}@203.0.113.9:443?security=tls&pcs=,', id='vless'),
+    pytest.param(f'vless://{USER}@203.0.113.9:443?type=ws&ed={"9" * 5000}', id='vless-ws'),
+    pytest.param(f'vless://{USER}@203.0.113.9:443?type=xhttp&extra={"[" * 100_000}', id='vless-xhttp'),
+    pytest.param(make_vmess(aid='9' * 5000), id='vmess'),
+    pytest.param(make_vmess(id='\ud83d'), id='vmess-id'),
+    pytest.param('vmess://' + base64.b64encode(b'{"a":' * 50_000).decode(), id='vmess-json'),
+    pytest.param('trojan://a@203.0.113.9:443?vcn=,', id='trojan'),
+    pytest.param('ss://bm8=@203.0.113.9:443', id='ss'),
+    pytest.param(f'hysteria2://a@203.0.113.9:{"9" * 5000}', id='hysteria2'),
+    pytest.param(
+        f'wireguard://{quote(PRIVATE_KEY, safe="")}@203.0.113.9:51820?publickey={quote(PUBLIC_KEY, safe="")}'
+        f'&address=10.0.0.2/32&jc={"9" * 5000}',
+        id='wireguard',
+    ),
+])
+async def test_broken_link_takes_no_others(
+    provider: Provider,
+    subscriptions: Subscriptions,
+    store: Store,
+    broken_link: str,
+):
+    """Одна испорченная ссылка пропущена с понятной причиной, остальные серверы подписки добавлены."""
+    provider.text = '\n'.join([BERLIN, broken_link, PARIS])
+    change = await subscriptions.load(url=provider.url, tags=[])
+    assert (list_names(store), change.skipped_count) == (['Berlin', 'Paris'], 1)
+    with pytest.raises(ProxyFormatError, match='link'):
+        store.parser.parse(broken_link)
+
+
+async def test_server_waits_for_deleted_profile(provider: Provider, subscriptions: Subscriptions, store: Store):
+    """Сервер пропал из подписки, а его профиль в корзине: сервер остаётся, профиль вернётся с ним."""
+    provider.text = '\n'.join([BERLIN, PARIS])
+    berlin, _ = (await subscriptions.load(url=provider.url, tags=[])).added_ids
+    profile = store.save_profile(Profile(name='a', proxy_id=berlin))
+    Trash(store).put(profile)
+    provider.text = ROME
+    change = await subscriptions.load(url=provider.url, tags=[])
+    assert (change.left_ids, change.removed_count) == ([berlin], 1)
+    assert list_names(store) == ['Berlin', 'Rome']
 
 
 async def test_update_keeps_profiles_on_their_servers(provider: Provider, subscriptions: Subscriptions, store: Store):

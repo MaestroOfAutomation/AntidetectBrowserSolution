@@ -642,9 +642,9 @@ class LinkParser:
 
         return body, ''
 
-    def parse(self, text: str) -> ServerLink:
+    def _parse(self, text: str) -> ServerLink:
         """
-        Parse a link: 'ss://…@203.0.113.7:8388#Home' -> its address, its name and its options.
+        Parse a link whose parts can hold anything.
         """
         link_body, _, raw_label = text.partition('://')[2].partition('#')
         body, inner_label = self._take_body(''.join(link_body.split()))
@@ -675,6 +675,20 @@ class LinkParser:
             label=label,
             options=options,
         )
+
+    def parse(self, text: str) -> ServerLink:
+        """
+        Parse a link: 'ss://…@203.0.113.7:8388#Home' -> its address, its name and its options.
+        """
+        try:
+            return self._parse(text)
+
+        except LinkError:
+            raise
+
+        except (IndexError, RecursionError, ValueError) as error:
+            # Trap: 'pcs=,', 'aid=' with 5000 digits, 'extra=' with 50 000 brackets.
+            raise self._refuse_all() from error
 
     @classmethod
     def generate_wireguard_link(cls, text: str) -> str:
@@ -707,6 +721,7 @@ class LinkParser:
             if key in values
         }
         query |= {key: values[key][0] for key in AMNEZIA_KEYS if key in values}
-        private_key: str = quote(values['privatekey'][0], safe='')
+        private_key: str = quote(values['privatekey'][0], safe='', errors='replace')
+        link_query: str = urlencode(query, quote_via=quote, errors='replace')
 
-        return f'wireguard://{private_key}@{endpoints[0]}?{urlencode(query, quote_via=quote)}'
+        return f'wireguard://{private_key}@{endpoints[0]}?{link_query}'

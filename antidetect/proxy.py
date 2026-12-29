@@ -118,9 +118,13 @@ class ProxyParser:
         """
         Cut a line that is no proxy where its password can start: 'http://bob:s3[@a' -> 'http://bob***'.
         """
-        # 'vless://<id>@…', 'ss://<all in base64>': the key of a server comes first.
-        if LinkParser.find_scheme(line):
-            return f'{line.partition("://")[0]}://***'
+        # 'vless://<id>@…', 'ssr://<all in base64>': the key of a server comes first.
+        scheme, separator, _ = line.strip().partition('://')
+        is_proxy: bool = (
+            scheme.lower() in PROXY_SCHEMES | PROXY_SCHEME_BY_ALIAS.keys()
+        )
+        if separator and not is_proxy:
+            return f'{scheme}://***'
 
         if re.fullmatch(SUBSCRIPTION_PATTERN, line.strip()):
             return f'{"/".join(line.split("/")[:3])}/***'

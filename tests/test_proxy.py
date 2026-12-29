@@ -230,6 +230,8 @@ def test_parse_lines_skips_comments_and_reports_bad_lines():
     ('203.0.113.9:80a:bob:s3cret', '203.0.113.9***'),
     ('203.0.113.9:80@bob:s3cret', '203.0.113.9***'),
     ('bob;s3cret;203.0.113.9;80', 'bob***'),
+    ('ssr://MjAzLjAuMTEzLjk6ODA6cGFzcw', 'ssr://***'),
+    ('naive+https://s3cret@203.0.113.9', 'naive+https://***'),
 ])
 def test_bad_line_masked(line: str, shown: str):
     """Строку, которая не прокси, видно до места, где может начаться пароль."""

@@ -1887,6 +1887,7 @@ class Store:
         url: str,
         servers: list[PastedProxy],
         tags: list[str],
+        kept_ids: Set[str] = frozenset(),
     ) -> SubscriptionChange:
         """
         Save the servers of a subscription, one with a known name takes the place of the old one.
@@ -1932,7 +1933,7 @@ class Store:
                     added_ids.append(entry.proxy_id)
                 self.proxy_by_id[entry.proxy_id] = entry
                 entry_by_proxy[server.proxy] = entry
-            used_ids: set[str] = set(self.group_profiles_by_proxy())
+            used_ids: set[str] = kept_ids | set(self.group_profiles_by_proxy())
             left_ids: list[str] = [
                 entry.proxy_id
                 for entry in gone_entries
