@@ -190,6 +190,7 @@ class ProfileManager:
         self.rotate_wait_s: float = 30.0
         self.rotate_limit: int = 3
         self.rotation_lock_by_proxy: dict[str, asyncio.Lock] = {}
+        self.hides_files: bool = False
         self.throwaway_idle_s: float = 600.0
         self.throwaway_interval_s: float = 60.0
         self.trash_interval_s: float = 3600.0
@@ -829,6 +830,7 @@ class ProfileManager:
                 known_geo=known_geo,
                 keeps_ip=self.sticky.keeps_ip(profile),
                 muted=muted,
+                hides_files=self.hides_files,
                 allow_older_browser=allow_older_browser,
             )
 

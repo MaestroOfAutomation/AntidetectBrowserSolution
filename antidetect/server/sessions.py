@@ -1,15 +1,28 @@
 import asyncio
+import json
+from pathlib import Path
 from time import monotonic
+from typing import Any
 
+from aiohttp import ClientWebSocketResponse
 from fastapi import WebSocket
 from fastapi.responses import JSONResponse
 from loguru import logger
 from pydantic import JsonValue
 
+from antidetect.cdp_filter import CdpMessage
 from antidetect.gui.api_errors import API_ERRORS, ApiError
 from antidetect.gui.cdp_relay import CdpRelay, RelayClients
+from antidetect.launcher import BrowserSession
 from antidetect.manager import ProfileEvent, ProfileManager
-from antidetect.server.constants import STATUS_CODE_BY_ERROR
+from antidetect.server.constants import (
+    DOWNLOAD_METHODS,
+    DOWNLOADS_DIR,
+    DRAG_METHOD,
+    FILE_METHOD_TEXT,
+    FILE_METHODS,
+    STATUS_CODE_BY_ERROR,
+)
 from antidetect.server.structures import (
     ServerErrorCode,
     ServerSession,
@@ -70,6 +83,67 @@ class SessionRelay(CdpRelay):
         self.places: asyncio.Semaphore = asyncio.Semaphore(limit)
         self.session_by_id: dict[str, ServerSession] = {}
         manager.subscribe(self._on_profile_event)
+
+    @staticmethod
+    def _is_file_command(
+        method: str | None,
+        parameters: dict[str, Any],
+    ) -> bool:
+        """
+        Check if a CDP command takes a file of the server.
+        """
+        # {'type': 'drop', 'data': {'files': ['/etc/hosts']}} drops a file of this computer.
+        if method == DRAG_METHOD and 'files' in parameters.get('data', {}):
+            return bool(parameters['data']['files'])
+
+        if 'perfettoConfig' in parameters:
+            # Perfetto writes a trace of 'Tracing.start' into the 'output_path' of its settings.
+            return True
+
+        return method in FILE_METHODS
+
+    async def _send_command(
+        self,
+        text: str | bytes,
+        websocket: WebSocket,
+        upstream: ClientWebSocketResponse,
+        session: BrowserSession,
+    ):
+        """
+        Send a CDP message to Chrome, but not one that reads or writes files of the server.
+        """
+        if not self.manager.hides_files:
+            await super()._send_command(
+                text=text,
+                websocket=websocket,
+                upstream=upstream,
+                session=session,
+            )
+            return
+
+        command: CdpMessage = json.loads(text)
+        method: str | None = command.get('method')
+        parameters: dict[str, Any] = command.get('params', {})
+        if self._is_file_command(method=method, parameters=parameters):
+            answer: CdpMessage = {
+                'id': command.get('id'),
+                'error': {
+                    'code': -32000,
+                    'message': FILE_METHOD_TEXT.format(method=method),
+                },
+            }
+            if 'sessionId' in command:
+                answer['sessionId'] = command['sessionId']
+            await websocket.send_json(answer)
+            return
+
+        if method in DOWNLOAD_METHODS and 'downloadPath' in parameters:
+            profile_path: Path = self.manager.store.determine_profile_path(
+                session.profile,
+            )
+            parameters['downloadPath'] = str(profile_path / DOWNLOADS_DIR)
+        # Chrome gets the text that was checked, not the one of the client: a name can come twice.
+        await upstream.send_str(json.dumps(command))
 
     @staticmethod
     def _describe_stop(profile: Profile) -> str:

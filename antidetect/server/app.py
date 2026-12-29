@@ -19,6 +19,7 @@ from antidetect.gui.guard import AccessGuard
 from antidetect.launcher import BrowserSession
 from antidetect.manager import ProfileManager
 from antidetect.server.constants import (
+    HEALTH_METHODS,
     HEALTH_PATH,
     SERVER_TOKEN_TEXT,
     UNKNOWN_PATH_TEXT,
@@ -50,7 +51,7 @@ class ServerGuard(AccessGuard):
         """
         Let in the probes of Docker and Kubernetes, which have no token, check any other request.
         """
-        if self.token and path == HEALTH_PATH:
+        if self.token and path == HEALTH_PATH and method in HEALTH_METHODS:
             return None
 
         denial: ApiError | None = super().find_denial(
@@ -271,6 +272,7 @@ class BrowserServer:
         app.add_api_route(
             HEALTH_PATH,
             self.serve_health,
+            methods=list(HEALTH_METHODS),
             include_in_schema=False,
         )
         for path in VERSION_PATHS:

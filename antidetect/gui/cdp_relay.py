@@ -2,6 +2,7 @@ import asyncio
 import json
 from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass
+from functools import partial
 
 from aiohttp import (
     ClientError,
@@ -106,10 +107,25 @@ class CdpRelay:
                 section='query',
             ) from error
 
+    async def _send_command(
+        self,
+        text: str | bytes,
+        websocket: WebSocket,
+        upstream: ClientWebSocketResponse,
+        session: BrowserSession,
+    ):
+        """
+        Send a CDP message of a client to Chrome.
+        """
+        if isinstance(text, str):
+            await upstream.send_str(text)
+        else:
+            await upstream.send_bytes(text)
+
     @staticmethod
     async def _pipe_to_browser(
         websocket: WebSocket,
-        upstream: ClientWebSocketResponse,
+        send: Callable[[str | bytes], Awaitable[None]],
     ):
         """
         Copy CDP messages from the client to Chrome.
@@ -119,10 +135,8 @@ class CdpRelay:
             if message['type'] == 'websocket.disconnect':
                 return
 
-            if message.get('text') is not None:
-                await upstream.send_str(message['text'])
-            else:
-                await upstream.send_bytes(message['bytes'])
+            text: str | None = message.get('text')
+            await send(message['bytes'] if text is None else text)
 
     @staticmethod
     async def _pipe_to_client(
@@ -214,12 +228,13 @@ class CdpRelay:
         self,
         websocket: WebSocket,
         upstream: ClientWebSocketResponse,
+        send_to_browser: Callable[[str | bytes], Awaitable[None]],
     ):
         """
         Copy CDP messages both ways until one side closes.
         """
         await self._run_pipes([
-            self._pipe_to_browser(websocket=websocket, upstream=upstream),
+            self._pipe_to_browser(websocket=websocket, send=send_to_browser),
             self._pipe_to_client(websocket=websocket, upstream=upstream),
         ])
 
@@ -227,6 +242,7 @@ class CdpRelay:
         self,
         websocket: WebSocket,
         upstream: ClientWebSocketResponse,
+        send_to_browser: Callable[[str | bytes], Awaitable[None]],
     ):
         """
         Pass CDP messages both ways through the filter until one side closes.
@@ -249,7 +265,7 @@ class CdpRelay:
                 client_queue=client_queue,
             ),
             self._write_worker(queue=client_queue, send=websocket.send_text),
-            self._write_worker(queue=browser_queue, send=upstream.send_str),
+            self._write_worker(queue=browser_queue, send=send_to_browser),
         ])
 
     async def _refuse_command(self, websocket: WebSocket, refusal: ApiError):
@@ -440,7 +456,16 @@ class CdpRelay:
             async with upstream:
                 await websocket.accept()
                 relay = self._relay_raw if is_raw else self._relay_filtered
-                await relay(websocket=websocket, upstream=upstream)
+                await relay(
+                    websocket=websocket,
+                    upstream=upstream,
+                    send_to_browser=partial(
+                        self._send_command,
+                        websocket=websocket,
+                        upstream=upstream,
+                        session=session,
+                    ),
+                )
         try:
             await websocket.close()
 

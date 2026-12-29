@@ -150,11 +150,14 @@ async def test_failed_start_frees_place(url: str, server: BrowserServer, chrome,
     ('proxy=nonsense:secret', 400, 'bad_proxy'),
     ('os=amiga', 422, 'invalid_request'),
     ('headles=true', 422, 'invalid_request'),
+    ('profile=', 422, 'invalid_request'),
+    ('profile=%20', 422, 'invalid_request'),
+    (f'profile={"a" * 201}', 422, 'invalid_request'),
 ])
 async def test_bad_address_frees_place(
     url: str, server: BrowserServer, chrome, http: ClientSession, query: str, status: int, code: str,  # noqa: F811
 ):
-    """Опечатка в адресе не съедает место и не называет пароль."""
+    """Опечатка в адресе, пустое и слишком длинное имя профиля не съедают место, отказ не называет пароль."""
     for _ in range(4):
         answer_status, body = await refuse(http, to_cdp(url, f'?{query}'))
         assert (answer_status, body['code']) == (status, code)
@@ -256,10 +259,56 @@ async def test_stranger_learns_no_token(
             assert 'set-cookie' not in answer.headers
             assert 'letmein' not in text
             is_health = path == '/health'
-            assert (answer.status == 401) != is_health
+            assert answer.status == (200 if is_health and method == 'GET' else 401)
         if is_health:
             async with http.get(f'http://127.0.0.1:{port}{path}{query}') as answer:
                 assert await answer.json() == {'status': 'ok'}
+            async with http.head(f'http://127.0.0.1:{port}{path}{query}') as answer:
+                assert answer.status == 200
+
+
+@pytest.mark.parametrize('raw', ['true', 'false'])
+@pytest.mark.parametrize(('method', 'params'), [
+    ('DOM.setFileInputFiles', {'files': ['/etc/hosts'], 'nodeId': 1}),
+    ('Input.dispatchDragEvent', {'type': 'drop', 'x': 1, 'y': 1, 'data': {'items': [], 'files': ['/etc/hosts']}}),
+    ('Extensions.loadUnpacked', {'path': '/data'}),
+    ('Target.openDevTools', {'targetId': 'A1'}),
+    ('Target.sendMessageToTarget', {'message': '{}'}),
+    ('Tracing.start', {'perfettoConfig': 'AA=='}),
+])
+async def test_server_for_others_keeps_files(
+    server: BrowserServer, url: str, chrome, http: ClientSession, raw: str, method: str, params: dict,  # noqa: F811
+):
+    """Команда с путём файла сервера до Chrome не доходит ни через фильтр, ни мимо него, соединение живёт дальше."""
+    server.manager.hides_files = True
+    async with http.ws_connect(to_cdp(url, f'?raw={raw}')) as client:
+        await client.send_json({'id': 3, 'method': method, 'params': params, 'sessionId': 'S1'})
+        refusal = await client.receive_json(timeout=5)
+        assert (refusal['id'], refusal['sessionId']) == (3, 'S1')
+        assert refusal['error']['message'].startswith(f'{method} is off')
+        await ask(client)
+    assert [command['method'] for command in chrome.commands] == ['Browser.getVersion']
+
+
+@pytest.mark.parametrize('hides_files', [True, False])
+async def test_downloads_stay_in_profile(
+    server: BrowserServer, url: str, chrome, http: ClientSession, hides_files: bool,  # noqa: F811
+):
+    """Папку загрузок на сервере для чужих выбирает он сам, у своего скрипта она прежняя. Повтор имени её не меняет."""
+    server.manager.hides_files = hides_files
+    async with http.ws_connect(to_cdp(url, '?raw=true')) as client:
+        await client.send_str(
+            '{"id": 1, "method": "Browser.getVersion", "method": "Browser.setDownloadBehavior", '
+            '"params": {"behavior": "allow", "downloadPath": "/etc"}}',
+        )
+        await client.receive_json(timeout=5)
+        await client.send_json({'id': 2, 'method': 'Page.setDownloadBehavior', 'params': {'behavior': 'deny'}})
+        await client.receive_json(timeout=5)
+        session = next(iter(server.relay.session_by_id.values()))
+        folder = server.manager.store.determine_profile_path(session.profile) / 'downloads'
+    assert [command['params'] for command in chrome.commands] == [
+        {'behavior': 'allow', 'downloadPath': str(folder) if hides_files else '/etc'}, {'behavior': 'deny'},
+    ]
 
 
 async def test_server_knows_no_cookie(
@@ -344,6 +393,7 @@ def test_command_asks_token_for_others(
     monkeypatch.setattr(BrowserServer, 'run', lambda server, _: servers.append(server))
     Cli().run(['--data', str(tmp_path), 'serve', *options])
     assert servers[0].token == token
+    assert servers[0].manager.hides_files is bool(token)
     assert capsys.readouterr().out.strip().endswith(f"playwright.chromium.connect_over_cdp('{address}')")
 
 

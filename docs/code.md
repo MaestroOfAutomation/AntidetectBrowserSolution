@@ -192,7 +192,16 @@ the open ones, `GET /api/openapi.json` describes the requests for a generator of
 - The connection is not encrypted. Between computers put it behind nginx or Caddy with TLS, or use a tunnel:
   `ssh -L 9222:127.0.0.1:9222 server`.
 - A client that dies without a word loses its browser after a minute.
-- Without the token the server answers 401 to everything but `GET /health`: 200, or 503 when ABS is missing.
+- Without the token the server answers 401 to everything but `/health`: 200, or 503 when ABS is missing. Playwright
+  shows a wrong token as `Unexpected status 401`.
+- **Who has the token has the browsers.** They open the saved profiles with all logins, and sites inside your network.
+  Give it only to people who may do that.
+- A server for others keeps its own files to itself. `file://`, the `chrome://` pages and `localhost` do not open, a
+  command that names a file of the server gets an error, and downloads go into the folder of the profile. Uploads of
+  Playwright work, it sends the contents of your file, up to 50 MB. `uploadFile()` of Puppeteer sends a path and does not.
+- It is a closed door, not a sandbox: run such a server in Docker or as a user that sees nothing else.
+- A server for this computer alone has no such door, with a token and behind a tunnel or nginx too: who has its token
+  reads and writes the files that its user can.
 - The log has a line for every start and end with the client, the profile, the seconds and the reason. Tokens and
   passwords of proxies never get into it.
 
@@ -226,7 +235,8 @@ docker build --platform linux/amd64 -f server.Dockerfile \
 
 - The image has ABS, the fonts of Ubuntu and the library, no Google Chrome and no window of the app: a download of 620
   MB. The [image of the app](app.md#docker) has all of them, 1.06 GB.
-- It runs as a user without rights, needs no `--shm-size` and no `--privileged`.
+- It runs as a user without rights, needs no `--shm-size` and no `--privileged`. The browser has no sandbox of its own
+  there, as Docker does not let it make one: the container is the wall, so mount only what the browsers may see.
 - Take `os=windows`: a Linux PC with real Chrome plays protected video, and this image cannot, as Google does not let
   others share its module. A Windows PC brings its own fonts.
 - The clock of a container is UTC. A browser with a proxy has the time zone of its exit IP. For browsers without one set
@@ -351,5 +361,6 @@ ABS is not open source as a whole: the library, the server and the images are, [
 - Without the filter of the server or the library, on a plain CDP port, sites see Playwright.
 - [`humanize`](library.md#input-like-a-person) is a part of the Python library. A script that drives the server clicks and
   types as Playwright does.
-- Downloads of a script that drives the server stay on the computer of the server.
+- Downloads of a script that drives the server stay on the computer of the server: read a file in the page with
+  `fetch()` instead.
 - Selenium does not work with the server: its ChromeDriver adds variables of its own to every page.

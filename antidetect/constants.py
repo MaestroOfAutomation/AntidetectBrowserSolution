@@ -438,6 +438,26 @@ IMPORT_LONG_COOKIES_TEXT = (
 )
 CHECK_COPY_PREFIX = 'antidetect-check-'
 SCRIPT_BROWSER_PREFIX = 'antidetect-script-'
+# chrome://downloads opens a file with the program of the computer, chrome://policy/test takes the
+# blocklist away, and the scripts of devtools:// can ask the browser for any file. Chrome lets a
+# page of 'http://127.0.0.1:52114/json/version' connect to the CDP port there, those of other hosts
+# not.
+FILE_PAGE_PATTERNS: tuple[str, ...] = (
+    'file://*',
+    'chrome://*',
+    'chrome-untrusted://*',
+    'devtools://*',
+    '127.0.0.1',
+    'localhost',
+    '[::1]',
+)
+# Chrome shows the list of its address bar with 'chrome://omnibox-popup.top-chrome/'. Blocked, it is
+# one more tab for a client, in front of the first one.
+SAFE_PAGE_PATTERNS: tuple[str, ...] = (
+    'chrome://newtab',
+    'chrome://new-tab-page',
+    'chrome://top-chrome',
+)
 # Chrome on macOS and Linux links it to 'host-pid' while it runs in the folder.
 CHROME_LOCK_FILE = 'SingletonLock'
 # Docker names a container by its id. Chrome takes the lock of another container,

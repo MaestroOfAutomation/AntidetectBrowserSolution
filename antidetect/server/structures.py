@@ -5,7 +5,7 @@ from time import monotonic
 
 from pydantic import BaseModel, Field
 
-from antidetect.gui.api_structures import RelayOptions
+from antidetect.gui.api_structures import ProfileName, RelayOptions
 from antidetect.structures import (
     BrowserKind,
     FingerprintPlatform,
@@ -33,14 +33,14 @@ class SessionOptions(RelayOptions):
     start: bool = True
     headless: HeadlessMode = True
     stop: bool = True
-    profile: str | None = None
+    profile: ProfileName | None = None
 
 
 class SessionBody(ProfileFields):
     """
     Session that a program asks for, with the fields of its profile.
     """
-    profile: str | None = Field(
+    profile: ProfileName | None = Field(
         default=None,
         description=(
             'Name of a saved profile, made when there is none yet: its cookies and its device stay '

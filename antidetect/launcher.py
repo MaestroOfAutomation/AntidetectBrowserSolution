@@ -887,6 +887,7 @@ class Launcher:
         known_geo: GeoInfo | None = None,
         keeps_ip: bool = False,
         muted: bool = False,
+        hides_files: bool = False,
         allow_older_browser: bool = False,
     ) -> BrowserSession:
         """
@@ -930,6 +931,7 @@ class Launcher:
                 real_focus=real_focus,
                 is_virtual=headless == 'virtual',
                 muted=muted,
+                hides_files=hides_files,
             )
             if headless == 'virtual':
                 screen: str = self.setup.determine_virtual_screen(plan)

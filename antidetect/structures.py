@@ -1958,6 +1958,7 @@ class LaunchPlan(NamedTuple):
     host_display: HostDisplay | None = None
     client_hints: ClientHints | None = None
     muted: bool = False
+    hides_files: bool = False
 
 
 class KeyboardTable(BaseModel):

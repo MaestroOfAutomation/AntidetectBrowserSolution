@@ -1555,6 +1555,7 @@ class Cli:
         elif arguments.host not in LOCAL_HOSTS:
             token = secrets.token_urlsafe(16)
             address = f'{address}&token={token}'
+        self.manager.hides_files = arguments.host not in LOCAL_HOSTS
         self._prepare_server_browser()
         try:
             listener: socket.socket = socket.create_server(
