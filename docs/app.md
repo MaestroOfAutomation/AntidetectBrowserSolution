@@ -874,7 +874,7 @@ from a Mac to Windows or Linux and back. An app without profiles has the import 
   has no caches.
 - On ABS sites see the same device there. The picture that a page draws comes from the graphics card and the fonts of
   the computer: on another system or graphics card it can differ. A profile on Google Chrome or Chromium shows the new
-  computer.
+  computer. Then a site can notice the change and ask you to confirm the login.
 - Profiles that are there already stay as they are. When the name is taken, the new profile gets a number, such as
   *Shop 2*.
 - Passwords that you have saved in the browser itself stay: each computer encrypts them with a key of its own. The app

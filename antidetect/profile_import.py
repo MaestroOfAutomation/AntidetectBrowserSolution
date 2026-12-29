@@ -1,5 +1,6 @@
 import asyncio
 import json
+import sys
 from contextlib import closing
 from pathlib import Path
 from time import time
@@ -430,6 +431,7 @@ class ProfileImport:
                 ),
             )
             self._check_browsers(contents)
+            is_other_system: bool = contents.system not in ('', sys.platform)
             reader.check_space(folder=self.store.data_path, size=sealed.size)
             sealed.rewind()
             reader.skip(reader.read_head())
@@ -451,7 +453,9 @@ class ProfileImport:
                         f'The import stopped after {names}: {error}',
                     ) from error
 
-                transferred.append(profile)
+                transferred.append(
+                    profile._replace(is_from_other_system=is_other_system),
+                )
         logger.info('Profiles imported with logins', count=len(transferred))
 
         return transferred

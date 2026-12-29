@@ -3,6 +3,7 @@ import json
 import os
 import secrets
 import sqlite3
+import sys
 from contextlib import closing
 from io import BytesIO
 from pathlib import Path
@@ -371,7 +372,7 @@ class ProfileExport:
                 ),
             )
 
-        return PackedContents(titles=titles)
+        return PackedContents(titles=titles, system=sys.platform)
 
     async def export(
         self,

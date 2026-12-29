@@ -17,12 +17,14 @@ from antidetect.constants import (
 )
 from antidetect.gui.constants import (
     EXPORT_LOGINS_SECRET_TEXT,
+    EXPORT_LOGINS_SITES_TEXT,
     EXPORT_LOGINS_TEXT,
     EXPORT_OPEN_TEXT,
     EXPORT_PASSWORD_HINT,
     EXPORT_READY_TEXT,
     FILE_PICK_HANDLER,
     IMPORT_LOGINS_TEXT,
+    OTHER_SYSTEM_TEXT,
     TRANSFER_FILE_SIZE_LIMIT,
     TWO_COMPUTERS_TEXT,
     UNKNOWN_ERROR_TEXT,
@@ -296,6 +298,7 @@ class ExportDialog(TransferDialog):
         with self.card:
             ui.label(self._generate_title()).classes('dialog-title')
             ui.label(say(EXPORT_LOGINS_TEXT))
+            ui.label(say(EXPORT_LOGINS_SITES_TEXT))
             with ui.element('div').classes('sheet'):
                 self.password_input = self._add_password(
                     title=say('New password'),
@@ -336,6 +339,8 @@ class ImportDialog(TransferDialog):
                 say('Imported {count} profiles', count=len(transferred)),
             ).classes('dialog-title')
             self._add_moved(transferred)
+            if any(profile.is_from_other_system for profile in transferred):
+                ui.label(say(OTHER_SYSTEM_TEXT))
             CookieTexts.add_warning(say(TWO_COMPUTERS_TEXT))
             with ui.element('div').classes('dialog-buttons'):
                 Buttons.primary(say('Done'), on_click=self.dialog.close)

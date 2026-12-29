@@ -1613,6 +1613,8 @@ class PackedContents(BaseModel):
     First record of a file with profiles.
     """
     titles: list[PackedTitle]
+    # System of the other computer as Python calls it: 'darwin', 'win32', 'linux'.
+    system: str = ''
 
 
 class PartKind(StrEnum):
@@ -1641,6 +1643,7 @@ class TransferredProfile(NamedTuple):
     name: str
     notes: list[str]
     profile_id: str = ''
+    is_from_other_system: bool = False
 
 
 class SiteVisit(NamedTuple):

@@ -1458,6 +1458,9 @@ EXPORT_LOGINS_TEXT = (
     'Take the file to another computer with Windows, macOS or Linux. It has the cookies, the data '
     'of sites, extensions, history, tabs, proxy, device and 2FA keys.'
 )
+EXPORT_LOGINS_SITES_TEXT = (
+    'Sites can notice another system or graphics card and ask you to confirm the login.'
+)
 EXPORT_LOGINS_SECRET_TEXT = 'Whoever has the file and its password gets into your accounts.'
 EXPORT_PASSWORD_HINT = 'Nobody can open the file without the password, and nobody can restore it.'
 EXPORT_READY_TEXT = (
@@ -1467,6 +1470,10 @@ EXPORT_OPEN_TEXT = 'Close these profiles first: {names}'
 IMPORT_LOGINS_TEXT = (
     'The profiles of the file come with their logins, those that are here stay as they are. Import '
     'only a file that you trust: its extensions see every page.'
+)
+OTHER_SYSTEM_TEXT = (
+    'The file comes from a computer with another system. Sites can notice the change and ask you '
+    'to confirm the login.'
 )
 TWO_COMPUTERS_TEXT = 'Use a profile on one computer at a time: sites see two at once.'
 CONFIG_IMPORT_TEXT = (
