@@ -2534,6 +2534,8 @@
   "The logins are encrypted, their key is tied to your Windows user.": "Tài khoản được mã hóa, khóa gắn với người dùng Windows của bạn.",
   "The logins are encrypted, their key is in the keyring of this user.": "Tài khoản được mã hóa, khóa nằm trong keyring của người dùng này.",
   "The clock of this computer is {count} minutes off, so sites refuse the codes. Turn on the automatic time in the settings of the system.": "Đồng hồ của máy này lệch {count} phút nên trang web từ chối mã. Hãy bật giờ tự động trong cài đặt hệ thống.",
+  "Passwords that you save in ABS": "Mật khẩu bạn lưu trong ABS",
+  "Press “Save” when ABS offers to save a password, and the login appears here, only for its profile. Sites do not see this.": "Nhấn “Lưu” khi ABS đề nghị lưu mật khẩu, tài khoản sẽ xuất hiện ở đây, chỉ dành cho profile của nó. Trang web không thấy điều này.",
   "Passkeys in all profiles": "Khóa truy cập ở mọi profile",
   "Create a passkey on a site once and sign in with it from any profile.": "Tạo khóa truy cập trên trang web một lần rồi dùng nó để đăng nhập từ bất kỳ profile nào.",
   "It is off: with it sites can notice that this browser keeps passkeys in its own way. Some of them also offer to create a passkey right after a sign-in.": "Đang tắt: nếu bật, trang web có thể nhận ra trình duyệt này lưu khóa truy cập theo cách riêng. Một số trang còn đề nghị tạo khóa truy cập ngay sau khi đăng nhập.",

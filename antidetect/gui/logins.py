@@ -40,6 +40,8 @@ from antidetect.gui.login_texts import (
     PASSKEYS_TEXT,
     PASSKEYS_TITLE,
     PASSKEYS_TRACE_TEXT,
+    SAVED_PASSWORDS_TEXT,
+    SAVED_PASSWORDS_TITLE,
     START_ANEW_TEXT,
     UNLOCK_TEXT,
 )
@@ -160,6 +162,58 @@ class PasskeySwitch:
                 say('Turn on there too'),
                 on_click=partial(self._save, has_passkeys=True),
             )
+
+
+class PasswordSwitch:
+    """
+    Switch of the passwords that abs gives to the page, hidden without such an abs.
+    """
+
+    def __init__(self, state: GuiState):
+        self.manager: ProfileManager = state.manager
+        self.box: ui.element | None = None
+        self.switch: ui.switch | None = None
+
+    async def _turn(self, event: ValueChangeEventArguments):
+        """
+        Take what the person has pressed.
+        """
+        # Trap: `set_value()` of refresh() raises the event of a switch too.
+        if event.value == self.manager.store.settings.takes_saved_passwords:
+            return
+
+        try:
+            await self.manager.turn_saved_passwords(
+                takes_passwords=event.value,
+            )
+
+        except OSError as error:
+            Toast.error(say_finished(Formatter.save_error(error)))
+            self.switch.set_value(not event.value)
+
+    async def refresh(self):
+        """
+        Show whether the page takes the passwords.
+        """
+        has_feature: bool = await asyncio.to_thread(
+            self.manager.saved_passwords.has_feature,
+        )
+        self.box.set_visibility(has_feature)
+        self.switch.set_value(self.manager.store.settings.takes_saved_passwords)
+
+    def render(self):
+        """
+        Add the switch to the current container.
+        """
+        with ui.element('div').classes('passkey-bar') as self.box:
+            self.switch = ui.switch(
+                say(SAVED_PASSWORDS_TITLE),
+                value=self.manager.store.settings.takes_saved_passwords,
+                on_change=self._turn,
+            )
+            self.switch.props('dense')
+            ui.label(say(SAVED_PASSWORDS_TEXT)).classes('hint')
+        self.box.set_visibility(False)
 
 
 class ClosedLogins:
@@ -289,6 +343,7 @@ class LoginsPage:
             state=state,
             on_change=self._take_change,
         )
+        self.passwords: PasswordSwitch = PasswordSwitch(state)
         self.passkeys: PasskeySwitch = PasskeySwitch(state)
         self.trash_dialog: TrashDialog = TrashDialog(state)
         self.vault_state: VaultState = VaultState()
@@ -468,6 +523,7 @@ class LoginsPage:
         Show what may have changed while another page was open.
         """
         self.refresh()
+        await self.passwords.refresh()
         await self.passkeys.refresh()
 
     def _show_all(self):
@@ -608,6 +664,7 @@ class LoginsPage:
             with ui.element('div') as self.list_box:
                 self.lines.render()
                 self.no_match_label = ui.label().classes('empty')
+            self.passwords.render()
             self.passkeys.render()
         self.refresh()
         ui.timer(REFRESH_INTERVAL_S, self._refresh_if_changed)

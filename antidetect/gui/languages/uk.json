@@ -3219,6 +3219,8 @@
     "many": "Годинник цього комп’ютера відхиляється на {count} хвилин, тому сайти не приймають коди. Увімкніть автоматичний час у налаштуваннях системи.",
     "other": "Годинник цього комп’ютера відхиляється на {count} хвилин, тому сайти не приймають коди. Увімкніть автоматичний час у налаштуваннях системи."
   },
+  "Passwords that you save in ABS": "Паролі, які ви зберігаєте в ABS",
+  "Press “Save” when ABS offers to save a password, and the login appears here, only for its profile. Sites do not see this.": "Натисніть «Зберегти», коли ABS запропонує зберегти пароль, і акаунт з’явиться тут, лише для свого профілю. Сайти цього не бачать.",
   "Passkeys in all profiles": "Ключі доступу в усіх профілях",
   "Create a passkey on a site once and sign in with it from any profile.": "Створіть ключ доступу на сайті один раз і входьте з ним із будь-якого профілю.",
   "It is off: with it sites can notice that this browser keeps passkeys in its own way. Some of them also offer to create a passkey right after a sign-in.": "Вимкнено: з цією функцією сайти можуть помітити, що браузер зберігає ключі доступу по-своєму. Деякі з них також пропонують створити ключ доступу одразу після входу.",

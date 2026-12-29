@@ -2534,6 +2534,8 @@
   "The logins are encrypted, their key is tied to your Windows user.": "登录信息已加密，密钥与你的 Windows 用户绑定。",
   "The logins are encrypted, their key is in the keyring of this user.": "登录信息已加密，密钥保存在当前用户的密钥环中。",
   "The clock of this computer is {count} minutes off, so sites refuse the codes. Turn on the automatic time in the settings of the system.": "这台电脑的时钟偏差了 {count} 分钟，因此网站会拒绝验证码。请在系统设置中开启自动设置时间。",
+  "Passwords that you save in ABS": "在 ABS 中保存的密码",
+  "Press “Save” when ABS offers to save a password, and the login appears here, only for its profile. Sites do not see this.": "ABS 提示保存密码时点“保存”，登录信息就会出现在这里，仅供该环境使用。网站看不到这一点。",
   "Passkeys in all profiles": "在所有环境中使用通行密钥",
   "Create a passkey on a site once and sign in with it from any profile.": "在网站上创建一次通行密钥，就能在任何环境中用它登录。",
   "It is off: with it sites can notice that this browser keeps passkeys in its own way. Some of them also offer to create a passkey right after a sign-in.": "目前已关闭：开启后，网站可能会发现此浏览器用自己的方式保存通行密钥。有些网站还会在登录后立即提示创建通行密钥。",

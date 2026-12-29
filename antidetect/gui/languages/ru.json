@@ -3209,6 +3209,8 @@
     "many": "Часы этого компьютера ошибаются на {count} минут, поэтому сайты не принимают коды. Включите автоматическое время в настройках системы.",
     "other": "Часы этого компьютера ошибаются на {count} минуты, поэтому сайты не принимают коды. Включите автоматическое время в настройках системы."
   },
+  "Passwords that you save in ABS": "Пароли, которые вы сохраняете в ABS",
+  "Press “Save” when ABS offers to save a password, and the login appears here, only for its profile. Sites do not see this.": "Нажмите «Сохранить», когда ABS предложит сохранить пароль, и логин появится здесь, только для своего профиля. Сайты этого не видят.",
   "Passkeys in all profiles": "Пасскеи во всех профилях",
   "Create a passkey on a site once and sign in with it from any profile.": "Создайте пасскей на сайте один раз и входите с ним из любого профиля.",
   "It is off: with it sites can notice that this browser keeps passkeys in its own way. Some of them also offer to create a passkey right after a sign-in.": "Выключено: с этой функцией сайты могут заметить, что браузер хранит пасскеи по-своему. А некоторые предложат создать пасскей сразу после входа.",

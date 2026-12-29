@@ -49,6 +49,12 @@ PASSKEYS_CHROME_ON_TEXT = (
     'passkeys in its own way.'
 )
 
+SAVED_PASSWORDS_TITLE = 'Passwords that you save in ABS'
+SAVED_PASSWORDS_TEXT = (
+    'Press “Save” when ABS offers to save a password, and the login appears here, only for its '
+    'profile. Sites do not see this.'
+)
+
 RECOVERY_TEXT = (
     'It opens the logins on another computer, or here after the system is installed again. Nobody '
     'can bring it back: write it down.'

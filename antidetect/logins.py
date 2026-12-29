@@ -334,6 +334,59 @@ class LoginBook:
 
         return owner
 
+    def _find_saved(
+        self,
+        logins: list[SiteLogin],
+        site: str,
+        name: str,
+        profile_id: str,
+    ) -> SiteLogin | None:
+        """
+        Return the account that a browser has saved a password for, the one of the nearest site.
+        """
+        found: list[SiteLogin] = [
+            login
+            for login in logins
+            if self.is_for_host(site=login.site, host=site)
+            and login.login.casefold() == name.casefold()
+            and (name or profile_id in login.profile_ids)
+        ]
+
+        return max(found, key=lambda login: len(login.site), default=None)
+
+    def take_saved(
+        self,
+        profile: Profile,
+        address: str,
+        name: str,
+        password: str,
+    ):
+        """
+        Save a password of a browser, a new account is only for the profile of this browser.
+        """
+        site: str = self.parse_site(address)
+        profile_id: str = profile.profile_id
+        with self.vault.change() as records:
+            login: SiteLogin | None = self._find_saved(
+                logins=records.logins,
+                site=site,
+                name=name,
+                profile_id=profile_id,
+            )
+            if not login:
+                login = SiteLogin(
+                    site=site,
+                    address=self.parse_address(address),
+                    login=name,
+                    profile_ids=[profile_id],
+                )
+                records.logins.append(login)
+            if not self.is_allowed(login=login, profile=profile):
+                login.profile_ids.append(profile_id)
+            login.password = password
+            login.used_at_by_profile[profile_id] = utc_now()
+            login.changed_at = utc_now()
+
     @staticmethod
     def _unite(known: SiteLogin, taken: SiteLogin) -> SiteLogin:
         """

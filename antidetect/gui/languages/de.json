@@ -2975,6 +2975,8 @@
     "one": "Die Uhr dieses Computers geht um {count} Minute falsch, deshalb lehnen Websites die Codes ab. Schalte in den Systemeinstellungen die automatische Uhrzeit ein.",
     "other": "Die Uhr dieses Computers geht um {count} Minuten falsch, deshalb lehnen Websites die Codes ab. Schalte in den Systemeinstellungen die automatische Uhrzeit ein."
   },
+  "Passwords that you save in ABS": "Passwörter, die du in ABS speicherst",
+  "Press “Save” when ABS offers to save a password, and the login appears here, only for its profile. Sites do not see this.": "Klicke auf „Speichern“, wenn ABS das Passwort speichern will: Der Account erscheint dann hier, nur für sein Profil. Websites sehen das nicht.",
   "Passkeys in all profiles": "Passkeys in allen Profilen",
   "Create a passkey on a site once and sign in with it from any profile.": "Erstelle auf einer Website einmal einen Passkey und melde dich damit aus jedem Profil an.",
   "It is off: with it sites can notice that this browser keeps passkeys in its own way. Some of them also offer to create a passkey right after a sign-in.": "Das ist ausgeschaltet: Damit können Websites merken, dass dieser Browser Passkeys auf eigene Art aufbewahrt. Manche bieten dann auch gleich nach der Anmeldung an, einen Passkey zu erstellen.",

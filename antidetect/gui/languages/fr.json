@@ -2966,6 +2966,8 @@
     "one": "L’horloge de cet ordinateur est décalée de {count} minute, les sites refusent donc les codes. Activez l’heure automatique dans les réglages du système.",
     "other": "L’horloge de cet ordinateur est décalée de {count} minutes, les sites refusent donc les codes. Activez l’heure automatique dans les réglages du système."
   },
+  "Passwords that you save in ABS": "Mots de passe que vous enregistrez dans ABS",
+  "Press “Save” when ABS offers to save a password, and the login appears here, only for its profile. Sites do not see this.": "Cliquez sur « Enregistrer » quand ABS propose d’enregistrer un mot de passe : l’identifiant apparaît ici, seulement pour son profil. Les sites ne le voient pas.",
   "Passkeys in all profiles": "Clés d’accès dans tous les profils",
   "Create a passkey on a site once and sign in with it from any profile.": "Créez une clé d’accès une fois sur un site et connectez-vous avec elle depuis n’importe quel profil.",
   "It is off: with it sites can notice that this browser keeps passkeys in its own way. Some of them also offer to create a passkey right after a sign-in.": "C’est désactivé : si vous l’activez, les sites peuvent remarquer que ce navigateur garde les clés d’accès à sa façon. Certains proposent aussi de créer une clé d’accès juste après une connexion.",

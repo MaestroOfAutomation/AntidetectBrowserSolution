@@ -96,6 +96,39 @@ def test_new_password_keeps_rest(book: LoginBook):
     assert (known.password, len(known.passkeys)) == ('two', 1)
 
 
+@pytest.mark.parametrize(('known', 'address', 'name', 'accounts'), [
+    ([], 'https://www.shop.example/login', 'ann', [('shop.example', 'ann', 'new', ['shop'])]),
+    ([{}], 'https://shop.example/', 'Ann', [('shop.example', 'ann', 'new', [])]),
+    ([{'profile_ids': ['ads']}], 'https://shop.example/', 'ann', [('shop.example', 'ann', 'new', ['ads', 'shop'])]),
+    ([{'tags': ['de']}], 'https://shop.example/', 'ann', [('shop.example', 'ann', 'new', [])]),
+    ([{}], 'https://shop.example/', 'bob', [('shop.example', 'ann', 'old', []), ('shop.example', 'bob', 'new', ['shop'])]),
+    ([{}, {'site': 'id.shop.example'}], 'https://id.shop.example/', 'ann', [
+        ('id.shop.example', 'ann', 'new', []), ('shop.example', 'ann', 'old', []),
+    ]),
+    ([{'login': '', 'profile_ids': ['ads']}], 'https://shop.example/', '', [
+        ('shop.example', '', 'old', ['ads']), ('shop.example', '', 'new', ['shop']),
+    ]),
+    ([{'login': '', 'profile_ids': ['shop']}], 'https://shop.example/', '', [('shop.example', '', 'new', ['shop'])]),
+])
+def test_password_saved_in_browser(book: LoginBook, known: list[dict], address: str, name: str, accounts: list[tuple]):
+    """Пароль, сохранённый в браузере, обновляет свою запись или создаёт новую только для этого профиля."""
+    for changes in known:
+        save(book, **({'password': 'old'} | changes))
+    book.take_saved(profile=book.store.get_profile('shop'), address=address, name=name, password='new')
+    assert [(login.site, login.login, login.password, login.profile_ids) for login in book.list_logins()] == accounts
+    assert [login.password for login in book.list_used(['shop'])] == ['new']
+
+
+def test_saved_password_keeps_rest(book: LoginBook):
+    """Новый пароль из браузера не трогает ключ 2FA, пасскеи и заметку."""
+    login = save(book, password='old', two_factor=KEY, passkeys=[make_passkey()], note='x', address='https://shop.example/in')
+    book.take_saved(profile=book.store.get_profile('shop'), address='https://shop.example/', name='ann', password='new')
+    [known] = book.list_logins()
+    assert known.model_dump(exclude={'password', 'changed_at', 'used_at_by_profile'}) == login.model_dump(
+        exclude={'password', 'changed_at', 'used_at_by_profile'},
+    )
+
+
 def test_used_ones_come_first(book: LoginBook):
     """В профиле сверху его аккаунты, и значок ключа есть только у профиля, которому принадлежит запись с кодами."""
     save(book, login='ann', two_factor=KEY)

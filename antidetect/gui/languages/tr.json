@@ -2534,6 +2534,8 @@
   "The logins are encrypted, their key is tied to your Windows user.": "Hesaplar şifrelenmiştir, anahtarı Windows kullanıcınıza bağlı.",
   "The logins are encrypted, their key is in the keyring of this user.": "Hesaplar şifrelenmiştir, anahtarı bu kullanıcının anahtarlığında.",
   "The clock of this computer is {count} minutes off, so sites refuse the codes. Turn on the automatic time in the settings of the system.": "Bu bilgisayarın saati {count} dakika sapmış, bu yüzden siteler kodları reddediyor. Sistem ayarlarında otomatik saati açın.",
+  "Passwords that you save in ABS": "ABS’de kaydettiğiniz şifreler",
+  "Press “Save” when ABS offers to save a password, and the login appears here, only for its profile. Sites do not see this.": "ABS şifreyi kaydetmeyi önerdiğinde “Kaydet”e basın: hesap yalnızca kendi profili için burada görünür. Siteler bunu görmez.",
   "Passkeys in all profiles": "Tüm profillerde geçiş anahtarları",
   "Create a passkey on a site once and sign in with it from any profile.": "Bir sitede bir kez geçiş anahtarı oluşturun ve istediğiniz profilden onunla oturum açın.",
   "It is off: with it sites can notice that this browser keeps passkeys in its own way. Some of them also offer to create a passkey right after a sign-in.": "Kapalı: açarsanız siteler bu tarayıcının geçiş anahtarlarını kendine özgü bir yolla sakladığını fark edebilir. Bazıları oturum açtıktan hemen sonra geçiş anahtarı oluşturmayı da önerir.",
