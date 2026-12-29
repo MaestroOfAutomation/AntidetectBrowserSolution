@@ -57,6 +57,8 @@ from antidetect.gui.constants import (
     LIGHT_OK_COLOR,
     LIGHT_WARN_COLOR,
     LIVE_PICTURES_SCRIPT,
+    MAC_MENU_NAME_BY_ACTION,
+    MAC_MENU_TEXT_BY_NAME,
     NATIVE_WINDOW_SIZE,
     NOTICE_SCRIPT,
     OLD_LOGS_TEXT,
@@ -76,6 +78,7 @@ from antidetect.gui.guard import ChangeMarker
 from antidetect.gui.language import LANGUAGE, say, say_template
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.live_pictures import LivePictures
+from antidetect.gui.native_menu import set_menu_titles
 from antidetect.gui.palette import CommandPalette
 from antidetect.gui.palette_search import RecentCommands
 from antidetect.gui.profiles import ProfilesPage
@@ -1030,6 +1033,42 @@ class GuiServer:
             # A Windows whose colors nobody has changed has no 'AppsUseLightTheme'.
             return False
 
+    def _choose_mac_language(self):
+        """
+        Speak the language that the page of the app window on macOS is going to ask for.
+        """
+        code: str = self.manager.store.settings.language
+        if code not in LANGUAGE.title_by_code:
+            # 'defaults' prints '("de-DE", "en-US")', the window asks for the first one.
+            completed: subprocess.CompletedProcess = subprocess.run(
+                ['/usr/bin/defaults', 'read', '-g', 'AppleLanguages'],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            codes: list[str] = re.findall(r'[\w-]+', completed.stdout)
+            code = LANGUAGE.find_code(codes[0]) if codes else 'en'
+        LANGUAGE.choose(code)
+
+    def _translate_mac_menu(self):
+        """
+        Give the menu of the app window on macOS the language of the window.
+        """
+        self._choose_mac_language()
+        text_by_name: dict[str, str] = {
+            name: say(text)
+            for name, text in MAC_MENU_TEXT_BY_NAME.items()
+        }
+        title_by_action: dict[str, str] = {
+            action: text_by_name[name]
+            for action, name in MAC_MENU_NAME_BY_ACTION.items()
+        }
+        app.native.start_args.update(
+            localization=text_by_name,
+            func=set_menu_titles,
+            args=(title_by_action,),
+        )
+
     def is_port_busy(self) -> bool:
         """
         Check if a program on this computer listens on the port of the GUI already.
@@ -1153,6 +1192,8 @@ class GuiServer:
             # Workaround: a window takes no .svg: 'Could not set native window icon'.
             favicon_path = ICONS_PATH / 'antidetect.ico'
             app.native.window_args.update(self._determine_window_place())
+        if native and sys.platform == 'darwin':
+            self._translate_mac_menu()
 
         ui.run(
             host=host,

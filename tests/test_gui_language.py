@@ -1,6 +1,7 @@
 import json
 import re
 from pathlib import Path
+from time import monotonic
 
 import pytest
 
@@ -203,6 +204,12 @@ def test_finished_message(tmp_path: Path, english: str, text: str):
     assert language.say_finished(english) == text
 
 
+@pytest.mark.parametrize('code', LANGUAGE_TITLE_BY_CODE)
+def test_language_has_its_catalog(code: str):
+    """Обещанный язык есть в окне: без словаря он молча пропал бы из списка в настройках."""
+    assert (LANGUAGES_PATH / f'{code}.json').is_file()
+
+
 @pytest.mark.parametrize('code', [code for code in LANGUAGE.title_by_code if code != 'en'])
 def test_catalog_is_whole(code: str):
     """В каждом языке одни и те же тексты, подстановки и все формы числа."""
@@ -233,6 +240,9 @@ def test_catalog_is_whole(code: str):
     ),
     ('3 other profiles show the same device on the same IP', 'У 3 других профилей то же устройство на том же IP'),
     ('Profile St. Pauli is running already', 'Профиль St. Pauli уже запущен'),
+    ('Profile Desktop is running already', 'Профиль Desktop уже запущен'),
+    ('The browser of Settings was closed', 'Браузер профиля Settings закрыли'),
+    ('Shop 1, Shop 2 and 7 more', 'Shop 1, Shop 2 и ещё 7'),
     ('Delete everything', 'Delete everything'),
     ('price: 749 €', 'price: 749 €'),
 ])
@@ -242,3 +252,14 @@ def test_message_is_made_of_known_texts(english: str, text: str):
     language.choose('ru')
 
     assert language.say_finished(english) == text
+
+
+def test_long_text_of_site_is_quick():
+    """Длинный ответ сайта в сообщении не останавливает окно: он остаётся как есть."""
+    language = Language()
+    language.choose('ru')
+    answer = 'The proxy of Shop does not answer, 3 sites and 2 videos: try. ' * 65
+
+    started_at = monotonic()
+    assert language.say_finished(answer) == answer
+    assert monotonic() - started_at < 1.0

@@ -20,6 +20,9 @@ from patchright.async_api import (
 
 from antidetect.ai.constants import (
     ADDRESS_ANSWERS,
+    ASK_ADDRESS_TEXT,
+    ASK_FILE_TEXT,
+    ASK_SECRET_TEXT,
     CLICK_POINT_JS,
     DRAWN_ROLES,
     ERROR_PAGE_URL,
@@ -552,7 +555,7 @@ class ActionRunner:
             return
 
         names: str = ', '.join(f'{{{name}}}' for name in secrets)
-        question: str = f'{host} asks for {names}. The task does not name this site. Type it there?'
+        question: str = ASK_SECRET_TEXT.format(host=host, names=names)
         await self._ask_leave(
             place=f'secrets of {host}',
             question=question,
@@ -1243,7 +1246,7 @@ class ActionRunner:
             host: str = urlsplit(page.url).hostname or ''
             await self._ask_leave(
                 place=f'{path} for {host}',
-                question=f'{host} asks for the file {path}. Give it?',
+                question=ASK_FILE_TEXT.format(host=host, path=path),
                 answers=FILE_ANSWERS,
                 refusal=f'the person does not give {path}',
             )
@@ -1550,7 +1553,7 @@ class ActionRunner:
             place: str = urlsplit(url).netloc
             await self._ask_leave(
                 place=place,
-                question=f'{place} is on this computer or in its network. Open it?',
+                question=ASK_ADDRESS_TEXT.format(place=place),
                 answers=ADDRESS_ANSWERS,
                 refusal=f'the person does not open {place}',
             )

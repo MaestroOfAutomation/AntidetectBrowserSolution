@@ -4,18 +4,29 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
+from typing import NamedTuple
 
 from antidetect.gui.constants import (
     LANGUAGE_TITLE_BY_CODE,
     LANGUAGES_PATH,
     LANGUAGES_WITHOUT_PLURAL,
     MESSAGE_HINT,
+    SAID_VALUES,
     SLAVIC_LANGUAGES,
     TEMPLATE_TEXT_PATTERN,
     TEXT_HINT_MARK,
     TRADITIONAL_CHINESE_TAGS,
     ZERO_IS_ONE_LANGUAGES,
 )
+
+
+class MessagePattern(NamedTuple):
+    """
+    Text with values that finds its finished message, and its longest piece without values.
+    """
+    english: str
+    words: str
+    regex: re.Pattern
 
 
 class Catalog:
@@ -27,7 +38,7 @@ class Catalog:
         self.code: str = code
         self.path: Path = LANGUAGES_PATH / f'{code}.json'
         self.text_by_english: dict[str, str | dict[str, str]] = {}
-        self.patterns: list[tuple[re.Pattern, str]] = []
+        self.patterns: list[MessagePattern] = []
         self.read()
 
     @staticmethod
@@ -43,7 +54,7 @@ class Catalog:
         return english.startswith(MESSAGE_HINT) or len(re.findall(r'\w', words)) >= 12
 
     @staticmethod
-    def _generate_pattern(english: str) -> re.Pattern:
+    def _generate_pattern(english: str) -> MessagePattern:
         """
         Generate the pattern of a finished text: 'Port {port} is busy' -> 'Port (?P<port>.+?) is…'.
         """
@@ -59,7 +70,11 @@ class Catalog:
                 names.add(part)
                 pattern += f'(?P<{part}>\\d+)' if part == 'count' else f'(?P<{part}>.+?)'
 
-        return re.compile(pattern, re.DOTALL)
+        return MessagePattern(
+            english=english,
+            words=max(parts[::2], key=len),
+            regex=re.compile(pattern, re.DOTALL),
+        )
 
     def read(self):
         """
@@ -70,7 +85,7 @@ class Catalog:
 
         self.text_by_english = json.loads(self.path.read_text(encoding='utf-8'))
         self.patterns = [
-            (self._generate_pattern(english), english)
+            self._generate_pattern(english)
             for english in sorted(self.text_by_english, key=len, reverse=True)
             if self._is_message(english)
         ]
@@ -119,6 +134,7 @@ class Language:
         self.title_by_code: dict[str, str] = self._find_titles()
         self.finished_by_text: dict[str, str] = {}
         self.finished_limit: int = 5000
+        self.longest_message: int = 600
 
     @staticmethod
     @lru_cache
@@ -214,12 +230,25 @@ class Language:
             template,
         )
 
+    def _say_value(self, name: str, value: str) -> str:
+        """
+        Return a value of a message: 'timed out' is translated, a profile 'Desktop' keeps its name.
+        """
+        if name in SAID_VALUES:
+            return self.say_finished(value)
+
+        # 'Shop 1, Shop 2 and 7 more'
+        return self._say_by_pattern(text=value, takes_sentences=False) or value
+
     def _say_by_pattern(self, text: str, takes_sentences: bool) -> str | None:
         """
         Return the translation of the known text that has made this one: 'Port 8188 is busy'.
         """
-        for pattern, english in self.catalog.patterns:
-            found: re.Match[str] | None = pattern.fullmatch(text)
+        for pattern in self.catalog.patterns:
+            if pattern.words not in text:
+                continue
+
+            found: re.Match[str] | None = pattern.regex.fullmatch(text)
             if not found:
                 continue
 
@@ -227,13 +256,14 @@ class Language:
             if has_sentences and not takes_sentences:
                 continue
 
-            values: dict[str, object] = {}
-            for name, value in found.groupdict().items():
-                values[name] = self.say_finished(value)
+            values: dict[str, object] = {
+                name: self._say_value(name=name, value=value)
+                for name, value in found.groupdict().items()
+            }
             if 'count' in values:
                 values['count'] = int(values['count'])
 
-            return self.say(english, **values)
+            return self.say(pattern.english, **values)
 
         return None
 
@@ -292,7 +322,8 @@ class Language:
         """
         Return an English message of the program in the chosen language, sentence by sentence.
         """
-        if self.catalog.code == 'en' or not text:
+        # A model can write 4000 letters: they would stop the window, and no message has so many.
+        if self.catalog.code == 'en' or not text or len(text) > self.longest_message:
             return text
 
         if text not in self.finished_by_text:

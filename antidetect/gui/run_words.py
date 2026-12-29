@@ -97,10 +97,19 @@ class RunWords:
         """
         Generate the words of a line of a run, those of the program in the language of the window.
         """
-        if entry.kind in (EntryKind.NOTE, EntryKind.QUESTION):
+        # A question of a model has no answers to press.
+        is_own_question: bool = entry.kind is EntryKind.QUESTION and bool(entry.answers)
+        if entry.kind is EntryKind.NOTE or is_own_question:
             return say_finished(entry.text)
 
         return entry.text
+
+    @staticmethod
+    def generate_reason(run: AiRun) -> str:
+        """
+        Generate why a run has its outcome, in the words of the model or in those of the program.
+        """
+        return run.verdict_reason if run.is_reason_by_ai else say_finished(run.verdict_reason)
 
     def generate_text(self, run: AiRun) -> str:
         """
@@ -111,7 +120,7 @@ class RunWords:
 
         if run.verdict:
             found: str = ', '.join(f'{name}: {text}' for name, text in run.result_by_name.items())
-            return found or say_finished(run.verdict_reason)
+            return found or self.generate_reason(run)
 
         wait: str = self.generate_wait(run)
         if wait:

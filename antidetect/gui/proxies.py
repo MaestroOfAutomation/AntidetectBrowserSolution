@@ -22,7 +22,7 @@ from antidetect.gui.constants import (
 from antidetect.gui.device import DeviceFields
 from antidetect.gui.editor import ProfileEditor
 from antidetect.gui.formatter import Formatter
-from antidetect.gui.language import say, say_finished, say_template
+from antidetect.gui.language import say, say_finished, say_template, say_titles
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.proxy_children import ChildActions
 from antidetect.gui.proxy_dialog import IpPreview, ProxyDialog
@@ -756,7 +756,7 @@ class ProxiesPage(TablePage):
                 with PropertySheet.add_row(say('System')) as system_row:
                     system_select: ui.select = ui.select(
                         DeviceFields.list_system_titles(
-                            NEW_SYSTEM_TITLE_BY_NAME,
+                            say_titles(NEW_SYSTEM_TITLE_BY_NAME),
                         ),
                     )
                     system_select.bind_value(form, 'system')

@@ -1180,7 +1180,7 @@ class TaskForm:
         Generate what the button does: 'Start', 'Download abs and start 10 runs'.
         """
         count: int = len(self.list_row_ids())
-        title: str = say('Start {count} runs', count=count) if count > 1 else say('Start')
+        title: str = say('Start {count} runs', count=count) if count > 1 else say('task|Start')
         browsers: list[BrowserKind] = self._list_missing_browsers()
         if not browsers:
             return title
@@ -1508,7 +1508,7 @@ class TaskForm:
         """
         with ui.element('div').classes('start-bar') as bar:
             self.start_button = Buttons.primary(
-                say('Start'),
+                say('task|Start'),
                 on_click=partial(on_start, is_trial=False),
                 icon='play_arrow',
             )

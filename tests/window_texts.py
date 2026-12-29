@@ -32,7 +32,7 @@ ENGLISH_CONSTANT_PATTERN = (
     r'|SILENT_FAILURES|MODEL_ADVICE_STARTS|RUN_GROUP_BY_STATUS|START_NOTE_TONES'
     r'|SERVER_CLOCK_NAMES|BROWSER_ENDED_ERROR|CERTAIN_FINDINGS|RESULT_MEDIA_TYPE_BY_FORMAT'
     r'|MESSAGE_HINT|STICKY_TEMPLATE_PLACEHOLDER|PROXY_LINES_PLACEHOLDER|FINGERPRINT_CONFIG_PLACEHOLDER'
-    r'|FIX_CHANGES_BY_NAME|DOCUMENT_ELEMENTS'
+    r'|FIX_CHANGES_BY_NAME|DOCUMENT_ELEMENTS|MAC_MENU_NAME_BY_ACTION'
 )
 # Имена, которые одинаковы на всех языках.
 SAME_TEXTS = frozenset({
@@ -139,6 +139,7 @@ GLUED_TEXTS: dict[str, tuple[str, ...]] = {
         'Shop shows the same device on the same IP',
         '3 other profiles show the same device on the same IP',
     ),
+    'Sites see your real {computer}': ('Sites see your real Mac', 'Sites see your real computer'),
     '{neighbours} it too, sites can link them.{cause}': (
         'Shop shows it too, sites can link them.',
         '3 other profiles show it too, sites can link them. If this account works, leave it: '

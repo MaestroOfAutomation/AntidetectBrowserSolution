@@ -248,8 +248,6 @@
   "Create your first profile": "Створіть перший профіль",
   "Each profile is a separate browser: its own cookies, proxy and device.": "Кожен профіль — це окремий браузер: свої файли cookie, проксі та пристрій.",
   "Optional. Without a proxy sites see your own IP.": "Необов’язково. Без проксі сайти бачать ваш власний IP.",
-  "Many accounts?": "Багато акаунтів?",
-  "Add a list of proxies and make one profile for each": "Додайте список проксі та створіть профіль для кожного",
   "{refused_count} of {count} profiles were not deleted.": {
     "one": "Не видалено {refused_count} з {count} профілю.",
     "few": "Не видалено {refused_count} з {count} профілів.",
@@ -1073,8 +1071,6 @@
   "Add an extension": "Додати розширення",
   "Choose a .zip or .crx file…": "Вибрати файл .zip або .crx…",
   "or drop it here": "або перетягніть його сюди",
-  "Or write the path of its folder on this computer.": "Або вкажіть шлях до його папки на цьому комп’ютері.",
-  "Folder of the extension": "Папка розширення",
   "Open": "Відкрити",
   "{name} added.": "Додано: {name}.",
   "Add extension…": "Додати розширення…",
@@ -1093,12 +1089,6 @@
   "No extensions": "Без розширень",
   "Extensions: {items}": "Розширення: {items}",
   "No window": "Без вікна",
-  "{count} cookies imported": {
-    "one": "Імпортовано {count} файл cookie",
-    "few": "Імпортовано {count} файли cookie",
-    "many": "Імпортовано {count} файлів cookie",
-    "other": "Імпортовано {count} файлів cookie"
-  },
   "{visits} of another browser imported": "Імпортовано з іншого браузера: {visits}",
   "Warmed up: {warm_up}": "Прогрів: {warm_up}",
   "History of {name}": "Журнал запусків {name}",
@@ -1627,7 +1617,6 @@
   "Sites see a login from a new computer and can ask to confirm it. They can link the old and the new one by the cookies or the IP. For an account that works, better leave the device as it is. You can bring the old one back here later, unless you delete the cookies.": "Сайти побачать вхід із нового комп’ютера й можуть попросити його підтвердити. Старий і новий пристрої вони можуть пов’язати за файлами cookie або IP. Якщо акаунт працює, пристрій краще не змінювати. Старий можна повернути тут пізніше, якщо не видаляти файлів cookie.",
   "Deleted cookies and logins do not come back, nor does what extensions keep, such as a wallet.": "Видалені файли cookie та входи на сайти не повернути, як і те, що зберігають розширення, наприклад гаманець.",
   "Deleting them closes a running browser.": "Якщо видалити їх, відкритий браузер закриється.",
-  "Sites saw another fingerprint of this profile before.": "Раніше сайти бачили інший відбиток цього профілю.",
   "Sites see no change: the fingerprint keys of the profile turn it off.": "Сайти не побачать змін: відбиток вимкнено в ключах відбитка цього профілю.",
   "Only the noise of canvas and WebGL changes, the device stays the real one. Sites can still link the two.": "Зміниться лише шум canvas і WebGL, пристрій залишиться справжнім. Сайти все одно можуть пов’язати старе й нове.",
   "Picks a PC close to yours. If it has as many CPU cores as the one before, sites can link the two on one IP: pick another one in the profile.": "Візьме ПК, близький до вашого. Якщо в нього стільки ж ядер, як у попереднього, на одному IP сайти можуть їх пов’язати: тоді виберіть у профілі інший.",
@@ -1949,7 +1938,6 @@
     "many": "Той самий пристрій на тому самому IP показують ще {count} профілів",
     "other": "Той самий пристрій на тому самому IP показують ще {count} профілів"
   },
-  "Sites see your real {computer}": "Сайти бачать ваш справжній {computer}",
   "The exit IP is from a data center": "Зовнішній IP — із дата-центру",
   "no free numbers of this operator at this price": "немає вільних номерів цього оператора за такою ціною",
   "not enough money on the account": "на рахунку бракує грошей",
@@ -2330,5 +2318,32 @@
     "few": "{count} профілі на {proxy_count} проксі: кілька з них отримають однаковий IP, і сайти зможуть їх пов’язати.",
     "many": "{count} профілів на {proxy_count} проксі: кілька з них отримають однаковий IP, і сайти зможуть їх пов’язати.",
     "other": "{count} профілів на {proxy_count} проксі: кілька з них отримають однаковий IP, і сайти зможуть їх пов’язати."
-  }
+  },
+  "AI|Delete {name}?": "Видалити {name}?",
+  "{number} cookies imported": {
+    "one": "Імпортовано {number} файл cookie",
+    "few": "Імпортовано {number} файли cookie",
+    "many": "Імпортовано {number} файлів cookie",
+    "other": "Імпортовано {number} файлів cookie"
+  },
+  "task|Start": "Запустити",
+  "About ABS": "Про ABS",
+  "Services": "Сервіси",
+  "Hide ABS": "Сховати ABS",
+  "Hide Others": "Сховати решту",
+  "Show All": "Показати всі",
+  "Quit ABS": "Завершити ABS",
+  "Enter Full Screen": "Увійти до повноекранного режиму",
+  "macOS|Edit": "Редагування",
+  "Cut": "Вирізати",
+  "macOS|Copy": "Скопіювати",
+  "Paste": "Вставити",
+  "Select All": "Вибрати все",
+  "Save file": "Зберегти файл",
+  "Sites see your real Mac": "Сайти бачать ваш справжній Mac",
+  "Sites see your real computer": "Сайти бачать ваш справжній комп’ютер",
+  "{host} asks for {names}. The task does not name this site. Type it there?": "{host} просить {names}. У завданні цього сайту немає. Ввести туди?",
+  "{place} is on this computer or in its network. Open it?": "{place}: адреса на цьому комп’ютері або в його мережі. Відкрити?",
+  "{host} asks for the file {path}. Give it?": "{host} просить файл {path}. Віддати?",
+  "macOS|View": "Перегляд"
 }

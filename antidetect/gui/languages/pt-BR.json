@@ -223,8 +223,6 @@
   "Create your first profile": "Crie seu primeiro perfil",
   "Each profile is a separate browser: its own cookies, proxy and device.": "Cada perfil é um navegador separado, com cookies, proxy e dispositivo próprios.",
   "Optional. Without a proxy sites see your own IP.": "Opcional. Sem proxy, os sites veem seu próprio IP.",
-  "Many accounts?": "Muitas contas?",
-  "Add a list of proxies and make one profile for each": "Adicione uma lista de proxies e crie um perfil para cada um",
   "{refused_count} of {count} profiles were not deleted.": {
     "one": "{refused_count} de {count} perfil não foi excluído.",
     "other": "{refused_count} de {count} perfis não foram excluídos."
@@ -952,8 +950,6 @@
   "Add an extension": "Adicionar uma extensão",
   "Choose a .zip or .crx file…": "Escolher um arquivo .zip ou .crx…",
   "or drop it here": "ou solte aqui",
-  "Or write the path of its folder on this computer.": "Ou digite o caminho da pasta dela neste computador.",
-  "Folder of the extension": "Pasta da extensão",
   "Open": "Abrir",
   "{name} added.": "Adicionada: {name}.",
   "Add extension…": "Adicionar extensão…",
@@ -972,10 +968,6 @@
   "No extensions": "Sem extensões",
   "Extensions: {items}": "Extensões: {items}",
   "No window": "Sem janela",
-  "{count} cookies imported": {
-    "one": "{count} cookie importado",
-    "other": "{count} cookies importados"
-  },
   "{visits} of another browser imported": "Importado de outro navegador: {visits}",
   "Warmed up: {warm_up}": "Aquecimento: {warm_up}",
   "History of {name}": "Histórico de inícios de {name}",
@@ -1501,7 +1493,6 @@
   "Sites see a login from a new computer and can ask to confirm it. They can link the old and the new one by the cookies or the IP. For an account that works, better leave the device as it is. You can bring the old one back here later, unless you delete the cookies.": "Os sites veem um login de um computador novo e podem pedir confirmação. Eles podem vincular o antigo e o novo pelos cookies ou pelo IP. Em uma conta que funciona, é melhor deixar o dispositivo como está. Você pode trazer o antigo de volta aqui mais tarde, a não ser que exclua os cookies.",
   "Deleted cookies and logins do not come back, nor does what extensions keep, such as a wallet.": "Cookies e logins excluídos não voltam, nem o que as extensões guardam, como uma carteira cripto.",
   "Deleting them closes a running browser.": "Excluí-los fecha o navegador, se ele estiver aberto.",
-  "Sites saw another fingerprint of this profile before.": "Os sites já viram outro fingerprint deste perfil.",
   "Sites see no change: the fingerprint keys of the profile turn it off.": "Para os sites nada muda: as chaves do fingerprint do perfil o desativam.",
   "Only the noise of canvas and WebGL changes, the device stays the real one. Sites can still link the two.": "Só muda o ruído de canvas e WebGL, o dispositivo continua sendo o real. Os sites ainda podem vincular os dois.",
   "Picks a PC close to yours. If it has as many CPU cores as the one before, sites can link the two on one IP: pick another one in the profile.": "Escolhe um PC parecido com o seu. Se ele tiver tantos núcleos de CPU quanto o anterior, no mesmo IP os sites podem vincular os dois: escolha outro no perfil.",
@@ -1797,7 +1788,6 @@
   "The exit IP moved to another country": "O IP de saída foi para outro país",
   "{name} shows the same device on the same IP": "{name} mostra o mesmo dispositivo no mesmo IP",
   "{count} other profiles show the same device on the same IP": "Outros {count} perfis mostram o mesmo dispositivo no mesmo IP",
-  "Sites see your real {computer}": "Os sites veem seu {computer} real",
   "The exit IP is from a data center": "O IP de saída é de um data center",
   "no free numbers of this operator at this price": "não há números livres desta operadora por este preço",
   "not enough money on the account": "não há dinheiro suficiente na conta",
@@ -2152,5 +2142,30 @@
   "{model} made no values for {names}": "{model} não inventou valores para {names}",
   "History of starts…": "Histórico de inícios…",
   "Cookies, logins, visited pages, saved tabs and what extensions keep, such as a wallet, are deleted. Settings, proxy, tags and the history of starts stay.": "Serão excluídos os cookies, os logins, as páginas visitadas, as abas salvas e o que as extensões guardam, como uma carteira cripto. Configurações, proxy, tags e histórico de inícios ficam.",
-  "{count} profiles on {proxy_count} proxies: several of them get the same IP, and sites can link them.": "{count} perfis em {proxy_count} proxies: vários terão o mesmo IP, e os sites podem vinculá-los."
+  "{count} profiles on {proxy_count} proxies: several of them get the same IP, and sites can link them.": "{count} perfis em {proxy_count} proxies: vários terão o mesmo IP, e os sites podem vinculá-los.",
+  "AI|Delete {name}?": "Excluir {name}?",
+  "{number} cookies imported": {
+    "one": "{number} cookie importado",
+    "other": "{number} cookies importados"
+  },
+  "task|Start": "Iniciar",
+  "About ABS": "Sobre o ABS",
+  "Services": "Serviços",
+  "Hide ABS": "Ocultar ABS",
+  "Hide Others": "Ocultar Outros",
+  "Show All": "Mostrar Tudo",
+  "Quit ABS": "Encerrar ABS",
+  "Enter Full Screen": "Entrar em Tela Cheia",
+  "macOS|Edit": "Editar",
+  "Cut": "Cortar",
+  "macOS|Copy": "Copiar",
+  "Paste": "Colar",
+  "Select All": "Selecionar Tudo",
+  "Save file": "Salvar arquivo",
+  "Sites see your real Mac": "Os sites veem seu Mac real",
+  "Sites see your real computer": "Os sites veem seu computador real",
+  "{host} asks for {names}. The task does not name this site. Type it there?": "{host} pede {names}. A tarefa não cita este site. Digitar lá?",
+  "{place} is on this computer or in its network. Open it?": "{place} está neste computador ou na rede dele. Abrir?",
+  "{host} asks for the file {path}. Give it?": "{host} pede o arquivo {path}. Entregar?",
+  "macOS|View": "Visualizar"
 }
