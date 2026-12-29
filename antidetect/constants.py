@@ -1193,9 +1193,10 @@ ENGINE_FILE_BY_SYSTEM: dict[tuple[str, str], EngineFile] = {
         sha256='8ded8c0519e8c10cecdc0e41f1317e798c47947f7337c91a562600ab3ce60925',
     ),
 }
+ENGINE_COMMAND_HINT = ' or run: antidetect tunnel install'
 ENGINE_MISSING_TEXT = (
-    'This server needs Mihomo, a free program of {megabytes} MB. Download it on the Proxies page '
-    'or run: antidetect tunnel install'
+    'This server needs Mihomo, a free program of {megabytes} MB. Download it on the Proxies page'
+    + ENGINE_COMMAND_HINT
 )
 ENGINE_UNSUPPORTED_TEXT = (
     'Links of VPN servers do not work on this computer: the app has no Mihomo for its processor'

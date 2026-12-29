@@ -53,7 +53,7 @@ class PlanFields:
         except AiUnavailableError as error:
             return say(
                 'It could not start now: {reason}.',
-                reason=say_finished(Formatter.hide_command(str(error))),
+                reason=say_finished(str(error)),
             )
 
         return ''

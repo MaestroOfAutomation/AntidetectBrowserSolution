@@ -39,6 +39,7 @@ from antidetect.gui.structures import (
     StartRisk,
     StartWish,
 )
+from antidetect.gui.tunnel_setup import TunnelSetup
 from antidetect.gui.widgets import ConfirmDialog, Toast
 from antidetect.launcher import LAUNCH_ERRORS, BrowserSession, ExitMovedError
 from antidetect.manager import (
@@ -136,6 +137,28 @@ class ProfileStarter:
 
         return is_wanted
 
+    async def wait_for_tunnel(self, profile: Profile) -> bool:
+        """
+        Wait for a download of Mihomo that a profile needs and return whether the start goes on.
+        """
+        tunnel: TunnelSetup = self.state.tunnel
+        if not tunnel.download or not tunnel.is_missing(profile.proxy_id):
+            return True
+
+        self.state.waiting_profile_ids.add(profile.profile_id)
+        self.state.mark_changed()
+        try:
+            await tunnel.install()
+
+        finally:
+            is_wanted: bool = (
+                profile.profile_id in self.state.waiting_profile_ids
+            )
+            self.state.waiting_profile_ids.discard(profile.profile_id)
+            self.state.mark_changed()
+
+        return is_wanted
+
     def _save_dead_proxy(self, profile: Profile, error: GeoLookupError):
         """
         Save the failed check of a start, the proxy pages show it too.
@@ -189,7 +212,10 @@ class ProfileStarter:
         """
         profile: Profile = self.store.get_profile(profile_id)
         self.state.problem_by_profile.pop(profile_id, None)
-        if not await self.wait_for_browser(profile):
+        if (
+            not await self.wait_for_browser(profile)
+            or not await self.wait_for_tunnel(profile)
+        ):
             return None
 
         if (
@@ -657,6 +683,15 @@ class ProfileStarter:
             button_title=button_title,
             on_confirm=partial(self._stop_runs, runs, go_on),
         )
+
+    async def start_with_tunnel(self, profile_id: str):
+        """
+        Download Mihomo and start a profile, one that only failed to warm up without it stays closed.
+        """
+        is_start_wanted: bool = bool(self.state.find_problem(profile_id))
+        self.state.tunnel.begin()
+        if is_start_wanted:
+            await self.start(profile_id)
 
     async def _close(self, profile_id: str):
         """

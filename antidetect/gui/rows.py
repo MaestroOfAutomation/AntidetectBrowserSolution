@@ -20,6 +20,7 @@ from antidetect.gui.constants import (
     RUNNING_HEADLESS_TEXT,
     STATUS_TITLE_BY_NAME,
     THROWAWAY_NOTE,
+    TUNNEL_NEEDED_TEXT,
 )
 from antidetect.gui.device import DeviceFields
 from antidetect.gui.formatter import Formatter
@@ -27,6 +28,7 @@ from antidetect.gui.language import say, say_finished
 from antidetect.gui.session_text import SessionText
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import ChildCounts, ExitNotice
+from antidetect.gui.tunnel_setup import TunnelSetup
 from antidetect.gui.warm_up_words import WarmUpWords
 from antidetect.launcher import BrowserSession
 from antidetect.profile_color import ProfileColors
@@ -307,6 +309,26 @@ class RowGenerator:
 
         return not self.state.manager.is_proxy_changed(profile)
 
+    def _generate_tunnel_cells(self) -> dict:
+        """
+        Generate the second line of a profile that needs Mihomo, with the button that downloads it.
+        """
+        tunnel: TunnelSetup = self.state.tunnel
+        if tunnel.download:
+            return {
+                'reason': tunnel.generate_progress_text(),
+                'reason_class': 'muted',
+            }
+
+        reason: str = tunnel.error or say(TUNNEL_NEEDED_TEXT)
+
+        return {
+            'reason': reason,
+            'reason_class': 'bad',
+            'reason_title': reason,
+            'tunnel_title': say('Download, {megabytes} MB', megabytes=tunnel.megabytes),
+        }
+
     def _generate_reason_cells(self, profile: Profile) -> dict:
         """
         Generate the second line of a row about a failed start, a download or the exit IP.
@@ -314,7 +336,7 @@ class RowGenerator:
         profile_id: str = profile.profile_id
         if profile_id in self.state.waiting_profile_ids:
             return {
-                'reason': self.state.generate_download_text(profile.browser),
+                'reason': self.state.generate_wait_text(profile),
                 'reason_class': 'muted',
             }
 
@@ -355,6 +377,9 @@ class RowGenerator:
                 'is_new_ip_offered': self.is_new_ip_offered(profile),
                 'is_renew_offered': is_silent and bool(status),
             }
+
+        if self.state.is_tunnel_awaited(profile):
+            return self._generate_tunnel_cells()
 
         warm_up: WarmUpRun | None = self.state.find_warm_up(profile_id)
         if warm_up and warm_up.status is WarmUpStatus.FAILED:

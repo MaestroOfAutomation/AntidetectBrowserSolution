@@ -6,6 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple
 
+from antidetect.constants import ABS_COMMAND_HINT, ENGINE_COMMAND_HINT
 from antidetect.gui.constants import (
     COMMA_LANGUAGES,
     COUNTRIES_PATH,
@@ -231,6 +232,16 @@ class Language:
         return text.format(**values)
 
     @staticmethod
+    def hide_commands(text: str) -> str:
+        """
+        Return a message without the terminal commands that the window has buttons for.
+        """
+        for hint in (ABS_COMMAND_HINT, ENGINE_COMMAND_HINT):
+            text = text.replace(hint, '')
+
+        return text
+
+    @staticmethod
     def join_sentences(texts: Iterable[str]) -> str:
         """
         Return sentences in one line, the empty ones left out: 'It is open. Close it first.'.
@@ -373,7 +384,9 @@ class Language:
         if text not in self.finished_by_text:
             if len(self.finished_by_text) >= self.finished_limit:
                 self.finished_by_text = {}
-            self.finished_by_text[text] = self._translate(text)
+            self.finished_by_text[text] = self._translate(
+                self.hide_commands(text),
+            )
 
         return self.finished_by_text[text]
 

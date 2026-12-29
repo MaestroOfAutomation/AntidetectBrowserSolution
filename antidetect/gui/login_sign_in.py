@@ -86,9 +86,9 @@ class SignInDialog:
         is_running: bool = await self.starter.start(profile_id)
         session: BrowserSession | None = self.state.manager.get_session(profile_id)
         if not is_running or not session:
-            problem: str | None = self.state.problem_by_profile.get(profile_id)
+            problem: str = self.state.find_problem(profile_id)
             if problem:
-                Toast.error(problem)
+                Toast.error(Formatter().start_error(problem))
             return
 
         Toast.show(say(SIGN_IN_WAIT_TEXT))

@@ -1354,7 +1354,7 @@ class TaskForm:
         Show beside the button why the task does not start, until the person changes the form.
         """
         self.refused_text = self.task.model_dump_json() if text else ''
-        self.refusal_label.set_text(say_finished(Formatter.hide_command(text)))
+        self.refusal_label.set_text(say_finished(text))
         self.refusal_label.set_visibility(bool(text))
 
     def save(self):
