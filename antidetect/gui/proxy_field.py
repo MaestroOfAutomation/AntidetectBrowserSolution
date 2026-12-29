@@ -585,10 +585,10 @@ class ProxyStateLine:
 
         check: ProxyCheck | None = self.find_check(entry)
         is_failed: bool = bool(check and not check.is_ok)
-        text: str = self.describe_check(check)
-        if self.note:
-            text = f'{self.note} {text}'
-        self._show_text(text=text, tone='bad' if is_failed else 'hint')
+        self._show_text(
+            text=Formatter.sentences([self.note, self.describe_check(check)]),
+            tone='bad' if is_failed else 'hint',
+        )
         self.check_button.set_text(say('Check again') if is_failed else say('verb|Check'))
 
     async def check(self):

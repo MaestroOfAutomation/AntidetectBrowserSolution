@@ -65,10 +65,18 @@ QUIET_KEYWORDS = frozenset({
 CORE_ERROR_FILES = (
     'abs_install.py', 'browser.py', 'browsing_history.py', 'cookie_files.py', 'cookie_jar.py',
     'exit_renewal.py', 'extension_files.py', 'launcher.py', 'manager.py', 'profile_check.py',
-    'proxy.py', 'sticky.py', 'store.py', 'structures.py', 'agents/connector.py', 'ai/agent.py', 'ai/catalog.py',
+    'profile_export.py', 'profile_import.py', 'profile_list.py', 'profile_parts.py', 'proxy.py',
+    'sealed_file.py', 'sticky.py', 'store.py', 'structures.py', 'tunnel_engine.py', 'two_factor.py',
+    'agents/connector.py',
+    'moving/mover.py', 'gui/profile_form.py', 'gui/state.py', 'gui/task_form.py', 'ai/agent.py', 'ai/catalog.py',
     'ai/cells.py', 'ai/config_files.py', 'ai/five_sim.py', 'ai/model.py', 'ai/profile_maker.py',
     'ai/service.py', 'ai/shared_tasks.py', 'ai/value_lists.py', 'ai/value_maker.py',
     'warm_up/structures.py',
+)
+# По этим вызовам и именам видно, что значение - предложение целиком.
+SENTENCE_CALLS = frozenset({'say', 'say_finished', 'sentence', 'save_error'})
+SENTENCE_NAME_ENDS = (
+    'text', 'texts', 'hint', 'hints', 'note', 'notes', 'reason', 'reasons', 'problem', 'problems', 'changes', 'warnings',
 )
 # Эти ошибки читает модель, драйвер или журнал.
 ENGLISH_ERRORS = frozenset({'ActionError', 'PhoneLineError', 'PlaywrightError', 'StopAsyncIteration'})
@@ -80,11 +88,14 @@ CORE_FUNCTIONS: dict[str, tuple[str, ...]] = {
     'history.py': ('_find_exit_change', '_find_window_change', '_find_extension_change'),
     'manager.py': ('install_chromium',),
     'profile_check.py': ('_find_value_problems', '_find_network_problems', '_find_exit'),
+    'profile_export.py': ('_describe_export', '_write_profile'),
+    'profile_import.py': ('_take_cookies', '_take_profile'),
+    'sealed_file.py': ('generate_damage',),
     'sticky.py': (
         'describe_lifetime', 'report', '_generate_report', 'describe_exit', '_generate_warnings',
     ),
     'ai/agent.py': ('_check_limits', '_ask_verdict', '_find_doubt'),
-    'ai/config_files.py': ('_pack_extensions', '_take_lists', '_take_extensions'),
+    'ai/config_files.py': ('export', '_pack_extensions', '_take_lists', '_take_extensions'),
     'ai/model.py': ('_parse_failure', '_post'),
     'ai/phone_line.py': ('_generate_question', '_rent'),
     'ai/profile_maker.py': ('find_name_problem',),
@@ -98,16 +109,16 @@ CORE_FUNCTIONS: dict[str, tuple[str, ...]] = {
 }
 CORE_CONSTANT_PATTERN = (
     r'.*(_TEXTS?|_HINT|_WARNING|_REASON|_ANSWERS)'
-    r'|.*_(TEXT|TITLE|ADVICE|WARNING|FAILURE|ERROR)_BY_[A-Z_]+|WORDS_BY_[A-Z_]+'
+    r'|.*_(TEXT|TITLE|ADVICE|WARNING|FAILURE|ERROR|PROBLEM)_BY_[A-Z_]+|WORDS_BY_[A-Z_]+'
 )
 # Эти константы ядра видят модель, командная строка, API или библиотека.
 ENGLISH_CORE_CONSTANTS = frozenset({
-    'ABS_COMMAND_HINT', 'ABS_OFFLINE_HINT', 'ABS_VERSION_HINT', 'ASKED_NAMES_TEXT',
+    'ABS_COMMAND_HINT', 'ABS_FOLDER_HINT', 'ABS_OFFLINE_HINT', 'ABS_VERSION_HINT', 'ASKED_NAMES_TEXT',
     'BROWSER_SHORT_TITLE_BY_KIND', 'CDP_MISSING_NAME_HINT', 'CDP_NO_SCREENSHOT_TEXT',
     'CHANGED_LINES_TEXT', 'CLOSED_DATA_TEXT', 'CLOSED_FILE_TEXT', 'COMES_FROM_EXIT_HINT',
     'COMES_FROM_PC_HINT', 'DRIVER_ENDED_TEXT', 'EXIT_FAILURE_BY_STATUS', 'HIDDEN_PASSWORD_TEXT',
     'HINT_BY_FOREIGN_ARGUMENT', 'HTTP_IDENTITY_MISSING_HINT', 'HUMANIZE_MISSING_HINT',
-    'LATER_WORDS_TEXT', 'LOOKS_TEXT', 'MISSING_EXECUTABLE_TEXT', 'MORE_LINES_TEXT',
+    'LATER_WORDS_TEXT', 'LINK_TITLE_BY_SCHEME', 'LOOKS_TEXT', 'MISSING_EXECUTABLE_TEXT', 'MORE_LINES_TEXT',
     'NETWORK_WINDOW_TEXT', 'NO_INPUT_TEXT', 'ONLY_ABS_FINGERPRINT_TEXT', 'OPEN_HOST_HINT',
     'OWN_DEVICE_HINT', 'OWN_WINDOW_TEXT', 'PLANNED_START_TEXT', 'PLATFORM_TITLE_BY_NAME',
     'PROXY_FORMATS_HINT', 'PROXY_FORMATS_TEXT', 'RARE_PC_HINT', 'SAME_LINES_TEXT',
@@ -123,6 +134,8 @@ ENGLISH_CORE_TEXTS = frozenset({
     'The browser did not read a page in {read_timeout_s} seconds',
     'attach_humanize', 'User-Agent',
     'the person rents no number: ask for a number of their own',
+    'the profile has no 2FA key for {host}, or several without the account of this task: ask the person for the code',
+    'Stopped.',
 })
 # Ядро клеит эти тексты из частей: здесь то, что из них получается.
 GLUED_TEXTS: dict[str, tuple[str, ...]] = {
@@ -170,13 +183,17 @@ SYSTEM_TEXTS = (
     'Read-only file system', 'Connection refused', 'Is a directory', 'Directory not empty',
     'Operation not permitted', 'timed out', '3 other profiles', 'Shop 1, Shop 2 and 7 more',
     '10 cores, 16 GB', 'Desktop', 'Laptop', 'Downloading', 'Unpacking',
-    'Adding Widevine from Google Chrome', 'no answer', 'GitHub: timed out', 'answered 503',
+    'Adding Widevine from Google Chrome', 'Waiting for another program that downloads ABS',
+    'Mihomo does not start', 'Mihomo does not take this link', 'an unknown answer', 'no answer', 'GitHub: timed out', 'answered 503',
     'NAME', 'TASK', 'VALUES', 'made up by the AI', '… and 5 more', 'its address changed',
     'ABS was closed or the computer slept', 'Skipped shop.example: asks for a captcha',
     'The file price.pdf is downloaded', 'The file price.pdf is not downloaded: timed out',
     'The file price.pdf is not downloaded, the run has ended', 'Unknown error, see Logs.',
     'timed out. Try again.',
 )
+
+# Английское внутри перевода: команда и ответ Google.
+QUOTED_TEXTS = ('antidetect abs install', 'Your data is encrypted and cannot be exported')
 
 
 class ShownText(NamedTuple):
@@ -327,11 +344,37 @@ class CodeTexts:
             if not self._is_quiet(string) and not self._is_counted(string):
                 yield ShownText(text=text, place=place)
 
+    def _is_sentence(self, node: ast.AST) -> bool:
+        """Готовое предложение окна: say(…), Formatter.sentence(…) или значение по имени count_text."""
+        if isinstance(node, ast.Call):
+            return self.get_call_name(node) in SENTENCE_CALLS
+
+        name = node.attr if isinstance(node, ast.Attribute) else getattr(node, 'id', '')
+
+        return name.endswith(SENTENCE_NAME_ENDS)
+
+    def list_glued(self) -> Iterator[ShownText]:
+        """Предложения, склеенные пробелом: f'{count_text} {text}' и ' '.join(hints)."""
+        for node in ast.walk(self.tree):
+            glued: list[ast.AST] = []
+            if isinstance(node, ast.JoinedStr):
+                for before, space, after in zip(node.values, node.values[1:], node.values[2:], strict=False):
+                    if isinstance(space, ast.Constant) and space.value == ' ':
+                        glued += [before.value, after.value]
+            elif isinstance(node, ast.Call) and ast.unparse(node.func) == "' '.join" and node.args:
+                parts = [node.args[0], *getattr(node.args[0], 'elts', [])]
+                glued = [part for part in parts if isinstance(part, (ast.Call, ast.Name))]
+            if any(self._is_sentence(part) for part in glued):
+                yield ShownText(text=ast.unparse(node), place=f'{self.path.name}:{node.lineno}')
+
     def list_unsaid_constants(self) -> Iterator[ShownText]:
         """Константы с текстом окна вне say(…): text здесь - имя константы."""
         shown = {text.place for text in list_constant_texts() if text.text not in SAME_TEXTS}
         for node in ast.walk(self.tree):
             if not isinstance(node, ast.Name) or node.id not in shown or isinstance(node.ctx, ast.Store):
+                continue
+
+            if isinstance(self.parent_by_node[node], ast.Compare):
                 continue
 
             calls = {self.get_call_name(parent) for _, parent in self._list_parents(node)}
@@ -488,6 +531,14 @@ def fill_sample(text: str) -> tuple[str, ...]:
     return (text.replace('{{', '{').replace('}}', '}'),)
 
 
+def has_english_rest(text: str) -> bool:
+    """Перевод обрывается на английском: 'Список Shop пропущен: it has 2FA keys and this file…'."""
+    for quoted in QUOTED_TEXTS:
+        text = text.replace(quoted, '')
+
+    return bool(re.search(r'\b[a-z]{2,} [a-z]{2,} [a-z]{2,}\b', text))
+
+
 def list_core_texts() -> list[ShownText]:
     """Готовые английские сообщения ядра, которые окно переводит через say_finished."""
     shown: list[ShownText] = []
@@ -505,6 +556,10 @@ def list_core_texts() -> list[ShownText]:
         for name, value in list_own_constants(module):
             if re.fullmatch(CORE_CONSTANT_PATTERN, name) and name not in ENGLISH_CORE_CONSTANTS:
                 shown += [ShownText(text=text, place=name) for text in list_values(value)]
+    shown += [
+        ShownText(text=probe.reason, place='SCHEME_PROBE_BY_SCHEME')
+        for probe in antidetect.constants.SCHEME_PROBE_BY_SCHEME.values()
+    ]
     samples = [
         ShownText(text=sample, place=place, source=text)
         for text, place, _ in shown

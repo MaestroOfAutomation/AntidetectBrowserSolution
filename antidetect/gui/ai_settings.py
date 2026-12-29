@@ -20,7 +20,7 @@ from antidetect.gui.constants import (
     AI_SOURCES_HINT,
     FIVE_SIM_TEXT,
 )
-from antidetect.gui.language import say, say_finished, say_titles
+from antidetect.gui.language import say, say_decimal, say_finished, say_titles
 from antidetect.gui.number_panel import SimAccount
 from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import Buttons, ConfirmDialog, PropertySheet, Segments
@@ -436,7 +436,7 @@ class SourceDialog:
             self._show_check(
                 say(
                     'Works and sees pictures, {seconds} s.',
-                    seconds=f'{check.latency_s:.1f}',
+                    seconds=say_decimal(f'{check.latency_s:.1f}'),
                 ),
                 is_ok=True,
             )

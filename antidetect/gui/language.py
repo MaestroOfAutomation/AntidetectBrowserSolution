@@ -1,13 +1,15 @@
 import json
 import re
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple
 
 from antidetect.gui.constants import (
+    COMMA_LANGUAGES,
     COUNTRIES_PATH,
+    DECIMAL_VALUES,
     LANGUAGE_TITLE_BY_CODE,
     LANGUAGES_PATH,
     LANGUAGES_WITHOUT_PLURAL,
@@ -18,6 +20,7 @@ from antidetect.gui.constants import (
     TEMPLATE_TEXT_PATTERN,
     TEXT_HINT_MARK,
     TRADITIONAL_CHINESE_TAGS,
+    WIDE_SENTENCE_ENDS,
     ZERO_IS_ONE_LANGUAGES,
 )
 
@@ -227,6 +230,25 @@ class Language:
 
         return text.format(**values)
 
+    @staticmethod
+    def join_sentences(texts: Iterable[str]) -> str:
+        """
+        Return sentences in one line, the empty ones left out: 'It is open. Close it first.'.
+        """
+        line: str = ''
+        for text in filter(None, texts):
+            # Chinese and Japanese have no space after '。'.
+            space: str = '' if not line or line.endswith(WIDE_SENTENCE_ENDS) else ' '
+            line += f'{space}{text}'
+
+        return line
+
+    def say_decimal(self, number: str) -> str:
+        """
+        Return a number with the decimal mark of the chosen language: '2.2 %' -> '2,2 %'.
+        """
+        return number.replace('.', ',') if self.catalog.code in COMMA_LANGUAGES else number
+
     def say_titles(self, titles: dict) -> dict:
         """
         Return the titles of buttons or options in the chosen language, their values stay.
@@ -258,6 +280,9 @@ class Language:
 
         if name in PLACE_VALUES:
             return self.catalog.name_place(value)
+
+        if name in DECIMAL_VALUES:
+            return self.say_decimal(value)
 
         # 'Shop 1, Shop 2 and 7 more'
         return self._say_by_pattern(text=value, takes_sentences=False) or value
@@ -316,10 +341,7 @@ class Language:
         for end in reversed(ends):
             start: str | None = self._find_whole(text[:end])
             if start is not None:
-                # Chinese and Japanese have no space after '。'.
-                space: str = '' if start.endswith('。') else ' '
-
-                return f'{start}{space}{self.say_finished(text[end + 1:])}'
+                return self.join_sentences([start, self.say_finished(text[end + 1:])])
 
         # 'Profile St. Pauli is running already'
         whole = self._find_whole(text=text, takes_sentences=True)
@@ -359,6 +381,7 @@ class Language:
 LANGUAGE: Language = Language()
 say: Callable[..., str] = LANGUAGE.say
 say_finished: Callable[[str], str] = LANGUAGE.say_finished
+say_decimal: Callable[[str], str] = LANGUAGE.say_decimal
 say_titles: Callable[[dict], dict] = LANGUAGE.say_titles
 say_columns: Callable[[list[dict]], list[dict]] = LANGUAGE.say_columns
 say_template: Callable[[str], str] = LANGUAGE.say_template

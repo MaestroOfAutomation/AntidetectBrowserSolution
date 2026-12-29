@@ -443,7 +443,7 @@ class GuiShell:
                 again_text: str = say(
                     'Profiles with a window start again after the update.',
                 )
-                ui.label(f'{running_text} {again_text}')
+                ui.label(Formatter.sentences([running_text, again_text]))
             with ui.element('div').classes('dialog-buttons'):
                 Buttons.quiet(say('Close'), on_click=dialog.close)
                 if can_update:

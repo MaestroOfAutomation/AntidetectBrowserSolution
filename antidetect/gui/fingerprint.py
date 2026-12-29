@@ -631,7 +631,7 @@ class FingerprintActions:
             count=other_count,
         )
 
-        return f'{text} {others_text}'
+        return Formatter.sentences([text, others_text])
 
     @staticmethod
     def _list_lost_values(profiles: list[Profile]) -> list[str]:

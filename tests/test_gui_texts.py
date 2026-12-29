@@ -10,12 +10,15 @@ from tests.window_texts import (
     ENGLISH_FILES,
     GUI_PATH,
     CodeTexts,
+    has_english_rest,
     list_core_texts,
     list_template_texts,
     list_window_texts,
 )
 
 WINDOW_FILES = sorted(path.name for path in GUI_PATH.glob('*.py') if path.name not in ENGLISH_FILES)
+# Здесь английский хвост перевода видно по буквам.
+OTHER_SCRIPT_LANGUAGES = frozenset({'ja', 'ko', 'ru', 'uk', 'zh-CN', 'zh-TW'})
 OTHER_LANGUAGES = [code for code in LANGUAGE.title_by_code if code != 'en']
 # Строки кода окна, похожие на текст, которые остаются английскими.
 ENGLISH_TEXTS = frozenset({
@@ -71,6 +74,11 @@ SAID_LATER = frozenset({
     'VISIT_FILE_LOST_ERROR', 'VISIT_FILE_SIZE_ERROR', 'WEBHOOK_ADDRESS_ERROR',
     'WEBHOOK_MOVED_ERROR', 'WEBHOOK_SILENCE_ERROR', 'WEBHOOK_STATUS_ERROR', 'WEEK_DAY_TITLES',
 })
+# Слова поиска, строки журнала версий и незнакомое, английское начало сообщения.
+GLUED_WORDS = frozenset({
+    "f'{words} {say(words)} {extra}'", "f'{notes[-1].text} {text}'",
+    "f'{text[:ends[0]]} {self.say_finished(text[ends[0] + 1:])}'",
+})
 # Готовые слова ядра, которые на этом языке пишутся так же, как по-английски.
 SAME_WORDS_BY_CODE: dict[str, set[str]] = {'de': {'Laptop', 'NAME'}, 'es': {'No'}}
 CODE_START = re.compile(r'curl -X POST|from antidetect import ')
@@ -121,6 +129,13 @@ def test_messages_of_core_are_translated(code: str, used_keys: set[str], monkeyp
     ]
     assert not english
 
+    half_translated = [
+        f'{text.place}: {say_finished(text.text)}'
+        for text in core_texts
+        if code in OTHER_SCRIPT_LANGUAGES and has_english_rest(say_finished(text.text))
+    ]
+    assert not half_translated
+
     known = used_keys | {text.text for text in list_window_texts()}
     assert not LANGUAGE.catalog.text_by_english.keys() - known
 
@@ -161,6 +176,17 @@ def test_constants_are_translated(name: str):
         if text.text not in SAID_LATER
     ]
     assert not unsaid
+
+
+@pytest.mark.parametrize('name', WINDOW_FILES)
+def test_sentences_are_joined_in_one_place(name: str):
+    """Предложения соединяет Formatter.sentences(): после «。» в китайском и японском пробела нет."""
+    glued = [
+        f'{text.place}: {text.text}'
+        for text in CodeTexts(GUI_PATH / name).list_glued()
+        if text.text not in GLUED_WORDS
+    ]
+    assert not glued
 
 
 @pytest.mark.parametrize('name', ['slots.py', 'start_page.html'])

@@ -307,8 +307,8 @@ class PartReader:
         Raise when a disk has no place for the files of profiles.
         """
         # Chrome stops saving cookies on a full disk: some place stays free.
-        lacking_size: int = size + 500_000_000 - shutil.disk_usage(folder).free
-        if lacking_size > 0:
+        lacking_gb: float = (size + 500_000_000 - shutil.disk_usage(folder).free) / 1e9
+        if lacking_gb > 0.0:
             raise OSError(
-                f'There is too little space on the disk: free up {lacking_size / 1e9:.1f} GB.',
+                f'There is too little space on the disk: free up {lacking_gb:.1f} GB.',
             )
