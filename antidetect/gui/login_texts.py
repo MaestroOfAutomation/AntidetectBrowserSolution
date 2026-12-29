@@ -24,7 +24,7 @@ LOGINS_PLACE_TITLES: dict[KeyPlace, str] = {
     KeyPlace.FILE: LOGINS_FILE_KEY_TEXT,
 }
 LOGINS_CLOCK_TEXT = (
-    'The clock of this computer is {minutes} minutes off, so sites refuse the codes. Turn on the '
+    'The clock of this computer is {count} minutes off, so sites refuse the codes. Turn on the '
     'automatic time in the settings of the system.'
 )
 CLOCK_LIMIT_S = 25.0

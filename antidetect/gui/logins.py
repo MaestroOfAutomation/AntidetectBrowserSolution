@@ -174,8 +174,9 @@ class ClosedLogins:
             return
 
         with self.box, ui.element('div').classes('first-run'):
-            title: str = DAMAGED_TITLE if vault_state.is_damaged else CLOSED_TITLE
-            ui.label(say(title)).classes('page-title')
+            ui.label(
+                say(DAMAGED_TITLE) if vault_state.is_damaged else say(CLOSED_TITLE),
+            ).classes('page-title')
             ui.label(say_finished(vault_state.problem))
             if vault_state.has_password:
                 ui.label(say(UNLOCK_TEXT))
@@ -317,7 +318,7 @@ class LoginsPage:
             abs(shift_s) > CLOCK_LIMIT_S and any(login.two_factor for login in self.lines.logins),
         )
         self.clock_label.set_text(
-            say(LOGINS_CLOCK_TEXT, minutes=max(1, round(abs(shift_s) / 60))),
+            say(LOGINS_CLOCK_TEXT, count=max(1, round(abs(shift_s) / 60))),
         )
 
     def refresh(self):

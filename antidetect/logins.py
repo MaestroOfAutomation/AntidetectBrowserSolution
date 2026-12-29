@@ -1,7 +1,7 @@
 from collections.abc import Collection, Iterable
 from datetime import timedelta
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import SplitResult, urlsplit
 
 from loguru import logger
 
@@ -36,7 +36,18 @@ class LoginBook:
         self.use_interval: timedelta = timedelta(minutes=1)
 
     @staticmethod
-    def parse_site(text: str) -> str:
+    def _decode_host(host: str) -> str:
+        """
+        Return a host as people write it: 'xn--e1afmkfd.xn--p1ai' -> 'пример.рф'.
+        """
+        try:
+            return host.encode('ascii').decode('idna')
+
+        except UnicodeError:
+            return host
+
+    @classmethod
+    def parse_site(cls, text: str) -> str:
         """
         Parse a site from an address: 'https://www.shop.example/login' -> 'shop.example'.
         """
@@ -45,7 +56,8 @@ class LoginBook:
         try:
             host: str = urlsplit(address).hostname or ''
             # Chrome exports passwords of apps too: 'android://Kq7@com.shop.app/'.
-            if urlsplit(address).scheme not in ('http', 'https'):
+            parts: SplitResult = urlsplit(address)
+            if parts.scheme not in ('http', 'https') or '@' in parts.netloc:
                 host = ''
 
         except ValueError:
@@ -55,7 +67,7 @@ class LoginBook:
         if not is_site or ('.' not in host and host != 'localhost'):
             raise LoginVaultError('Type the address of the site: github.com')
 
-        return host.removeprefix('www.')
+        return cls._decode_host(host).removeprefix('www.')
 
     @classmethod
     def parse_address(cls, text: str) -> str:
@@ -69,12 +81,15 @@ class LoginBook:
 
         return address if '://' in address else f'https://{address}'
 
-    @staticmethod
-    def is_for_host(site: str, host: str) -> bool:
+    @classmethod
+    def is_for_host(cls, site: str, host: str) -> bool:
         """
         Check if a page belongs to a site: 'accounts.shop.example' belongs to 'shop.example'.
         """
-        return host == site or host.endswith(f'.{site}')
+        shown_site: str = cls._decode_host(site)
+        shown_host: str = cls._decode_host(host)
+
+        return shown_host == shown_site or shown_host.endswith(f'.{shown_site}')
 
     @staticmethod
     def is_allowed(login: SiteLogin, profile: Profile) -> bool:
@@ -280,7 +295,7 @@ class LoginBook:
             )
             if not owner:
                 owner = SiteLogin(
-                    site=passkey.rp_id.removeprefix('www.'),
+                    site=self.parse_site(passkey.rp_id),
                     login=passkey.user_name,
                 )
                 records.logins.append(owner)

@@ -489,6 +489,8 @@ CODE_NAME_PATTERN = (
     r'(?:(?:sms|phone|mobile|verification|confirmation)[ _-]?)?code|sms|otp|'
     r'код(?:[ _]из[ _]смс)?|смс'
 )
+# 'shop.com.au', 'shop.co.uk': the name of the site stands before them.
+SHARED_DOMAIN_PATTERN = r'ac|co|com|gov|net|org'
 BULK_START_CONCURRENCY = 3
 LOG_LINES_LIMIT = 500
 NATIVE_WINDOW_SIZE: tuple[int, int] = (1280, 860)

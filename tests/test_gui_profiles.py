@@ -64,7 +64,7 @@ async def test_refused_delete_does_not_stop_others(
 
     monkeypatch.setattr(manager, 'delete_profile', delete)
     monkeypatch.setattr(Toast, 'error', toasts.append)
-    page = ProfilesPage(state=GuiState(manager), open_proxies=lambda: None, connect_script=lambda profile_id: None, open_run=print)
+    page = ProfilesPage(state=GuiState(manager), open_proxies=lambda: None, connect_script=lambda profile_id: None, open_run=print, open_logins=print)
     await page._delete_profiles([profile.profile_id for profile in profiles] + ['gone1234'])
     assert [profile.name for profile in manager.store.list_profiles()] == refused_names
     assert toasts == texts
@@ -80,6 +80,7 @@ async def test_new_profile_is_on_its_page(tmp_path: Path):
         open_proxies=lambda: None,
         connect_script=lambda profile_id: None,
         open_run=print,
+        open_logins=print,
     )
     async with user_simulation(page.render) as user:
         await user.open('/')
@@ -127,7 +128,7 @@ async def test_headless_start_is_for_hidden_browsers(
     async def start_many(profile_ids: list[str], headless: HeadlessMode = False):
         starts.append(({state.manager.store.get_profile(profile_id).name for profile_id in profile_ids}, headless))
 
-    page = ProfilesPage(state=state, open_proxies=lambda: None, connect_script=lambda profile_id: None, open_run=print)
+    page = ProfilesPage(state=state, open_proxies=lambda: None, connect_script=lambda profile_id: None, open_run=print, open_logins=print)
     monkeypatch.setattr(page.starter, 'start_many', start_many)
     monkeypatch.setattr(Toast, 'show', toasts.append)
     async with user_simulation(page.render) as user:
@@ -148,7 +149,7 @@ async def test_rows_of_all_pages_are_selected(tmp_path: Path, monkeypatch: pytes
     manager = ProfileManager(tmp_path)
     for index in range(5):
         manager.store.save_profile(Profile(name=f'Shop {index}', tags=['new'] if index < 3 else []))
-    page = ProfilesPage(state=GuiState(manager), open_proxies=lambda: None, connect_script=lambda profile_id: None, open_run=print)
+    page = ProfilesPage(state=GuiState(manager), open_proxies=lambda: None, connect_script=lambda profile_id: None, open_run=print, open_logins=print)
     async with user_simulation(page.render) as user:
         await user.open('/')
         page.table.selected = page.table.rows[:2]
@@ -182,7 +183,7 @@ async def test_delete_names_what_it_breaks(
     for prompt, plan in (('Daily check', StartPlan(week_days=[0])), ('By hand', StartPlan())):
         task = AiTask(prompt=prompt, profile_ids=['p0'], plan=plan)
         state.ai.task_by_id[task.task_id] = task
-    page = ProfilesPage(state=state, open_proxies=lambda: None, connect_script=lambda profile_id: None, open_run=print)
+    page = ProfilesPage(state=state, open_proxies=lambda: None, connect_script=lambda profile_id: None, open_run=print, open_logins=print)
     async with user_simulation(page.render) as user:
         await user.open('/')
         with user:
@@ -201,7 +202,7 @@ async def test_clone_tries_own_session(tmp_path: Path, monkeypatch: pytest.Monke
     url = 'http://bob-session-mine1234:secret@proxy.example:8080'
     entry = manager.store.add_proxies([ProxyParser().parse(url)], tags=[])[0]
     source = manager.store.save_profile(Profile(name='Shop', proxy_id=entry.proxy_id))
-    page = ProfilesPage(state=GuiState(manager), open_proxies=lambda: None, connect_script=lambda profile_id: None, open_run=print)
+    page = ProfilesPage(state=GuiState(manager), open_proxies=lambda: None, connect_script=lambda profile_id: None, open_run=print, open_logins=print)
     async with user_simulation(page.render) as user:
         await user.open('/')
         with user:
@@ -241,6 +242,7 @@ async def test_new_ip_in_row(
         open_proxies=lambda: None,
         connect_script=lambda profile_id: None,
         open_run=print,
+        open_logins=print,
     )
     async with user_simulation(page.render) as user:
         await user.open('/')
@@ -263,6 +265,7 @@ async def test_new_ip_replaces_pasted_id(tmp_path: Path, provider: ProviderProxy
         open_proxies=lambda: None,
         connect_script=lambda profile_id: None,
         open_run=print,
+        open_logins=print,
     )
     await page._handle_row_event('renew_ip', SimpleNamespace(args={'profile_id': profile.profile_id}))
     saved = families.store.get_profile(profile.profile_id)

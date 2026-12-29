@@ -381,6 +381,7 @@ class LoginVault:
 
         self.copies_path.mkdir(mode=0o700, parents=True, exist_ok=True)
         shutil.copyfile(self.path, copy_path)
+        copy_path.chmod(0o600)
         for old_name in self.list_copies()[self.copy_count:]:
             (self.copies_path / f'{old_name}.json').unlink(missing_ok=True)
 

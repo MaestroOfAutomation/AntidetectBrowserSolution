@@ -8,8 +8,8 @@ from nicegui.events import ValueChangeEventArguments
 from antidetect.ai.login_values import LoginValues
 from antidetect.ai.structures import AiTask, ValueKind, ValueSource
 from antidetect.ai.value_book import ValueBook
-from antidetect.gui.constants import CODE_NAME_PATTERN
-from antidetect.gui.language import say, say_finished
+from antidetect.gui.constants import CODE_NAME_PATTERN, SHARED_DOMAIN_PATTERN
+from antidetect.gui.language import say, say_finished, say_titles
 from antidetect.gui.login_form import LoginForm
 from antidetect.gui.login_texts import (
     LOGIN_VALUE_CODE_HINT,
@@ -55,11 +55,23 @@ class LoginValueFields:
         except VAULT_ERRORS:
             return []
 
+    @staticmethod
+    def _find_site_name(site: str) -> str:
+        """
+        Return the name that people call a site: 'shop.com.au' -> 'shop', 'x.com' -> 'x.com'.
+        """
+        labels: list[str] = site.split('.')[:-1]
+        if len(labels) > 1 and re.fullmatch(SHARED_DOMAIN_PATTERN, labels[-1]):
+            labels.pop()
+        name: str = labels[-1] if labels else site
+
+        return name if len(name) > 1 else site
+
     def _is_about(self, login: SiteLogin) -> bool:
         """
         Check if the task names the site of an account: 'Open GitHub and star the repository'.
         """
-        name: str = login.site.split('.')[-2] if login.site.count('.') else login.site
+        name: str = self._find_site_name(login.site)
         words: str = '|'.join(map(re.escape, (login.site, name)))
 
         return bool(
@@ -233,10 +245,7 @@ class LoginValueFields:
                 )
                 if source.kind is ValueKind.LOGIN:
                     part_select: ui.select = ui.select(
-                        {
-                            part_name.value: say(title)
-                            for part_name, title in LOGIN_VALUE_PART_TITLES.items()
-                        },
+                        say_titles(LOGIN_VALUE_PART_TITLES),
                         value=source.login_part.value,
                         on_change=partial(self._pick_part, name),
                     )
@@ -247,8 +256,11 @@ class LoginValueFields:
                     )
         if not chosen_ids:
             with ui.element('div').classes('sheet-line'):
-                text: str = 'Choose the logins of this task.' if title_by_id else 'No logins yet.'
-                ui.label(say(text)).classes('hint bad')
+                ui.label(
+                    say('Choose the logins of this task.')
+                    if title_by_id
+                    else say('No logins yet.'),
+                ).classes('hint bad')
                 Buttons.link(say('Add a login…'), on_click=partial(self._add_login, name))
             return
 

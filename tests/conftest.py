@@ -21,12 +21,13 @@ from nicegui.testing import User
 
 from antidetect.abs_install import AbsInstallation
 from antidetect.browser import ChromeSetup
-from antidetect.constants import CHROME_PATHS_BY_PLATFORM, FIELDS_OF_2_10_BY_FILE
+from antidetect.constants import CHROME_PATHS_BY_PLATFORM, FIELDS_OF_2_10_BY_FILE, LOGINS_PASSWORD_ENV
 from antidetect.device import HostDevice
 from antidetect.gui.changelog import Changelog
 from antidetect.relay import SocksRelay
 from antidetect.store import Store
-from antidetect.structures import AbsBuild, DisplayCard, HostDisplay, Profile
+from antidetect.structures import AbsBuild, DisplayCard, HostDisplay, KeyPlace, Profile
+from antidetect.vault_keys import ComputerKeys, KeyFile
 from tests.provider_proxy import ProviderProxy
 
 # NiceGUI на старте заводит пул процессов, и multiprocessing под подменённой darwin ищет _posixsubprocess, которого на Windows нет.
@@ -172,6 +173,43 @@ def no_installed_abs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Прячет сборки abs этого компьютера: от их версии зависят ключи и свитчи."""
     monkeypatch.setattr('antidetect.abs_install.ABS_INSTALL_PATH', tmp_path / 'no-abs')
     monkeypatch.setattr('antidetect.browser.ABS_PATHS_BY_PLATFORM', {})
+
+
+class FakeKeychain:
+    """Хранилище ключей системы в памяти: настоящее тесты не читают и ничего туда не пишут."""
+    place = KeyPlace.KEYCHAIN
+
+    def __init__(self):
+        self.key_by_id: dict[str, bytes] = {}
+        self.is_broken = False
+        self.load_count = 0
+
+    def save(self, vault_id: str, key: bytes) -> str:
+        """Хранит ключ."""
+        if self.is_broken:
+            raise OSError('The keychain is locked')
+
+        self.key_by_id[vault_id] = key
+
+        return ''
+
+    def load(self, vault_id: str, sealed_key: str) -> bytes:
+        """Отдаёт ключ, которого может и не быть."""
+        self.load_count += 1
+        if self.is_broken or vault_id not in self.key_by_id:
+            raise OSError('The item could not be found')
+
+        return self.key_by_id[vault_id]
+
+
+@pytest.fixture(autouse=True)
+def keychain(monkeypatch: pytest.MonkeyPatch) -> FakeKeychain:
+    """Подменяет Keychain, DPAPI и Secret Service: настоящие хранилища тестам закрыты."""
+    fake = FakeKeychain()
+    monkeypatch.setattr(ComputerKeys, '_list_holders', lambda keys: [fake, KeyFile(keys.folder)])
+    monkeypatch.delenv(LOGINS_PASSWORD_ENV, raising=False)
+
+    return fake
 
 
 @pytest.fixture(autouse=True)

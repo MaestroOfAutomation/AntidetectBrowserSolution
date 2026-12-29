@@ -1416,10 +1416,11 @@ class AiService:
         """
         Return the sites where a run signs in with the passkey of its account.
         """
-        if not self.manager.passkeys.is_attached(session):
-            return []
+        sites: list[str] = sorted({login.site for login in logins if login.passkeys})
+        if sites and self.manager.passkeys.is_attached(session):
+            return sites
 
-        return sorted({login.site for login in logins if login.passkeys})
+        return []
 
     def _mark_logins(self, run: AiRun, used_names: set[str]):
         """

@@ -28,12 +28,13 @@ from antidetect.ai.structures import (
 )
 from antidetect.ai.two_factor_values import TwoFactorValues
 from antidetect.ai.value_book import ValueBook
+from antidetect.gui.login_value import LoginValueFields
 from antidetect.gui.run_results import RunResults
 from antidetect.gui.state import GuiState
 from antidetect.gui.tasks import TasksPage
 from antidetect.manager import ProfileManager
-from antidetect.structures import Profile, TwoFactorKey
-from antidetect.two_factor import TwoFactorError, TwoFactorMaker
+from antidetect.structures import Profile, SiteLogin
+from antidetect.two_factor import TwoFactorMaker
 from tests.test_ai_agent import (
     DONE,
     LOGIN_VIEW,
@@ -81,16 +82,9 @@ def make_book() -> ValueBook:
     return ValueBook({'email': 'ann@mail.example'}, secret_names=['code'], two_factor_names=['code'])
 
 
-def make_values(book: ValueBook, hosts: list[str] | None = None) -> TwoFactorValues:
-    """Коды по ключу профиля, спрошенные сайты копятся в hosts."""
-    asked_hosts = hosts if hosts is not None else []
-
-    def get_key(host: str) -> TwoFactorKey:
-        asked_hosts.append(host)
-
-        return MAKER.parse_key(KEY)
-
-    return TwoFactorValues(book=book, key_by_name={}, get_key=get_key)
+def make_values(book: ValueBook) -> TwoFactorValues:
+    """Коды по ключу аккаунта, который человек дал задаче."""
+    return TwoFactorValues(book=book, key_by_name={'code': MAKER.parse_key(KEY)})
 
 
 @pytest.mark.parametrize(('passed_s', 'pauses'), [(0.0, []), (20.0, []), (20.5, [10.0]), (29.75, [0.75])])
@@ -98,7 +92,7 @@ async def test_code_that_ends_soon_waits(clock: Clock, passed_s: float, pauses: 
     """Осталось меньше десяти секунд: берётся код следующего периода, а не тот, что сайт уже не примет."""
     book = make_book()
     clock.now_s = START_S + passed_s
-    await make_values(book).prepare(text='{code}', host='shop.example')
+    await make_values(book).prepare('{code}')
     assert clock.pauses == pauses
     assert book.fill('{code}') == generate_code(START_S if not pauses else START_S + 30.0)
 
@@ -107,9 +101,9 @@ async def test_code_is_typed_once(clock: Clock):
     """Сайт не берёт один код дважды: второй раз ждём следующий, а прежний скрыт до конца прогона."""
     book = make_book()
     values = make_values(book)
-    await values.prepare(text='{code}', host='shop.example')
+    await values.prepare('{code}')
     first = book.fill('{code}')
-    await values.prepare(text='{code}', host='shop.example')
+    await values.prepare('{code}')
     second = book.fill('{code}')
     assert (first, second) == (generate_code(START_S), generate_code(START_S + 30.0))
     page = f'Code {first[:3]} {first[3:]} was used, {second} is right. Key: jbsw y3dp ehpk 3pxp, {KEY}'
@@ -117,10 +111,11 @@ async def test_code_is_typed_once(clock: Clock):
 
 
 async def test_other_text_needs_no_code(clock: Clock):
-    """Почта печатается без ключа: его не ищут и не ждут."""
-    hosts: list[str] = []
-    await make_values(make_book(), hosts).prepare(text='{email}', host='shop.example')
-    assert (hosts, clock.pauses) == ([], [])
+    """Почта печатается сразу: код не считается и его не ждут."""
+    book = make_book()
+    clock.now_s = START_S + 29.0
+    await make_values(book).prepare('{email}')
+    assert (book.text_by_name['code'], clock.pauses) == ('', [])
 
 
 @pytest.mark.parametrize(('answers', 'is_typed'), [(['Yes, type it'], True), (['No'], False)])
@@ -129,17 +124,16 @@ async def test_other_site_gets_code_after_yes(clock: Clock, answers: list[str], 
     field = StubField(url='https://evil.example/', frame_host='evil.example')
     actions = make_field_actions(field, answers=answers, trusted_hosts=[], task_text='Log in at shop.example with {code}')
     actions.book = actions.guard.book = make_book()
-    hosts: list[str] = []
-    actions.two_factor = make_values(actions.book, hosts)
+    actions.two_factor = make_values(actions.book)
     typing = actions.run(AgentAction(do='type', on=1, text='{code}'), view=LOGIN_VIEW)
     if is_typed:
         assert await typing == 'ok'
-        assert (field.given, hosts) == ([generate_code(START_S)], ['evil.example'])
+        assert field.given == [generate_code(START_S)]
         return
 
     with pytest.raises(ActionError, match=r'the person does not give \{code\} to evil\.example'):
         await typing
-    assert (field.given, hosts) == ([], [])
+    assert (field.given, actions.book.text_by_name['code']) == ([], '')
 
 
 async def test_digits_in_own_fields_are_covered(clock: Clock):
@@ -178,7 +172,7 @@ async def test_model_and_log_never_see_code(tmp_path: Path, clock: Clock, monkey
     field = StubField(url='https://shop.example/', frame_host='shop.example')
     book = make_book()
     agent.book = agent.reader.book = agent.actions.book = agent.actions.origin.book = book
-    agent.actions.guard = SecretGuard(book=book, find_trusted_hosts=lambda: ['shop.example'], on_trust=print)
+    agent.actions.guard = SecretGuard(book=book, find_trusted_hosts=lambda: ['shop.example'], on_trust=print, site_by_name={})
     agent.actions.two_factor = make_values(book)
     agent.actions._locate = lambda **_: asyncio.sleep(0, result=field)
     agent.reader.get_page = lambda: asyncio.sleep(0, result=field)
@@ -201,11 +195,13 @@ async def test_model_and_log_never_see_code(tmp_path: Path, clock: Clock, monkey
 
 @pytest.fixture
 def state(tmp_path: Path) -> GuiState:
-    """Приложение с профилями ann (с ключом) и bob (без ключа) и списком купленных аккаунтов."""
+    """Приложение с профилями ann и bob, одним ключом в Logins и списком купленных аккаунтов."""
     state = GuiState(ProfileManager(tmp_path / 'data'))
     for name in ('ann', 'bob'):
         state.manager.store.save_profile(Profile(profile_id=name, name=name))
-    state.ai.two_factor.add_key('ann', MAKER.parse_key(KEY, site='shop.example'))
+    state.manager.logins.save_login(
+        SiteLogin(login_id='ann', site='shop.example', login='ann', two_factor=MAKER.parse_key(KEY)),
+    )
     state.ai.lists.save('accounts', [f'eve@mail.example:Kq7-violet:{KEY}'])
 
     return state
@@ -248,8 +244,8 @@ async def test_key_of_list_is_no_value(state: GuiState, clock: Clock):
     run = await make_list_run(state, task)
     assert run.text_by_name == {'email': 'eve@mail.example', 'password': 'Kq7-violet'}
     book = ValueBook(run.text_by_name, secret_names=run.secret_names, two_factor_names=['code'])
-    values = state.ai._generate_two_factor(run=run, book=book)
-    await values.prepare(text='{code}', host='shop.example')
+    values = state.ai._generate_two_factor(run=run, book=book, login_by_name={})
+    await values.prepare('{code}')
     assert book.fill('{code}') == generate_code(START_S)
     assert KEY not in RunResults.generate_book(run).hide(run.line_by_list['accounts'])
     assert KEY not in str(ResultTable([run]).__dict__)
@@ -266,44 +262,8 @@ async def test_wrong_key_of_list_is_named(state: GuiState, line: str, reason: st
     run = await make_list_run(state, task)
     book = ValueBook(run.text_by_name, secret_names=run.secret_names, two_factor_names=['code'])
     with pytest.raises(AiUnavailableError, match=reason) as error:
-        state.ai._generate_two_factor(run=run, book=book)
+        state.ai._generate_two_factor(run=run, book=book, login_by_name={})
     assert line.rpartition(':')[2] not in str(error.value)
-
-
-@pytest.mark.parametrize(('changes', 'reason'), [
-    ({'profile_ids': ['ann']}, None),
-    ({'profile_ids': ['ann', 'bob']}, 'bob has no 2FA key, add it with 2FA codes'),
-    ({'uses_new_profiles': True}, 'new profiles have no 2FA keys, take the keys from a list'),
-])
-def test_missing_key_is_named_before_start(state: GuiState, changes: dict, reason: str | None):
-    """Нет ключа: об этом сказано до запуска браузеров, с профилем, которому его добавить."""
-    task = AiTask(**({
-        'prompt': 'Type {code}',
-        'uses_new_profiles': False,
-        'source_by_name': {'code': ValueSource(kind=ValueKind.TWO_FACTOR)},
-    } | changes))
-    if not reason:
-        state.ai._raise_if_empty(task=task, name='code', row_ids=task.row_ids)
-        return
-
-    with pytest.raises(AiUnavailableError, match=reason):
-        state.ai._raise_if_empty(task=task, name='code', row_ids=task.row_ids)
-
-
-async def test_key_of_another_site_goes_nowhere(state: GuiState):
-    """Ключ профиля от shop.example на другом сайте не берётся, даже если человек разрешил там ввод."""
-    task = AiTask(prompt='Type {code}', profile_ids=['ann'], source_by_name={'code': ValueSource(kind=ValueKind.TWO_FACTOR)})
-    run = AiRun(
-        task_id=task.task_id,
-        profile_id='ann',
-        profile_name='ann',
-        model='stub',
-        source_by_name=task.source_by_name,
-        entries=[RunEntry(kind=EntryKind.PERSON, text=task.prompt)],
-    )
-    values = state.ai._generate_two_factor(run=run, book=ValueBook({}, two_factor_names=['code']))
-    with pytest.raises(TwoFactorError, match='no 2FA key for other.example'):
-        await values.prepare(text='{code}', host='other.example')
 
 
 async def test_files_leave_without_keys(state: GuiState):
@@ -320,8 +280,8 @@ async def test_files_leave_without_keys(state: GuiState):
     assert json.loads(exported.text)['lines_by_list'] == {}
 
 
-async def test_form_offers_profile_or_list(state: GuiState):
-    """В форме: ключ профиля с кнопкой там, где его нет, или последняя часть строки списка, сам ключ не показан."""
+async def test_form_takes_code_of_named_site(state: GuiState):
+    """Задача назвала сайт с ключом: {code} сразу «2FA code» с этим аккаунтом, а список остаётся на выбор."""
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await user.open('/')
@@ -329,11 +289,35 @@ async def test_form_offers_profile_or_list(state: GuiState):
         with user:
             page.form.task.uses_new_profiles = False
             page.form.task.profile_ids = ['bob']
-            page.form.values._pick_kind('code', SimpleNamespace(value='two_factor'))
-        await user.should_see('No 2FA key yet: bob')
-        user.find('Add a key…').click()
-        await user.should_see('2FA codes of bob')
+            page.form.values.refresh()
+        source = page.form.task.source_by_name['code']
+        assert (source.kind, source.login_ids) == (ValueKind.TWO_FACTOR, ['ann'])
+        await user.should_see('The AI sees neither the code nor the key')
         with user:
             page.form.values._pick_list('code', SimpleNamespace(value='accounts'))
         await user.should_see(f'1 left, next: {KEY[0]}••••••••{KEY[-1]}')
     assert page.form.task.source_by_name['code'].part == 3
+
+
+@pytest.mark.parametrize(('prompt', 'site', 'is_offered'), [
+    ('Log in to Shop with {code}', 'shop.example', True),
+    ('Log in at https://shop.example/login with {code}', 'shop.example', True),
+    ('Log in at www.shop.com.au with {code}', 'shop.com.au', True),
+    ('Log in at store.com with {code}', 'shop.com.au', False),
+    ('Log in at dropbox.com with {code}', 'x.com', False),
+    ('Log in at x.com with {code}', 'x.com', True),
+    ('Log in at myshop.example with {code}', 'shop.example', False),
+    ('Log in at shop.example, the phone gets {code}', 'shop.example', False),
+])
+async def test_code_is_offered_for_its_site(state: GuiState, prompt: str, site: str, is_offered: bool):
+    """Ключ предлагается только для названного сайта, а не для похожего, и не вместо номера 5sim."""
+    book = state.manager.logins
+    book.save_login(book.get_login('ann').model_copy(update={'site': site}))
+    fields = LoginValueFields(state=state, list_row_ids=list, on_change=list)
+    has_phone = 'phone' in prompt
+    fields.task = AiTask(
+        prompt=prompt,
+        source_by_name={'phone': ValueSource(kind=ValueKind.NUMBER)} if has_phone else {},
+    )
+    fields.offer_codes()
+    assert ('code' in fields.task.source_by_name) is is_offered

@@ -312,6 +312,7 @@ LOCAL_SETTINGS_FIELDS: frozenset[str] = frozenset({
     'gui_port',
     'legacy_converted',
     'is_chromium_automatic',
+    'has_passkeys',
 })
 BACKUPS_DIR = 'backups'
 BACKUP_README_FILE = 'README.txt'

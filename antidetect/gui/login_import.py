@@ -343,7 +343,9 @@ class LoginImport:
         with self.card:
             ui.label(say('Import logins')).classes('dialog-title')
             ui.label(say(IMPORT_LINES_TEXT))
-            self.text_input = ui.textarea(placeholder=IMPORT_LINES_PLACEHOLDER)
+            self.text_input = ui.textarea(
+                placeholder=say(IMPORT_LINES_PLACEHOLDER),
+            )
             self.text_input.without_auto_validation()
             self.text_input.props('outlined dense autofocus autocomplete=off spellcheck=false')
             self.text_input.classes('w-full import-text')

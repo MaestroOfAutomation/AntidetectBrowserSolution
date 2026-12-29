@@ -24,8 +24,7 @@ from antidetect.gui.state import GuiState
 from antidetect.manager import ProfileManager
 from antidetect.profile_export import ProfileExport
 from antidetect.profile_parts import TransferProgress
-from antidetect.structures import Profile
-from antidetect.two_factor import TwoFactorBook, TwoFactorMaker
+from antidetect.structures import Profile, SiteLogin, utc_now
 from tests.cookie_browser import fake_launches
 from tests.test_gui_cookies import find_one, give_file, make_patient, press_button
 from tests.transfer_files import PASSWORD, quicken_keys
@@ -136,6 +135,29 @@ async def test_export_gives_file(state: GuiState, profile_ids: list[str], title:
     assert not list_kept(state)
 
 
+async def test_other_logins_go_by_choice(state: GuiState):
+    """Сказано, сколько аккаунтов уйдёт с профилем, а остальные только с галочкой."""
+    for number, profile_ids in enumerate((['0000aaaa'], ['0000bbbb'], [])):
+        state.manager.logins.save_login(SiteLogin(
+            site='shop.example',
+            login=f'ann{number}',
+            used_at_by_profile={profile_id: utc_now() for profile_id in profile_ids},
+        ))
+    dialogs = []
+
+    def show():
+        dialogs.append(ExportDialog(state=state, profile_ids=['0000aaaa']))
+        dialogs[0].show()
+
+    async with open_page(lambda: ui.button('Open', on_click=show)) as user:
+        press_button(user, title='Open')
+        await user.should_see('1 login of the page Logins goes along.')
+        await user.should_see('Take the other 2 logins of the page too')
+        assert not dialogs[0].logins_box.value
+        close_window(user, title='Cancel')
+    assert not list_kept(state)
+
+
 async def test_open_profile_is_not_exported(state: GuiState, monkeypatch: pytest.MonkeyPatch):
     """Профиль открыт: окно называет его сразу, а не после пароля."""
     monkeypatch.setattr(state.manager, 'is_open', lambda profile_id: profile_id == '0000bbbb')
@@ -163,7 +185,8 @@ async def test_failed_export_is_named(state: GuiState, monkeypatch: pytest.Monke
 
 async def test_import_adds_profiles(state: GuiState, tmp_path: Path):
     """Кнопка Import… в настройках узнаёт файл, неверный пароль можно ввести снова, прежний профиль остаётся."""
-    TwoFactorBook(state.manager.store).add_key('0000aaaa', TwoFactorMaker().parse_key('JBSWY3DPEHPK3PXP', site='shop.example'))
+    login = SiteLogin(site='shop.example', login='ann', used_at_by_profile={'0000aaaa': utc_now()})
+    state.manager.logins.save_login(login)
     content = await make_file(state)
     async with open_page(lambda: ConfigSection(state).render()) as user:
         await user.should_see(CONFIG_LOGINS_TEXT)
@@ -176,12 +199,14 @@ async def test_import_adds_profiles(state: GuiState, tmp_path: Path):
         press_button(user, title='Import')
         await user.should_see('Imported 1 profile')
         await user.should_see('Shop is here already: the new profile is Shop 2')
+        await user.should_see('1 login came to the page Logins')
         await user.should_see(TWO_COMPUTERS_TEXT)
         await user.should_not_see(OTHER_SYSTEM_TEXT)
         close_window(user, title='Done')
         await user.should_not_see('Imported 1 profile')
     moved = state.manager.store.get_profile('Shop 2')
-    assert TwoFactorBook(state.manager.store).has_keys(moved.profile_id)
+    [known] = state.manager.logins.list_logins()
+    assert set(known.used_at_by_profile) == {'0000aaaa', moved.profile_id}
     assert not list_kept(state)
 
 

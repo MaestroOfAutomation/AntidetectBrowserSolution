@@ -846,6 +846,7 @@ async def test_profile_where_ai_works(state: GuiState, monkeypatch: pytest.Monke
         open_proxies=lambda: None,
         connect_script=lambda profile_id: None,
         open_run=shown_runs.append,
+        open_logins=print,
     )
     event = SimpleNamespace(args={'profile_id': 'p1'})
     async with user_simulation(page.render) as user:

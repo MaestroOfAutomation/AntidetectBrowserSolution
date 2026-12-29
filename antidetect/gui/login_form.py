@@ -23,7 +23,7 @@ from antidetect.launcher import BrowserSession
 from antidetect.login_vault import VAULT_ERRORS, LoginVaultError
 from antidetect.logins import LoginBook
 from antidetect.qr_codes import PageQrReader, QrCodeError
-from antidetect.structures import Profile, SiteLogin, TwoFactorKey
+from antidetect.structures import Profile, SiteLogin, TwoFactorKey, utc_now
 from antidetect.two_factor import TwoFactorError, TwoFactorMaker
 
 
@@ -156,7 +156,10 @@ class LoginForm:
             return None
 
         self.tags_field.take_typed()
-        login: SiteLogin = self.known or SiteLogin(site=site)
+        login: SiteLogin = self.known or SiteLogin(
+            site=site,
+            used_at_by_profile={self.profile.profile_id: utc_now()} if self.profile else {},
+        )
 
         return login.model_copy(update={
             'site': site,
@@ -179,6 +182,13 @@ class LoginForm:
             return
 
         try:
+            if self.known:
+                # A site can get a passkey for the account while its form is open.
+                current: SiteLogin = self.book.get_login(login.login_id)
+                login = login.model_copy(update={
+                    'passkeys': current.passkeys,
+                    'used_at_by_profile': current.used_at_by_profile,
+                })
             self.book.save_login(login)
 
         except VAULT_ERRORS as error:

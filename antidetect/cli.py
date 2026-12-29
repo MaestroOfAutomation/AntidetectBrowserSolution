@@ -55,6 +55,8 @@ from antidetect.gui.constants import (
 )
 from antidetect.install import Installation, ShortcutError
 from antidetect.launcher import LAUNCH_ERRORS, BrowserSession
+from antidetect.login_files import LoginReader
+from antidetect.login_vault import LoginVaultError
 from antidetect.manager import ProfileAlreadyRunningError, ProfileManager
 from antidetect.profile_export import TRANSFER_ERRORS, ProfileExport
 from antidetect.profile_import import ProfileImport
@@ -73,7 +75,9 @@ from antidetect.structures import (
     FingerprintPlatform,
     GeoInfo,
     GoogleParts,
+    LoginChange,
     ParsedCookies,
+    ParsedLogin,
     ParsedVisits,
     Profile,
     ProfileCookies,
@@ -81,7 +85,9 @@ from antidetect.structures import (
     ProxyEntry,
     SavedCookies,
     SavedVisits,
+    SiteLogin,
     StickyStatus,
+    TakenLogins,
     TransferredProfile,
 )
 from antidetect.visit_files import VisitFileParser, VisitFormatError
@@ -247,11 +253,51 @@ class Cli:
         )
         export.add_argument('file', type=Path, help='new file: shop.absprofiles')
         export.add_argument('names', nargs='+', metavar='name')
+        export.add_argument(
+            '--all-logins',
+            action='store_true',
+            help='take every login of the page Logins, not only those of these profiles',
+        )
         import_command: argparse.ArgumentParser = actions.add_parser(
             'import',
             help='add the profiles of such a file, the ones that are here stay as they are',
         )
         import_command.add_argument('file', type=Path)
+
+    @staticmethod
+    def _add_login_commands(commands: argparse._SubParsersAction):
+        """
+        Add the commands for the accounts of the page Logins.
+        """
+        logins: argparse.ArgumentParser = commands.add_parser(
+            'logins',
+            help='import or export the logins that all profiles share',
+            description=(
+                f'The file with the logins of this app has a password: the commands ask for it, or '
+                f'take it from {TRANSFER_PASSWORD_ENV}.'
+            ),
+        )
+        actions: argparse._SubParsersAction = logins.add_subparsers(
+            dest='action',
+            required=True,
+        )
+        import_command: argparse.ArgumentParser = actions.add_parser(
+            'import',
+            help='add the logins of a file, a second import changes nothing',
+        )
+        import_command.add_argument(
+            'file',
+            type=Path,
+            help=(
+                'lines "site, login, password, 2FA key", a CSV of Chrome, Firefox or a password '
+                'manager, or a file of "logins export"'
+            ),
+        )
+        export: argparse.ArgumentParser = actions.add_parser(
+            'export',
+            help='write all logins into one file under a password',
+        )
+        export.add_argument('file', type=Path, help='new file: logins.json')
 
     @staticmethod
     def _add_history_commands(commands: argparse._SubParsersAction):
@@ -423,6 +469,7 @@ class Cli:
         delete.add_argument('name')
         self._add_cookie_commands(commands)
         self._add_transfer_commands(commands)
+        self._add_login_commands(commands)
         self._add_history_commands(commands)
         self._add_warm_up_command(commands)
         proxies = commands.add_parser('proxies', help='list, add or check saved proxies')
@@ -810,6 +857,7 @@ class Cli:
             path=arguments.file,
             password=self._read_password(is_new=True),
             progress=TransferProgress(),
+            takes_all_logins=arguments.all_logins,
         )
         self._write_transferred(transferred)
 
@@ -824,6 +872,55 @@ class Cli:
             progress=TransferProgress(),
         )
         self._write_transferred(transferred)
+        taken: TakenLogins = profile_import.taken_logins
+        if taken.added_count or taken.united_count:
+            self.write(
+                f'Logins: {taken.added_count} added, {taken.united_count} united with those here',
+            )
+
+    def _export_logins(self, path: Path):
+        """
+        Write all accounts into a new file.
+        """
+        if path.exists():
+            raise LoginVaultError(f'{path} is there already: choose another name.')
+
+        count: int = self.manager.logins.export_file(
+            path=path,
+            password=self._read_password(is_new=True),
+        )
+        self.write(f'Exported {count} logins')
+
+    def _import_logins(self, path: Path):
+        """
+        Add the accounts of a table or of an exported file.
+        """
+        text: str | None = TextDecoder.decode(path.read_bytes())
+        if text is None:
+            raise LoginVaultError(f'{path} is not a text: export a CSV file.')
+
+        if text.lstrip().startswith('{'):
+            taken: TakenLogins = self.manager.logins.import_file(
+                path=path,
+                password=self._read_password(is_new=False),
+            )
+            self.write(f'{taken.added_count} added, {taken.united_count} united with those here')
+            return
+
+        parsed: list[ParsedLogin] = LoginReader().parse(text)
+        rows: list[SiteLogin] = [row.login for row in parsed if row.login]
+        count_by_change: Counter[LoginChange] = Counter(self.manager.logins.compare(rows))
+        self.manager.logins.take_table(rows)
+        self.write(
+            f'{count_by_change[LoginChange.NEW]} added, '
+            f'{count_by_change[LoginChange.CHANGED]} changed, '
+            f'{count_by_change[LoginChange.SAME]} here already',
+        )
+        for row in parsed:
+            if not row.login:
+                self.write_error(f'Line {row.number}: {row.problem}')
+        if not rows:
+            raise SystemExit(1)
 
     def _write_warm_up_end(self, run: WarmUpRun):
         """
@@ -1239,6 +1336,10 @@ class Cli:
             asyncio.run(self._export_profiles(arguments))
         elif arguments.command == 'profiles':
             asyncio.run(self._import_profiles(arguments))
+        elif arguments.command == 'logins' and arguments.action == 'export':
+            self._export_logins(arguments.file)
+        elif arguments.command == 'logins':
+            self._import_logins(arguments.file)
         elif arguments.command == 'browsing-history':
             asyncio.run(self._import_history(arguments))
         elif arguments.command == 'warm-up':
