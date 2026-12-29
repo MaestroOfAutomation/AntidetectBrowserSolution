@@ -1,6 +1,6 @@
 # A merge to main that raises __version__ publishes it: the Docker images on ghcr, PyPI, the tags of the images, then
-# the GitHub release with the installers. Other merges stop after the version check. A failed job stops the later
-# ones, and a rerun of the failed jobs goes on from there.
+# the GitHub release with the installers and the MCP catalog. Other merges stop after the version check. A failed job
+# stops the later ones, and a rerun of the failed jobs goes on from there.
 name: Release
 
 on:
@@ -209,3 +209,11 @@ jobs:
             --title "AntidetectBrowserSolution $VERSION" \
             --notes-file notes.md \
             --latest
+
+  mcp:
+    name: MCP catalog
+    needs: github
+    uses: ./.github/workflows/mcp-catalog.yml
+    permissions:
+      contents: read
+      id-token: write
