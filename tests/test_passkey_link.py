@@ -267,6 +267,43 @@ async def test_broken_request_frees_site(book: LoginBook, site: PasskeySite, mon
     assert not browser.link.request_by_id
 
 
+@pytest.mark.parametrize('broken', [
+    {},
+    {'kind': 'choice', 'requestId': 7, 'text': 'confirm'},
+    {'kind': 'news', 'requestId': 7, 'text': ''},
+])
+async def test_one_bad_event_does_not_stop_passkeys(
+    book: LoginBook,
+    site: PasskeySite,
+    monkeypatch: pytest.MonkeyPatch,
+    broken: dict,
+):
+    """Странное событие, даже такое, на котором падает и сам отказ: следующий сайт всё равно получает ответ."""
+    browser = Browser(book, 'shop', site)
+    monkeypatch.setattr(
+        browser.link,
+        '_take_choice',
+        lambda request, choice: request.no_such_field,
+    )
+    if broken.get('kind') == 'choice':
+        browser.link.request_by_id[7] = SimpleNamespace()
+    events = iter([broken, {'kind': 'get', 'requestId': 8, 'text': '{'}])
+    evaluate = browser.worker.evaluate
+
+    async def read_event(script: str, argument: dict | None = None) -> dict | None:
+        if 'next()' not in script:
+            return await evaluate(script, argument)
+        event = next(events, None)
+        if event is None:
+            raise PlaywrightError('Target closed')
+
+        return event
+
+    monkeypatch.setattr(browser.worker, 'evaluate', read_event)
+    await browser.link._listen_worker()
+    assert [answer['requestId'] for answer in browser.worker.answers] == [8]
+
+
 async def test_algorithm_without_support(book: LoginBook, site: PasskeySite):
     """Сайт берёт только RS256: ответ сразу, как у Chrome, и человека никто не тревожит."""
     browser = Browser(book, 'shop', site)

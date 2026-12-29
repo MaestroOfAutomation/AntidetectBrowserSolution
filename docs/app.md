@@ -589,7 +589,8 @@ copies its code at once.
 
 **Sign in** opens the site in a profile and types the login, the password and the 2FA code by the hand of that profile.
 It types only at the address of this login, over `https`, and each of them once: a refused password does not go in a second
-time, the app says what the site still asks for. A captcha, a code from a mail or an SMS and the last yes stay with you.
+time, the app says what the site still asks for. When the page changes or another site opens meanwhile, the rest is not
+typed, and the app says why. A captcha, a code from a mail or an SMS and the last yes stay with you.
 
 ### Passkeys
 
@@ -597,9 +598,9 @@ Create a passkey on a site as usual: the app shows a window with the site and th
 press the button. The passkey then signs you in from every profile that may use the login. **Use a phone or a security
 key** in that window gives the site the usual window of the browser, on a Mac only for a security key.
 
-ABS 160 and newer have it on. In other browsers sites can notice that the browser keeps passkeys in its own way, so it
-is off there, and the switch at the end of the page Logins turns it on. A passkey of the app says what it is: made by
-software, without the name of another maker. A site that wants only keys of hardware refuses it.
+The next ABS, 160, will have it on. In ABS 159 and other browsers sites can notice that the browser keeps passkeys in
+its own way, so it is off there, and the switch at the end of the page Logins turns it on. A passkey of the app says what
+it is: made by software, without the name of another maker. A site that wants only keys of hardware refuses it.
 
 ### Where the logins are
 
@@ -940,9 +941,10 @@ a copy of the 5sim API with its real prices, not with a paid number.
 - A 2FA key, its codes and the passwords of the page [Logins](#logins) never go to the AI, only their names. On another
   site than their own the run asks you first. A passkey is used only after your press. The codes of a key from a list
   follow the rule for passwords.
-- A password is typed only on a site that your task names. On another one, also in a frame of another site, the run
-  asks you first. It remembers a yes for the task and a no to the end of the run. Into an address a password goes only
-  when the task has that address.
+- A password is typed only on a site that your task names. On another one, also in a frame of another site, the run asks
+  you first. It remembers a yes for the task and a no to the end of the run. A frame that does not say which site it is
+  from needs a yes of its own, and so does a page that takes the keyboard away while a password is typed. Into an
+  address a password goes only when the task has that address.
 - A page on this computer or in its network, and a file that a site asks for, need your yes too when the task does not
   name them.
 - The provider sees everything else on the page, such as your name or an order. For private accounts take a model on
@@ -1052,8 +1054,9 @@ and location follow its exit IP, **Keep one IP** and the checks work, and each p
 | `https://sub.example/s/...` | The address of a subscription, on the Proxies page. The app loads all its servers |
 
 - The first link needs [Mihomo](https://github.com/MetaCubeX/mihomo), a free open source program of 23 to 25 MB. The app
-  offers it on the Proxies page and in the profile, downloads it from the releases on GitHub and checks its SHA-256. Or run
-  `antidetect tunnel install`. Without such links the app never asks for it.
+  offers it on the Proxies page, in the profile and in the row of one that did not start without it. It comes from the
+  releases on GitHub, and the app checks its SHA-256. Or run `antidetect tunnel install`. Without such links the app never
+  asks for it.
 - One Mihomo runs for each server that open profiles use, about 40 MB of memory, and ends with the last of them. It
   listens only on this computer, behind a password, and gets the keys of the link in no argument and no file.
 - **When the tunnel falls, sites do not open.** Nothing goes past it with your own IP, and the app starts it again.

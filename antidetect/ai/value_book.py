@@ -28,7 +28,6 @@ class ValueBook:
         self.secret_names: frozenset[str] = frozenset(secret_names)
         self.open_names: frozenset[str] = frozenset(open_names)
         self.two_factor_names: frozenset[str] = frozenset(two_factor_names)
-        # Passwords of the page Logins: no file of a task gets their hashes either.
         self.vault_names: frozenset[str] = frozenset(vault_names)
         self.kept_secrets: dict[str, str] = {}
 

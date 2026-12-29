@@ -67,6 +67,7 @@ from antidetect.gui.structures import Deletion, FirstWay, PagePlace, ProfileForm
 from antidetect.gui.table_page import TablePage
 from antidetect.gui.templates import SaveTemplateDialog, SeveralProfilesDialog
 from antidetect.gui.trash import TrashDialog
+from antidetect.gui.tunnel_setup import TunnelSetup
 from antidetect.gui.visits import VisitsDialog
 from antidetect.gui.wall import ViewSwitch, WallView
 from antidetect.gui.warm_up_bar import WarmUpBar
@@ -567,15 +568,19 @@ class ProfilesPage(TablePage):
 
     def _refresh_download(self):
         """
-        Redraw the rows that wait for a browser when its download moves on.
+        Redraw the rows that wait for a browser or Mihomo when its download moves on.
         """
-        if not self.state.waiting_profile_ids:
+        tunnel: TunnelSetup = self.state.tunnel
+        if not self.state.waiting_profile_ids and not tunnel.download:
             return
 
-        download_text: str = Formatter.sentences(map(
-            self.state.generate_download_text,
-            self.state.download_by_browser,
-        ))
+        download_text: str = Formatter.sentences([
+            *map(
+                self.state.generate_download_text,
+                self.state.download_by_browser,
+            ),
+            tunnel.generate_progress_text() if tunnel.download else '',
+        ])
         if download_text != self.seen_download:
             self.seen_download = download_text
             self.refresh()
@@ -1044,6 +1049,8 @@ class ProfilesPage(TablePage):
             self.history_dialog.show(profile_id)
         elif event_name == 'proxy':
             self._open_proxy_dialog([profile_id])
+        elif event_name == 'download_tunnel':
+            await self.starter.start_with_tunnel(profile_id)
         elif event_name == 'connect':
             self.connect_script(profile_id)
         elif event_name == 'cookies':
@@ -1299,6 +1306,7 @@ class ProfilesPage(TablePage):
             'check',
             'history',
             'proxy',
+            'download_tunnel',
             'connect',
             'cookies',
             'logins',

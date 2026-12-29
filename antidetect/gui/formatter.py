@@ -4,11 +4,7 @@ from collections.abc import Iterable
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
-from antidetect.constants import (
-    ABS_COMMAND_HINT,
-    OWN_IP_THROWAWAY_TEXT,
-    SESSION_LOGIN_REFUSED,
-)
+from antidetect.constants import OWN_IP_THROWAWAY_TEXT, SESSION_LOGIN_REFUSED
 from antidetect.gui.constants import (
     BROWSER_ENDED_ERROR,
     BROWSER_ENDED_TEXT,
@@ -69,6 +65,10 @@ class Formatter:
         """
         # German nouns keep their capital, Python makes two letters of the Turkish 'İ'.
         if not text or LANGUAGE.catalog.code == 'de':
+            return text
+
+        # 'IP', 'ABS' and the like stay as they are, and so does the name of a program.
+        if text[1:2].isupper() or text.startswith('Mihomo'):
             return text
 
         first_letter: str = 'i' if text[0] == 'İ' else text[0].lower()
@@ -447,13 +447,6 @@ class Formatter:
 
         return outcome
 
-    @staticmethod
-    def hide_command(text: str) -> str:
-        """
-        Return a text without the terminal command that the window has a button for.
-        """
-        return text.replace(ABS_COMMAND_HINT, '')
-
     def _browser_end(self, error: str) -> str:
         """
         Return the last words of a browser that did not open a window.
@@ -506,7 +499,7 @@ class Formatter:
 
         first_line: str = next(iter(driver_text.splitlines()), 'Unknown error, see Logs.')
 
-        return say_finished(self.hide_command(first_line))
+        return say_finished(first_line)
 
     def describe_check(self, check: ProxyCheck | None) -> str:
         """

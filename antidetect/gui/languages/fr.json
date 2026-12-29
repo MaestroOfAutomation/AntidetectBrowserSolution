@@ -3174,5 +3174,6 @@
   "a period": "période",
   "{name}: no free login is left for a new profile, choose more of them in the task.": "{name} : il ne reste plus d’identifiant libre pour un nouveau profil, choisissez-en d’autres dans la tâche.",
   "message|2FA key": "clé 2FA",
-  "Its proxy was deleted, so it goes without one": "Son proxy est supprimé, il part donc sans proxy"
+  "Its proxy was deleted, so it goes without one": "Son proxy est supprimé, il part donc sans proxy",
+  "Settings never open a profile with your own IP. Choose a proxy.": "Les Paramètres interdisent d’ouvrir un profil avec votre propre IP. Choisissez un proxy."
 }

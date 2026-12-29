@@ -7,11 +7,13 @@ import pytest
 from antidetect.ai import actions
 from antidetect.constants import (
     ABS_MISSING_HINT,
+    ENGINE_MISSING_TEXT,
     HEADLESS_ABS_WARNING,
     HEADLESS_TRACE_ABS_WARNING,
 )
 from antidetect.gui.constants import DISK_FULL_TEXT, MODEL_ADVICE_STARTS
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import LANGUAGE, say_finished
 from antidetect.structures import GeoInfo, Proxy, ProxyCheck, ProxyEntry, utc_now
 
 
@@ -178,11 +180,18 @@ def test_describe_proxy_first_line_for_picker():
     assert second_line == 'socks5://alice@203.0.113.7:1080'
 
 
-@pytest.mark.parametrize('text', [ABS_MISSING_HINT, HEADLESS_ABS_WARNING, HEADLESS_TRACE_ABS_WARNING])
-def test_window_names_no_command(text: str):
-    """Скрипту нужна команда установки ABS, а в окне для этого кнопка: команды там нет."""
-    assert 'in Settings or run antidetect abs install' in text
-    assert 'antidetect abs install' not in Formatter.hide_command(text)
+@pytest.mark.parametrize('code', ['en', 'ru'])
+@pytest.mark.parametrize('text', [
+    ABS_MISSING_HINT, HEADLESS_ABS_WARNING, HEADLESS_TRACE_ABS_WARNING, ENGINE_MISSING_TEXT.format(megabytes=23),
+])
+def test_window_names_no_command(text: str, code: str, monkeypatch: pytest.MonkeyPatch):
+    """Скрипту нужна команда установки, а в окне для этого кнопка: команды там нет ни на одном языке."""
+    assert ' install' in text
+    LANGUAGE.choose(code)
+    monkeypatch.setattr(LANGUAGE, 'finished_by_text', {})
+    shown = say_finished(text)
+    LANGUAGE.choose('en')
+    assert 'antidetect' not in shown
 
 
 @pytest.mark.parametrize(('outcome', 'text'), [

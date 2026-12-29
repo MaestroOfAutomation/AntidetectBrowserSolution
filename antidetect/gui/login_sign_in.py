@@ -69,8 +69,13 @@ class SignInDialog:
             return
 
         if end.typed:
-            parts: str = Formatter.join(say(TYPED_PART_TITLES[part]) for part in end.typed)
-            Toast.show(say(SIGN_IN_DONE_TEXT, site=self.login.site, parts=parts))
+            parts: str = Formatter.join(
+                say(TYPED_PART_TITLES[part])
+                for part in end.typed
+            )
+            Toast.show(
+                say(SIGN_IN_DONE_TEXT, site=self.login.site, parts=parts),
+            )
             return
 
         Toast.show(
@@ -84,11 +89,13 @@ class SignInDialog:
         Start the profile when it is closed and let it type the account.
         """
         is_running: bool = await self.starter.start(profile_id)
-        session: BrowserSession | None = self.state.manager.get_session(profile_id)
+        session: BrowserSession | None = self.state.manager.get_session(
+            profile_id,
+        )
         if not is_running or not session:
-            problem: str | None = self.state.problem_by_profile.get(profile_id)
+            problem: str = self.state.find_problem(profile_id)
             if problem:
-                Toast.error(problem)
+                Toast.error(Formatter().start_error(problem))
             return
 
         Toast.show(say(SIGN_IN_WAIT_TEXT))
@@ -112,7 +119,7 @@ class SignInDialog:
         """
         if self._is_news(profile_id):
             self.book.mark_link_told()
-        # A dialog that closes would take the notices of its own task along.
+        # Trap: NiceGUI deletes the notices of a task together with the 'ui.dialog' it began in.
         background_tasks.create(
             self._type(profile_id),
             context=ui.context.client,
@@ -143,8 +150,9 @@ class SignInDialog:
         Return the profile that has used the account last, or the only one.
         """
         used_at_by_profile: dict[str, datetime] = self.login.used_at_by_profile
+        profile_ids: set[str] = {profile.profile_id for profile in profiles}
         used: list[str] = sorted(
-            {profile.profile_id for profile in profiles} & used_at_by_profile.keys(),
+            profile_ids & used_at_by_profile.keys(),
             key=used_at_by_profile.get,
         )
         if used:

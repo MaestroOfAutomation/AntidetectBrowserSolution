@@ -192,6 +192,21 @@ async def test_form_keeps_new_passkey(state: GuiState):
     assert (known.password, len(known.passkeys), list(known.used_at_by_profile)) == ('new', 1, ['shop'])
 
 
+async def test_login_of_deleted_profile(state: GuiState, clock: SimpleNamespace):
+    """Профиль, которому принадлежал доступ, в корзине: вместо пустого места сказано об этом, метка видна как раньше."""
+    lost = save(state, login='bob', profile_ids=['gone'])
+    tagged = save(state, login='ann', profile_ids=['gone'], tags=['ads'])
+    page = LoginsPage(state)
+    async with open_page(page.render):
+        assert page.lines._generate_details(lost) == 'bob · only a deleted profile'
+        assert page.lines._generate_details(tagged) == 'ann · only ads'
+        cards = [
+            LoginCard(state=state, login=login, on_edit=print, on_sign_in=print, on_change=print)
+            for login in (lost, tagged)
+        ]
+        assert [card._generate_use() for card in cards] == ['Only for a deleted profile.', 'Only for ads.']
+
+
 async def test_login_of_profile_page_belongs_to_profile(state: GuiState, clock: SimpleNamespace):
     """Добавлен со страницы профиля: значок ключа есть сразу у этого профиля и только у него."""
     page = LoginsPage(state)

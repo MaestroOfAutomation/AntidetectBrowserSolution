@@ -346,6 +346,19 @@ class GuiState:
             total_mb=f'{total_mb:.0f}',
         )
 
+    def generate_wait_text(self, profile: Profile) -> str:
+        """
+        Generate the download that a start waits for: 'Downloading Mihomo, 12 of 23 MB'.
+        """
+        if (
+            self.tunnel.download
+            and self.tunnel.is_missing(profile.proxy_id)
+            and not self.is_download_needed(profile.browser)
+        ):
+            return self.tunnel.generate_progress_text()
+
+        return self.generate_download_text(profile.browser)
+
     async def _download_browser(self, browser: BrowserKind):
         """
         Download a browser, redraw every tab before and after and keep why it did not work.
@@ -503,10 +516,13 @@ class GuiState:
             and entry.check.failure in SILENT_FAILURES
         ]
 
-    def _is_refusal_over(self, profile_id: str, error: str) -> bool:
+    def _is_cause_over(self, profile_id: str, error: str) -> bool:
         """
-        Check if Settings refused the own IP to a profile and do not any more.
+        Check if Settings refused the own IP or Mihomo was missing, and that is over.
         """
+        if self.tunnel.is_need_over(error):
+            return True
+
         profile: Profile | None = self.manager.store.profile_by_id.get(
             profile_id,
         )
@@ -529,7 +545,7 @@ class GuiState:
                 profile_id,
             ).error
         )
-        if self._is_refusal_over(profile_id=profile_id, error=problem):
+        if self._is_cause_over(profile_id=profile_id, error=problem):
             return ''
 
         return problem
@@ -595,10 +611,28 @@ class GuiState:
         is_settled: bool = (
             run.status is WarmUpStatus.STOPPED
             or run.run_id in self.settled_run_ids
-            or self._is_refusal_over(profile_id=profile_id, error=run.reason)
+            or self._is_cause_over(profile_id=profile_id, error=run.reason)
         )
 
         return None if is_started_since or is_settled else run
+
+    def is_tunnel_awaited(self, profile: Profile) -> bool:
+        """
+        Check if a profile did not start or warm up as its server link needs Mihomo.
+        """
+        if not self.tunnel.is_supported:
+            return False
+
+        warm_up: WarmUpRun | None = self.find_warm_up(profile.profile_id)
+        reasons: tuple[str, ...] = (
+            self.find_problem(profile.profile_id),
+            warm_up.reason if warm_up else '',
+        )
+
+        return (
+            self.tunnel.missing_text in reasons
+            and self.tunnel.is_missing(profile.proxy_id)
+        )
 
     def forget_problem(self, profile_id: str):
         """

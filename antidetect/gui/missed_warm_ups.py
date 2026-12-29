@@ -38,7 +38,7 @@ class MissedWarmUps:
                 'Planned warm-up did not start {moment}: {names}. {problem}.',
                 moment=Formatter.at(missed[0].missed_at),
                 names=Formatter.names(names),
-                problem=say_finished(Formatter.hide_command(missed[0].problem)),
+                problem=say_finished(missed[0].problem),
             ))
 
     def _start(self):

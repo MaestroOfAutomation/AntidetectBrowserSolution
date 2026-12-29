@@ -7,15 +7,29 @@ import pytest
 from nicegui.testing import User
 from nicegui.testing.user_simulation import user_simulation
 
+from antidetect.browser import ChromeSetup
+from antidetect.constants import ENGINE_UNSUPPORTED_TEXT
+from antidetect.geo import GeoLookupError
+from antidetect.gui.constants import TUNNEL_NEEDED_TEXT
 from antidetect.gui.editor import ProfileEditor
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.proxies import ProxiesPage, ProxyPaste
+from antidetect.gui.rows import RowGenerator
 from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import Toast
+from antidetect.launcher import Launcher
 from antidetect.manager import ProfileManager
-from antidetect.structures import EngineFile, Profile, SubscriptionChange
+from antidetect.structures import (
+    BrowserKind,
+    EngineFile,
+    Profile,
+    Proxy,
+    SubscriptionChange,
+    utc_now,
+)
 from antidetect.subscription import SubscriptionError, Subscriptions
 from antidetect.tunnel_engine import EngineInstallError, TunnelEngine
+from antidetect.warm_up.structures import WarmUpPlan, WarmUpRun, WarmUpStatus
 from tests.test_gui_cookies import wait_for
 from tests.test_links import WIREGUARD_FILE
 
@@ -241,3 +255,113 @@ async def test_wireguard_file_goes_into_profile(state: GuiState, checked_ids: li
     [entry] = state.manager.store.list_proxies()
     assert state.manager.store.get_profile(profile.profile_id).proxy_id == entry.proxy_id
     assert state.manager.store.parse_proxy(entry).masked == 'wireguard://***@203.0.113.7:51820'
+
+
+@pytest.fixture
+def profiles(state: GuiState, monkeypatch: pytest.MonkeyPatch) -> list[Profile]:
+    """Два профиля на одной ссылке, браузер у них есть. С движком запуск доходит до браузера и там кончается."""
+    monkeypatch.setattr(ChromeSetup, 'check_browser', lambda self, browser: None)
+    take_tunnel = Launcher._take_tunnel
+
+    async def stop_with_engine(proxy: Proxy | None) -> object:
+        if TunnelEngine().is_installed:
+            raise OSError('went on')
+
+        return await take_tunnel(proxy)
+
+    monkeypatch.setattr(Launcher, '_take_tunnel', staticmethod(stop_with_engine))
+    [server_id] = add_servers(state, SERVER_LINK)
+
+    return [
+        state.manager.store.save_profile(Profile(name=name, browser=BrowserKind.CHROME, proxy_id=server_id))
+        for name in ('Shop', 'Mail')
+    ]
+
+
+def make_row(state: GuiState, profile: Profile) -> dict:
+    """Строка профиля в таблице."""
+    return RowGenerator(state).generate_profile_row(profile=profile, new_profile_id=None)
+
+
+async def test_row_downloads_and_opens_profile(state: GuiState, profiles: list[Profile], install: Callable):
+    """Движка нет: в строке кнопка загрузки без команды. После неё видно ход, и профиль открывается сам."""
+    shop, mail = profiles
+    starter = ProfileStarter(state)
+    for profile in profiles:
+        assert not await starter.start(profile.profile_id)
+        row = make_row(state, profile)
+        assert (row['reason'], row['tunnel_title']) == (TUNNEL_NEEDED_TEXT, 'Download, 23 MB')
+    finish = install()
+    opening = asyncio.create_task(starter.start_with_tunnel(shop.profile_id))
+    await wait_for(lambda: shop.profile_id in state.waiting_profile_ids)
+    for profile in profiles:
+        row = make_row(state, profile)
+        assert (row['reason'], row['reason_class']) == ('Downloading Mihomo, 10 of 23 MB', 'muted')
+        assert not row.get('tunnel_title')
+    finish.set()
+    await opening
+    assert state.find_problem(shop.profile_id) == 'went on'
+    assert state.find_problem(mail.profile_id) == ''
+    assert not make_row(state, mail)['reason']
+
+
+async def test_start_waits_for_running_download(state: GuiState, profiles: list[Profile], install: Callable):
+    """Загрузка уже идёт, её начали на странице прокси: второй профиль ждёт её, а не отказывает. Stop в строке отменяет запуск."""
+    shop, mail = profiles
+    finish = install()
+    starter = ProfileStarter(state)
+    state.tunnel.begin()
+    starts = [asyncio.create_task(starter.start(profile.profile_id)) for profile in profiles]
+    await wait_for(lambda: len(state.waiting_profile_ids) == 2)
+    await starter.stop(mail.profile_id)
+    finish.set()
+    await asyncio.gather(*starts)
+    assert state.find_problem(shop.profile_id) == 'went on'
+    assert state.find_problem(mail.profile_id) == ''
+
+
+async def test_row_repeats_failed_download(state: GuiState, profiles: list[Profile], install: Callable):
+    """Загрузка не удалась: в строке причина, и кнопка снова на месте."""
+    shop, _ = profiles
+    starter = ProfileStarter(state)
+    await starter.start(shop.profile_id)
+    install(EngineInstallError('GitHub is not reachable, check the internet')).set()
+    await starter.start_with_tunnel(shop.profile_id)
+    row = make_row(state, shop)
+    assert row['reason'] == 'GitHub is not reachable, check the internet. Try again.'
+    assert row['tunnel_title'] == 'Download, 23 MB'
+
+
+async def test_command_stays_for_scripts(state: GuiState, profiles: list[Profile]):
+    """Скрипту, API и командной строке ошибка называет команду."""
+    with pytest.raises(GeoLookupError, match='or run: antidetect tunnel install'):
+        await state.manager.start(profiles[0].profile_id)
+
+
+async def test_download_after_warm_up_opens_no_window(state: GuiState, profiles: list[Profile], install: Callable):
+    """Без движка не удался прогрев: кнопка в строке та же, но сама окно профиля не открывает."""
+    shop, _ = profiles
+    run = WarmUpRun(
+        profile_id=shop.profile_id,
+        profile_name=shop.name,
+        plan=WarmUpPlan(),
+        status=WarmUpStatus.FAILED,
+        reason=state.tunnel.missing_text,
+        ended_at=utc_now(),
+    )
+    state.warm_up.run_by_profile[shop.profile_id] = run
+    assert make_row(state, shop)['tunnel_title'] == 'Download, 23 MB'
+    install().set()
+    await ProfileStarter(state).start_with_tunnel(shop.profile_id)
+    await wait_for(lambda: state.tunnel.engine.is_installed)
+    assert not state.waiting_profile_ids
+    assert not make_row(state, shop)['reason']
+
+
+async def test_unsupported_computer_gets_no_button(state: GuiState, profiles: list[Profile], monkeypatch: pytest.MonkeyPatch):
+    """Для процессора нет сборки: в строке причина, кнопки нет."""
+    monkeypatch.setattr(TunnelEngine, 'file', None)
+    await ProfileStarter(state).start(profiles[0].profile_id)
+    row = make_row(state, profiles[0])
+    assert row['reason'] == ENGINE_UNSUPPORTED_TEXT
+    assert not row.get('tunnel_title')

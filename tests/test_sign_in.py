@@ -1,5 +1,6 @@
 """Кнопка «Sign in»: логин, пароль и код печатаются только на своём сайте и только туда, где их ждут."""
 import json
+import re
 from collections.abc import Callable
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -64,10 +65,10 @@ class StubField:
         return self.part not in self.page.locked
 
     async def evaluate(self, script: str, is_row: bool) -> list:
-        """Адрес документа и есть ли в поле курсор."""
+        """Сайт документа, есть ли в поле курсор и не забрала ли его рамка."""
         assert (script, is_row) == (TYPING_PLACE_JS, self.part is CODE)
 
-        return [self.page.frames[0].url, self.page.focus is self.part]
+        return [self.page.frames[0].url, self.page.focus is self.part, False]
 
     async def fill(self, text: str, timeout: float):
         """Рука печатает в поле по букве."""
@@ -228,16 +229,18 @@ async def test_form_that_blinks_is_refusal(book: LoginBook):
     assert await sign_in._wait_answer(page) == PASSWORD
 
 
-@pytest.mark.parametrize('url', [
-    'https://evil.example/login',
-    'https://myshop.example/login',
-    'https://shop.example.evil.example/',
-    'http://shop.example/login',
+@pytest.mark.parametrize(('url', 'reason'), [
+    ('https://evil.example/login', 'opened evil.example instead of shop.example'),
+    ('https://myshop.example/login', 'opened myshop.example instead'),
+    ('https://shop.example.evil.example/', 'opened shop.example.evil.example instead'),
+    ('http://evil.example/', 'opened evil.example instead'),
+    ('http://shop.example/login', re.escape('opened without encryption (http://), so nothing is typed.')),
+    ('http://accounts.shop.example/', 'opened without encryption'),
 ])
-async def test_other_address_gets_nothing(book: LoginBook, url: str):
-    """Сайт увёл на другой адрес или без https: не напечатано ничего, и сказано, что сделать."""
+async def test_other_address_gets_nothing(book: LoginBook, url: str, reason: str):
+    """Сайт увёл на другой адрес или без https: не напечатано ничего, и названа та причина, которая есть."""
     page = StubPage(url, [{LOGIN, PASSWORD}])
-    with pytest.raises(SignInError, match='nothing is typed'):
+    with pytest.raises(SignInError, match=reason):
         await make_sign_in(book, page).run()
     assert not page.typed
 

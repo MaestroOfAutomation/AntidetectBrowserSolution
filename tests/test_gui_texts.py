@@ -139,7 +139,7 @@ def test_messages_of_core_are_translated(code: str, used_keys: set[str], monkeyp
     ]
     assert not half_translated
 
-    known = used_keys | {text.text for text in list_window_texts()}
+    known = used_keys | same_words | {text.text for text in list_window_texts()}
     assert not LANGUAGE.catalog.text_by_english.keys() - known
 
 

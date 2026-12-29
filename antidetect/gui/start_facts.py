@@ -285,7 +285,7 @@ class StartFactsGenerator:
             *self._generate_exit_notes(),
             *self._generate_change_notes(),
             *(
-                SummaryNote(text=say_finished(Formatter.hide_command(text)), tone='warn')
+                SummaryNote(text=say_finished(text), tone='warn')
                 for text in self.session.warnings
             ),
             *self.summarizer.generate_place_notes(

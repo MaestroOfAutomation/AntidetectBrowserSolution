@@ -403,7 +403,7 @@ class CommandBook:
 
     def _generate_login_words(self, login: SiteLogin) -> str:
         """
-        Generate the words of an account: its tags and the profiles that it belongs to.
+        Generate the words of an account from its tags and the profiles that it belongs to.
         """
         names: list[str] = [
             self.store.profile_by_id[profile_id].name

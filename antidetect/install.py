@@ -65,7 +65,6 @@ class Installation:
         self.pinned_package: str | None = None
         self.timeout_s: float = 10.0
         self.update_process: subprocess.Popen | None = None
-        # Over zero when the clock of this computer is fast.
         self.clock_shift_s: float = 0.0
         if self.kind is InstallKind.UV_TOOL:
             self._read_receipt()

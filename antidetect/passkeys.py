@@ -15,6 +15,12 @@ from cryptography.hazmat.primitives.serialization import (
 )
 from pydantic import JsonValue
 
+from antidetect.constants import (
+    PASSKEY_ALGORITHM,
+    PASSKEY_CREATE_FLAGS,
+    PASSKEY_MODEL_ID,
+    PASSKEY_SIGN_FLAGS,
+)
 from antidetect.structures import (
     NewPasskey,
     Passkey,
@@ -34,20 +40,10 @@ class PasskeyMaker:
     Authenticator of WebAuthn for the passkeys of the vault.
     """
 
-    def __init__(self):
-        # ES256, the only algorithm that every site takes.
-        self.algorithm: int = -7
-        # Zeros: the authenticator does not tell sites its model.
-        self.model_id: bytes = bytes(16)
-        # User present and verified, the key can move to another device and has a copy.
-        self.sign_flags: int = 0b0001_1101
-        # The new key is in the answer.
-        self.create_flags: int = self.sign_flags | 0b0100_0000
-
     @staticmethod
     def encode(content: bytes) -> str:
         """
-        Encode bytes as sites get them: base64url without padding.
+        Encode bytes in base64url without padding, as sites get them.
         """
         return base64.urlsafe_b64encode(content).rstrip(b'=').decode()
 
@@ -129,7 +125,7 @@ class PasskeyMaker:
 
     def _generate_authenticator_data(self, rp_id: str, flags: int) -> bytes:
         """
-        Generate the signed facts: the site, the flags and a counter that stays at zero.
+        Generate the signed facts with a counter that stays at zero.
         """
         return sha256(rp_id.encode()).digest() + bytes([flags]) + bytes(4)
 
@@ -140,7 +136,7 @@ class PasskeyMaker:
         """
         numbers: ec.EllipticCurvePublicNumbers = public_key.public_numbers()
 
-        # {1: 2, 3: -7, -1: 1, -2: x, -3: y}: the curve P-256 for ES256.
+        # '{1: 2, 3: -7, -1: 1, -2: x, -3: y}', the curve P-256 for ES256.
         return b''.join((
             bytes.fromhex('a5010203262001215820'),
             numbers.x.to_bytes(32, 'big'),
@@ -171,7 +167,7 @@ class PasskeyMaker:
         Check if a site takes the algorithm of the passkeys.
         """
         # Chrome puts ES256 and RS256 in place of an empty list.
-        return not request.algorithms or self.algorithm in request.algorithms
+        return not request.algorithms or PASSKEY_ALGORITHM in request.algorithms
 
     def create(self, request: PasskeyRequest) -> NewPasskey:
         """
@@ -185,9 +181,9 @@ class PasskeyMaker:
         authenticator_data: bytes = b''.join((
             self._generate_authenticator_data(
                 rp_id=request.rp_id,
-                flags=self.create_flags,
+                flags=PASSKEY_CREATE_FLAGS,
             ),
-            self.model_id,
+            PASSKEY_MODEL_ID,
             len(raw_id).to_bytes(2, 'big'),
             raw_id,
             self._generate_cose_key(public_key),
@@ -227,7 +223,7 @@ class PasskeyMaker:
                 'attestationObject': self.encode(attestation),
                 'authenticatorData': self.encode(authenticator_data),
                 'publicKey': self.encode(public_bytes),
-                'publicKeyAlgorithm': self.algorithm,
+                'publicKeyAlgorithm': PASSKEY_ALGORITHM,
                 'transports': ['internal'],
             },
             extension_results=extension_results,
@@ -246,7 +242,7 @@ class PasskeyMaker:
         client_data: bytes = self._generate_client_data(request)
         authenticator_data: bytes = self._generate_authenticator_data(
             rp_id=request.rp_id,
-            flags=self.sign_flags,
+            flags=PASSKEY_SIGN_FLAGS,
         )
         signature: bytes = private_key.sign(
             authenticator_data + sha256(client_data).digest(),

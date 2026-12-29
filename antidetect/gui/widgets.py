@@ -647,7 +647,7 @@ class Toast:
         Show an error until it is closed.
         """
         ui.notify(
-            say_finished(Formatter.hide_command(text)),
+            say_finished(text),
             position='bottom-left',
             icon='sym_o_error',
             multi_line=True,

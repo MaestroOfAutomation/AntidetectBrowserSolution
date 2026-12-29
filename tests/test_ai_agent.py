@@ -17,6 +17,9 @@ from PIL import Image
 from antidetect.ai.actions import ActionError, ActionRunner
 from antidetect.ai.agent import Agent, RefusedError
 from antidetect.ai.constants import (
+    ASK_FOCUS_TEXT,
+    ASK_FRAME_FILE_TEXT,
+    ASK_FRAME_SECRET_TEXT,
     ERROR_PAGE_URL,
     EXIT_ANSWERS,
     FIELD_STATE_JS,
@@ -48,7 +51,7 @@ from antidetect.ai.structures import (
     Verdict,
 )
 from antidetect.ai.value_book import ValueBook
-from antidetect.constants import TYPING_PLACE_JS
+from antidetect.constants import FIELD_ORIGIN_JS, TYPING_PLACE_JS
 from antidetect.humanize import KEY_CHECK
 from tests.conftest import wait_until
 
@@ -772,6 +775,7 @@ async def test_only_named_files_leave_the_computer(tmp_path: Path, text: str, an
 
     async def ask_person(question: str, answers_shown: tuple[str, ...]) -> str:
         assert answers_shown == ('Yes, give it', 'No')
+        assert question == f'files.example asks for the file {path_by_name["secret"]}. Give it?'
 
         return answers.pop(0)
 
@@ -779,6 +783,12 @@ async def test_only_named_files_leave_the_computer(tmp_path: Path, text: str, an
         """Кнопка выбора файла."""
 
         url = 'https://shop.example/'
+
+        async def evaluate(self, script: str, timeout: float) -> str:
+            """Кнопка стоит в рамке другого сайта: о нём и спрашивают."""
+            assert script == FIELD_ORIGIN_JS
+
+            return 'https://files.example'
 
         async def click(self, timeout: float):
             """Открывает окно выбора."""
@@ -798,6 +808,22 @@ async def test_only_named_files_leave_the_computer(tmp_path: Path, text: str, an
             await actions._upload(page=page, action=action, view=HOME_VIEW)
     assert given == ([path_by_name[name]] * 2 if is_open else [])
     assert not answers
+
+
+async def test_file_for_frame_without_site():
+    """Рамка не говорит, чья она: в вопросе о файле так и сказано, а «да» верно только для неё."""
+    questions: list[str] = []
+
+    async def ask_person(question: str, _: tuple[str, ...]) -> str:
+        questions.append(question)
+
+        return 'Yes, give it'
+
+    actions = make_actions(StubReader([HOME_VIEW]), ask_person=ask_person)
+    page, path = SimpleNamespace(url='https://shop.example/'), Path('scan.png')
+    for origin in ('null 1.5', 'null 1.5', 'null 2.5'):
+        await actions._ask_file(page=page, path=path, origin=origin)
+    assert questions == [ASK_FRAME_FILE_TEXT.format(host='shop.example', path=path)] * 2
 
 
 async def test_talk_is_kept_without_the_password(tmp_path: Path, done_actions: list[AgentAction]):
@@ -1132,7 +1158,7 @@ def test_name_of_run_stays(tmp_path: Path):
 
 
 class StubField:
-    """Поле и вкладка сразу: помнит, что в него ввели и что открыли."""
+    """Поле и вкладка сразу: помнит, что в него ввели и что открыли, у песочницы вместо сайта «null» и время."""
 
     def __init__(self, url: str, frame_host: str = '', kind: str = 'text', max_length: int = -1):
         self.url: str = url
@@ -1141,8 +1167,17 @@ class StubField:
         self.show = str
         self.row_text: str = ''
         self.has_focus: bool = True
+        self.is_taken: bool = False
         self.keyboard = SimpleNamespace(type=self._press_keys)
         self.given: list[str] = []
+
+    @property
+    def origin(self) -> str:
+        """Чей документ с полем."""
+        if self.frame_host.startswith('null'):
+            return self.frame_host
+
+        return f'https://{self.frame_host}' if self.frame_host else self.url
 
     async def _press_keys(self, text: str):
         """Клавиши идут в поле с фокусом."""
@@ -1163,7 +1198,7 @@ class StubField:
     async def evaluate(self, script: str, is_row: bool = False, timeout: float = 0.0) -> str | list:
         """Сайт фрейма, в котором стоит поле, его тип с длиной или то, что в нём видно."""
         if script == TYPING_PLACE_JS:
-            return [f'https://{self.frame_host}/' if self.frame_host else self.url, self.has_focus]
+            return [self.origin, self.has_focus, self.is_taken]
 
         if script == FIELD_TRAITS_JS:
             return self.traits
@@ -1171,7 +1206,9 @@ class StubField:
         if script == FIELD_STATE_JS:
             return [self.show(self.given[-1].removeprefix('keys ')), self.row_text, self.has_focus]
 
-        return self.frame_host
+        assert script == FIELD_ORIGIN_JS
+
+        return self.origin
 
     async def fill(self, text: str, timeout: float):
         """Принимает текст."""
@@ -1558,7 +1595,7 @@ async def test_other_site_gets_the_password_after_a_yes(url: str, frame_host: st
     ('plain words', 'https://evil.example/', '', True),
 ])
 @pytest.mark.parametrize('max_length', [-1, 1])
-async def test_page_leaves_while_a_secret_is_typed(text: str, url: str, frame_host: str, is_typed: bool, max_length: int):
+async def test_page_leaves_under_secret(text: str, url: str, frame_host: str, is_typed: bool, max_length: int):
     """Страница ушла на третьей букве: дальше чужой сайт не получает ничего, а обычный текст печатается как раньше."""
     field = StubField(url='https://shop.example/', max_length=max_length)
     kept: list[str] = []
@@ -1604,6 +1641,100 @@ async def test_error_of_typing_has_no_secret():
     shown = ''.join(traceback.format_exception(error.value))
     assert 'Locator.fill: "{password}" is refused at https://shop.example/?p={password}' in shown
     assert 'violet' not in shown
+
+
+async def test_frame_without_site_asks_each_time():
+    """Песочница и data: не говорят, чьи они: «да» верно для одной рамки, а не для всех на странице и не для задачи."""
+    field = StubField(url='https://shop.example/', frame_host='null 1798516824698.7')
+    trusted_hosts: list[str] = ['shop.example', '']
+    questions: list[str] = []
+    actions = make_field_actions(field, answers=[], trusted_hosts=trusted_hosts, task_text='Log in at shop.example')
+
+    async def ask_person(question: str, _: tuple[str, ...]) -> str:
+        questions.append(question)
+
+        return 'Yes, type it' if len(questions) == 1 else 'No'
+
+    actions.ask_person = ask_person
+    action = AgentAction(do='type', on=2, text='{password}')
+    for _ in range(2):
+        await actions.run(action, view=LOGIN_VIEW)
+    assert field.given == [VALUES['password']] * 2
+    assert questions == [ASK_FRAME_SECRET_TEXT.format(host='shop.example', names='{password}')]
+    assert trusted_hosts == ['shop.example', '']
+    field.frame_host = 'null 1798516824702.1'
+    with pytest.raises(ActionError, match=r'the person does not give \{password\} to this frame'):
+        await actions.run(action, view=LOGIN_VIEW)
+    assert (len(field.given), len(questions)) == (2, 2)
+
+
+async def test_thief_of_focus_waits_for_person():
+    """Рамка забрала курсор под рукой: повтор модели без «да» не печатает ни буквы, и так после каждой кражи."""
+    field = StubField(url='https://shop.example/')
+    questions: list[str] = []
+    actions = make_field_actions(field, answers=[], trusted_hosts=['shop.example'], task_text='')
+
+    async def ask_person(question: str, _: tuple[str, ...]) -> str:
+        questions.append(question)
+
+        return 'Yes, type it'
+
+    async def type_letters(text: str, timeout: float):
+        check = KEY_CHECK.get()
+        if check:
+            await check()
+        field.given.append(text)
+
+    actions.ask_person = ask_person
+    field.fill = type_letters
+    action = AgentAction(do='type', on=2, text='{password}')
+    field.is_taken = True
+    for count in range(2):
+        with pytest.raises(ActionError, match='another frame of the page has taken the focus'):
+            await actions.run(action, view=LOGIN_VIEW)
+        assert len(questions) == count
+    field.is_taken = False
+    for _ in range(2):
+        await actions.run(action, view=LOGIN_VIEW)
+    assert field.given == [VALUES['password']] * 2
+    assert questions == [ASK_FOCUS_TEXT.format(host='shop.example', names='{password}')] * 2
+    # Обычный текст курсор не сторожит, спрашивать не о чем.
+    assert await actions.run(AgentAction(do='type', on=1, text='blue lamp'), view=LOGIN_VIEW) == 'ok'
+
+
+@pytest.mark.parametrize(('frame_urls', 'text', 'answers', 'given'), [
+    ([], '{password}', [], [VALUES['password']]),
+    (['https://pay.shop.example/'], '{password}', [], [VALUES['password']]),
+    (['https://ads.example/'], '{password}', ['No'], []),
+    (['blob:https://ads.example/2c037d10'], '{password}', ['No'], []),
+    (['data:text/html,Password'], '{password}', ['No'], []),
+    (['about:srcdoc'], '{password}', ['No'], []),
+    (['https://ads.example/'], '{password}', ['Yes, type it'], [VALUES['password']]),
+    (['https://ads.example/'], 'blue lamp', [], ['blue lamp']),
+])
+async def test_window_of_frame_gets_password_after_yes(
+    monkeypatch: pytest.MonkeyPatch,
+    frame_urls: list[str],
+    text: str,
+    answers: list[str],
+    given: list[str],
+):
+    """prompt() открывает любая рамка и не говорит какая: при чужой или безымянной пароль уходит только после «да»."""
+    monkeypatch.setattr('antidetect.ai.actions.DIALOG_ANSWER_MAX_S', 0.0)
+    monkeypatch.setattr('antidetect.ai.actions.DIALOG_ANSWER_MIN_S', 0.0)
+    field = StubField(url='https://shop.example/')
+    frames = [SimpleNamespace(url=url, parent_frame=field) for url in frame_urls]
+    field.frames = [SimpleNamespace(url=field.url, parent_frame=None), *frames]
+    actions = make_field_actions(field, answers=answers, trusted_hosts=[], task_text='Log in at shop.example')
+    accepted: list[str] = []
+
+    async def accept(answer: str):
+        accepted.append(answer)
+
+    actions.reader.dialog = SimpleNamespace(type='prompt', message='Password?', accept=accept)
+    with contextlib.nullcontext() if given else pytest.raises(ActionError, match='to this window'):
+        await actions._answer_dialog(page=field, action=AgentAction(do='dialog', text=text))
+    assert (accepted, answers) == (given, [])
 
 
 @pytest.mark.parametrize('answer', ['No', 'No, evil.example is not our site'])

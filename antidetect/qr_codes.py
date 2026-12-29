@@ -33,7 +33,11 @@ class QrReader:
         try:
             picture: Image.Image = Image.open(BytesIO(content)).convert('RGBA')
 
-        except (Image.DecompressionBombError, OSError, UnidentifiedImageError) as error:
+        except (
+            Image.DecompressionBombError,
+            OSError,
+            UnidentifiedImageError,
+        ) as error:
             raise QrCodeError(
                 'This file is not a picture: take a PNG or JPEG.',
             ) from error
@@ -46,7 +50,7 @@ class QrReader:
         """
         Return the links of authenticator apps in a picture.
         """
-        # The library takes 1 MB and works only here: the app starts without it.
+        # The app starts without 'zxingcpp', it is needed only here.
         import zxingcpp
 
         barcodes: list[zxingcpp.Barcode] = zxingcpp.read_barcodes(
@@ -90,7 +94,7 @@ class PageQrReader:
         if await page.evaluate('document.visibilityState') != 'visible':
             return None
 
-        # page.screenshot() changes the styles of a page for a moment, this command does not.
+        # `page.screenshot()` changes the styles of a page for a moment, a site can see that.
         devtools: CDPSession = await page.context.new_cdp_session(page)
         try:
             answer: dict[str, str] = await devtools.send(
@@ -122,7 +126,10 @@ class PageQrReader:
 
                 links: list[str] = []
                 if content:
-                    links = await asyncio.to_thread(self.reader.list_links, content)
+                    links = await asyncio.to_thread(
+                        self.reader.list_links,
+                        content,
+                    )
                 if links:
                     return links[0]
 
