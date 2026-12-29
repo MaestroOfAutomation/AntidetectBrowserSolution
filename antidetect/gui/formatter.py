@@ -80,6 +80,13 @@ class Formatter:
         return f'{text.rstrip(".。")}{say("full stop|.")}'
 
     @staticmethod
+    def sentences(texts: Iterable[str]) -> str:
+        """
+        Return sentences in one line, Chinese and Japanese have no space after '。'.
+        """
+        return ' '.join(texts).replace('。 ', '。')
+
+    @staticmethod
     def join(parts: Iterable[str]) -> str:
         """
         Return the parts of a list in one line: '4 searches, 1 site', in Japanese with '、'.

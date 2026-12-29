@@ -342,10 +342,10 @@ class Language:
 
     def say_finished(self, text: str) -> str:
         """
-        Return an English message of the program in the chosen language, sentence by sentence.
+        Return a message of the program in the chosen language, in English '1 runs' -> '1 run'.
         """
         # A model can write 4000 letters: they would stop the window, and no message has so many.
-        if self.catalog.code == 'en' or not text or len(text) > self.longest_message:
+        if not text or len(text) > self.longest_message:
             return text
 
         if text not in self.finished_by_text:
