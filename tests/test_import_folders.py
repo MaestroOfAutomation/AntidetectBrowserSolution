@@ -80,12 +80,14 @@ def test_saved_profile_only_loses_mark(manager: ProfileManager):
     assert [path.name for path in folder.iterdir()] == ['profile.json']
 
 
-@pytest.mark.parametrize('place', ['another computer', 'no locks'])
+@pytest.mark.parametrize('place', ['another computer', 'garbage in the mark', 'no locks'])
 def test_unknown_import_waits_day(manager: ProfileManager, folder: Path, monkeypatch: pytest.MonkeyPatch, place: str):
-    """Чей импорт, не узнать: другой компьютер на общем диске или диск без блокировок. Папку стирают через сутки."""
+    """Чей импорт, не узнать: другой компьютер, битая отметка или диск без блокировок. Папку стирают через сутки."""
     ImportFolders(manager.store).create(folder).close()
     if place == 'another computer':
         monkeypatch.setattr('antidetect.import_folders.socket.gethostname', lambda: 'other')
+    elif place == 'garbage in the mark':
+        (folder / 'importing').write_bytes(b'\xff\xfe\x00\x81')
     else:
         def fail(*_: object):
             raise OSError(errno.ENOTSUP, 'Operation not supported')
