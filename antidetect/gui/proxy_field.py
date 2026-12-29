@@ -6,6 +6,7 @@ from nicegui import Client, background_tasks, ui
 from antidetect.constants import OWN_EXIT_KINDS, PROXY_FORMAT_ERROR
 from antidetect.gui.autosave import Autosave
 from antidetect.gui.constants import (
+    NO_PROXY_FORBIDDEN_TEXT,
     NO_PROXY_TEXT,
     PROXY_DELETED_TEXT,
     PROXY_LIST_ERROR,
@@ -51,6 +52,7 @@ from antidetect.structures import (
     Proxy,
     ProxyCheck,
     ProxyEntry,
+    Settings,
 )
 
 
@@ -527,7 +529,7 @@ class ProxyStateLine:
         self.formatter: Formatter = Formatter()
         self.get_proxy_id: Callable[[], str] = get_proxy_id
         self.note: str = ''
-        self.empty_text: str = NO_PROXY_TEXT
+        self.empty_text: str = ''
         self.label: ui.label | None = None
         self.check_button: ui.button | None = None
 
@@ -572,7 +574,7 @@ class ProxyStateLine:
         is_checking: bool = self.is_checking()
         self.check_button.set_visibility(bool(entry) and not is_checking)
         if not proxy_id:
-            self._show_text(text=say(self.empty_text), tone='hint')
+            self._show_text(text=self.empty_text, tone='hint')
             return
 
         if not entry:
@@ -624,6 +626,7 @@ class ProxyField:
         self.store: Store = state.manager.store
         self.form: ProfileForm = form
         self.actions: ProxyActions = ProxyActions(state)
+        self.empty_text: str = NO_PROXY_TEXT
         self.is_pasted: bool = False
         self.shown_proxy_id: str | None = form.proxy_id
         self.options: dict[str, str] = {}
@@ -644,6 +647,26 @@ class ProxyField:
         """
         return (self.paste_input.value or '').strip()
 
+    def _generate_empty_text(self) -> str:
+        """
+        Generate what a profile without a proxy means, nothing while a new proxy is typed.
+        """
+        if self.typed_text or not self.empty_text:
+            return ''
+
+        settings: Settings = self.store.settings
+        if settings.never_own_ip and not self.form.allows_own_ip:
+            return say(NO_PROXY_FORBIDDEN_TEXT)
+
+        return say(self.empty_text)
+
+    def _show_state(self):
+        """
+        Show the last check of the picked proxy, or what a profile without one means.
+        """
+        self.state_line.empty_text = self._generate_empty_text()
+        self.state_line.show()
+
     def refresh(self):
         """
         Show the saved proxies and the last check again after a change of them.
@@ -656,7 +679,7 @@ class ProxyField:
         self.menu_button.set_visibility(
             self.form.proxy_id in self.store.proxy_by_id,
         )
-        self.state_line.show()
+        self._show_state()
 
     def _keep_one_ip(self) -> bool:
         """
@@ -765,6 +788,7 @@ class ProxyField:
             self._add_pasted()
         elif not self.paste_input.value:
             self.paste_input.error = None
+        self._show_state()
 
     def _open_editor(self):
         """
