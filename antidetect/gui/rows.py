@@ -181,6 +181,16 @@ class RowGenerator:
             'place_class': 'muted',
         }
 
+    @staticmethod
+    def generate_copy_cells(proxy: Proxy) -> dict[str, str]:
+        """
+        Generate what a click copies of a proxy and what the window says then.
+        """
+        return {
+            'proxy_url': proxy.url,
+            'copy_note': say('Copied {masked}', masked=proxy.masked),
+        }
+
     def _generate_location_cells(self, profile: Profile) -> dict:
         """
         Generate the location cell of a profile.
@@ -205,10 +215,7 @@ class RowGenerator:
             }
 
         proxy: Proxy = self.store.parse_proxy(entry)
-        copy_cells: dict = {
-            'proxy_url': proxy.url,
-            'copy_note': say('Copied {masked}', masked=proxy.masked),
-        }
+        copy_cells: dict[str, str] = self.generate_copy_cells(proxy)
         status: StickyStatus | None = self._find_session(profile)
         if not status:
             return self._generate_place_cells(entry) | copy_cells
@@ -290,6 +297,16 @@ class RowGenerator:
 
         return f'{title} · {say(FINGERPRINT_PLATFORM_TITLE_BY_NAME[platform])}'
 
+    def is_new_ip_offered(self, profile: Profile) -> bool:
+        """
+        Check if the pages of a profile wait until a person agrees to its new exit IP.
+        """
+        news: ExitReport | None = self.state.find_exit_news(profile)
+        if not news or not news.pages_stopped:
+            return False
+
+        return not self.state.manager.is_proxy_changed(profile)
+
     def _generate_reason_cells(self, profile: Profile) -> dict:
         """
         Generate the second line of a row about a failed start, a download or the exit IP.
@@ -335,7 +352,7 @@ class RowGenerator:
                     is_stuck
                     and is_proxy_changed
                 ),
-                'is_new_ip_offered': news.pages_stopped and not is_proxy_changed,
+                'is_new_ip_offered': self.is_new_ip_offered(profile),
                 'is_renew_offered': is_silent and bool(status),
             }
 
@@ -1055,8 +1072,7 @@ class RowGenerator:
                 if part
             ),
             'address': self.formatter.address(proxy),
-            'proxy_url': proxy.url,
-            'copy_note': say('Copied {masked}', masked=proxy.masked),
+            **self.generate_copy_cells(proxy),
             'has_password': bool(proxy.password),
             'copy_hint': self._generate_copy_hint(proxy),
             'label': entry.label,

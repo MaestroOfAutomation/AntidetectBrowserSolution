@@ -11,6 +11,7 @@ from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say
 from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.proxies import ProxiesPage
+from antidetect.gui.rows import RowGenerator
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import (
     Command,
@@ -231,7 +232,7 @@ class CommandBook:
                 say('Start {name} without a window', name=name),
                 'visibility_off',
             ))
-        if self.profiles_page.rows.texts.can_renew(profile):
+        if profile.proxy_id in self.store.proxy_by_id:
             actions.append(('renew_ip', say('New IP for {name}', name=name), 'autorenew'))
         if profile.browser is BrowserKind.ABS:
             actions.append((
@@ -247,6 +248,51 @@ class CommandBook:
             ))
 
         return actions
+
+    def _list_proxy_actions(self, profile: Profile) -> list[Command]:
+        """
+        Return what a profile does with its proxy besides a new IP.
+        """
+        entry: ProxyEntry | None = self.store.proxy_by_id.get(
+            profile.proxy_id or '',
+        )
+        if not entry:
+            return []
+
+        rows: RowGenerator = self.profiles_page.rows
+        copy_cells: dict[str, str] = rows.generate_copy_cells(
+            self.store.parse_proxy(entry),
+        )
+        name: str = profile.name
+        color: str = ProfileColors().determine_hex(profile)
+        words: str = ' '.join([name, *profile.tags])
+        commands: list[Command] = [
+            Command(
+                key=f'copy-proxy:{profile.profile_id}',
+                title=say('Copy proxy'),
+                icon='sym_o_content_copy',
+                words=self._generate_words(name='proxy', extra=words),
+                hint=name,
+                color=color,
+                copied_text=copy_cells['proxy_url'],
+                copied_note=copy_cells['copy_note'],
+            ),
+        ]
+        if rows.is_new_ip_offered(profile):
+            commands.append(Command(
+                key=f'go_on:{profile.profile_id}',
+                title=say('Go on with the new IP'),
+                icon='sym_o_play_arrow',
+                run=partial(
+                    self.state.manager.accept_exit,
+                    profile.profile_id,
+                ),
+                words=self._generate_words(name='renew_ip', extra=words),
+                hint=name,
+                color=color,
+            ))
+
+        return commands
 
     def _list_profile_commands(self, profile: Profile) -> list[Command]:
         """
@@ -283,6 +329,7 @@ class CommandBook:
             )
             for action, title, icon in self._list_actions(profile)
         ]
+        commands += self._list_proxy_actions(profile)
         session: BrowserSession | None = self.state.manager.get_session(
             profile_id,
         )
