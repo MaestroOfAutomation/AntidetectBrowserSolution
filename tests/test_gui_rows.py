@@ -12,7 +12,7 @@ from antidetect.gui.constants import THROWAWAY_NOTE
 from antidetect.gui.rows import RowGenerator
 from antidetect.gui.state import GuiState
 from antidetect.gui.sticky_field import SessionStateLine
-from antidetect.manager import ProfileManager
+from antidetect.manager import ProfileEvent, ProfileManager
 from antidetect.structures import (
     BrowserKind,
     ExitReport,
@@ -174,6 +174,18 @@ def test_throwaway_row_says_that_it_vanishes(state: GuiState):
     state.problem_by_profile[profile.profile_id] = 'The proxy does not answer'
     row = RowGenerator(state).generate_profile_row(profile=profile, new_profile_id=None)
     assert (row['reason'], row['vanish_text']) == ('The proxy does not answer', THROWAWAY_NOTE)
+
+
+def test_crashed_throwaway_row(state: GuiState):
+    """После падения браузера в строке причина и срок, новый запуск убирает и то и другое."""
+    profile = Profile(name='One-time 1', throwaway=True)
+    rows = RowGenerator(state)
+    state.on_profile_event(ProfileEvent(profile.profile_id, ProfileStatus.STOPPED, 'The browser has crashed'))
+    row = rows.generate_profile_row(profile=profile, new_profile_id=None)
+    assert (row['reason'], row['vanish_text']) == ('The browser has crashed', 'Vanishes within 10 minutes')
+    state.on_profile_event(ProfileEvent(profile.profile_id, ProfileStatus.STARTING, ''))
+    row = rows.generate_profile_row(profile=profile, new_profile_id=None)
+    assert (row['reason'], row['vanish_text']) == ('', THROWAWAY_NOTE)
 
 
 def test_long_tags_are_counted(state: GuiState):
