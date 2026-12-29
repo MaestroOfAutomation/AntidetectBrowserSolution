@@ -20,6 +20,7 @@ from antidetect.gui.constants import (
     AI_SOURCES_HINT,
     FIVE_SIM_TEXT,
 )
+from antidetect.gui.language import say, say_finished, say_titles
 from antidetect.gui.number_panel import SimAccount
 from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import Buttons, ConfirmDialog, PropertySheet, Segments
@@ -55,7 +56,7 @@ class ModelField:
         Return a price: 0.0021 -> '$0.002', 0.4 -> '$0.40', 0.0002 -> 'under $0.001'.
         """
         if 0 < cost_usd < 0.0005:
-            return 'under $0.001'
+            return say('under $0.001')
 
         return f'${cost_usd:.2f}' if cost_usd >= 0.1 else f'${cost_usd:.3f}'
 
@@ -66,13 +67,15 @@ class ModelField:
         """
         parts: list[str] = [model.name]
         if model.task_cost_usd == 0:
-            parts.append('free')
+            parts.append(say('free'))
         elif model.task_cost_usd is not None:
-            parts.append(f'about {cls.format_cost(model.task_cost_usd)} a task')
+            parts.append(
+                say('about {cost} a task', cost=cls.format_cost(model.task_cost_usd)),
+            )
         if model.is_private:
-            parts.append('private')
+            parts.append(say('private'))
         if model.model_id in RECOMMENDED_MODELS:
-            parts.append('recommended')
+            parts.append(say('recommended'))
 
         return ' · '.join(parts)
 
@@ -151,11 +154,11 @@ class ModelField:
         """
         self.select = ui.select({}, with_input=True, on_change=self._pick)
         self.select.props('outlined dense options-dense').classes('ai-model')
-        PropertySheet.name_control(self.select, 'Model')
+        PropertySheet.name_control(self.select, say('Model'))
         with ui.element('div').classes('sheet-line tag-links') as self.problem_box:
             self.problem_label = ui.label().classes('hint bad')
             if self.on_change_key:
-                Buttons.link('Change this AI…', on_click=self.on_change_key)
+                Buttons.link(say('Change this AI…'), on_click=self.on_change_key)
         self.problem_box.set_visibility(False)
         self.select.on('focus', self._load_opened)
 
@@ -175,9 +178,9 @@ class SourceDialog:
             on_pick=lambda model: self._change({'model': model}),
         )
         self.segments: Segments = Segments(
-            titles=AI_PROVIDER_TITLES,
+            titles=say_titles(AI_PROVIDER_TITLES),
             on_pick=self._pick_provider,
-            label='Provider',
+            label=say('Provider'),
         )
         self.name_input: ui.input | None = None
         self.url_input: ui.input | None = None
@@ -243,13 +246,13 @@ class SourceDialog:
         """
         url: str | None = await self.service.catalog.find_local_url()
         if not url:
-            self._show_check(AI_LOCAL_MISSING_TEXT, is_ok=False)
+            self._show_check(say(AI_LOCAL_MISSING_TEXT), is_ok=False)
             return
 
         self._change({'url': url})
         self._show_access('local')
         await self._show_models('')
-        self._show_check(f'Found at {url}', is_ok=True)
+        self._show_check(say('Found at {url}', url=url), is_ok=True)
 
     @staticmethod
     def _determine_origin(url: str) -> tuple[str, str]:
@@ -291,7 +294,7 @@ class SourceDialog:
         self.url_input = None
         with self.access_box:
             if is_local or provider_name == 'other':
-                with PropertySheet.add_row('Address'):
+                with PropertySheet.add_row(say('Address')):
                     with ui.element('div').classes('typed-line'):
                         self.url_input = ui.input(
                             value=self.source.url,
@@ -301,27 +304,29 @@ class SourceDialog:
                         # A half typed address can belong to somebody else.
                         self.url_input.on('blur', self._take_url)
                         self.url_input.on('keydown.enter', self._take_url)
-                        PropertySheet.name_control(self.url_input, 'Address')
+                        PropertySheet.name_control(self.url_input, say('Address'))
                         if is_local:
-                            Buttons.default('Find it', on_click=self._find_local)
-                    ui.label(AI_LOCAL_TEXT if is_local else AI_OTHER_TEXT).classes('hint')
+                            Buttons.default(say('Find it'), on_click=self._find_local)
+                    ui.label(
+                        say(AI_LOCAL_TEXT) if is_local else say(AI_OTHER_TEXT),
+                    ).classes('hint')
             if is_local:
                 return
 
-            with PropertySheet.add_row('API key'):
+            with PropertySheet.add_row(say('API key')):
                 key_input: ui.input = ui.input(
                     value=self.source.key,
                     on_change=self._set_key,
                 )
                 key_input.props('outlined dense debounce=500 type=password autocomplete=off')
-                PropertySheet.name_control(key_input, 'API key')
+                PropertySheet.name_control(key_input, say('API key'))
                 if provider:
                     ui.link(
-                        f'Create a key at {provider.title}',
+                        say('Create a key at {title}', title=provider.title),
                         provider.key_url,
                         new_tab=True,
                     )
-                ui.label(AI_KEY_HINT).classes('hint')
+                ui.label(say(AI_KEY_HINT)).classes('hint')
 
     async def _pick_provider(self, provider_name: str):
         """
@@ -329,7 +334,7 @@ class SourceDialog:
         """
         provider: AiProvider | None = AI_PROVIDER_BY_NAME.get(provider_name)
         url: str = provider.url if provider else ''
-        name: str = AI_PROVIDER_TITLES[provider_name]
+        name: str = say(AI_PROVIDER_TITLES[provider_name])
         if provider_name == 'other' and self._is_own_server():
             url = self.source.url
             name = urlsplit(url).hostname
@@ -365,12 +370,10 @@ class SourceDialog:
             self.segments.press('other')
             self._show_access('other')
         if self.segments.value == 'other':
-            self._offer_name(urlsplit(url).hostname or AI_PROVIDER_TITLES['other'])
+            self._offer_name(urlsplit(url).hostname or say(AI_PROVIDER_TITLES['other']))
         if has_lost_key:
             self.model_field.source = None
-            text: str = AI_KEY_DROPPED_TEXT.format(
-                host=urlsplit(old_url).netloc,
-            )
+            text: str = say(AI_KEY_DROPPED_TEXT, host=urlsplit(old_url).netloc)
             self._show_check(text, is_ok=False)
             return
 
@@ -384,18 +387,18 @@ class SourceDialog:
         if self.url_input:
             await self._take_url()
         if not self.source.url:
-            return 'Type the address first.'
+            return say('Type the address first.')
 
         if not self.service.generate_model(
             self.source,
             model=self.source.model,
         ).has_access:
-            return 'Add the key first.'
+            return say('Add the key first.')
 
         if not self.source.model:
             await self.model_field.load()
 
-        return '' if self.source.model else 'Choose a model first.'
+        return '' if self.source.model else say('Choose a model first.')
 
     async def _check(self, button: ui.button):
         """
@@ -414,18 +417,29 @@ class SourceDialog:
             )
 
         except ModelError as error:
-            self._show_check(str(error), is_ok=False)
+            self._show_check(say_finished(str(error)), is_ok=False)
             return
 
         finally:
             button.props(remove='loading')
 
         if not check.can_act:
-            self._show_check('It answers, but not in the form that tasks need.', is_ok=False)
+            self._show_check(
+                say('It answers, but not in the form that tasks need.'), is_ok=False,
+            )
         elif not check.can_see:
-            self._show_check('Works, but does not see pictures: it reads only texts.', is_ok=False)
+            self._show_check(
+                say('Works, but does not see pictures: it reads only texts.'),
+                is_ok=False,
+            )
         else:
-            self._show_check(f'Works and sees pictures, {check.latency_s:.1f} s.', is_ok=True)
+            self._show_check(
+                say(
+                    'Works and sees pictures, {seconds} s.',
+                    seconds=f'{check.latency_s:.1f}',
+                ),
+                is_ok=True,
+            )
 
     def _set_name(self, event: ValueChangeEventArguments):
         """
@@ -462,26 +476,28 @@ class SourceDialog:
         if provider_name == 'local' and self.source.key:
             provider_name = 'other'
         with ui.dialog() as dialog, ui.card().props('flat').classes('dialog wide'):
-            ui.label('Change the AI' if source else 'Connect an AI').classes('dialog-title')
+            ui.label(say('Change the AI') if source else say('Connect an AI')).classes(
+                'dialog-title',
+            )
             with ui.element('div').classes('sheet'):
-                with PropertySheet.add_row('Provider'):
+                with PropertySheet.add_row(say('Provider')):
                     self.segments.render(provider_name)
                 self.access_box = ui.element('div').classes('sheet')
-                with PropertySheet.add_row('Model'):
+                with PropertySheet.add_row(say('Model')):
                     self.model_field.render()
-                    ui.label('A task can take another one.').classes('hint')
-                with PropertySheet.add_row('Name'):
+                    ui.label(say('A task can take another one.')).classes('hint')
+                with PropertySheet.add_row(say('Name')):
                     self.name_input = ui.input(value=self.source.name)
                     self.name_input.props('outlined dense')
                     self.name_input.on_value_change(self._set_name)
-                    PropertySheet.name_control(self.name_input, 'Name')
+                    PropertySheet.name_control(self.name_input, say('Name'))
                 with PropertySheet.add_row(''), ui.element('div').classes('sheet-line'):
-                    check_button: ui.button = Buttons.default('Check')
+                    check_button: ui.button = Buttons.default(say('verb|Check'))
                     check_button.on_click(partial(self._check, check_button))
                     self.check_label = ui.label()
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.quiet('Cancel', on_click=dialog.close)
-                Buttons.primary('Save', on_click=partial(self._save, dialog))
+                Buttons.quiet(say('Cancel'), on_click=dialog.close)
+                Buttons.primary(say('Save'), on_click=partial(self._save, dialog))
         self._show_access(provider_name)
         dialog.on('hide', dialog.delete)
         dialog.open()
@@ -576,15 +592,15 @@ class SourceField:
         """
         Add the rows of the AI and of its model to the current sheet.
         """
-        with PropertySheet.add_row('AI'), ui.element('div').classes('typed-line'):
+        with PropertySheet.add_row(say('AI')), ui.element('div').classes('typed-line'):
             self.select = ui.select({}, on_change=self._pick)
             self.select.props('outlined dense options-dense')
-            PropertySheet.name_control(self.select, 'AI')
+            PropertySheet.name_control(self.select, say('AI'))
             Buttons.default(
-                'Connect an AI…',
+                say('Connect an AI…'),
                 on_click=partial(self.source_dialog.show, None),
             )
-        with PropertySheet.add_row('Model') as self.model_box:
+        with PropertySheet.add_row(say('Model')) as self.model_box:
             self.model_field.render()
         self._show_rows()
 
@@ -624,9 +640,9 @@ class AiSettings:
         Ask before a key goes.
         """
         ConfirmDialog.show(
-            title=f'Delete {source.name}?',
-            text='The app forgets its key. Tasks that use it ask for another AI.',
-            button_title='Delete',
+            title=say('Delete {name}?', name=source.name),
+            text=say('The app forgets its key. Tasks that use it ask for another AI.'),
+            button_title=say('Delete'),
             on_confirm=partial(self._delete_source, source),
         )
 
@@ -641,14 +657,16 @@ class AiSettings:
                     with ui.element('div').classes('source-text'):
                         ui.label(source.name).classes('name cut')
                         ui.label(source.model).classes('hint cut')
-                    Buttons.quiet('Change', on_click=partial(self.source_dialog.show, source))
+                    Buttons.quiet(
+                        say('Change'), on_click=partial(self.source_dialog.show, source),
+                    )
                     Buttons.icon(
                         icon='delete',
-                        label=f'Delete {source.name}',
+                        label=say('Delete {name}', name=source.name),
                         on_click=partial(self._ask_delete, source),
                     )
             if not self.store.settings.ai_sources:
-                ui.label('No AI yet.').classes('muted')
+                ui.label(say('No AI yet.')).classes('muted')
 
     async def _show_saved(self, source: AiSource):
         """
@@ -674,7 +692,7 @@ class AiSettings:
         """
         Add the money after which a run asks the person.
         """
-        with PropertySheet.add_row('Ask me after'):
+        with PropertySheet.add_row(say('Ask me after')):
             self.limit_input = ui.number(
                 value=self.store.settings.ai_max_cost_usd,
                 min=0.01,
@@ -687,16 +705,18 @@ class AiSettings:
                 save=self._save_limit,
             )
             self.limit_input.on('blur', self._show_limit)
-            PropertySheet.name_control(self.limit_input, 'Money for one run')
-            ui.label('A run that costs more stops and asks whether to go on.').classes('hint')
+            PropertySheet.name_control(self.limit_input, say('Money for one run'))
+            ui.label(
+                say('A run that costs more stops and asks whether to go on.'),
+            ).classes('hint')
 
     def _add_sms_section(self):
         """
         Add the account of 5sim that rents phone numbers.
         """
         with ui.element('div').classes('settings-section'):
-            PropertySheet.add_title('Phone numbers')
-            ui.label(FIVE_SIM_TEXT)
+            PropertySheet.add_title(say('Phone numbers'))
+            ui.label(say(FIVE_SIM_TEXT))
             self.sim_account.render()
             ui.timer(0.1, self.sim_account.load, once=True)
 
@@ -705,12 +725,12 @@ class AiSettings:
         Add the sections to the current container.
         """
         with ui.element('div').classes('settings-section'):
-            PropertySheet.add_title('AI')
-            ui.label(AI_SOURCES_HINT)
+            PropertySheet.add_title(say('AI'))
+            ui.label(say(AI_SOURCES_HINT))
             self.sources_box = ui.element('div').classes('source-list')
             with ui.element('div').classes('sheet-line'):
                 Buttons.default(
-                    'Connect an AI…',
+                    say('Connect an AI…'),
                     on_click=partial(self.source_dialog.show, None),
                     icon='add',
                 )

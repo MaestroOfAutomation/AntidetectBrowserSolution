@@ -1,13 +1,16 @@
 import json
 import re
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from functools import lru_cache
 from pathlib import Path
 
 from antidetect.gui.constants import (
     LANGUAGE_TITLE_BY_CODE,
     LANGUAGES_WITHOUT_PLURAL,
+    MESSAGE_HINT,
     SLAVIC_LANGUAGES,
+    TEMPLATE_TEXT_PATTERN,
     TEXT_HINT_MARK,
 )
 
@@ -25,20 +28,23 @@ class Catalog:
         self.read()
 
     @staticmethod
-    def _is_sentence(english: str) -> bool:
+    def _is_message(english: str) -> bool:
         """
-        Check if a text has a field and enough words around it: '{count} {noun}' fits any text.
+        Check if a text finds a finished message: 'Delete {name}' would find sentences of people,
+        a short text of the program needs the hint: 'message|{status} from GitHub'.
         """
         words: str = re.sub(r'\{\w+\}', '', english)
+        if words == english:
+            return False
 
-        return words != english and len(re.findall(r'\w', words)) >= 8
+        return english.startswith(MESSAGE_HINT) or len(re.findall(r'\w', words)) >= 12
 
     @staticmethod
     def _generate_pattern(english: str) -> re.Pattern:
         """
         Generate the pattern of a finished text: 'Port {port} is busy' -> 'Port (?P<port>.+?) is…'.
         """
-        parts: list[str] = re.split(r'\{(\w+)\}', english)
+        parts: list[str] = re.split(r'\{(\w+)\}', english.removeprefix(MESSAGE_HINT))
         names: set[str] = set()
         pattern: str = ''
         for index, part in enumerate(parts):
@@ -48,7 +54,7 @@ class Catalog:
                 pattern += f'(?P={part})'
             else:
                 names.add(part)
-                pattern += f'(?P<{part}>.+?)'
+                pattern += f'(?P<{part}>\\d+)' if part == 'count' else f'(?P<{part}>.+?)'
 
         return re.compile(pattern, re.DOTALL)
 
@@ -60,7 +66,7 @@ class Catalog:
         self.patterns = [
             (self._generate_pattern(english), english)
             for english in sorted(self.text_by_english, key=len, reverse=True)
-            if self._is_sentence(english)
+            if self._is_message(english)
         ]
 
     def determine_plural(self, count: int) -> str:
@@ -102,6 +108,8 @@ class Language:
 
     def __init__(self):
         self.catalog: Catalog = self.load('en')
+        self.finished_by_text: dict[str, str] = {}
+        self.finished_limit: int = 5000
 
     @staticmethod
     @lru_cache
@@ -129,6 +137,20 @@ class Language:
         Speak a language from now on.
         """
         self.catalog = self.load(code)
+        self.finished_by_text = {}
+
+    @contextmanager
+    def speak_english(self) -> Iterator[None]:
+        """
+        Speak English for a moment: scripts compare what the local API answers.
+        """
+        catalog: Catalog = self.catalog
+        self.catalog = self.load('en')
+        try:
+            yield
+
+        finally:
+            self.catalog = catalog
 
     def say(self, english: str, **values: object) -> str:
         """
@@ -143,7 +165,29 @@ class Language:
 
         return text.format(**values)
 
-    def _say_by_pattern(self, text: str) -> str | None:
+    def say_titles(self, titles: dict) -> dict:
+        """
+        Return the titles of buttons or options in the chosen language, their values stay.
+        """
+        return {value: self.say(title) for value, title in titles.items()}
+
+    def say_columns(self, columns: list[dict]) -> list[dict]:
+        """
+        Return the columns of a table with their titles in the chosen language.
+        """
+        return [column | {'label': self.say(column['label'])} for column in columns]
+
+    def say_template(self, template: str) -> str:
+        """
+        Return a template with its marked texts in the chosen language: '[[Stop]]' -> 'Остановить'.
+        """
+        return re.sub(
+            TEMPLATE_TEXT_PATTERN,
+            lambda mark: self.say(mark['text']),
+            template,
+        )
+
+    def _say_by_pattern(self, text: str, takes_sentences: bool) -> str | None:
         """
         Return the translation of the known text that has made this one: 'Port 8188 is busy'.
         """
@@ -152,15 +196,63 @@ class Language:
             if not found:
                 continue
 
+            has_sentences: bool = any(re.search(r'[.?!] ', value) for value in found.groups())
+            if has_sentences and not takes_sentences:
+                continue
+
             values: dict[str, object] = {}
             for name, value in found.groupdict().items():
-                values[name] = self.catalog.find(english=value, count=None)
-                if value.isdecimal():
-                    values[name] = int(value)
+                values[name] = self.say_finished(value)
+            if 'count' in values:
+                values['count'] = int(values['count'])
 
             return self.say(english, **values)
 
         return None
+
+    def _find_whole(
+        self,
+        text: str,
+        takes_sentences: bool = False,
+    ) -> str | None:
+        """
+        Return the translation of a finished message that is one text of the catalog.
+        """
+        for english in (f'{MESSAGE_HINT}{text}', text):
+            if english in self.catalog.text_by_english:
+                return self.catalog.find(english=english, count=None)
+
+        return self._say_by_pattern(text=text, takes_sentences=takes_sentences)
+
+    def _translate(self, text: str) -> str:
+        """
+        Return the translation of a finished message, or of the known texts it is made of.
+        """
+        whole: str | None = self._find_whole(text)
+        if whole is not None:
+            return whole
+
+        # 'The IP of Shop does not change. Shop keeps 203.0.113.7.', the longest known start first.
+        ends: list[int] = [mark.start() for mark in re.finditer(r'(?<=[.?!]) (?=\S)', text)]
+        for end in reversed(ends):
+            start: str | None = self._find_whole(text[:end])
+            if start is not None:
+                return f'{start} {self.say_finished(text[end + 1:])}'
+
+        # 'Profile St. Pauli is running already'
+        whole = self._find_whole(text=text, takes_sentences=True)
+        if whole is not None:
+            return whole
+
+        if ends:
+            return f'{text[:ends[0]]} {self.say_finished(text[ends[0] + 1:])}'
+
+        # 'OpenRouter has no money left: Insufficient credits'
+        title, mark, details = text.partition(': ')
+        if not mark:
+            return text
+
+        return f'{self.say_finished(title)}: {self.say_finished(details)}'
 
     def say_finished(self, text: str) -> str:
         """
@@ -169,20 +261,17 @@ class Language:
         if self.catalog.code == 'en' or not text:
             return text
 
-        if text in self.catalog.text_by_english:
-            return self.catalog.find(english=text, count=None)
+        if text not in self.finished_by_text:
+            if len(self.finished_by_text) >= self.finished_limit:
+                self.finished_by_text = {}
+            self.finished_by_text[text] = self._translate(text)
 
-        translated: str | None = self._say_by_pattern(text)
-        if translated is not None:
-            return translated
-
-        sentences: list[str] = re.split(r'(?<=[.?!]) (?=[A-Z])', text)
-        if len(sentences) == 1:
-            return text
-
-        return ' '.join(self.say_finished(sentence) for sentence in sentences)
+        return self.finished_by_text[text]
 
 
 LANGUAGE: Language = Language()
 say: Callable[..., str] = LANGUAGE.say
 say_finished: Callable[[str], str] = LANGUAGE.say_finished
+say_titles: Callable[[dict], dict] = LANGUAGE.say_titles
+say_columns: Callable[[list[dict]], list[dict]] = LANGUAGE.say_columns
+say_template: Callable[[str], str] = LANGUAGE.say_template

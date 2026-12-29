@@ -27,6 +27,7 @@ from antidetect.gui.api_structures import (
     ProfileSummary,
     ProxySummary,
 )
+from antidetect.gui.language import LANGUAGE
 from antidetect.manager import (
     ProfileAlreadyRunningError,
     ProfileManager,
@@ -409,6 +410,24 @@ def test_put_creates_once_then_changes(client, manager):
     assert (changed.json()['tags'], changed.json()['settings']['notes']) == (['shop'], 'Paid')
     assert changed.json()['seed'] == created.json()['seed']
     assert (len(manager.store.list_profiles()), len(manager.store.list_proxies())) == (1, 1)
+
+
+@pytest.mark.parametrize('path', [
+    '/api/profiles/shop-1',
+    '/api/profiles/shop-1/identity',
+    '/api/profiles/shop-1/history',
+    '/api/profiles/shop-1/sticky',
+    '/api/profiles/shop-1/warm-up',
+    '/api/proxies',
+    '/api/devices',
+    '/api/profiles/missing',
+])
+def test_api_is_english_in_every_window(client, monkeypatch: pytest.MonkeyPatch, path: str):
+    """Скрипты сравнивают ответы: от языка окна они не зависят."""
+    client.put('/api/profiles/shop-1', json=FULL_BODY)
+    english = client.get(path).json()
+    monkeypatch.setattr(LANGUAGE, 'catalog', LANGUAGE.load('ru'))
+    assert client.get(path).json() == english
 
 
 @pytest.mark.parametrize('method', ['POST', 'PUT', 'PATCH'])

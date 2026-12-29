@@ -11,12 +11,23 @@ from antidetect.ai.value_book import ValueBook
 from antidetect.gui.ai_settings import ModelField
 from antidetect.gui.browser_field import BrowserDownload
 from antidetect.gui.constants import (
+    DELETE_BIG_RUN_TEXT,
+    DELETE_BIG_RUNS_TEXT,
+    DELETE_RUN_TEXT,
+    DELETE_RUNS_TEXT,
     OPENING_RUN_TITLE,
     RUN_GROUP_TITLES,
     RUN_TITLE_BY_STATUS,
     SECRET_DOTS,
 )
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import (
+    say,
+    say_columns,
+    say_finished,
+    say_template,
+    say_titles,
+)
 from antidetect.gui.result_export import ResultExport
 from antidetect.gui.run_words import RunWords
 from antidetect.gui.slots import (
@@ -39,9 +50,9 @@ class RunFilter:
         self.words: RunWords = RunWords(service)
         self.on_pick: Callable[[], object] = on_pick
         self.segments: Segments = Segments(
-            titles=RUN_GROUP_TITLES,
+            titles=say_titles(RUN_GROUP_TITLES),
             on_pick=self._pick,
-            label='Outcome',
+            label=say('Outcome'),
             is_plain=True,
         )
 
@@ -175,7 +186,7 @@ class RunResults:
         Generate the columns, those of one task compare what its runs have found: price, delivery.
         """
         if not value_names:
-            return RESULT_COLUMNS
+            return say_columns(RESULT_COLUMNS)
 
         value_columns: list[dict] = [
             {
@@ -189,7 +200,7 @@ class RunResults:
         ]
         columns: list[dict] = [
             column
-            for column in RESULT_COLUMNS
+            for column in say_columns(RESULT_COLUMNS)
             if column['name'] not in ('task', 'found')
         ]
 
@@ -206,12 +217,16 @@ class RunResults:
             for name, text in run.text_by_name.items()
         )
         outcome, look = self.words.describe(run)
-        reason: str = run.verdict_reason
+        reason: str = say_finished(run.verdict_reason)
         if not run.verdict:
             reason = self.words.generate_text(run)
         if run.is_opening:
-            outcome = RUN_TITLE_BY_STATUS[RunStatus.RUNNING]
-            reason = OPENING_RUN_TITLE
+            outcome = say(RUN_TITLE_BY_STATUS[RunStatus.RUNNING])
+            reason = say(OPENING_RUN_TITLE)
+
+        duration_text: str = ''
+        if run.duration_s:
+            duration_text = say('{seconds} s', seconds=f'{run.duration_s:.0f}')
 
         return {
             f'value_{index}': run.result_by_name.get(name, '')
@@ -222,6 +237,7 @@ class RunResults:
             'look': look,
             'reason': reason,
             'own_count': len(run.own_answers),
+            'own_text': say('{count} fields by AI', count=len(run.own_answers)),
             'own_answers': ', '.join(
                 f'{value.field_name}: {value.text}'
                 for value in run.own_answers
@@ -237,7 +253,7 @@ class RunResults:
             'cost': run.cost_usd,
             'cost_text': ModelField.format_cost(run.cost_usd) if run.cost_usd else '',
             'duration': run.duration_s,
-            'duration_text': f'{run.duration_s:.0f} s' if run.duration_s else '',
+            'duration_text': duration_text,
             'started_text': self.formatter.ago(run.created_at),
         }
 
@@ -258,7 +274,11 @@ class RunResults:
             for index, run in enumerate(shown_runs)
         ]
         cost_usd: float = sum(run.cost_usd for run in shown_runs)
-        cost_text: str = f'{ModelField.format_cost(cost_usd)} for the AI' if cost_usd else ''
+        cost_text: str = (
+            say('{cost} for the AI', cost=ModelField.format_cost(cost_usd))
+            if cost_usd
+            else ''
+        )
         self.cost_label.set_text(cost_text)
         shown_ids: set[str] = {run.run_id for run in shown_runs}
         self.table.selected = [
@@ -305,7 +325,7 @@ class RunResults:
         if self.task_id not in titles:
             self.task_id = ''
 
-        return {'': 'All tasks'} | titles
+        return {'': say('All tasks')} | titles
 
     def _pick_task(self, event: ValueChangeEventArguments):
         """
@@ -344,9 +364,11 @@ class RunResults:
         Show on the button how many runs it exports.
         """
         count: int = len(self.table.selected)
-        self.export_button.set_text(f'Export {count}…' if count else 'Export…')
+        self.export_button.set_text(
+            say('Export {count}…', count=count) if count else say('Export…'),
+        )
         self.export_button.set_enabled(bool(self.table.rows))
-        self.delete_button.set_text(f'Delete {count}…')
+        self.delete_button.set_text(say('Delete {count}…', count=count))
         self.delete_button.set_visibility(bool(count))
 
     def _export(self):
@@ -378,23 +400,20 @@ class RunResults:
             self.service.measure_runs,
             runs,
         )
-        size_text: str = ''
-        if size_bytes >= 1_000_000:
-            size_text = f', {BrowserDownload.generate_size_text(size_bytes)} on the disk'
-        title: str = 'Delete this run?'
-        text: str = f'Its result and screenshots go too{size_text}. The task and the profile stay.'
+        is_big: bool = size_bytes >= 1_000_000
+        size: str = BrowserDownload.generate_size_text(size_bytes)
+        title: str = say('Delete this run?')
+        text: str = DELETE_BIG_RUN_TEXT if is_big else DELETE_RUN_TEXT
         if len(runs) > 1:
-            title = f'Delete these {len(runs)} runs?'
-            text = (
-                f'Their results and screenshots go too{size_text}. '
-                'The tasks and the profiles stay.'
-            )
+            title = say('Delete these {count} runs?', count=len(runs))
+            text = DELETE_BIG_RUNS_TEXT if is_big else DELETE_RUNS_TEXT
+        text = say(text, size=size)
         if any(self.service.is_busy(run) for run in runs):
-            text = f'What still works is stopped first. {text}'
+            text = f'{say("What still works is stopped first.")} {text}'
         ConfirmDialog.show(
             title=title,
             text=text,
-            button_title='Delete',
+            button_title=say('Delete'),
             on_confirm=partial(self._delete, runs),
         )
 
@@ -408,22 +427,25 @@ class RunResults:
                 self.cost_label = ui.label().classes('result-cost muted')
                 ui.element('div').classes('space')
                 self.task_select = ui.select(
-                    {'': 'All tasks'},
+                    {'': say('All tasks')},
                     value='',
                     on_change=self._pick_task,
                 )
                 self.task_select.props('outlined dense options-dense').classes('result-task')
-                self.task_select.props['aria-label'] = 'Task'
+                self.task_select.props['aria-label'] = say('Task')
                 self.search_input = ui.input(
-                    placeholder='Search',
+                    placeholder=say('Search'),
                     on_change=self._set_search,
                 )
                 self.search_input.props('outlined dense clearable debounce=300').classes('search')
-                self.search_input.props['aria-label'] = 'Search the results'
-                self.delete_button = Buttons.default('Delete…', on_click=self._ask_delete)
-                self.export_button = Buttons.default('Export…', on_click=self._export)
+                self.search_input.props['aria-label'] = say('Search the results')
+                self.delete_button = Buttons.default(
+                    say('Delete…'),
+                    on_click=self._ask_delete,
+                )
+                self.export_button = Buttons.default(say('Export…'), on_click=self._export)
         self.table = ui.table(
-            columns=RESULT_COLUMNS,
+            columns=say_columns(RESULT_COLUMNS),
             rows=[],
             row_key='run_id',
             selection='multiple',
@@ -432,6 +454,6 @@ class RunResults:
         )
         self.table.props(TABLE_PROPS)
         self.table.classes('ledger results')
-        self.table.add_slot('body', RESULT_BODY_SLOT)
+        self.table.add_slot('body', say_template(RESULT_BODY_SLOT))
         self.table.on('open', self._open, args=['run_id'])
-        self.empty_label = ui.label('No runs here yet.').classes('empty muted')
+        self.empty_label = ui.label(say('No runs here yet.')).classes('empty muted')

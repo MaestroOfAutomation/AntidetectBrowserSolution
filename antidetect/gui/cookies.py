@@ -47,6 +47,7 @@ from antidetect.gui.constants import (
     UNKNOWN_ERROR_TEXT,
 )
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say, say_finished, say_titles
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import (
@@ -87,9 +88,15 @@ class CookieTexts:
         Return how many cookies of which sites there are: '211 cookies of 12 sites'.
         """
         sites: list[str] = list(SiteFilter.count_by_site(cookies))
-        place: str = sites[0] if len(sites) == 1 else f'{len(sites)} sites'
+        place: str = sites[0]
+        if len(sites) > 1:
+            place = say('{count} sites', count=len(sites))
 
-        return f'{CookieFileWriter.describe_count(len(cookies))} of {place}'
+        return say(
+            '{cookies} of {place}',
+            cookies=say('{count} cookies', count=len(cookies)),
+            place=place,
+        )
 
     @staticmethod
     def add_warning(text: str):
@@ -112,13 +119,18 @@ class CookieTexts:
         names_by_reason: dict[str, list[str]] = {}
         for cookie in skipped:
             names_by_reason.setdefault(cookie.reason, []).append(
-                f'{cookie.name} of {cookie.domain.removeprefix(".")}',
+                say(
+                    '{name} of {site}',
+                    name=cookie.name,
+                    site=cookie.domain.removeprefix('.'),
+                ),
             )
         toggle_line: ui.element = ui.element('div').classes('sheet-line')
         with ui.element('div').classes('sheet') as lines:
             for reason, names in names_by_reason.items():
+                text: str = say_finished(reason)
                 ui.label(
-                    f'{reason[0].upper()}{reason[1:]}: {Formatter.names(names)}',
+                    f'{text[0].upper()}{text[1:]}: {Formatter.names(names)}',
                 ).classes('hint path')
         with toggle_line:
             PropertySheet.add_toggle(title=title, sheet=lines, is_open=is_open)
@@ -175,20 +187,17 @@ class CookieExport:
         ))
         with self.notes:
             if left_out_count:
-                ui.label(LEFT_OUT_COOKIES_TEXT.format(count=left_out_count))
+                ui.label(say(LEFT_OUT_COOKIES_TEXT, count=left_out_count))
             if chosen.bound_sites:
                 ui.label(
-                    BOUND_LOGINS_TEXT.format(
-                        sites=', '.join(chosen.bound_sites),
-                    ),
+                    say(BOUND_LOGINS_TEXT, sites=', '.join(chosen.bound_sites)),
                 )
             if chosen.unreadable_count:
-                ui.label(
-                    CookieJar.describe_unreadable(
-                        profile=self.profile,
-                        count=chosen.unreadable_count,
-                    ),
+                problem: str = CookieJar.describe_unreadable(
+                    profile=self.profile,
+                    count=chosen.unreadable_count,
                 )
+                ui.label(say_finished(problem))
 
     def _show(self):
         """
@@ -198,15 +207,18 @@ class CookieExport:
         text: str = self.texts.describe(chosen.cookies)
         if self.site:
             chosen = SiteFilter({self.site}).narrow(chosen)
-            count: str = self.writer.describe_count(len(chosen.cookies))
-            text = f'{count} of {self.site}'
+            text = say(
+                '{cookies} of {place}',
+                cookies=say('{count} cookies', count=len(chosen.cookies)),
+                place=self.site,
+            )
         left_out_count: int = self.writer.count_left_out(
             cookies=chosen.cookies,
             cookie_format=self.cookie_format,
         )
         self.count_label.set_text(text)
         self.format_hint.set_text(
-            COOKIE_FORMAT_HINT_BY_NAME[self.cookie_format],
+            say(COOKIE_FORMAT_HINT_BY_NAME[self.cookie_format]),
         )
         self._show_notes(chosen=chosen, left_out_count=left_out_count)
         self.text = self.writer.write(
@@ -215,8 +227,9 @@ class CookieExport:
         )
         taken_count: int = len(chosen.cookies) - left_out_count
         self.copy_button.props['data-copy'] = self.text
-        self.copy_button.props['data-copy-note'] = (
-            f'Copied {self.writer.describe_count(taken_count)}'
+        self.copy_button.props['data-copy-note'] = say(
+            'Copied {cookies}',
+            cookies=say('{count} cookies', count=taken_count),
         )
         is_ready: bool = bool(taken_count) and not self.problem_by_field
         for button in (self.copy_button, self.download_button):
@@ -265,17 +278,17 @@ class CookieExport:
             SiteFilter.count_by_site(self.read_cookies.cookies),
         )
         site_select: ui.select = ui.select(
-            {'': 'All sites'} | {site: site for site in sites},
+            {'': say('All sites')} | {site: site for site in sites},
             value='',
             with_input=True,
             on_change=self._pick_site,
         )
-        PropertySheet.name_control(control=site_select, title='Site')
+        PropertySheet.name_control(control=site_select, title=say('Site'))
         TypedPicker(
             select=site_select,
             form=self,
             field_name='site',
-            wrong_text=COOKIE_SITE_ERROR,
+            wrong_text=say(COOKIE_SITE_ERROR),
         )
         site_select.on('input', self._forget_text)
         site_select.on('focusout', self._show)
@@ -284,15 +297,16 @@ class CookieExport:
         """
         Say that there is nothing to take out.
         """
-        text: str = 'No cookies yet.'
+        text: str = say('No cookies yet.')
         if self.read_cookies.unreadable_count:
-            text = CookieJar.describe_unreadable(
+            problem: str = CookieJar.describe_unreadable(
                 profile=self.profile,
                 count=self.read_cookies.unreadable_count,
             )
+            text = say_finished(problem)
         ui.label(text)
         with ui.element('div').classes('dialog-buttons'):
-            Buttons.primary('Close', on_click=self.dialog.close)
+            Buttons.primary(say('Close'), on_click=self.dialog.close)
 
     def render(self):
         """
@@ -304,21 +318,21 @@ class CookieExport:
 
         self.count_label = ui.label().props('role=status')
         with ui.element('div').classes('sheet'):
-            with PropertySheet.add_row('Site'):
+            with PropertySheet.add_row(say('Site')):
                 self._add_site_picker()
-            with PropertySheet.add_row('Format'):
+            with PropertySheet.add_row(say('Format')):
                 Segments(
-                    titles=COOKIE_FORMAT_TITLE_BY_NAME,
+                    titles=say_titles(COOKIE_FORMAT_TITLE_BY_NAME),
                     on_pick=self._pick_format,
-                    label='Format',
+                    label=say('Format'),
                 ).render(self.cookie_format)
                 self.format_hint = ui.label().classes('hint')
         self.notes = ui.element('div').classes('sheet hint path')
-        self.texts.add_warning(COOKIES_SECRET_TEXT)
+        self.texts.add_warning(say(COOKIES_SECRET_TEXT))
         with ui.element('div').classes('dialog-buttons'):
-            Buttons.quiet('Close', on_click=self.dialog.close)
-            self.copy_button = Buttons.default('Copy')
-            self.download_button = Buttons.primary('Download', on_click=self._download)
+            Buttons.quiet(say('Close'), on_click=self.dialog.close)
+            self.copy_button = Buttons.default(say('Copy'))
+            self.download_button = Buttons.primary(say('Download'), on_click=self._download)
         self._show()
 
 
@@ -363,31 +377,36 @@ class CookieImport:
             return
 
         sites: list[str] = sorted(SiteFilter.count_by_site(old_cookies))
-        ui.label(OLD_COOKIES_TEXT.format(
-            profile=self.profile.name,
-            sites=Formatter.names(sites),
-        )).classes('path')
+        ui.label(
+            say(
+                OLD_COOKIES_TEXT,
+                profile=self.profile.name,
+                sites=Formatter.names(sites),
+            ),
+        ).classes('path')
         with ui.element('div').classes('sheet'):
-            replace_switch: ui.switch = ui.switch('Delete the old cookies of these sites first')
+            replace_switch: ui.switch = ui.switch(
+                say('Delete the old cookies of these sites first'),
+            )
             replace_switch.bind_value(self, 'replace').props('dense')
-            ui.label(DELETE_OLD_COOKIES_HINT).classes('hint')
+            ui.label(say(DELETE_OLD_COOKIES_HINT)).classes('hint')
 
     def _add_place(self):
         """
         Say that sites see the login from another place, or from this computer.
         """
         if self.profile.proxy_id:
-            ui.label(MOVED_LOGIN_TEXT).classes('hint')
+            ui.label(say(MOVED_LOGIN_TEXT)).classes('hint')
         else:
             self.texts.add_warning(
-                OWN_IP_LOGIN_TEXT.format(profile=self.profile.name),
+                say(OWN_IP_LOGIN_TEXT, profile=self.profile.name),
             )
 
     def _add_sites(self, parsed: ParsedCookies):
         """
         Add how many cookies of which sites the text has and which ones no browser takes.
         """
-        title: str = 'None of these cookies can be saved.'
+        title: str = say('None of these cookies can be saved.')
         if parsed.cookies:
             format_title: str = COOKIE_FORMAT_TITLE_BY_NAME[
                 parsed.cookie_format
@@ -395,7 +414,7 @@ class CookieImport:
             title = f'{format_title}: {self.texts.describe(parsed.cookies)}'
         with ui.element('div').classes('sheet-line'):
             ui.label(title).classes('path').props('role=status')
-            Buttons.link('Change', on_click=self.on_reset)
+            Buttons.link(say('Change'), on_click=self.on_reset)
         count_by_site: Counter[str] = SiteFilter.count_by_site(parsed.cookies)
         if len(count_by_site) > 1:
             parts: list[str] = [
@@ -403,11 +422,11 @@ class CookieImport:
                 for site, count in count_by_site.most_common(3)
             ]
             if len(count_by_site) > 3:
-                parts.append(f'{len(count_by_site) - 3} more')
+                parts.append(say('{count} more', count=len(count_by_site) - 3))
             ui.label(' · '.join(parts)).classes('hint path')
         if parsed.skipped:
             self.texts.add_skipped(
-                title=f'Left out: {len(parsed.skipped)}',
+                title=say('Left out: {count}', count=len(parsed.skipped)),
                 skipped=parsed.skipped,
                 is_open=not parsed.cookies,
             )
@@ -423,16 +442,17 @@ class CookieImport:
             if parsed.cookies:
                 self._add_old_cookies(parsed)
                 if parsed.storage_count:
-                    ui.label(STORAGE_LEFT_OUT_TEXT).classes('hint')
+                    ui.label(say(STORAGE_LEFT_OUT_TEXT)).classes('hint')
                 self._add_place()
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.quiet('Cancel', on_click=self.dialog.close)
+                Buttons.quiet(say('Cancel'), on_click=self.dialog.close)
                 if parsed.cookies:
-                    count: str = CookieFileWriter.describe_count(
-                        len(parsed.cookies),
-                    )
+                    count: int = len(parsed.cookies)
                     Buttons.primary(
-                        f'Import {count}',
+                        say(
+                            'Import {cookies}',
+                            cookies=say('{count} cookies', count=count),
+                        ),
                         on_click=lambda: self.on_save(parsed, self.replace),
                     )
 
@@ -449,7 +469,7 @@ class CookieImport:
             parsed: ParsedCookies = CookieFileParser().parse_text(text)
 
         except CookieFormatError as error:
-            self.area.error = str(error)
+            self.area.error = say_finished(str(error))
             return
 
         self._show_summary(parsed)
@@ -461,24 +481,24 @@ class CookieImport:
         upload_id: str = str(self.upload.id)
         self.box.clear()
         with self.box:
-            self.area = ui.textarea(placeholder=COOKIES_PLACEHOLDER)
+            self.area = ui.textarea(placeholder=say(COOKIES_PLACEHOLDER))
             # Workaround: NiceGUI validates a field after each change and clears its error.
             self.area.without_auto_validation()
             self.area.props('rows=6 autofocus debounce=200').classes('mono w-full')
-            PropertySheet.name_control(control=self.area, title='Cookies')
+            PropertySheet.name_control(control=self.area, title=say('Cookies'))
             self.area.on_value_change(self._take_text)
             self.area.on(
                 'paste',
                 js_handler=COOKIE_PASTE_HANDLER.replace('UPLOAD_ID', upload_id),
             )
-            ui.label(COOKIES_HINT).classes('hint')
+            ui.label(say(COOKIES_HINT)).classes('hint')
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.default('Choose a file…').on(
+                Buttons.default(say('Choose a file…')).on(
                     'click',
                     js_handler=FILE_PICK_HANDLER.replace('UPLOAD_ID', upload_id),
                 )
                 ui.element('div').classes('space')
-                Buttons.quiet('Close', on_click=self.dialog.close)
+                Buttons.quiet(say('Close'), on_click=self.dialog.close)
 
     def show_problem(self, problem: str):
         """
@@ -486,7 +506,7 @@ class CookieImport:
         """
         if self.area:
             self._show_field()
-            self.area.error = problem
+            self.area.error = say_finished(problem)
 
     async def take_file(self, content: bytes):
         """
@@ -521,9 +541,9 @@ class CookieImport:
             count=self.read_cookies.unreadable_count,
         )
         with self.box:
-            ui.label(f'{problem} {UNREADABLE_IMPORT_TEXT}')
+            ui.label(f'{say_finished(problem)} {say(UNREADABLE_IMPORT_TEXT)}')
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.primary('Close', on_click=self.dialog.close)
+                Buttons.primary(say('Close'), on_click=self.dialog.close)
 
 
 class CookiesDialog:
@@ -578,23 +598,23 @@ class CookiesDialog:
                 ui.spinner(size='18px')
                 ui.label(title).classes('dialog-title').props('role=status')
             if not self.state.manager.is_open(self.profile.profile_id):
-                ui.label(COOKIES_READ_TEXT)
+                ui.label(say(COOKIES_READ_TEXT))
             if can_cancel:
                 with ui.element('div').classes('dialog-buttons'):
-                    Buttons.quiet('Cancel', on_click=self.dialog.close)
+                    Buttons.quiet(say('Cancel'), on_click=self.dialog.close)
 
     def _generate_reason(self, error: BaseException) -> str:
         """
         Generate the sentence of an error: 'Shop runs in another program: close it there first.'.
         """
         reason: str = (
-            self.formatter.start_error(Formatter.save_error(error)).rstrip('.')
+            self.formatter.start_error(Formatter.error_text(error)).rstrip('.')
             or type(error).__name__
         )
         if not isinstance(error, COOKIE_ERRORS):
-            return UNKNOWN_ERROR_TEXT.format(reason=reason)
+            return say(UNKNOWN_ERROR_TEXT, reason=reason)
 
-        return f'{reason}.'
+        return say_finished(f'{reason}.')
 
     def _show_error(
         self,
@@ -610,8 +630,8 @@ class CookiesDialog:
             ui.label(title).classes('dialog-title')
             ui.label(reason).classes('path')
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.quiet('Try again', on_click=on_retry)
-                Buttons.primary('Close', on_click=self.dialog.close)
+                Buttons.quiet(say('Try again'), on_click=on_retry)
+                Buttons.primary(say('Close'), on_click=self.dialog.close)
 
     def _report(self, text: str, is_error: bool = False):
         """
@@ -632,7 +652,7 @@ class CookiesDialog:
         """
         if self._is_open():
             self.dialog.close()
-        self._report(f'{self.profile.name} was deleted.')
+        self._report(say('{name} was deleted.', name=self.profile.name))
 
     def _start(self):
         """
@@ -653,27 +673,33 @@ class CookiesDialog:
             for skipped in saved.skipped
             if skipped not in parsed.skipped
         ]
-        count: str = CookieFileWriter.describe_count(saved.saved)
+        cookies: str = say('{count} cookies', count=saved.saved)
         is_running: bool = self.state.manager.is_running(
             self.profile.profile_id,
         )
         self.card.clear()
         with self.card:
-            ui.label(f'{count} saved in {self.profile.name}').classes('dialog-title')
+            ui.label(
+                say(
+                    '{cookies} saved in {name}',
+                    cookies=cookies,
+                    name=self.profile.name,
+                ),
+            ).classes('dialog-title')
             if saved.saved and is_running:
-                ui.label(RELOAD_TABS_TEXT)
+                ui.label(say(RELOAD_TABS_TEXT))
             if lost:
                 CookieTexts.add_skipped(
-                    title=f'Not kept: {len(lost)}',
+                    title=say('Not kept: {count}', count=len(lost)),
                     skipped=lost,
                     is_open=not saved.saved,
                 )
             with ui.element('div').classes('dialog-buttons'):
                 if is_running:
-                    Buttons.primary('Close', on_click=self.dialog.close)
+                    Buttons.primary(say('Close'), on_click=self.dialog.close)
                 else:
-                    Buttons.quiet('Close', on_click=self.dialog.close)
-                    Buttons.primary('Start', on_click=self._start)
+                    Buttons.quiet(say('Close'), on_click=self.dialog.close)
+                    Buttons.primary(say('Start'), on_click=self._start)
 
     async def _save(self, parsed: ParsedCookies, replace: bool):
         """
@@ -681,7 +707,10 @@ class CookiesDialog:
         """
         name: str = self.profile.name
         was_open: bool = self.state.manager.is_open(self.profile.profile_id)
-        self._show_progress(title=f'Importing into {name}…', can_cancel=False)
+        self._show_progress(
+            title=say('Importing into {name}…', name=name),
+            can_cancel=False,
+        )
         try:
             saved: SavedCookies = await self.state.manager.save_cookies(
                 profile_id=self.profile.profile_id,
@@ -696,10 +725,10 @@ class CookiesDialog:
         except Exception as error:
             if not isinstance(error, COOKIE_ERRORS):
                 logger.exception('Cookies not saved', profile=name)
-            title: str = f'The cookies were not saved in {name}'
+            title: str = say('The cookies were not saved in {name}', name=name)
             reason: str = self._generate_reason(error)
             if self.read_cookies.cookies and not was_open:
-                reason += f' {OLD_COOKIES_KEPT_TEXT.format(profile=name)}'
+                reason += f' {say(OLD_COOKIES_KEPT_TEXT, profile=name)}'
             if self._is_open():
                 self._show_error(
                     title=title,
@@ -714,8 +743,10 @@ class CookiesDialog:
         if self._is_open():
             self._show_saved(parsed=parsed, saved=saved)
         else:
-            count: str = CookieFileWriter.describe_count(saved.saved)
-            self._report(f'{count} saved in {name}.')
+            cookies: str = say('{count} cookies', count=saved.saved)
+            self._report(
+                say('{cookies} saved in {name}.', cookies=cookies, name=name),
+            )
 
     def _show_tab(self, tab: str):
         """
@@ -751,11 +782,13 @@ class CookiesDialog:
             tab = 'import'
         self.card.clear()
         with self.card:
-            ui.label(f'Cookies of {self.profile.name}').classes('dialog-title')
+            ui.label(say('Cookies of {name}', name=self.profile.name)).classes(
+                'dialog-title',
+            )
             self.segments = Segments(
-                titles={'export': 'Export', 'import': 'Import'},
+                titles={'export': say('Export'), 'import': say('Import')},
                 on_pick=self._show_tab,
-                label='Export or import',
+                label=say('Export or import'),
             )
             self.segments.render(tab)
             self.body = ui.element('div').classes('contents')
@@ -766,7 +799,7 @@ class CookiesDialog:
         Read the cookies of the profile and show them.
         """
         self._show_progress(
-            title=f'Reading the cookies of {self.profile.name}…',
+            title=say('Reading the cookies of {name}…', name=self.profile.name),
             can_cancel=True,
         )
         self.task = asyncio.create_task(
@@ -786,7 +819,7 @@ class CookiesDialog:
                     profile=self.profile.name,
                 )
             self._show_error(
-                title='The cookies were not read',
+                title=say('The cookies were not read'),
                 reason=self._generate_reason(error),
                 on_retry=self._read,
             )

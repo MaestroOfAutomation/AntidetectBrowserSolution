@@ -10,6 +10,7 @@ from antidetect.display import VirtualDisplay
 from antidetect.geo import GeoLookupError
 from antidetect.gui.constants import (
     ABS_UNSUPPORTED_ERROR,
+    BROWSER_NOT_DOWNLOADED_TEXT,
     BROWSER_TITLE_BY_KIND,
     BULK_START_CONCURRENCY,
     OWN_IP_PLACE,
@@ -19,6 +20,7 @@ from antidetect.gui.constants import (
     STOP_RUNS_TEXT,
 )
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say
 from antidetect.gui.start_page import StartPage
 from antidetect.gui.state import DOWNLOAD_ERRORS, GuiState
 from antidetect.gui.structures import (
@@ -102,7 +104,10 @@ class ProfileStarter:
         except DOWNLOAD_ERRORS as error:
             title: str = BROWSER_TITLE_BY_KIND[profile.browser]
             self.state.problem_by_profile[profile.profile_id] = (
-                f'{title} did not download: {Formatter.save_error(error)}'
+                BROWSER_NOT_DOWNLOADED_TEXT.format(
+                    title=title,
+                    reason=Formatter.error_text(error),
+                )
             )
             return False
 
@@ -204,7 +209,7 @@ class ProfileStarter:
             self._save_dead_proxy(profile=profile, error=error)
 
         except ProfileNotFoundError:
-            Toast.show(f'{profile.name} was deleted before it opened.')
+            Toast.show(say('{name} was deleted before it opened.', name=profile.name))
 
         except LAUNCH_ERRORS:
             return None
@@ -258,7 +263,7 @@ class ProfileStarter:
         Generate the wish of a person who starts profiles.
         """
         return StartWish(
-            verb='Start',
+            verb=say('Start'),
             go_on=partial(self._start_agreed, headless=headless),
         )
 
@@ -313,7 +318,7 @@ class ProfileStarter:
             js_handler=(
                 '() => { if (document.activeElement === document.body)'
                 f' document.querySelector(\'[data-profile="{question.profile_ids[0]}"]\')'
-                '?.closest("tr").querySelector(\'[aria-label^="Start "]\')?.focus(); }'
+                '?.closest("tr").querySelector(\'.start-button\')?.focus(); }'
             ),
         )
 
@@ -330,33 +335,36 @@ class ProfileStarter:
         profile_ids: list[str] = list(change_by_profile)
         subject: str = self.store.get_profile(profile_ids[0]).name
         lines: list[str] = [
-            f'{change.now} now, {change.before} before.'
+            say('{now} now, {before} before.', now=change.now, before=change.before)
             for change in change_by_profile.values()
         ]
         if len(lines) > 1:
-            subject = f'{len(lines)} profiles'
+            subject = say('{count} profiles', count=len(lines))
             lines = [
                 f'{self.store.get_profile(profile_id).name}: {line}'
                 for profile_id, line in zip(profile_ids, lines, strict=True)
             ]
         if len(lines) > 3:
-            lines[3:] = [f'And {len(lines) - 3} more.']
+            lines[3:] = [say('And {count} more.', count=len(lines) - 3)]
         self.asked_ids.update(profile_ids)
-        self.questions.append(StartQuestion(
-            profile_ids=profile_ids,
-            title=RISK_TITLE_BY_NAME[risk].format(
-                verb=wish.verb,
-                subject=subject,
-            ),
-            text='\n'.join([*lines, RISK_TEXT_BY_NAME[risk]]),
-            button_title=wish.verb,
-            on_confirm=partial(
-                self._go_on,
+        self.questions.append(
+            StartQuestion(
                 profile_ids=profile_ids,
-                wish=wish,
-                agreed_risks=agreed_risks | {risk},
+                title=say(
+                    RISK_TITLE_BY_NAME[risk],
+                    verb=wish.verb,
+                    subject=subject,
+                ),
+                text='\n'.join([*lines, say(RISK_TEXT_BY_NAME[risk])]),
+                button_title=wish.verb,
+                on_confirm=partial(
+                    self._go_on,
+                    profile_ids=profile_ids,
+                    wish=wish,
+                    agreed_risks=agreed_risks | {risk},
+                ),
             ),
-        ))
+        )
 
     def ask(
         self,
@@ -497,10 +505,12 @@ class ProfileStarter:
             return
 
         is_single: bool = len(runs) == 1
-        place: str = runs[0].profile_name if is_single else f'{len(runs)} profiles'
+        place: str = runs[0].profile_name
+        if not is_single:
+            place = say('{count} profiles', count=len(runs))
         ConfirmDialog.show(
-            title=f'The AI works in {place}',
-            text=STOP_RUN_TEXT if is_single else STOP_RUNS_TEXT,
+            title=say('The AI works in {place}', place=place),
+            text=say(STOP_RUN_TEXT) if is_single else say(STOP_RUNS_TEXT),
             button_title=button_title,
             on_confirm=partial(self._stop_runs, runs, go_on),
         )
@@ -519,7 +529,7 @@ class ProfileStarter:
         """
         await self._agree_with_runs(
             profile_ids=[profile_id],
-            button_title='Stop',
+            button_title=say('Stop'),
             go_on=partial(self._close, profile_id),
         )
 
@@ -545,7 +555,7 @@ class ProfileStarter:
         """
         await self._agree_with_runs(
             profile_ids=[profile_id],
-            button_title='Restart',
+            button_title=say('Restart'),
             go_on=partial(self._restart, profile_id),
         )
 
@@ -615,13 +625,19 @@ class ProfileStarter:
         )
         count: int = len(stopped_ids) - len(change_by_profile)
         canceled_count: int = count - started_count - failed_count
-        text: str = f'Started {started_count} of {count}.'
+        sentences: list[str] = [
+            say(
+                'Started {started_count} of {count}.',
+                started_count=started_count,
+                count=count,
+            ),
+        ]
         if canceled_count:
-            text += f' {canceled_count} canceled.'
+            sentences.append(say('{count} canceled.', count=canceled_count))
         if failed_count:
-            text += f' {failed_count} failed, see Problems.'
+            sentences.append(say('{count} failed, see Problems.', count=failed_count))
         if count > 1:
-            Toast.show(text)
+            Toast.show(' '.join(sentences))
         self.ask(
             change_by_profile=change_by_profile,
             wish=self._generate_wish(headless),
@@ -643,7 +659,13 @@ class ProfileStarter:
             for profile_id in running_ids
         )
         if len(running_ids) > 1:
-            Toast.show(f'Stopped {stopped_count} of {len(running_ids)}.')
+            Toast.show(
+                say(
+                    'Stopped {stopped_count} of {count}.',
+                    stopped_count=stopped_count,
+                    count=len(running_ids),
+                ),
+            )
 
     async def stop_many(self, profile_ids: list[str]):
         """
@@ -651,6 +673,6 @@ class ProfileStarter:
         """
         await self._agree_with_runs(
             profile_ids=profile_ids,
-            button_title='Stop',
+            button_title=say('Stop'),
             go_on=partial(self._close_many, profile_ids),
         )

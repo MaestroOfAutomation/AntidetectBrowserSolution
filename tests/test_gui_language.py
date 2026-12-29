@@ -118,3 +118,25 @@ def test_catalog_is_whole(code: str):
             wanted = set(re.findall(r'\{(\w+)\}', english))
             # «Один профиль» вместо «1 профиль» можно, лишней подстановки быть не может.
             assert names == wanted or (form == 'one' and names | {'count'} == wanted), english
+
+
+@pytest.mark.parametrize(('english', 'text'), [
+    ('The browser of Shop was closed', 'Браузер профиля Shop закрыли'),
+    ('OpenRouter has no money left: Insufficient credits', 'У OpenRouter закончились деньги: Insufficient credits'),
+    ('Exit IP 203.0.113.7 (DE).', 'Внешний IP 203.0.113.7 (DE).'),
+    ('Shop keeps one exit IP for this profile, up to 30 minutes.', 'Shop держит один внешний IP для этого профиля, до 30 минут.'),
+    (
+        'The IP of modem does not change, it is still 203.0.113.7. shop keeps 203.0.113.7.',
+        'IP у modem не меняется, он всё ещё 203.0.113.7. shop остаётся с 203.0.113.7.',
+    ),
+    ('3 other profiles show the same device on the same IP', 'У 3 других профилей то же устройство на том же IP'),
+    ('Profile St. Pauli is running already', 'Профиль St. Pauli уже запущен'),
+    ('Delete everything', 'Delete everything'),
+    ('price: 749 €', 'price: 749 €'),
+])
+def test_message_is_made_of_known_texts(english: str, text: str):
+    """Сообщение ядра собирается из известных частей, слова человека и сайта остаются как есть."""
+    language = Language()
+    language.choose('ru')
+
+    assert language.say_finished(english) == text

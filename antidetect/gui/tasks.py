@@ -17,6 +17,7 @@ from antidetect.gui.constants import (
 )
 from antidetect.gui.experience import ExperienceView
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say, say_titles
 from antidetect.gui.run_results import RunResults
 from antidetect.gui.run_view import MessageField, RunView, TrialOffer
 from antidetect.gui.run_words import RunWords
@@ -68,9 +69,9 @@ class TasksPage:
         self.lists: ValueListsView = ValueListsView(state)
         self.experience: ExperienceView = ExperienceView(state)
         self.tabs: Segments = Segments(
-            titles=AUTOMATION_TAB_TITLES,
+            titles=say_titles(AUTOMATION_TAB_TITLES),
             on_pick=self._show_tab,
-            label='AI automation',
+            label=say('AI automation'),
         )
         self.notices: TaskNotices = TaskNotices(
             state=state,
@@ -120,14 +121,13 @@ class TasksPage:
         outcome: str = self.words.describe(run)[0]
         parts: list[str] = [self.words.generate_wait(run) or outcome]
         if run.turn_count:
-            answers: str = 'answer' if run.turn_count == 1 else 'answers'
-            parts.append(f'{run.turn_count} AI {answers}')
+            parts.append(say('{count} AI answers', count=run.turn_count))
         if run.recalled_count:
-            parts.append(f'{run.recalled_count} from memory')
+            parts.append(say('{count} from memory', count=run.recalled_count))
         if run.cost_usd:
             parts.append(ModelField.format_cost(run.cost_usd))
         if run.duration_s:
-            parts.append(f'{run.duration_s:.0f} s')
+            parts.append(say('{seconds} s', seconds=f'{run.duration_s:.0f}'))
 
         return ' · '.join(parts)
 
@@ -206,13 +206,13 @@ class TasksPage:
         with ui.element('div').classes('sheet') as notes_sheet:
             notes_input: ui.textarea = ui.textarea(value=task.notes)
             notes_input.props('outlined dense autogrow').classes('w-full')
-            PropertySheet.name_control(notes_input, 'What the AI remembers')
+            PropertySheet.name_control(notes_input, say('What the AI remembers'))
             self.state.typed_saves.follow(
                 control=notes_input,
                 save=partial(self._save_notes, task.task_id),
             )
         with toggle_box:
-            PropertySheet.add_toggle('What the AI remembers', sheet=notes_sheet)
+            PropertySheet.add_toggle(say('What the AI remembers'), sheet=notes_sheet)
 
     def _save_form(self):
         """
@@ -240,10 +240,10 @@ class TasksPage:
         task: AiTask = self.service.task_by_id[self.task_id]
         with start_bar:
             ui.element('div').classes('space')
-            Buttons.default('Share…', on_click=self._share)
+            Buttons.default(say('Share…'), on_click=self._share)
             Buttons.icon(
                 icon='delete',
-                label='Delete the task…',
+                label=say('Delete the task…'),
                 on_click=partial(self._ask_delete, task),
             )
 
@@ -301,13 +301,15 @@ class TasksPage:
         """
         Ask before a task goes with its history.
         """
-        text: str = 'Its runs, results, screenshots and notes go too. The profiles stay.'
+        text: str = say(
+            'Its runs, results, screenshots and notes go too. The profiles stay.',
+        )
         if task.plan.week_days:
-            text = f'It does not start by itself any more. {text}'
+            text = f'{say("It does not start by itself any more.")} {text}'
         ConfirmDialog.show(
-            title='Delete this task?',
+            title=say('Delete this task?'),
             text=text,
-            button_title='Delete',
+            button_title=say('Delete'),
             on_confirm=partial(self._delete, task.task_id),
         )
 
@@ -320,17 +322,17 @@ class TasksPage:
         Add the button that shares the task and the menu with its script and what can be deleted.
         """
         task: AiTask = self.service.task_by_id[self.task_id]
-        Buttons.default('Share…', on_click=self._share)
-        with Buttons.icon(icon='more_vert', label='More actions'), ui.menu():
+        Buttons.default(say('Share…'), on_click=self._share)
+        with Buttons.icon(icon='more_vert', label=say('More actions')), ui.menu():
             ui.menu_item(
-                'Start from a script…',
+                say('Start from a script…'),
                 on_click=lambda: self.script_dialog.show(
                     self.service.task_by_id[self.task_id],
                 ),
             )
             ui.menu_item(delete_title, on_click=on_delete).classes('bad')
             delete_item: ui.menu_item = ui.menu_item(
-                'Delete the task…',
+                say('Delete the task…'),
                 on_click=partial(self._ask_delete, task),
             )
             delete_item.classes('bad')
@@ -392,7 +394,11 @@ class TasksPage:
         for runs in self.service.list_batches(self.task_id):
             ago: str = self.formatter.ago(runs[0].created_at)
             if len(runs) > 1:
-                title_by_id[runs[0].batch_id] = f'All {len(runs)} runs · {ago}'
+                title_by_id[runs[0].batch_id] = say(
+                    'All {count} runs · {ago}',
+                    count=len(runs),
+                    ago=ago,
+                )
             for run in runs:
                 title: str = f'{run.profile_name} · {self.words.describe(run)[0]}'
                 title_by_id[run.run_id] = title if len(runs) > 1 else f'{title} · {ago}'
@@ -409,7 +415,7 @@ class TasksPage:
             on_change=self._pick_run,
         )
         self.run_select.props('outlined dense options-dense').classes('run-pick')
-        PropertySheet.name_control(self.run_select, 'Run')
+        PropertySheet.name_control(self.run_select, say('Run'))
         self.status_label = ui.label()
 
     def _show_status(self, text: str, look: str):
@@ -444,7 +450,9 @@ class TasksPage:
         self.repeat_button.set_visibility(
             not is_active and 0 < unsuccessful_count < len(runs),
         )
-        self.repeat_button.set_text(f'Repeat {unsuccessful_count} unsuccessful…')
+        self.repeat_button.set_text(
+            say('Repeat {count} unsuccessful…', count=unsuccessful_count),
+        )
 
     def _show_run(self):
         """
@@ -497,7 +505,7 @@ class TasksPage:
             # Trap: 'open_form' saves the form that was open, and the deleted task is back.
             self.form.task = AiTask()
             self.open_form(self.form.generate_task())
-            Toast.show('The task was deleted.')
+            Toast.show(say('The task was deleted.'))
             return
 
         if self._is_run_deleted():
@@ -550,11 +558,11 @@ class TasksPage:
         with ui.element('div').classes('run-bar'):
             self._add_run_select()
             with ui.element('div').classes('run-tools'):
-                self.stop_button = Buttons.default('Stop all', on_click=self._stop_all)
+                self.stop_button = Buttons.default(say('Stop all'), on_click=self._stop_all)
                 self.repeat_button = Buttons.default('', on_click=self._repeat_unsuccessful)
-                Buttons.default('Repeat…', on_click=self._open_repeat)
+                Buttons.default(say('Repeat…'), on_click=self._open_repeat)
                 self._add_task_buttons(
-                    delete_title='Delete these runs…',
+                    delete_title=say('Delete these runs…'),
                     on_delete=self._ask_delete_batch,
                 )
 
@@ -602,15 +610,15 @@ class TasksPage:
             if batch_count > 1:
                 Buttons.icon(
                     icon='arrow_back',
-                    label=f'All {batch_count} runs',
+                    label=say('All {count} runs', count=batch_count),
                     on_click=partial(self._open_batch, self.batch_id),
                 )
             self._add_run_select()
             with ui.element('div').classes('run-tools'):
-                self.stop_button = Buttons.default('Stop', on_click=self._stop)
-                Buttons.default('Repeat…', on_click=self._open_repeat)
+                self.stop_button = Buttons.default(say('Stop'), on_click=self._stop)
+                Buttons.default(say('Repeat…'), on_click=self._open_repeat)
                 self._add_task_buttons(
-                    delete_title='Delete this run…',
+                    delete_title=say('Delete this run…'),
                     on_delete=self._ask_delete_run,
                 )
 
@@ -685,9 +693,9 @@ class TasksPage:
             return
 
         ConfirmDialog.show(
-            title='Delete this run?',
-            text='Its result and screenshots go too. The task and the profile stay.',
-            button_title='Delete',
+            title=say('Delete this run?'),
+            text=say('Its result and screenshots go too. The task and the profile stay.'),
+            button_title=say('Delete'),
             on_confirm=partial(self._delete_runs, [run]),
         )
 
@@ -697,9 +705,11 @@ class TasksPage:
         """
         runs: list[AiRun] = self._list_batch()
         ConfirmDialog.show(
-            title=f'Delete these {len(runs)} runs?',
-            text='Their results and screenshots go too. The task and the profiles stay.',
-            button_title='Delete',
+            title=say('Delete these {count} runs?', count=len(runs)),
+            text=say(
+                'Their results and screenshots go too. The task and the profiles stay.',
+            ),
+            button_title=say('Delete'),
             on_confirm=partial(self._delete_runs, runs),
         )
 
@@ -858,11 +868,11 @@ class TasksPage:
         """
         self.notices.render()
         with ui.element('div').classes('page-header'):
-            ui.label('AI automation').classes('page-title')
+            ui.label(say('AI automation')).classes('page-title')
             self.tabs.render('tasks')
             ui.element('div').classes('space')
-            Buttons.default('Import automation…', on_click=self.import_dialog.show)
-            Buttons.default('New task', on_click=self._open_new, icon='add')
+            Buttons.default(say('Import automation…'), on_click=self.import_dialog.show)
+            Buttons.default(say('New task'), on_click=self._open_new, icon='add')
         with ui.element('div').classes('tasks') as self.box_by_tab['tasks']:
             self.task_list.render()
             self.view_box = ui.element('div').classes('task-view')

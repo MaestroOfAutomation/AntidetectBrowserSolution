@@ -13,6 +13,7 @@ from antidetect.ai.start_planner import StartPlanner
 from antidetect.ai.structures import AiRun, AiTask, RunStatus
 from antidetect.gui.constants import NOTICE_COMMAND_BY_PLATFORM
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say, say_finished
 from antidetect.gui.run_words import RunWords
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import RunNotice
@@ -95,14 +96,14 @@ class RunNews:
         question: str = self.words.generate_text(newest_run)
         if asking_count == 1:
             return RunNotice(
-                title=f'{newest_run.profile_name} asks',
+                title=say('{name} asks', name=newest_run.profile_name),
                 text=question,
                 tag='asking',
                 run_id=newest_run.run_id,
             )
 
         return RunNotice(
-            title=f'{asking_count} runs need you',
+            title=say('{count} runs need you', count=asking_count),
             text=f'{newest_run.profile_name}: {question}',
             tag='asking',
             run_id=newest_run.run_id,
@@ -115,8 +116,8 @@ class RunNews:
         runs: list[AiRun] = self.service.list_paused_runs(pause)
 
         return RunNotice(
-            title='1 run waits for you' if len(runs) == 1 else f'{len(runs)} runs wait for you',
-            text=pause.text,
+            title=say('{count} runs wait for you', count=len(runs)),
+            text=say_finished(pause.text),
             tag=f'pause {pause.source_id}',
             run_id=runs[0].run_id,
         )
@@ -127,10 +128,15 @@ class RunNews:
         Generate the message about a task that did not start by its plan.
         """
         moment: str = Formatter.at(task.planned.missed_at)
-        problem: str = Formatter.hide_command(task.planned.problem)
+        problem: str = say_finished(
+            Formatter.hide_command(task.planned.problem),
+        )
 
         return RunNotice(
-            title=f'{Formatter.cut(text=task.title, limit=60)} did not start',
+            title=say(
+                '{title} did not start',
+                title=Formatter.cut(text=task.title, limit=60),
+            ),
             text=f'{moment[0].upper()}{moment[1:]}: {problem}.',
             tag=f'missed {task.task_id}',
             run_id='',
@@ -143,7 +149,7 @@ class RunNews:
         run: AiRun = runs[0]
         if len(runs) > 1:
             return RunNotice(
-                title=f'{len(runs)} runs have ended',
+                title=say('{count} runs have ended', count=len(runs)),
                 text=self.words.generate_counts(runs),
                 tag=run.batch_id,
                 run_id=run.run_id,
@@ -152,7 +158,7 @@ class RunNews:
         text: str = self.words.generate_text(run)
         waiting_count: int = len(self.service.list_waiting_rows(run))
         if waiting_count:
-            text = f'{waiting_count} more wait. {text}'
+            text = f'{say("{count} more wait.", count=waiting_count)} {text}'
 
         return RunNotice(
             title=f'{run.profile_name}: {self.words.describe(run)[0]}',

@@ -5,7 +5,6 @@ from pydantic import JsonValue
 
 from antidetect.browser import ChromeSetup
 from antidetect.constants import BROWSER_SHORT_TITLE_BY_KIND
-from antidetect.cookie_files import CookieFileWriter
 from antidetect.cookie_jar import SiteFilter
 from antidetect.gui.constants import (
     START_CHANGE_NOTE_BY_CODE,
@@ -27,6 +26,7 @@ from antidetect.gui.constants import (
 )
 from antidetect.gui.fingerprint import FingerprintSummarizer
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import LANGUAGE, say, say_finished
 from antidetect.gui.structures import (
     StartFacts,
     StartGroup,
@@ -176,11 +176,19 @@ class StartFactsGenerator:
         """
         Fill what was there before into a text, the page names the place itself.
         """
-        return text.format(
-            before=before,
+        return say(
+            text,
+            before=Formatter.device(before or ''),
             place='{place}',
             ip=self.known_geo.ip if self.known_geo else '',
         )
+
+    @staticmethod
+    def _say_note(note: SummaryNote) -> SummaryNote:
+        """
+        Return a sentence in the language of the window.
+        """
+        return note._replace(title=say(note.title), text=say(note.text))
 
     def _generate_new_exit_note(self) -> SummaryNote:
         """
@@ -190,19 +198,19 @@ class StartFactsGenerator:
             texts: list[str] = [self._fill_text(START_OPEN_EXIT_TEXT)]
             warnings: list[str] = self.watcher.report.warnings
             if warnings:
-                texts += [*warnings, START_RESTART_TEXT]
+                texts += [*map(say_finished, warnings), say(START_RESTART_TEXT)]
 
             return SummaryNote(
-                title='The IP changed while the browser is open',
+                title=say('The IP changed while the browser is open'),
                 text=' '.join(texts),
                 tone='warn',
             )
 
-        title: str = 'New IP'
+        title: str = say('New IP')
         if self.geo.country_code != self.known_geo.country_code:
-            title = 'Another country'
+            title = say('Another country')
         elif self.is_place_new:
-            title = 'New IP and city'
+            title = say('New IP and city')
 
         return SummaryNote(
             title=title,
@@ -216,19 +224,19 @@ class StartFactsGenerator:
         """
         notes: list[SummaryNote] = []
         if self.check and not self.check.is_ok:
-            notes.append(START_DEAD_NOTE)
+            notes.append(self._say_note(START_DEAD_NOTE))
         elif self.watcher and self.watcher.pages_stopped:
-            notes.append(START_STOPPED_NOTE)
+            notes.append(self._say_note(START_STOPPED_NOTE))
         elif self.is_silent:
-            notes.append(START_SILENT_NOTE)
+            notes.append(self._say_note(START_SILENT_NOTE))
         elif self.start and self.start.ip_changes:
-            notes.append(START_IP_CHANGES_NOTE)
+            notes.append(self._say_note(START_IP_CHANGES_NOTE))
         elif self.is_exit_new:
             notes.append(self._generate_new_exit_note())
         if self.plan.proxy and self.profile.webrtc is WebRtcPolicy.REAL:
-            notes.append(START_WEBRTC_NOTE)
+            notes.append(self._say_note(START_WEBRTC_NOTE))
         if self.networks.is_data_center(self.geo):
-            notes.append(START_DATA_CENTER_NOTE)
+            notes.append(self._say_note(START_DATA_CENTER_NOTE))
 
         return notes
 
@@ -245,7 +253,7 @@ class StartFactsGenerator:
                 continue
 
             text: str = self._fill_text(text=note.text, before=change.before)
-            notes.append(note._replace(text=text))
+            notes.append(note._replace(title=say(note.title), text=text))
 
         return notes
 
@@ -254,16 +262,16 @@ class StartFactsGenerator:
         Generate the sentence that nothing is wrong.
         """
         if not self.plan.proxy:
-            return START_OWN_NOTE
+            return self._say_note(START_OWN_NOTE)
 
-        texts: list[str] = [START_READY_TEXT]
+        texts: list[str] = [say(START_READY_TEXT)]
         if not self.last_start:
-            texts.append(START_FIRST_TEXT)
+            texts.append(say(START_FIRST_TEXT))
         elif self.known_geo and self.known_geo.ip == self.geo.ip:
-            texts.append(START_SAME_TEXT)
+            texts.append(say(START_SAME_TEXT))
 
         return SummaryNote(
-            title=START_READY_TITLE,
+            title=say(START_READY_TITLE),
             text=' '.join(texts),
             tone='ok',
         )
@@ -276,7 +284,7 @@ class StartFactsGenerator:
             *self._generate_exit_notes(),
             *self._generate_change_notes(),
             *(
-                SummaryNote(text=Formatter.hide_command(text), tone='warn')
+                SummaryNote(text=say_finished(Formatter.hide_command(text)), tone='warn')
                 for text in self.session.warnings
             ),
             *self.summarizer.generate_place_notes(
@@ -300,26 +308,26 @@ class StartFactsGenerator:
         if not self.geo:
             return [
                 StartLine(
-                    title='IP address',
-                    value='Your real IP',
-                    hint='The app does not look it up',
+                    title=say('IP address'),
+                    value=say('Your real IP'),
+                    hint=say('The app does not look it up'),
                 ),
             ]
 
         lines: list[StartLine] = [
             StartLine(
-                title='IP address',
+                title=say('IP address'),
                 value=self.geo.ip,
                 look='address',
-                mark='New' if self.is_exit_new else '',
+                mark=say('New') if self.is_exit_new else '',
             ),
         ]
         if self.geo.network:
             is_data_center: bool = self.networks.is_data_center(self.geo)
             lines.append(StartLine(
-                title='Internet provider',
+                title=say('Internet provider'),
                 value=self.geo.network,
-                mark='Data center' if is_data_center else '',
+                mark=say('Data center') if is_data_center else '',
             ))
 
         return lines
@@ -335,19 +343,19 @@ class StartFactsGenerator:
             and own_timezone != self.geo.timezone,
         )
         place: StartGroup = StartGroup(
-            title='Place',
-            value='Your real place',
-            mark='New' if self.is_place_new else '',
+            title=say('Place'),
+            value=say('Your real place'),
+            mark=say('New') if self.is_place_new else '',
             lines=[
                 *self._generate_exit_lines(),
-                StartLine(title='Local time', read='time'),
+                StartLine(title=say('Local time'), read='time'),
                 StartLine(
-                    title='Time zone',
+                    title=say('Time zone'),
                     read='timezone',
                     look='code',
-                    mark='Does not fit' if is_foreign else '',
+                    mark=say('Does not fit') if is_foreign else '',
                 ),
-                StartLine(title='Language', read='language'),
+                StartLine(title=say('Language'), read='language'),
             ],
         )
         if not self.geo:
@@ -360,7 +368,7 @@ class StartFactsGenerator:
         if not self.check.is_ok:
             seen_at: str = self.formatter.at(self.geo.checked_at)
             place |= StartGroup(
-                title=f'Last known place, {seen_at}',
+                title=say('Last known place, {seen_at}', seen_at=seen_at),
                 is_old=True,
             )
 
@@ -372,13 +380,16 @@ class StartFactsGenerator:
         Generate a short name: 'Windows · Laptop · Core i7-13650HX' -> 'Windows laptop'.
         """
         parts: list[str] = title.split(' · ')
-        if parts[1:2] in (['Desktop'], ['Laptop']):
-            return f'{parts[0]} {parts[1].lower()}'
+        if parts[1:2] == ['Desktop']:
+            return say('{system} desktop', system=parts[0])
+
+        if parts[1:2] == ['Laptop']:
+            return say('{system} laptop', system=parts[0])
 
         # 'macOS · Mac mini · M4 · 16 GB · 2560 × 1440 display' on Windows.
         models: list[str] = [part for part in parts if part != 'macOS']
 
-        return ', '.join(models[:2])
+        return ', '.join(map(say_finished, models[:2]))
 
     def _generate_device(self) -> StartGroup:
         """
@@ -396,21 +407,28 @@ class StartFactsGenerator:
             line.title: line.value
             for line in lines
         }
-        # '16 cores, 32 GB memory, Chrome never shows more'
-        cores, memory = value_by_title['Processor'].split(', ')[:2]
+        cores, memory_gb = self.summarizer.determine_hardware(fingerprint)
 
         return StartGroup(
-            title='Device',
-            value=self._generate_device_name(value_by_title['Device']),
+            title=say('Device'),
+            value=self._generate_device_name(
+                setup.generate_device_title(self.profile),
+            ),
             lines=[
-                StartLine(title='Graphics', value=value_by_title['Graphics']),
-                StartLine(title='Processor', value=cores),
                 StartLine(
-                    title='Memory',
-                    value=memory.removesuffix(' memory'),
+                    title=say('Graphics'),
+                    value=value_by_title[say('Graphics')],
                 ),
-                StartLine(title='Screen', read='screen'),
-                StartLine(title='Browser', read='browser'),
+                StartLine(
+                    title=say('Processor'),
+                    value=say('{count} cores', count=cores),
+                ),
+                StartLine(
+                    title=say('Memory'),
+                    value=say('{memory_gb} GB', memory_gb=memory_gb),
+                ),
+                StartLine(title=say('Screen'), read='screen'),
+                StartLine(title=say('Browser'), read='browser'),
             ],
         )
 
@@ -429,26 +447,26 @@ class StartFactsGenerator:
         )
         is_same_ip: bool = bool(self.geo and webrtc.value == self.geo.ip)
         lines: list[StartLine] = [
-            StartLine(title='User agent', read='user_agent', look='code'),
-            StartLine(title='All languages', read='languages', look='code'),
+            StartLine(title=say('User agent'), read='user_agent', look='code'),
+            StartLine(title=say('All languages'), read='languages', look='code'),
             StartLine(
                 title='WebRTC',
-                value='Shows the same IP' if is_same_ip else webrtc.value,
-                hint='Sites use it for video calls',
+                value=say('Shows the same IP') if is_same_ip else webrtc.value,
+                hint=say('Sites use it for video calls'),
             ),
         ]
         # Chrome takes the position of a new exit, abs keeps the one of the start.
         if self.plan.geolocation and not self.is_moved_open:
             latitude, longitude = self.plan.geolocation
             lines.append(StartLine(
-                title='Position',
+                title=say('Position'),
                 value=f'{latitude:.2f}, {longitude:.2f}',
                 look='code',
-                hint='Only for a site that you allow to see your location',
+                hint=say('Only for a site that you allow to see your location'),
             ))
         if self.geo and self.geo.asn:
             lines.append(StartLine(
-                title='IP network',
+                title=say('IP network'),
                 value=self.networks.describe(self.geo),
             ))
 
@@ -460,15 +478,15 @@ class StartFactsGenerator:
         """
         proxy: Proxy | None = self.plan.proxy
         if not proxy:
-            return StartLine(title='Proxy', value='None')
+            return StartLine(title=say('Proxy'), value=say('None'))
 
         address: str = self.formatter.host_port(proxy)
         scheme: str = proxy.scheme.upper()
         line: StartLine = StartLine(
-            title='Proxy',
+            title=say('Proxy'),
             value=address,
             hint=scheme,
-            state='Works',
+            state=say('Works'),
             tone='ok',
         )
         if self.entry and self.entry.label:
@@ -480,13 +498,20 @@ class StartFactsGenerator:
             reason: str = self.formatter.proxy_error(self.check.error)
             checked_at: datetime = self.check.checked_at.astimezone()
             line |= StartLine(
-                state=f'Failed at {checked_at:%H:%M}: {reason}',
+                state=say(
+                    'Failed at {checked_at}: {reason}',
+                    checked_at=f'{checked_at:%H:%M}',
+                    reason=reason,
+                ),
                 tone='bad',
             )
         elif self.is_silent:
-            line |= StartLine(state='Does not answer', tone='bad')
+            line |= StartLine(state=say('Does not answer'), tone='bad')
         elif self.check.latency_ms:
-            line['state'] = f'Works, answers in {self.check.latency_ms} ms'
+            line['state'] = say(
+                'Works, answers in {latency_ms} ms',
+                latency_ms=self.check.latency_ms,
+            )
 
         return line
 
@@ -497,38 +522,45 @@ class StartFactsGenerator:
         lines: list[StartLine] = [self._generate_proxy_line()]
         if self.entry and self.manager.sticky.takes_session(self.entry):
             is_kept: bool = self.profile.sticky_session
-            lines.append(StartLine(
-                title='Keep one IP',
-                value='On' if is_kept else 'Off',
-                hint='' if is_kept else 'The proxy provider decides when the IP changes',
-            ))
-        saved: str = 'Nothing yet'
+            lines.append(
+                StartLine(
+                    title=say('Keep one IP'),
+                    value=say('state|On') if is_kept else say('state|Off'),
+                    hint=''
+                    if is_kept
+                    else say('The proxy provider decides when the IP changes'),
+                ),
+            )
+        saved: str = say('Nothing yet')
         if cookies:
             site_count: int = len(SiteFilter.count_by_site(cookies))
-            sites: str = '1 site' if site_count == 1 else f'{site_count} sites'
-            saved = f'{CookieFileWriter.describe_count(len(cookies))} from {sites}'
-        last_start: str = 'This is the first one'
+            saved = say(
+                '{cookies} from {sites}',
+                cookies=say('{count} cookies', count=len(cookies)),
+                sites=say('cookies from|{count} sites', count=site_count),
+            )
+        last_start: str = say('This is the first one')
         if self.last_start:
             started_at: datetime = self.last_start.at.astimezone()
             last_start = f'{self.formatter.day(started_at)}, {started_at:%H:%M}'
         lines += [
-            StartLine(title='Saved', value=saved),
-            StartLine(title='Last start', value=last_start),
+            StartLine(title=say('Saved'), value=saved),
+            StartLine(title=say('Last start'), value=last_start),
         ]
         names: list[str] = self.start.extension_names if self.start else []
         if names:
             lines.append(StartLine(
-                title='Extensions',
+                title=say('Extensions'),
                 value=self.formatter.names(names),
             ))
         if self.session.cdp_url:
             lines.append(StartLine(
-                title='Scripts',
-                value='A script can connect to this browser',
+                title=say('Scripts'),
+                value=say('A script can connect to this browser'),
             ))
         browser: str = BROWSER_SHORT_TITLE_BY_KIND[self.profile.browser]
         lines.append(StartLine(
-            title='Runs in',
+            title=say('Runs in'),
             value=f'{browser} {self.session.browser_version}',
         ))
 
@@ -550,13 +582,14 @@ class StartFactsGenerator:
             tags=profile.tags,
             notes=profile.notes,
             theme=self.manager.store.settings.theme.value,
+            language=LANGUAGE.catalog.code,
             computer_offset_min=int(
                 datetime.now().astimezone().utcoffset().total_seconds() // 60,
             ),
             alerts=[note._asdict() for note in self._list_notes()],
             known_city=known_geo.city if known_geo else None,
             known_country_code=known_geo.country_code if known_geo else None,
-            seen_title='What sites saw last' if is_dead else 'What sites see',
+            seen_title=say('What sites saw last') if is_dead else say('What sites see'),
             groups=[self._generate_place(), self._generate_device()],
             more_lines=self._generate_more_lines(),
             own_lines=self._generate_own_lines(cookies),
