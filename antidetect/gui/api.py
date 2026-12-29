@@ -31,6 +31,8 @@ from antidetect.gui.app_routes import AppRoutes
 from antidetect.gui.cdp_relay import CdpRelay
 from antidetect.gui.constants import API_GUIDE_URL
 from antidetect.gui.guard import AccessGuard
+from antidetect.gui.mcp_routes import McpRoutes
+from antidetect.gui.page_routes import PageRoutes
 from antidetect.gui.profile_routes import ProfileRoutes
 from antidetect.gui.proxy_routes import ProxyRoutes
 from antidetect.gui.warm_up_routes import WarmUpRoutes
@@ -53,6 +55,11 @@ class LocalApi:
         self.relay: CdpRelay = CdpRelay(manager)
         self.routers: list[APIRouter] = [
             ProfileRoutes(manager=manager, warm_up=warm_up).generate_router(),
+            PageRoutes(
+                manager=manager,
+                ai=ai,
+                warm_up=warm_up,
+            ).generate_router(),
             WarmUpRoutes(warm_up).generate_router(),
             ProxyRoutes(manager).generate_router(),
             AiRoutes(ai).generate_router(),
@@ -165,6 +172,7 @@ class LocalApi:
             methods=['GET'],
             include_in_schema=False,
         )
+        McpRoutes().register(app)
         app.add_api_route(
             '/api/{path:path}',
             self.refuse_path,

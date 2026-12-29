@@ -686,7 +686,8 @@ def test_no_get_changes_anything(client, manager, ai, warm_up, monkeypatch: pyte
         if 'get' in operations
     ]
     assert len(paths) >= 3
-    assert {client.get(path).status_code for path in paths} == {200}
+    # У закрытого профиля страницы нет.
+    assert {(client.get(path).status_code, '/page' in path) for path in paths} == {(200, False), (409, True)}
     for path in ('/cdp?os=windows&start=true&proxy=203.0.113.20:1080:bob:pw', '/cdp/shop-1?start=true'):
         assert client.get(path).status_code == 426
     assert {path: path.read_bytes() for path in tmp_path.rglob('*') if path.is_file()} == before

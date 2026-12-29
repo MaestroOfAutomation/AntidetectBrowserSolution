@@ -245,18 +245,25 @@ class Store:
         return [str(folder.resolve()) for folder in folders]
 
     @staticmethod
+    def determine_usual_path() -> Path:
+        """
+        Return user_data of a source checkout or ~/.antidetect-browser-solution.
+        """
+        if (ROOT_PATH / 'main.py').exists():
+            return CHECKOUT_DATA_PATH
+
+        return Path.home() / HOME_DATA_DIR
+
+    @staticmethod
     def determine_data_path() -> Path:
         """
-        Return $ANTIDETECT_HOME, user_data of a source checkout or ~/.antidetect-browser-solution.
+        Return $ANTIDETECT_HOME or the usual data folder.
         """
         env_path: str | None = os.environ.get(DATA_PATH_ENV)
         if env_path:
             return Path(env_path).expanduser().resolve()
 
-        if (ROOT_PATH / 'main.py').exists():
-            return CHECKOUT_DATA_PATH
-
-        return Path.home() / HOME_DATA_DIR
+        return Store.determine_usual_path()
 
     @staticmethod
     def _replace_file(source_path: Path, target_path: Path):

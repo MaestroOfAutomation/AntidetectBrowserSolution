@@ -175,6 +175,13 @@ OPTIONS_LIMIT = 60
 SCREEN_LINES_LIMIT = 220
 ABOVE_LINES_LIMIT = 30
 BELOW_LINES_LIMIT = 90
+PLACE_TITLES: tuple[str, ...] = ('ABOVE THE SCREEN', 'ON THE SCREEN', 'BELOW THE SCREEN')
+URL_LENGTH = 200
+SAME_LINES_TEXT = 'Nothing on the page has changed.'
+CHANGED_LINES_TEXT = 'The same page, only these lines are new:'
+OWN_WINDOW_TEXT = (
+    'This is the window of the app itself, and it is not open to steps: open another address.'
+)
 PICTURE_SIDE = 1000
 MOUSE_COLOR = '#ff4d00'
 MOUSE_ARROW: tuple[tuple[int, int], ...] = (

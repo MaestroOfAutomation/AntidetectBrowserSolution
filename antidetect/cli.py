@@ -18,6 +18,13 @@ from pydantic import ValidationError
 
 from antidetect import __version__
 from antidetect.abs_install import AbsInstallation, AbsInstallError
+from antidetect.agents.app_client import AppClient
+from antidetect.agents.connector import AgentConnector, ConnectError
+from antidetect.agents.constants import NO_AGENTS_TEXT, PLACE_BY_AGENT
+from antidetect.agents.protocol import McpServer
+from antidetect.agents.stdio import StdioTransport
+from antidetect.agents.structures import AgentKind
+from antidetect.agents.tools import AgentTools
 from antidetect.browser import BrowserUnavailableError, ChromeSetup
 from antidetect.constants import (
     APP_CONTROL_WARNING,
@@ -296,6 +303,67 @@ class Cli:
 
         return int(text)
 
+    @staticmethod
+    def _parse_agent(text: str) -> AgentKind:
+        """
+        Parse the name of a program with an AI agent: 'codex'.
+        """
+        try:
+            return AgentKind(text.lower())
+
+        except ValueError as error:
+            names: str = ', '.join(kind.value for kind in AgentKind)
+            raise argparse.ArgumentTypeError(
+                f'the app knows {names}. For another program: antidetect connect --show',
+            ) from error
+
+    def _add_agent_commands(self, commands: argparse._SubParsersAction):
+        """
+        Add the commands that give the profiles to an AI agent.
+        """
+        connect: argparse.ArgumentParser = commands.add_parser(
+            'connect',
+            help='let Claude Code, Codex and Cursor use your profiles',
+        )
+        connect.add_argument(
+            'agents',
+            nargs='*',
+            metavar='agent',
+            type=self._parse_agent,
+            help='claude, codex or cursor, default: all on this computer',
+        )
+        connect.add_argument(
+            '--show',
+            action='store_true',
+            help='only print the settings for any other program with MCP',
+        )
+        connect.add_argument(
+            '--port',
+            type=self._parse_port,
+            help='port of the app, default: the one in Settings',
+        )
+        disconnect: argparse.ArgumentParser = commands.add_parser(
+            'disconnect',
+            help='take the app out of Claude Code, Codex and Cursor again',
+        )
+        disconnect.add_argument(
+            'agents',
+            nargs='*',
+            metavar='agent',
+            type=self._parse_agent,
+            help='claude, codex or cursor, default: all on this computer',
+        )
+        disconnect.set_defaults(show=False, port=None)
+        mcp: argparse.ArgumentParser = commands.add_parser(
+            'mcp',
+            help='MCP server for an AI agent, which starts it by itself',
+        )
+        mcp.add_argument(
+            '--port',
+            type=self._parse_port,
+            help='port of the running app, default: the one in Settings',
+        )
+
     def _generate_parser(self) -> argparse.ArgumentParser:
         """
         Generate the argument parser with every command.
@@ -384,6 +452,7 @@ class Cli:
         self._add_cookie_commands(commands)
         self._add_history_commands(commands)
         self._add_warm_up_command(commands)
+        self._add_agent_commands(commands)
         proxies = commands.add_parser('proxies', help='list, add or check saved proxies')
         proxies.add_argument('action', choices=['list', 'add', 'check'], nargs='?', default='list')
         proxies.add_argument(
@@ -1076,6 +1145,64 @@ class Cli:
         for path in paths:
             self.write(str(path))
 
+    def _connect_agents(self, arguments: argparse.Namespace):
+        """
+        Add the app to the programs with an AI agent or take it out of them.
+        """
+        is_connect: bool = arguments.command == 'connect'
+        connector: AgentConnector = AgentConnector(
+            store=self.manager.store,
+            port=arguments.port,
+            token=arguments.token,
+        )
+        if arguments.show:
+            self.write(connector.generate_example())
+            return
+
+        kinds: list[AgentKind] = arguments.agents or [
+            state.kind
+            for state in connector.list_states()
+            if state.is_found
+        ]
+        if not kinds:
+            raise ConnectError(NO_AGENTS_TEXT)
+
+        problems: list[str] = []
+        for kind in kinds:
+            title: str = PLACE_BY_AGENT[kind].title
+            try:
+                if is_connect:
+                    connector.connect(kind)
+                    self.write(f'{title} can use your profiles. Start it again, then ask it.')
+                else:
+                    connector.disconnect(kind)
+                    self.write(f'{title} has no access any more')
+
+            except ConnectError as error:
+                problems.append(str(error))
+        if problems:
+            raise ConnectError('\n'.join(problems))
+
+    async def _serve_agent(self, arguments: argparse.Namespace):
+        """
+        Give the tools of the running app to the agent that has started this process.
+        """
+        store: Store = self.manager.store
+        connector: AgentConnector = AgentConnector(
+            store=store,
+            port=arguments.port,
+            token=arguments.token,
+        )
+        tools: AgentTools = AgentTools(
+            generate_client=partial(
+                AppClient,
+                address=f'http://127.0.0.1:{connector.port}',
+                token=arguments.token or '',
+            ),
+            start_command=connector.generate_start_command(),
+        )
+        await StdioTransport(McpServer(tools)).run()
+
     def _run_gui(self, arguments: argparse.Namespace):
         """
         Open the GUI.
@@ -1145,6 +1272,10 @@ class Cli:
             asyncio.run(self._show_abs())
         elif arguments.command == 'shortcut':
             self._make_shortcuts(arguments)
+        elif arguments.command in ('connect', 'disconnect'):
+            self._connect_agents(arguments)
+        elif arguments.command == 'mcp':
+            asyncio.run(self._serve_agent(arguments))
 
     def run(self, argv: list[str] | None = None):
         """
@@ -1198,6 +1329,7 @@ class Cli:
             StickySessionError,
             StickyTemplateError,
             AbsInstallError,
+            ConnectError,
             CookieFormatError,
             UnreadableCookiesError,
             VisitFormatError,

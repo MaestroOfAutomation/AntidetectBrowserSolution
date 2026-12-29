@@ -69,6 +69,7 @@ class ErrorCode(StrEnum):
     RUN_NOT_FOUND = 'run_not_found'
     WARM_UP_NOT_FOUND = 'warm_up_not_found'
     FILE_NOT_FOUND = 'file_not_found'
+    ELEMENT_NOT_FOUND = 'element_not_found'
     PATH_NOT_FOUND = 'path_not_found'
     METHOD_NOT_ALLOWED = 'method_not_allowed'
     PROFILE_NOT_RUNNING = 'profile_not_running'
