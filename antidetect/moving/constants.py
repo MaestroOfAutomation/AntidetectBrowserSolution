@@ -17,7 +17,7 @@ LOCAL_URL = 'http://127.0.0.1:{port}'
 SOURCE_INFO_BY_KIND: dict[SourceKind, SourceInfo] = {
     SourceKind.DOLPHIN: SourceInfo(
         title='Dolphin{anty}',
-        need='Its token',
+        need='Needs a token',
         steps=(
             'Sign in at dolphin-anty.com and open the section API',
             'Give the token a name, choose how long it works and press Generate',
@@ -30,7 +30,7 @@ SOURCE_INFO_BY_KIND: dict[SourceKind, SourceInfo] = {
     ),
     SourceKind.ADSPOWER: SourceInfo(
         title='AdsPower',
-        need='Its app on this computer',
+        need='Needs its app open',
         steps=(
             'Open AdsPower on this computer and sign in: its API comes with a paid plan',
             'If security verification of the API is on there, copy the API key and paste it here',
@@ -41,7 +41,7 @@ SOURCE_INFO_BY_KIND: dict[SourceKind, SourceInfo] = {
     ),
     SourceKind.OCTO: SourceInfo(
         title='Octo Browser',
-        need='Its token and its app',
+        need='Needs token and app',
         steps=(
             'Open Octo Browser on this computer and sign in',
             'Open Team settings → API tokens there',
@@ -55,7 +55,7 @@ SOURCE_INFO_BY_KIND: dict[SourceKind, SourceInfo] = {
     ),
     SourceKind.GOLOGIN: SourceInfo(
         title='GoLogin',
-        need='Its token',
+        need='Needs a token',
         steps=(
             'Open GoLogin, then the menu API & MCP',
             'Press New Token on the tab API',
@@ -65,7 +65,7 @@ SOURCE_INFO_BY_KIND: dict[SourceKind, SourceInfo] = {
     ),
     SourceKind.MULTILOGIN: SourceInfo(
         title='Multilogin',
-        need='Its token and its app',
+        need='Needs token and app',
         steps=(
             'Open Multilogin on this computer and sign in',
             'Press Info at the bottom on the left',
@@ -75,7 +75,7 @@ SOURCE_INFO_BY_KIND: dict[SourceKind, SourceInfo] = {
     ),
     SourceKind.MORELOGIN: SourceInfo(
         title='MoreLogin',
-        need='Its app on this computer',
+        need='Needs its app open',
         steps=(
             'Open MoreLogin on this computer and sign in',
             'If Settings → API & MCP asks for a token there, copy it and paste it here',
@@ -85,7 +85,7 @@ SOURCE_INFO_BY_KIND: dict[SourceKind, SourceInfo] = {
     ),
     SourceKind.VISION: SourceInfo(
         title='Vision',
-        need='Its token',
+        need='Needs a token',
         steps=(
             'Open Vision, then Settings there',
             'Press Copy next to X-Token',
@@ -93,15 +93,40 @@ SOURCE_INFO_BY_KIND: dict[SourceKind, SourceInfo] = {
     ),
     SourceKind.UNDETECTABLE: SourceInfo(
         title='Undetectable',
-        need='Its app on this computer',
+        need='Needs its app open',
         steps=(
             'Open Undetectable on this computer and sign in',
-            'If its settings show another port of the API, write it here',
+            'If its settings show another port of the API, write it into “Another port”',
         ),
         takes_token=False,
         needs_token=False,
         port=25325,
     ),
+}
+# A program of macOS is a folder 'Octo Browser.app', one of Windows has 'AdsPower Global.lnk'.
+PROGRAM_PLACES_BY_PLATFORM: dict[str, tuple[tuple[str, str], ...]] = {
+    'darwin': (
+        ('/Applications', '*.app'),
+        ('~/Applications', '*.app'),
+    ),
+    'win32': (
+        (r'%ProgramData%\Microsoft\Windows\Start Menu\Programs', '**/*.lnk'),
+        (r'%AppData%\Microsoft\Windows\Start Menu\Programs', '**/*.lnk'),
+    ),
+    'linux': (
+        ('/usr/share/applications', '*.desktop'),
+        ('~/.local/share/applications', '*.desktop'),
+    ),
+}
+PROGRAM_PATTERN_BY_KIND: dict[SourceKind, re.Pattern] = {
+    SourceKind.DOLPHIN: re.compile(r'dolphin[\W_]*anty', re.IGNORECASE),
+    SourceKind.ADSPOWER: re.compile(r'adspower', re.IGNORECASE),
+    SourceKind.OCTO: re.compile(r'octo[\W_]*browser', re.IGNORECASE),
+    SourceKind.GOLOGIN: re.compile(r'gologin', re.IGNORECASE),
+    SourceKind.MULTILOGIN: re.compile(r'multilogin', re.IGNORECASE),
+    SourceKind.MORELOGIN: re.compile(r'morelogin', re.IGNORECASE),
+    SourceKind.VISION: re.compile(r'^vision([\W_]*browser)?$', re.IGNORECASE),
+    SourceKind.UNDETECTABLE: re.compile(r'undetectable', re.IGNORECASE),
 }
 PLATFORM_BY_NAME: dict[str, FingerprintPlatform] = {
     'windows': FingerprintPlatform.WINDOWS,

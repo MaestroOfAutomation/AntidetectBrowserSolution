@@ -8,6 +8,7 @@ from nicegui.testing import User, UserInteraction, user_simulation
 from antidetect.gui.profile_import import ProfileImportDialog
 from antidetect.gui.state import GuiState
 from antidetect.manager import ProfileManager
+from antidetect.moving.installed import ProgramFinder
 from antidetect.moving.source import ProfileSource
 from antidetect.moving.structures import SourceKind
 from antidetect.structures import ParsedCookies, Profile, SavedCookies
@@ -54,7 +55,7 @@ def get_table(user: User) -> ui.table:
 
 
 async def test_move_goes_through_window(state: GuiState, monkeypatch: pytest.MonkeyPatch):
-    """Токен, список с галочками, перенос и итог; профиль без своего прокси сам не отмечен."""
+    """Токен, список, где профиль без своего прокси не отмечен, перенос и итог."""
     profiles = make_profiles(3)
     profiles[1] = profiles[1]._replace(proxy_kind='ssh')
     fake = FAKE_BY_KIND[SourceKind.DOLPHIN](profiles)
@@ -80,7 +81,7 @@ async def test_move_goes_through_window(state: GuiState, monkeypatch: pytest.Mon
 
 
 async def test_move_shows_refusal_and_keeps_token(state: GuiState, monkeypatch: pytest.MonkeyPatch):
-    """Отказ виден рядом с полем, и после правки поиск идёт снова; окно закрыто — токена нет."""
+    """Отказ виден рядом с полем, после правки поиск идёт снова, закрытое окно забывает токен."""
     fake = FAKE_BY_KIND[SourceKind.VISION](make_profiles(1))
     dialog = ProfileImportDialog(state)
     async with fake.serve(monkeypatch), user_simulation(lambda: None) as user:
@@ -152,14 +153,19 @@ async def test_move_stops_at_once(state: GuiState, monkeypatch: pytest.MonkeyPat
     assert state.manager.store.list_profiles() == []
 
 
-@pytest.mark.parametrize(('title', 'count'), [
-    ('Vision', 1),
-    ('AdsPower', 2),
-    ('Octo Browser', 2),
-    ('Undetectable', 1),
+@pytest.mark.parametrize(('title', 'token_title', 'has_port'), [
+    ('Vision', 'Token', False),
+    ('AdsPower', 'API key', True),
+    ('Octo Browser', 'Token', True),
+    ('Undetectable', None, True),
 ])
-async def test_browser_asks_what_it_needs(title: str, count: int, state: GuiState):
-    """Поля токена и порта есть только там, где они нужны."""
+async def test_browser_asks_what_it_needs(
+    title: str,
+    token_title: str | None,
+    has_port: bool,
+    state: GuiState,
+):
+    """Токен спрашивают только там, где он нужен, порт свёрнут."""
     dialog = ProfileImportDialog(state)
     async with user_simulation(lambda: None) as user:
         await user.open('/')
@@ -167,11 +173,18 @@ async def test_browser_asks_what_it_needs(title: str, count: int, state: GuiStat
             dialog.show()
         pick_tile(user, title)
         await user.should_see(f'Import from {title}')
-        fields = user.find(ui.input).elements if title != 'Undetectable' else set()
-        ports = user.find(ui.number).elements if title != 'Vision' else set()
-        assert len(fields | ports) == count
+        if token_title:
+            await user.should_see(token_title)
+        else:
+            await user.should_not_see(kind=ui.input)
+        await user.should_not_see(kind=ui.number)
+        if has_port:
+            user.find(kind=ui.button, content='Another port').click()
+            await user.should_see(kind=ui.number)
+        else:
+            await user.should_not_see('Another port')
         user.find('Back').click()
-        await user.should_see('Where are they now?')
+        await user.should_see('From another browser')
 
 
 async def test_dropped_file_waits_for_move(state: GuiState, monkeypatch: pytest.MonkeyPatch):
@@ -184,3 +197,17 @@ async def test_dropped_file_waits_for_move(state: GuiState, monkeypatch: pytest.
         pick_tile(user, 'Vision')
         await user.should_see('Import from Vision')
         assert dialog.takes_files is False
+
+
+async def test_found_browser_is_first(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Антидетект, который стоит на этом компьютере, первый и с пометкой."""
+    monkeypatch.setattr(ProgramFinder, 'find', lambda _: {SourceKind.VISION})
+    async with user_simulation(lambda: None) as user:
+        await user.open('/')
+        with user:
+            ProfileImportDialog(state).show()
+        await user.should_see('Found on this computer')
+        labels = sorted(user.find(kind=ui.label).elements, key=lambda label: label.id)
+        titles = [label.text for label in labels if 'source-title' in label.classes]
+        assert titles[:3] == ['Vision', 'Dolphin{anty}', 'AdsPower']
+        assert len(titles) == len(SourceKind)

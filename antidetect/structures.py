@@ -1567,6 +1567,14 @@ class ListedProfile(NamedTuple):
     needs_proxy: bool = False
 
 
+class ImportFile(NamedTuple):
+    """
+    File that a person gives to the import of profiles.
+    """
+    name: str
+    content: bytes
+
+
 class LeftOutProfile(NamedTuple):
     """
     Profile of a table that cannot be added.
@@ -1584,6 +1592,7 @@ class ProfileList(NamedTuple):
     profiles: list[ListedProfile]
     left_out: list[LeftOutProfile]
     unknown_columns: list[str]
+    has_lines: bool = True
 
 
 class AddedProfile(NamedTuple):

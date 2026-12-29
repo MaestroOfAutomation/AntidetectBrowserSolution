@@ -977,20 +977,83 @@ TRASH_COLUMNS: tuple[dict[str, str], ...] = (
     },
 )
 IMPORT_FILE_SIZE_LIMIT = 50_000_000
-IMPORT_FILE_SIZE_ERROR = 'The file is over 50 MB: split it into smaller ones.'
-IMPORT_FOLDER_ERROR = 'This is a folder. Choose the file inside it.'
-IMPORT_TEXT = (
-    'Choose an Excel or CSV file or the text file that AdsPower exports, or copy the cells of a '
-    'table and paste them here.'
-)
+IMPORT_FILE_SIZE_ERROR = 'This is over 50 MB: split it into smaller parts.'
+IMPORT_TEXT = 'Copy the cells of a table and paste them here.'
 IMPORT_TITLES_TEXT = (
     'The first line has the titles: name, proxy, tags, notes, cookies, start pages. Only the name '
     'or the proxy is needed. The titles of AdsPower fit too.'
 )
 IMPORT_PLACEHOLDER = 'Paste the cells here'
-IMPORT_TABLE_HINT = (
-    'Excel, CSV, the text file of AdsPower or copied cells. You can drop a file here.'
+IMPORT_DROP_TEXT = 'Drop a file or a folder here, the app sees what is in it.'
+IMPORT_DROP_HINT = (
+    'Excel or CSV, the text file of AdsPower, files with cookies, profiles from your other computer'
 )
+IMPORT_EMPTY_FOLDER_TEXT = 'This folder has no tables and no files with cookies'
+IMPORT_LARGE_FOLDER_TEXT = 'This folder has too many files: choose a smaller one inside it'
+IMPORT_FILE_FILTER = f"""(files) => {{
+  const size = files.reduce((sum, file) => sum + file.size, 0);
+  const isSealed = files.length === 1 && /\\.absprofiles$/i.test(files[0].name);
+  return isSealed || size <= {IMPORT_FILE_SIZE_LIMIT} ? files : [];
+}}"""
+# 'Shop 7/cookies.json' gets the name of its folder. Starlette, the server of the window, answers
+# 400 to a form with more than 1000 files.
+IMPORT_ADD_SCRIPT = """
+  const known = /\\.(xlsx|csv|tsv|txt|json|absprofiles)$/i;
+  const add = (fileByPath, isWhole) => {
+    if (!isWhole || fileByPath.size > 900) return emit(true);
+    if (!fileByPath.size) return emit(false);
+    getElement(UPLOAD_ID).$refs.qRef.addFiles([...fileByPath].map(([path, file]) => {
+      const [name, folder] = path.split('/').reverse();
+      const title = folder && name.replace(/^cookies?(?=\\.)/i, folder);
+      return new File([file], title || name);
+    }));
+  };
+"""
+IMPORT_FOLDER_HANDLER = f"""() => {{{IMPORT_ADD_SCRIPT}
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.webkitdirectory = true;
+  input.onchange = () => add(new Map(
+    [...input.files]
+      .filter((file) => known.test(file.name))
+      .map((file) => [file.webkitRelativePath, file])
+  ), true);
+  input.click();
+}}"""
+# Chrome gives the entries of a dropped folder by 100, an empty list is their end.
+IMPORT_DROP_HANDLER = f"""async (event) => {{{IMPORT_ADD_SCRIPT}
+  event.preventDefault();
+  const dropped = [...event.dataTransfer.files];
+  const entries = [...event.dataTransfer.items]
+    .map((item) => item.webkitGetAsEntry())
+    .filter(Boolean);
+  if (!entries.some((entry) => entry.isDirectory)) {{
+    if (dropped.length) getElement(UPLOAD_ID).$refs.qRef.addFiles(dropped);
+    return;
+  }}
+  const fileByPath = new Map();
+  let seen = 0;
+  while (entries.length && seen < 20000) {{
+    const entry = entries.shift();
+    seen += 1;
+    if (entry.isFile) {{
+      if (!known.test(entry.name)) continue;
+      const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
+      fileByPath.set(entry.fullPath, file);
+      continue;
+    }}
+    const reader = entry.createReader();
+    let children;
+    do {{
+      children = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+      entries.push(...children);
+    }} while (children.length);
+  }}
+  add(fileByPath, !entries.length);
+}}"""
+IMPORT_READING_HANDLER = f"""(info) => {{
+  if (info.files.some((file) => file.size > {IMPORT_FILE_SIZE_LIMIT})) emit();
+}}"""
 SOURCE_MARK_BY_KIND: dict[SourceKind, tuple[str, str]] = {
     SourceKind.DOLPHIN: ('D', '#0f6f8f'),
     SourceKind.ADSPOWER: ('A', '#3a5fb8'),

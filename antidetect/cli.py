@@ -954,8 +954,9 @@ class Cli:
         Add the profiles of another antidetect browser and write which ones stay there.
         """
         source: SourceKind = SourceKind(arguments.source)
+        token: str = self._read_import_token(SOURCE_INFO_BY_KIND[source])
         access: SourceAccess = SourceAccess(
-            token=SecretStr(self._read_import_token(SOURCE_INFO_BY_KIND[source])),
+            token=SecretStr(token),
             port=arguments.port,
         )
         mover: ProfileMover = ProfileMover(

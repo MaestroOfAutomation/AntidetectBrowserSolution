@@ -19,8 +19,9 @@ from antidetect.gui.import_run import ProfileImportRun
 from antidetect.gui.language import say, say_finished
 from antidetect.gui.slots import IMPORT_NOTE_SLOT
 from antidetect.gui.state import GuiState
-from antidetect.gui.widgets import Buttons
+from antidetect.gui.widgets import Buttons, PropertySheet
 from antidetect.moving.constants import SOURCE_INFO_BY_KIND
+from antidetect.moving.installed import ProgramFinder
 from antidetect.moving.mover import SOURCE_BY_KIND, ProfileMover
 from antidetect.moving.source import SourceError, SourceStoppedError
 from antidetect.moving.structures import SourceAccess, SourceInfo, SourceKind
@@ -34,6 +35,7 @@ class SourceTiles:
 
     def __init__(self, on_pick: Callable[[SourceKind], object]):
         self.on_pick: Callable[[SourceKind], object] = on_pick
+        self.found_kinds: set[SourceKind] = ProgramFinder().find()
 
     @staticmethod
     def add_mark(kind: SourceKind):
@@ -46,17 +48,26 @@ class SourceTiles:
 
     def render(self):
         """
-        Add the tiles to the current container.
+        Add the tiles to the current container, the browsers of this computer are the first.
         """
+        kinds: list[SourceKind] = sorted(
+            SOURCE_INFO_BY_KIND,
+            key=lambda kind: kind not in self.found_kinds,
+        )
         with ui.element('div').classes('source-tiles'):
-            for kind, info in SOURCE_INFO_BY_KIND.items():
+            for kind in kinds:
+                info: SourceInfo = SOURCE_INFO_BY_KIND[kind]
                 tile: ui.element = ui.element('button').props('type=button')
                 tile.classes('source-tile').on('click', partial(self.on_pick, kind))
                 with tile:
                     self.add_mark(kind)
                     with ui.element('span').classes('source-words'):
                         ui.label(info.title).classes('source-title')
-                        ui.label(say(info.need)).classes('hint')
+                        if kind in self.found_kinds:
+                            found_text: str = say('Found on this computer')
+                            ui.label(found_text).classes('hint ok')
+                        else:
+                            ui.label(say(info.need)).classes('hint')
 
 
 class ProfileMovePanel:
@@ -83,6 +94,8 @@ class ProfileMovePanel:
         self.takes_cookies: bool = True
         self.mover: ProfileMover | None = None
         self.run: ProfileImportRun | None = None
+        self.port_sheet: ui.element | None = None
+        self.port_toggle: ui.button | None = None
         self.find_button: ui.button | None = None
         self.move_button: ui.button | None = None
         self.status_label: ui.label | None = None
@@ -406,6 +419,11 @@ class ProfileMovePanel:
         self.status_label.set_text('')
         self.problem_label.set_text(say_finished(problem))
         self.find_button.enable()
+        if self.info.port:
+            PropertySheet.open_sheet(
+                button=self.port_toggle,
+                sheet=self.port_sheet,
+            )
 
     def close(self):
         """
@@ -426,25 +444,37 @@ class ProfileMovePanel:
         """
         Add the fields for the token and for the port of the app.
         """
-        with ui.element('div').classes('source-access'):
-            if self.info.takes_token:
-                title: str = say('Token')
-                if not self.info.needs_token:
-                    title = say('API key, if it asks for one')
-                token_input: ui.input = ui.input(title)
-                token_input.props('outlined dense type=password autocomplete=off')
-                token_input.props('autofocus' if self.info.needs_token else '')
-                token_input.bind_value(self, 'token').classes('grow')
+        if self.info.takes_token:
+            title: str = say('Token') if self.info.needs_token else say('API key')
+            with PropertySheet.add_row(title):
+                token_input: ui.input = ui.input()
+                token_input.props('type=password autocomplete=off')
+                if self.info.needs_token:
+                    token_input.props('autofocus')
+                else:
+                    token_input.props['placeholder'] = say('Only if it asks for one')
+                token_input.bind_value(self, 'token')
                 token_input.on('keydown.enter', self._find)
-            if self.info.port:
-                port_input: ui.number = ui.number(
-                    say('Port'),
-                    min=1,
-                    max=65535,
-                    format='%d',
+                PropertySheet.name_control(control=token_input, title=title)
+        with PropertySheet.add_row(say('Cookies')):
+            cookies_switch: ui.switch = ui.switch(
+                say('Take them too: you stay signed in on sites'),
+            )
+            cookies_switch.bind_value(self, 'takes_cookies').props('dense')
+            if self.info.note:
+                ui.label(say(self.info.note)).classes('hint')
+        if self.info.port:
+            toggle_box: ui.element = ui.element('div')
+            self.port_sheet = ui.element('div').classes('source-port')
+            with toggle_box:
+                self.port_toggle = PropertySheet.add_toggle(
+                    title=say('Another port'),
+                    sheet=self.port_sheet,
                 )
-                port_input.props('outlined dense').classes('source-port')
+            with self.port_sheet, PropertySheet.add_row(say('Port')):
+                port_input: ui.number = ui.number(min=1, max=65535, format='%d')
                 port_input.bind_value(self, 'port')
+                PropertySheet.name_control(control=port_input, title=say('Port'))
 
     def show_access(self):
         """
@@ -458,13 +488,8 @@ class ProfileMovePanel:
                 for step in self.info.steps:
                     with ui.element('li'):
                         ui.label(say(step))
-            self._add_access_fields()
-            cookies_switch: ui.switch = ui.switch(
-                say('Take the cookies too: you stay signed in on sites'),
-            )
-            cookies_switch.bind_value(self, 'takes_cookies').props('dense')
-            if self.info.note:
-                ui.label(say(self.info.note)).classes('hint')
+            with ui.element('div').classes('sheet'):
+                self._add_access_fields()
             self.problem_label = ui.label().classes('bad').props('role=alert')
             with ui.element('div').classes('dialog-buttons'):
                 self.status_label = ui.label().classes('hint')

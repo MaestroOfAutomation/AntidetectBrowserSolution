@@ -133,8 +133,9 @@ The editor shows what sites see of a profile:
 
 ### Import profiles
 
-**⋮ → Import profiles…** beside **New profile** asks where your profiles are now. Pick your antidetect browser and
-follow the two or three steps on the screen:
+**⋮ → Import profiles…** beside **New profile** takes profiles from everywhere: from another antidetect browser, from a
+file or from a folder. The browsers that are installed on this computer are the first. Pick yours and follow the two or
+three steps on the screen:
 
 | Browser | What it needs | What comes |
 | --- | --- | --- |
@@ -156,9 +157,17 @@ follow the two or three steps on the screen:
 - The token goes only to that browser, over its official API. The app forgets it with the window.
 - After a stop or a break run the import again: profiles that are here already are left alone, also under a new name.
 
-Another browser, or no token? Pick **Table or text**, a line of a table becomes a profile:
+Another browser, or no token? Drop files or a folder into the same window, or choose them. The app sees by the content
+what they are, the name of a file does not matter:
 
-- Choose an Excel or CSV file, or the text file that AdsPower exports, or copy the cells of a table and paste them.
+| File | What comes |
+| --- | --- |
+| Excel or CSV | A profile for each line |
+| Text file that AdsPower exports | A profile for each part |
+| JSON or cookies.txt with cookies | A profile that is called like the file: `Shop 7.json` → Shop 7 |
+| Folder | All its files together. Cookies go to the profile of a table with the name of their file |
+
+- **Paste a table…** takes the cells that you have copied.
 - The first line has the titles: `name`, `proxy`, `tags`, `notes`, `cookies`, `start pages`. The titles of AdsPower fit.
   In AdsPower export as a text file: a table cuts long cookies.
 - Before anything is saved you see which profiles will be added, and which stay out with the reason. A profile whose

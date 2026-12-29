@@ -1,5 +1,6 @@
 import asyncio
 import re
+import sys
 from collections.abc import Callable
 from pathlib import Path
 
@@ -8,6 +9,8 @@ from aiohttp import web
 from pydantic import SecretStr
 
 from antidetect.manager import ProfileManager
+from antidetect.moving.constants import PROGRAM_PLACES_BY_PLATFORM
+from antidetect.moving.installed import ProgramFinder
 from antidetect.moving.mover import SOURCE_BY_KIND, ProfileMover
 from antidetect.moving.source import ProfileSource, SourceError
 from antidetect.moving.structures import SourceAccess, SourceExtension, SourceKind
@@ -530,3 +533,23 @@ async def test_extensions_are_found_here(manager, monkeypatch):
         mover = ProfileMover(manager=manager, source=source)
         await move_all(mover)
     assert mover.missing_extensions == {SourceExtension(extension_id=WALLET_ID)}
+
+
+@pytest.mark.parametrize(('names', 'expected'), [
+    (['Octo Browser.app', 'Gologin.app', 'Dolphin.app'], {SourceKind.OCTO, SourceKind.GOLOGIN}),
+    (['Dolphin Anty.app', 'AdsPower Global.app'], {SourceKind.DOLPHIN, SourceKind.ADSPOWER}),
+    (['Vision.app', 'Vision Pro Simulator.app'], {SourceKind.VISION}),
+    (['Multilogin X.app', 'MoreLogin.app'], {SourceKind.MULTILOGIN, SourceKind.MORELOGIN}),
+    (['Safari.app'], set()),
+])
+def test_programs_are_found_by_names(
+    names: list[str],
+    expected: set[SourceKind],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Антидетект виден по имени программы, файловый менеджер Dolphin им не считается."""
+    for name in names:
+        (tmp_path / name).mkdir()
+    monkeypatch.setitem(PROGRAM_PLACES_BY_PLATFORM, sys.platform, ((str(tmp_path), '*.app'),))
+    assert ProgramFinder().find() == expected

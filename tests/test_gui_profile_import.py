@@ -4,8 +4,10 @@ from pathlib import Path
 
 import pytest
 from nicegui import ui
+from nicegui.events import UploadEventArguments
 from nicegui.testing import User, UserInteraction, user_simulation
 
+from antidetect.constants import SEALED_FILE_START
 from antidetect.gui.profile_import import ProfileImportDialog
 from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.state import GuiState
@@ -42,7 +44,7 @@ async def show_plan(user: User, dialog: ProfileImportDialog):
     await user.open('/')
     with user:
         dialog.show()
-    pick_tile(user, 'Table or text')
+    user.find('Paste a table…').click()
     user.find(kind=ui.textarea).type(TABLE)
     user.find('Next').click()
     await user.should_see(kind=ui.table)
@@ -133,11 +135,11 @@ async def test_import_empty_text(state: GuiState, monkeypatch: pytest.MonkeyPatc
         await user.open('/')
         with user:
             dialog.show()
-        pick_tile(user, 'Table or text')
+        user.find('Paste a table…').click()
         user.find(kind=ui.textarea).type('name,proxy\n')
         user.find('Next').click()
         await wait_until(lambda: errors, 'Ошибки нет')
-        await user.should_see('Choose a file…')
+        await user.should_see(kind=ui.textarea)
     assert errors == ['There are no profiles here']
 
 
@@ -152,5 +154,49 @@ async def test_first_run_offers_import(tmp_path: Path):
     async with user_simulation(page.render) as user:
         await user.open('/')
         user.find('Import profiles from another browser or a table').click()
-        await user.should_see('Where are they now?')
+        await user.should_see('From another browser')
         await user.should_see('Dolphin{anty}')
+
+
+def upload_files(user: User, content_by_name: dict[str, bytes]):
+    """Отдаёт файлы окну так же, как их отдаёт Chrome."""
+    [upload] = user.find(kind=ui.upload).elements
+
+    return upload.handle_uploads([
+        ui.upload.SmallFileUpload(name, 'application/octet-stream', content)
+        for name, content in content_by_name.items()
+    ])
+
+
+async def test_import_knows_files(state: GuiState):
+    """Таблица и файл cookies с именем профиля рядом с ней дают один профиль с cookies."""
+    async with user_simulation(lambda: None) as user:
+        await user.open('/')
+        with user:
+            ProfileImportDialog(state).show()
+        await upload_files(user, {
+            'all.csv': b'name,proxy\nNews,203.0.113.5:80',
+            'News.json': b'[{"name": "sid", "value": "1", "domain": "shop.example"}]',
+        })
+        await user.should_see('1 profile will be added', retries=20)
+        [table] = user.find(kind=ui.table).elements
+        assert [(row['name'], row['cookies']) for row in table.rows] == [('News', 1)]
+
+
+async def test_import_opens_sealed_file(state: GuiState):
+    """Файл с логинами под паролем уходит в своё окно вместе с содержимым."""
+    contents: list[bytes] = []
+
+    async def open_sealed_file(event: UploadEventArguments):
+        contents.append(await event.file.read())
+
+    sealed = SEALED_FILE_START + b',"format_number":1}\n' + bytes(3000)
+    dialog = ProfileImportDialog(state=state, open_sealed_file=open_sealed_file)
+    async with user_simulation(lambda: None) as user:
+        await user.open('/')
+        with user:
+            dialog.show()
+        await upload_files(user, {'renamed.bin': sealed})
+        await wait_until(lambda: contents, 'Файл не дошёл до своего окна')
+    assert contents == [sealed]
+    assert dialog.found is None
