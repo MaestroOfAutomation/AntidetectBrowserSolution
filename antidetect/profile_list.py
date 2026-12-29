@@ -554,7 +554,11 @@ class ProfileImporter:
         for index in range(0, len(profiles), self.parallel_count):
             group: list[ListedProfile] = profiles[index:index + self.parallel_count]
             new_profiles: list[Profile] = [
-                self.writer.create_profile(name=listed.name, fields=listed.fields)
+                self.writer.create_profile(
+                    name=listed.name,
+                    fields=listed.fields,
+                    moved_from=listed.moved_from,
+                )
                 for listed in group
             ]
             yield await asyncio.gather(

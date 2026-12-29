@@ -1,0 +1,159 @@
+import re
+
+from antidetect.moving.structures import SourceInfo, SourceKind
+from antidetect.structures import FingerprintPlatform
+
+DOLPHIN_URL = 'https://dolphin-anty-api.com'
+DOLPHIN_PAGES_URL = 'https://apiv2.dolphin-anty-api.com/api/v2/homepages'
+DOLPHIN_COOKIES_URL = 'https://darkwing.dolphin-anty-api.com/api/v1/cookies/export'
+GOLOGIN_URL = 'https://api.gologin.com'
+MULTILOGIN_URL = 'https://api.multilogin.com'
+# 'launcher.mlx.yt' is 127.0.0.1, the app of Multilogin has the certificate for this name.
+MULTILOGIN_APP_URL = 'https://launcher.mlx.yt:45001'
+OCTO_URL = 'https://app.octobrowser.net/api/v2/automation'
+VISION_URL = 'https://api.browser.vision/api/v1'
+LOCAL_URL = 'http://127.0.0.1:{port}'
+
+SOURCE_INFO_BY_KIND: dict[SourceKind, SourceInfo] = {
+    SourceKind.DOLPHIN: SourceInfo(
+        title='Dolphin{anty}',
+        steps=(
+            'Sign in at dolphin-anty.com and open the section API',
+            'Give the token a name, choose how long it works and press Generate',
+            'Copy the token: Dolphin shows it only once',
+        ),
+        note=(
+            'Cookies come only from a paid plan and from profiles with cloud sync. You need not '
+            'open Dolphin.'
+        ),
+    ),
+    SourceKind.ADSPOWER: SourceInfo(
+        title='AdsPower',
+        steps=(
+            'Open AdsPower on this computer and sign in: its API comes with a paid plan',
+            'If security verification of the API is on there, copy the API key and paste it here',
+        ),
+        needs_token=False,
+        port=50325,
+        note='AdsPower gives the cookies of one profile a second.',
+    ),
+    SourceKind.OCTO: SourceInfo(
+        title='Octo Browser',
+        steps=(
+            'Open Octo Browser on this computer and sign in',
+            'Open Team settings → API tokens there',
+            'Make a token with the right to see and edit profiles and copy it',
+        ),
+        port=58888,
+        note=(
+            'Octo gives cookies only from an open browser: it opens each profile without a window '
+            'for a few seconds. Close the profiles that are open there.'
+        ),
+    ),
+    SourceKind.GOLOGIN: SourceInfo(
+        title='GoLogin',
+        steps=(
+            'Open GoLogin, then the menu API & MCP',
+            'Press New Token on the tab API',
+            'Copy the token',
+        ),
+        note='The API comes with a paid plan, not with a free one or a trial.',
+    ),
+    SourceKind.MULTILOGIN: SourceInfo(
+        title='Multilogin',
+        steps=(
+            'Open Multilogin on this computer and sign in',
+            'Press Info at the bottom on the left',
+            'Press Copy next to API token: it works for 30 minutes',
+        ),
+        note='Keep Multilogin open: its app gives the cookies.',
+    ),
+    SourceKind.MORELOGIN: SourceInfo(
+        title='MoreLogin',
+        steps=(
+            'Open MoreLogin on this computer and sign in',
+            'If Settings → API & MCP asks for a token there, copy it and paste it here',
+        ),
+        needs_token=False,
+        port=40000,
+    ),
+    SourceKind.VISION: SourceInfo(
+        title='Vision',
+        steps=(
+            'Open Vision, then Settings there',
+            'Press Copy next to X-Token',
+        ),
+    ),
+    SourceKind.UNDETECTABLE: SourceInfo(
+        title='Undetectable',
+        steps=(
+            'Open Undetectable on this computer and sign in',
+            'If its settings show another port of the API, write it here',
+        ),
+        takes_token=False,
+        needs_token=False,
+        port=25325,
+    ),
+}
+PLATFORM_BY_NAME: dict[str, FingerprintPlatform] = {
+    'windows': FingerprintPlatform.WINDOWS,
+    'win': FingerprintPlatform.WINDOWS,
+    'macos': FingerprintPlatform.MACOS,
+    'mac': FingerprintPlatform.MACOS,
+    'linux': FingerprintPlatform.LINUX,
+    'lin': FingerprintPlatform.LINUX,
+}
+PHONE_NAMES: frozenset[str] = frozenset({'android', 'android-cloud', 'ios'})
+MORELOGIN_SYSTEM_BY_NUMBER: dict[int, str] = {
+    1: 'windows',
+    2: 'macos',
+    3: 'android',
+    4: 'ios',
+    5: 'linux',
+}
+MORELOGIN_SCHEME_BY_NUMBER: dict[int, str] = {0: 'http', 1: 'https', 2: 'socks5', 3: 'ssh'}
+# 35000 and 99009 of MoreLogin come with HTTP 200, 'Too many request per second' of AdsPower too.
+MORELOGIN_BUSY_CODES: frozenset[int] = frozenset({35000, 99008, 99009})
+MORELOGIN_ACCESS_CODES: frozenset[int] = frozenset({99002, 99007, 99012})
+ADSPOWER_BUSY_PATTERN: re.Pattern = re.compile(r'too many', re.IGNORECASE)
+ADSPOWER_ACCESS_PATTERN: re.Pattern = re.compile(r'api[-_ ]?key|unauthori[sz]ed', re.IGNORECASE)
+GOLOGIN_OWN_PROXY_KINDS: frozenset[str] = frozenset({'geolocation', 'gologin', 'tor'})
+# GoLogin and Octo can name a folder only by its id: '64f1c0a2b7d3e80012345678'.
+ENTRY_ID_PATTERN: re.Pattern = re.compile(r'[0-9a-f-]{24,36}')
+STORE_ID_PATTERN: re.Pattern = re.compile(r'(?<![a-z])[a-p]{32}(?![a-z])')
+LANGUAGE_PATTERN: re.Pattern = re.compile(r'[a-z]{2,3}(?:-[A-Za-z]{4})?(?:-(?:[A-Z]{2}|\d{3}))?')
+STORE_PAGE_URL = 'https://chromewebstore.google.com/detail/{extension_id}'
+
+TOKEN_NEEDED_TEXT = '{title} needs a token'
+TOKEN_REFUSED_TEXT = '{title} does not accept the token. Copy it again, without spaces around it'
+PLAN_TEXT = '{title} gives no access for programs on your plan, or the plan has ended'
+COOKIE_PLAN_TEXT = '{title} gives cookies only on a paid plan. Move the profiles without cookies'
+ACCESS_REFUSED_TEXT = '{title} refuses: {reason}'
+REQUEST_REFUSED_TEXT = '{title} answers: {reason}'
+APP_CLOSED_TEXT = (
+    '{title} does not answer on port {port} of this computer. Open it and sign in'
+)
+SIGNED_OUT_TEXT = 'Sign in to {title} on this computer first'
+NO_CONNECTION_TEXT = 'No connection to {title}. Check the internet and try again'
+SILENT_TEXT = '{title} does not answer. Try again in a few minutes'
+UNKNOWN_ANSWER_TEXT = (
+    '{title} has answered something that this version does not know. Update the app and try again'
+)
+BUSY_TEXT = '{title} asks to wait: too many requests. Try again in {minutes} min'
+LOST_TOKEN_TEXT = (
+    'GoLogin got too many requests in a minute and has switched this token off for good. Close '
+    'other programs that use it, make a new token and go on'
+)
+OLD_LIST_TEXT = (
+    'Dolphin{anty} has not given your account the new list of profiles yet. Ask its support to '
+    'turn on cursor pagination'
+)
+MOVED_TEXT = 'It is here already: {name}'
+OWN_PROXY_TEXT = '{title} rents this proxy to you, and it works only there'
+HIDDEN_PROXY_TEXT = '{title} does not show the address of its proxy'
+HIDDEN_LOGIN_TEXT = '{title} hides the password of its proxy from you'
+LOST_PROXY_TEXT = 'Its proxy does not come: {reason}. Without one sites see your own IP'
+PHONE_TEXT = 'It was a phone, here it is a computer'
+PASSWORD_TEXT = '{title} keeps it under a password'
+LOCAL_PROFILE_TEXT = 'Its cloud sync is off in {title}'
+OPEN_PROFILE_TEXT = 'It is open in {title}: close it there'
