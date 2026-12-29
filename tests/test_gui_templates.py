@@ -6,6 +6,7 @@ import pytest
 from nicegui import ui
 from nicegui.testing import User, user_simulation
 
+from antidetect.abs_install import AbsInstallation
 from antidetect.gui.editor import ProfileEditor
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.profile_import import ProfileImportDialog
@@ -22,8 +23,9 @@ from tests.test_gui_proxies import add_proxy
 
 
 @pytest.fixture
-def state(tmp_path: Path, host_mac: Callable) -> GuiState:
+def state(tmp_path: Path, host_mac: Callable, monkeypatch: pytest.MonkeyPatch) -> GuiState:
     """Окно на Маке с ABS, где есть шаблон Germany."""
+    monkeypatch.setattr(AbsInstallation, 'determine_target', lambda _: 'macos-arm64')
     state = GuiState(ProfileManager(tmp_path))
     state.manager.store.update_settings({'is_warm_up_known': True})
     templates = ProfileTemplates(state.manager.store)
