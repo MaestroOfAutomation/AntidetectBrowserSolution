@@ -30,5 +30,17 @@
   "{count} profiles are added.": {
     "one": "{count} profile is added.",
     "other": "{count} profiles are added."
+  },
+  "{count} extensions": {
+    "one": "{count} extension",
+    "other": "{count} extensions"
+  },
+  "{count} start pages": {
+    "one": "{count} start page",
+    "other": "{count} start pages"
+  },
+  "Create {count} profiles": {
+    "one": "Create {count} profile",
+    "other": "Create {count} profiles"
   }
 }

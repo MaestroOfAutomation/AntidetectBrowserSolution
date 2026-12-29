@@ -15,6 +15,7 @@ from antidetect.constants import (
 )
 from antidetect.device import DeviceCatalog
 from antidetect.extensions import ExtensionCatalog
+from antidetect.profile_templates import ProfileTemplates
 from antidetect.proxy import ProxyFormatError
 from antidetect.store import Store
 from antidetect.structures import (
@@ -23,6 +24,7 @@ from antidetect.structures import (
     PastedProxy,
     Profile,
     ProfileFields,
+    ProfileTemplate,
     ProxyEntry,
 )
 
@@ -47,6 +49,7 @@ class ProfileWriter:
     def __init__(self, store: Store):
         self.store: Store = store
         self.extensions: ExtensionCatalog = ExtensionCatalog(store)
+        self.templates: ProfileTemplates = ProfileTemplates(store)
 
     @staticmethod
     def _parse_name(name: str) -> str:
@@ -271,16 +274,23 @@ class ProfileWriter:
         name: str | None,
         fields: ProfileFields,
         is_throwaway: bool = False,
+        template: ProfileTemplate | None = None,
     ) -> Profile:
         """
         Save a new profile with its proxy, one without a name is called by its id.
         """
         browser: BrowserKind | None = self._determine_browser(fields)
+        settings: dict[str, object] = {}
+        if template:
+            settings = self.templates.generate_settings(template)
+            browser = browser or template.browser
         setup: ChromeSetup = ChromeSetup(self.store.settings)
-        draft: Profile = Profile(
-            name='' if name is None else self._parse_name(name),
-            browser=browser or setup.determine_default_browser(),
-            throwaway=is_throwaway,
+        draft: Profile = Profile.model_validate(
+            settings | {
+                'name': '' if name is None else self._parse_name(name),
+                'browser': browser or setup.determine_default_browser(),
+                'throwaway': is_throwaway,
+            },
         )
         if not draft.name:
             draft.name = f'Throwaway {draft.profile_id}'

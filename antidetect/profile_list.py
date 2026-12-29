@@ -40,6 +40,7 @@ from antidetect.structures import (
     Profile,
     ProfileFields,
     ProfileList,
+    ProfileTemplate,
     Proxy,
     SavedCookies,
 )
@@ -544,9 +545,28 @@ class ProfileImporter:
 
         return added._replace(cookie_count=saved.saved)
 
+    @staticmethod
+    def _add_template(
+        fields: ProfileFields,
+        template: ProfileTemplate | None,
+    ) -> ProfileFields:
+        """
+        Add the tags of a template to those of a line, and its start pages to a line without any.
+        """
+        if not template:
+            return fields
+
+        return fields.model_copy(
+            update={
+                'tags': list(dict.fromkeys([*template.tags, *(fields.tags or [])])),
+                'start_urls': fields.start_urls or template.start_urls,
+            },
+        )
+
     async def add(
         self,
         profiles: list[ListedProfile],
+        template: ProfileTemplate | None = None,
     ) -> AsyncIterator[list[AddedProfile]]:
         """
         Add planned profiles in groups, browsers without a window save the cookies of a group.
@@ -554,7 +574,14 @@ class ProfileImporter:
         for index in range(0, len(profiles), self.parallel_count):
             group: list[ListedProfile] = profiles[index:index + self.parallel_count]
             new_profiles: list[Profile] = [
-                self.writer.create_profile(name=listed.name, fields=listed.fields)
+                self.writer.create_profile(
+                    name=listed.name,
+                    fields=self._add_template(
+                        fields=listed.fields,
+                        template=template,
+                    ),
+                    template=template,
+                )
                 for listed in group
             ]
             yield await asyncio.gather(

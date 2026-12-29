@@ -486,6 +486,9 @@ PROFILE_ACTIONS_SLOT = """
           <q-item clickable @click="() => $parent.$emit('clone', props.row)">
             <q-item-section>Clone</q-item-section>
           </q-item>
+          <q-item clickable @click="() => $parent.$emit('template', props.row)">
+            <q-item-section>Save as a template…</q-item-section>
+          </q-item>
           <q-separator></q-separator>
           <q-item clickable class="bad" @click="() => $parent.$emit('delete', props.row)">
             <q-item-section>Delete</q-item-section>

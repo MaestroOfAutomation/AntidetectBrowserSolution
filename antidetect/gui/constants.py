@@ -944,6 +944,11 @@ TRASH_TEXT = (
 TRASH_EMPTY_TEXT = (
     'The trash is empty. A deleted profile waits here for {days} days and can come back.'
 )
+TEMPLATE_TEXT = (
+    'New profiles can take these settings, but not the cookies, the proxy and the notes. Each one '
+    'gets a device of its own.'
+)
+NO_TEMPLATES_TEXT = 'To make one, open the menu of a profile and choose “Save as a template…”.'
 TRASH_COLUMNS: tuple[dict[str, str], ...] = (
     {'name': 'name', 'label': 'Name', 'field': 'name', 'align': 'left'},
     {

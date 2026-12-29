@@ -119,6 +119,8 @@ PROXIES_FILE = 'proxies.json'
 PROXIES_LOCK_FILE = 'proxies.lock'
 SETTINGS_LOCK_FILE = 'settings.lock'
 SETTINGS_FILE = 'settings.json'
+TEMPLATES_FILE = 'templates.json'
+TEMPLATES_LOCK_FILE = 'templates.lock'
 EXTRA_FILE_SUFFIX = '-extra.json'
 VERSION_FILE = 'version.json'
 LOCAL_SETTINGS_FIELDS: frozenset[str] = frozenset({
@@ -3433,6 +3435,13 @@ CLONED_PROFILE_FIELDS: frozenset[str] = frozenset({
     'window_height',
     'window_width',
 })
+# Notes keep logins of one account, a proxy and its session belong to one profile.
+TEMPLATE_PROFILE_FIELDS: frozenset[str] = CLONED_PROFILE_FIELDS - {
+    'notes',
+    'proxy_id',
+    'replaces_session',
+    'sticky_session',
+}
 LEGACY_TAG = '1.x'
 GIVEN_PROFILE_FIELDS: frozenset[str] = frozenset({
     'extensions',

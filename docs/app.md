@@ -147,6 +147,17 @@ The editor shows what sites see of a profile:
 **⋮ → Save the list as CSV** writes the names, tags, proxies, countries and notes of all profiles for a spreadsheet,
 without passwords and cookies.
 
+### Templates
+
+**Save as a template…** in the menu of a profile keeps its settings under a name: browser, system, tags, start
+pages, extensions, language, time zone, window size. Cookies, logins, notes and the proxy stay out of it, and each
+profile made from a template gets a device of its own.
+
+- **⋮ → Several new profiles…** makes up to 500 of them at once, with a template or without one. It deletes a
+  template too, the profiles made from it stay.
+- The panel **New profile**, **Create profiles** on the **Proxies** page and the import of a table offer the saved
+  templates. A line of a table keeps its own proxy, notes and start pages, and its tags join those of the template.
+
 ### Deleted profiles
 
 **Delete** puts a profile into the trash with its cookies, logins, extensions and settings, and **Undo** in the notice

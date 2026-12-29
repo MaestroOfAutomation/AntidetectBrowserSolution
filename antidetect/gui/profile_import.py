@@ -21,6 +21,7 @@ from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_finished
 from antidetect.gui.slots import IMPORT_NOTE_SLOT
 from antidetect.gui.state import GuiState
+from antidetect.gui.templates import TemplateField
 from antidetect.gui.widgets import Buttons, FileDrop, Toast
 from antidetect.profile_list import ProfileImporter
 from antidetect.spreadsheet import CellFileError
@@ -29,6 +30,7 @@ from antidetect.structures import (
     LeftOutProfile,
     ListedProfile,
     ProfileList,
+    ProfileTemplate,
 )
 
 
@@ -42,10 +44,12 @@ class ProfileImportRun:
         state: GuiState,
         importer: ProfileImporter,
         profiles: list[ListedProfile],
+        template: ProfileTemplate | None,
     ):
         self.state: GuiState = state
         self.importer: ProfileImporter = importer
         self.profiles: list[ListedProfile] = profiles
+        self.template: ProfileTemplate | None = template
         self.added: list[AddedProfile] = []
         self.problem: str = ''
         self.is_stopped: bool = False
@@ -56,7 +60,10 @@ class ProfileImportRun:
         Add the profiles until the end or until a person stops it.
         """
         try:
-            async for added_profiles in self.importer.add(self.profiles):
+            async for added_profiles in self.importer.add(
+                profiles=self.profiles,
+                template=self.template,
+            ):
                 self.added.extend(added_profiles)
                 self.state.mark_changed()
                 if self.is_stopped:
@@ -80,6 +87,7 @@ class ProfileImportDialog:
         self.importer: ProfileImporter = ProfileImporter(state.manager)
         self.text: str = ''
         self.renames_taken: bool = False
+        self.template_field: TemplateField = TemplateField(state)
         self.found: ProfileList | None = None
         self.run: ProfileImportRun | None = None
         self.dialog: ui.dialog | None = None
@@ -193,6 +201,7 @@ class ProfileImportDialog:
             state=self.state,
             importer=self.importer,
             profiles=plan.profiles,
+            template=self.template_field.chosen,
         )
         self.dialog.props('persistent')
         self.card.clear()
@@ -250,6 +259,8 @@ class ProfileImportDialog:
                     on_change=lambda event: self._change_names(event.value),
                 )
                 names_switch.props('dense')
+            with ui.element('div').classes('sheet'):
+                self.template_field.render(is_hidden_without_any=True)
             with ui.element('div').classes('dialog-buttons'):
                 Buttons.quiet(say('Back'), on_click=self._show_source)
                 import_button: ui.button = Buttons.primary(
@@ -322,6 +333,7 @@ class ProfileImportDialog:
         Ask for the profiles.
         """
         self.text = ''
+        self.template_field.chosen = None
         with ui.dialog() as self.dialog:
             self.card = ui.card().props('flat').classes('dialog import')
             self.upload = ui.upload(

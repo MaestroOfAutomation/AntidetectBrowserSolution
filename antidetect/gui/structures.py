@@ -125,6 +125,16 @@ class ProfileForm:
 
 
 @dataclass
+class SeveralProfilesForm:
+    """
+    Fields of the dialog that makes many profiles, 'offered_name' is the one nobody has typed.
+    """
+    name: str = 'Profile'
+    offered_name: str = 'Profile'
+    profile_count: float | None = 5
+
+
+@dataclass
 class ProxyForm:
     """
     Fields of the proxy dialogs bound to their widgets.

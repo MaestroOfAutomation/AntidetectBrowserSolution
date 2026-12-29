@@ -745,6 +745,27 @@ class Profile(StoredModel):
     old_fingerprint: OldFingerprint | None = None
 
 
+class ProfileTemplate(StoredModel):
+    """
+    Settings that new profiles take, without anything that belongs to one of them.
+    """
+    name: str
+    browser: BrowserKind
+    fingerprint_platform: FingerprintPlatform | None = None
+    tags: list[str] = Field(default_factory=list)
+    start_urls: list[str] = Field(default_factory=list)
+    window_width: int | None = None
+    window_height: int | None = None
+    language: str | None = None
+    timezone: str | None = None
+    geolocation: bool = True
+    webrtc: WebRtcPolicy = WebRtcPolicy.PROXY_ONLY
+    extensions: bool = True
+    extension_names: list[str] | None = None
+    cdp: bool = False
+    lean: bool = False
+
+
 class TrashMark(StoredModel):
     """
     When a profile went into the trash and how much it takes there, None until that is counted.

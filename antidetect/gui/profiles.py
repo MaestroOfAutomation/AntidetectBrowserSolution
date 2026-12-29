@@ -56,6 +56,7 @@ from antidetect.gui.sticky_field import (
 )
 from antidetect.gui.structures import Deletion, PagePlace, ProfileForm
 from antidetect.gui.table_page import TablePage
+from antidetect.gui.templates import SaveTemplateDialog, SeveralProfilesDialog
 from antidetect.gui.trash import TrashDialog
 from antidetect.gui.visits import VisitsDialog
 from antidetect.gui.warm_up_bar import WarmUpBar
@@ -245,6 +246,15 @@ class ProfilesPage(TablePage):
         self.warm_up_hint: WarmUpHint = WarmUpHint(
             state=state,
             starter=self.starter,
+        )
+        self.several_dialog: SeveralProfilesDialog = SeveralProfilesDialog(
+            state=state,
+            warm_up_hint=self.warm_up_hint,
+            on_created=self._show_created,
+        )
+        self.template_dialog: SaveTemplateDialog = SaveTemplateDialog(
+            state=state,
+            open_several=self.several_dialog.show,
         )
         self.warm_up_bar: WarmUpBar = WarmUpBar(
             state=state,
@@ -845,6 +855,8 @@ class ProfilesPage(TablePage):
             self.fingerprint.show_reset([profile_id])
         elif event_name == 'clone':
             self._clone_profile(profile_id)
+        elif event_name == 'template':
+            self.template_dialog.show(self.store.get_profile(profile_id))
         elif event_name == 'delete':
             await self._confirm_delete([profile_id])
 
@@ -899,6 +911,10 @@ class ProfilesPage(TablePage):
             new_button.props['aria-label'] = 'New profile'
             new_button.props['title'] = 'New profile, shortcut N'
             with Buttons.icon(icon='more_vert', label=say('More')), ui.menu():
+                ui.menu_item(
+                    say('Several new profiles…'),
+                    on_click=lambda: self.several_dialog.show(),
+                )
                 ui.menu_item(
                     say('Import profiles…'),
                     on_click=self.import_dialog.show,
@@ -1022,6 +1038,7 @@ class ProfilesPage(TablePage):
             'fingerprint',
             'reset',
             'clone',
+            'template',
             'delete',
         )
         for event_name in row_events:
