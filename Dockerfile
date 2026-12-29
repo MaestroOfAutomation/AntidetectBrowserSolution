@@ -1,7 +1,9 @@
 # AntidetectBrowserSolution in a container: GUI and local API on :8188, browsers headful on a virtual display.
 # docker compose up --build   →   http://127.0.0.1:8188
 FROM python:3.15-slim-trixie
-LABEL org.opencontainers.image.source="https://github.com/MaestroOfAutomation/AntidetectBrowserSolution"
+LABEL org.opencontainers.image.source="https://github.com/MaestroOfAutomation/AntidetectBrowserSolution" \
+      org.opencontainers.image.title="AntidetectBrowserSolution" \
+      org.opencontainers.image.description="Free antidetect browser with AI automation: a separate PC for every account"
 
 ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \

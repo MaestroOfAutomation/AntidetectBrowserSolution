@@ -2,7 +2,9 @@
 # an image with a script of your own (FROM). docs/code.md tells how to use both.
 # docker build --platform linux/amd64 -f server.Dockerfile -t antidetect-server .
 FROM python:3.15-slim-trixie
-LABEL org.opencontainers.image.source="https://github.com/MaestroOfAutomation/AntidetectBrowserSolution"
+LABEL org.opencontainers.image.source="https://github.com/MaestroOfAutomation/AntidetectBrowserSolution" \
+      org.opencontainers.image.title="AntidetectBrowserSolution" \
+      org.opencontainers.image.description="ABS, a free antidetect browser, for Playwright and Puppeteer: a separate PC for every connection"
 
 ENV PYTHONUNBUFFERED=1 \
     PIP_NO_CACHE_DIR=1 \
