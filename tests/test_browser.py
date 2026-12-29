@@ -949,7 +949,8 @@ def test_server_closes_files_in_preferences(tmp_path: Path):
     plan = make_plan(tmp_path, Profile(name='Shop'))
     ChromeSetup(Settings()).write_preferences(plan._replace(hides_files=True))
     policy = json.loads(path.read_text())['policy']
-    assert {'file://*', 'chrome://*', 'devtools://*', '127.0.0.1', 'localhost'} <= set(policy['url_blocklist'])
+    own_hosts = {'127.0.0.1', 'localhost', '[::1]', '0.0.0.0', '[::]', '[::ffff:7f00:1]', '[::ffff:0:0]'}
+    assert {'file://*', 'chrome://*', 'devtools://*'} | own_hosts <= set(policy['url_blocklist'])
     assert policy['url_allowlist'] == ['chrome://newtab', 'chrome://new-tab-page', 'chrome://top-chrome']
     ChromeSetup(Settings()).write_preferences(plan)
     assert json.loads(path.read_text())['policy'] == {'other': 1}

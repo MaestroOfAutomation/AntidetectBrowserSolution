@@ -444,7 +444,8 @@ SCRIPT_BROWSER_PREFIX = 'antidetect-script-'
 # chrome://downloads opens a file with the program of the computer, chrome://policy/test takes the
 # blocklist away, and the scripts of devtools:// can ask the browser for any file. Chrome lets a
 # page of 'http://127.0.0.1:52114/json/version' connect to the CDP port there, those of other hosts
-# not.
+# not. The same port answers to 'http://0.0.0.0:52114' and 'http://[::ffff:127.0.0.1]:52114', which
+# Chrome writes as '[::ffff:7f00:1]'.
 FILE_PAGE_PATTERNS: tuple[str, ...] = (
     'file://*',
     'chrome://*',
@@ -453,6 +454,10 @@ FILE_PAGE_PATTERNS: tuple[str, ...] = (
     '127.0.0.1',
     'localhost',
     '[::1]',
+    '0.0.0.0',
+    '[::]',
+    '[::ffff:7f00:1]',
+    '[::ffff:0:0]',
 )
 # Chrome shows the list of its address bar with 'chrome://omnibox-popup.top-chrome/'. Blocked, it is
 # one more tab for a client, in front of the first one.
