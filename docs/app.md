@@ -169,13 +169,16 @@ three steps on the screen:
 | Vision | A token | Name, folder, tags, notes, proxy, cookies, system |
 | Undetectable | The open app | Name, folder, tags, notes, proxy, cookies, system, language |
 
+- **Beta** beside a browser: the import is made by its documentation, nobody has tried it with a real account yet. Look at
+  a few profiles before you delete anything there. **Take a file instead** goes to the files when it does not work.
 - You see the profiles first and tick those that you want. Nothing changes in the other browser.
 - Folders and groups become tags. Every profile gets a new fingerprint of this app, so some sites ask you to sign in
   again. The system of a profile comes along when you use ABS. A profile of a phone becomes a computer.
 - A proxy that works only inside the other browser cannot come: one that it rents to you, SSH, SOCKS4. Such a profile is
-  not ticked, as it would show your own IP.
-- Extensions do not come. The end of the import lists those that you do not have here, with the links for
-  [**Add extension…**](#extensions).
+  not ticked, as it would show your own IP. The same goes for a proxy that the app cannot read.
+- No cookies on the free plan of Dolphin{anty}: **Continue without cookies** takes the rest.
+- Extensions that you have here come along. The end of the import lists the others: **Add** takes one from the Chrome Web
+  Store and loads it in the profiles that had it.
 - The token goes only to that browser, over its official API. The app forgets it with the window.
 - After a stop or a break run the import again: profiles that are here already are left alone, also under a new name.
 
@@ -188,9 +191,12 @@ what they are, the name of a file does not matter:
 | Text file that AdsPower exports | A profile for each part |
 | JSON or cookies.txt with cookies | A profile that is called like the file: `Shop 7.json` → Shop 7 |
 | `.absprofiles` of this app | [Profiles with their logins](#profiles-with-their-logins) from another computer, it asks for the password |
-| Folder | All its files together. Cookies go to the profile of a table with the name of their file |
+| Folder | All its files together. Cookies go to the profile of a table with the name of their file, `shop 7.json` → Shop 7 |
 
-- **Paste a table…** takes the cells that you have copied.
+- **Paste text…** takes the cells that you have copied, or a list of accounts.
+- Upper and lower case, spaces, `_`, `-` and the word `cookies` in the name of a file do not matter. Beside a table with
+  proxies a file with cookies that fits no line stays out: nobody knows its proxy, and without one it would show your own
+  IP. Choose this file alone to add it.
 - The first line has the titles: `name`, `proxy`, `tags`, `notes`, `cookies`, `start pages`. The titles of AdsPower fit,
   and those in any language of the window. A proxy can also be in the columns `ip`, `port`, `login` and `password` side
   by side. In AdsPower export as a text file: a table cuts long cookies.

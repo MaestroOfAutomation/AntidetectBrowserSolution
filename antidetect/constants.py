@@ -418,6 +418,10 @@ UNKNOWN_FILE_TEXT = (
 )
 SETTINGS_FILE_TEXT = 'This file has the settings of a computer: import it in Settings'
 BAD_COOKIES_FILE_TEXT = 'No cookie of this file is good. The first one: {reason}'
+LONELY_COOKIES_TEXT = (
+    'No line of the tables fits it, so its proxy is not known. Without a proxy sites see your own '
+    'IP: choose this file alone if this is right'
+)
 BARE_LIST_TEXT = 'The app finds no proxies and no cookies in it: choose this file alone'
 IMPORT_SAVED_PROXY_TEXT = (
     'Its proxy is saved in the other program and the file has only its number: put the address '

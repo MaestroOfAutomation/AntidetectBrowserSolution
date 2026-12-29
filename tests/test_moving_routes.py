@@ -16,7 +16,7 @@ from antidetect.moving.structures import SourceKind
 from antidetect.structures import ParsedCookies, SavedCookies
 from antidetect.warm_up.service import WarmUpService
 from tests.conftest import serve
-from tests.fake_antidetects import FAKE_BY_KIND, TOKEN, WALLET_ID, make_profiles
+from tests.fake_antidetects import ABSENT, FAKE_BY_KIND, TOKEN, WALLET_ID, make_profiles
 
 
 @pytest.fixture(autouse=True)
@@ -77,7 +77,7 @@ async def test_api_moves_profiles(manager, monkeypatch):
             },
         ]
         assert moved['missing_extensions'] == [
-            {'title': '', 'url': f'https://chromewebstore.google.com/detail/{WALLET_ID}'},
+            {'title': 'Metamask', 'url': f'https://chromewebstore.google.com/detail/{WALLET_ID}'},
         ]
 
         _, repeated = await post(manager, 'dolphin', token=TOKEN)
@@ -186,12 +186,29 @@ async def test_cli_asks_for_token(is_terminal: bool, tmp_path, monkeypatch, caps
 
 
 async def test_cli_names_closed_app(tmp_path, monkeypatch, capsys):
-    """Закрытая программа — это строка с советом и код 1, а не трассировка."""
+    """Закрытая программа — это пометка Beta, строка с советом и код 1, а не трассировка."""
     monkeypatch.setenv('ANTIDETECT_IMPORT_TOKEN', TOKEN)
     with pytest.raises(SystemExit) as caught:
         await asyncio.to_thread(run_cli, tmp_path, 'undetectable', '--port', '1')
 
     assert caught.value.code == 1
-    assert capsys.readouterr().err.strip() == (
+    beta, error = capsys.readouterr().err.strip().splitlines()
+    assert beta.startswith('Beta: this import is made by the documentation of Undetectable')
+    assert error == (
         'error: Undetectable does not answer on port 1 of this computer. Open it and sign in'
     )
+
+
+async def test_cli_gives_link_for_report(tmp_path, monkeypatch, capsys):
+    """Непонятный ответ: ссылка называет поле и версию, профиль без прокси остаётся там."""
+    monkeypatch.setenv('ANTIDETECT_IMPORT_TOKEN', TOKEN)
+    fake = FAKE_BY_KIND[SourceKind.VISION](make_profiles(1))
+    fake.value_by_field = {'proxy_id': ABSENT}
+    async with fake.serve(monkeypatch):
+        await asyncio.to_thread(run_cli, tmp_path, 'vision', '--dry-run')
+
+    printed = capsys.readouterr()
+    assert 'issues/new?title=Import+from+Vision%3A+no+proxy_id+of+VisionProfile' in printed.err
+    assert 'Shop 1: Its proxy cannot be read' in printed.err
+    assert 'Would add 0, leave out 1' in printed.out
+    assert TOKEN not in printed.out + printed.err

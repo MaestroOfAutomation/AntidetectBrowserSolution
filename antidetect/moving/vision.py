@@ -45,7 +45,10 @@ class VisionSource(ProfileSource):
         )
         if not proxy:
             if not profile.proxy_id:
-                return None
+                return self._find_proxy_doubt(
+                    answer=profile,
+                    field_names=('proxy', 'proxy_id'),
+                )
 
             return SourceProxy(
                 problem=self._generate_problem(HIDDEN_PROXY_TEXT),

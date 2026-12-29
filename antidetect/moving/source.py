@@ -14,6 +14,7 @@ from antidetect.moving.constants import (
     ACCESS_REFUSED_TEXT,
     APP_CLOSED_TEXT,
     BUSY_TEXT,
+    EMPTY_PROXY_VALUES,
     ENTRY_ID_PATTERN,
     LANGUAGE_PATTERN,
     LOCAL_URL,
@@ -26,7 +27,9 @@ from antidetect.moving.constants import (
     SOURCE_INFO_BY_KIND,
     TOKEN_NEEDED_TEXT,
     TOKEN_REFUSED_TEXT,
+    UNCLEAR_PROXY_TEXT,
     UNKNOWN_ANSWER_TEXT,
+    UNKNOWN_FIELD_TEXT,
 )
 from antidetect.moving.structures import (
     SourceAccess,
@@ -34,6 +37,7 @@ from antidetect.moving.structures import (
     SourceInfo,
     SourceKind,
     SourceProfile,
+    SourceProxy,
     SourceReply,
 )
 from antidetect.structures import FingerprintPlatform
@@ -71,6 +75,16 @@ class SourceSilentError(SourceError):
     """
 
 
+class SourceFieldError(SourceError):
+    """
+    Answer without a field that the documents of another browser have.
+    """
+
+    def __init__(self, problem: str, missing_field: str):
+        super().__init__(problem)
+        self.missing_field: str = missing_field
+
+
 class SourceStoppedError(SourceError):
     """
     Stop of a move by a person.
@@ -97,6 +111,7 @@ class ProfileSource:
         self.waits_until: float = 0.0
         self.pace_lock: asyncio.Lock = asyncio.Lock()
         self.stopped: asyncio.Event = asyncio.Event()
+        self.last_path: str = ''
         self.session: aiohttp.ClientSession | None = None
 
     async def __aenter__(self) -> Self:
@@ -144,6 +159,42 @@ class ProfileSource:
 
         return text.format(title=self.title, port=self.port, reason=shown)
 
+    def _generate_field_error(
+        self,
+        field_name: str,
+        place: str,
+    ) -> SourceFieldError:
+        """
+        Generate the error of an answer that has no place for a value: 'data.list of /folders'.
+        """
+        missing_field: str = f'{field_name} of {place}'
+
+        return SourceFieldError(
+            problem=self._generate_problem(UNKNOWN_FIELD_TEXT, missing_field),
+            missing_field=missing_field,
+        )
+
+    def _find_proxy_doubt(
+        self,
+        answer: SourceAnswer,
+        field_names: tuple[str, ...] = ('proxy',),
+    ) -> SourceProxy | None:
+        """
+        Return a proxy that cannot come when a field is absent or has an unknown form.
+        """
+        # Trap: a renamed field is a default in the model, sites would see the IP of the person.
+        for field_name in field_names:
+            is_known: bool = field_name in answer.content
+            if is_known and answer.content[field_name] in EMPTY_PROXY_VALUES:
+                continue
+
+            return SourceProxy(
+                problem=self._generate_problem(UNCLEAR_PROXY_TEXT, field_name),
+                missing_field=f'{field_name} of {type(answer).__name__}',
+            )
+
+        return None
+
     @staticmethod
     def _generate_language(language: str) -> str:
         """
@@ -176,6 +227,13 @@ class ProfileSource:
         """
         return system.lower() in PHONE_NAMES
 
+    @staticmethod
+    def _mask_path(path: str) -> str:
+        """
+        Return a path without the ids of a person: '/browser/64f1c0a2' -> '/browser/…'.
+        """
+        return re.sub(r'(?<=/)(?!v\d(?:/|$))[^/]*\d[^/]*', '…', path)
+
     def _parse(self, model: type[Answer], content: JsonValue) -> Answer:
         """
         Parse a part of an answer.
@@ -184,8 +242,10 @@ class ProfileSource:
             return model.model_validate(content)
 
         except ValidationError as error:
-            raise SourceError(
-                self._generate_problem(UNKNOWN_ANSWER_TEXT),
+            path: tuple[int | str, ...] = error.errors()[0]['loc']
+            raise self._generate_field_error(
+                field_name='.'.join(map(str, path)) or 'id',
+                place=model.__name__,
             ) from error
 
     def _extract(self, content: JsonValue, *keys: str) -> JsonValue:
@@ -193,9 +253,12 @@ class ProfileSource:
         Extract a part of an answer: {"data": {"list": [...]}} -> [...].
         """
         found: JsonValue = content
-        for key in keys:
+        for index, key in enumerate(keys, start=1):
             if not isinstance(found, dict) or key not in found:
-                raise SourceError(self._generate_problem(UNKNOWN_ANSWER_TEXT))
+                raise self._generate_field_error(
+                    field_name='.'.join(keys[:index]),
+                    place=self.last_path,
+                )
 
             found = found[key]
 
@@ -210,7 +273,10 @@ class ProfileSource:
             return []
 
         if not isinstance(items, list):
-            raise SourceError(self._generate_problem(UNKNOWN_ANSWER_TEXT))
+            raise self._generate_field_error(
+                field_name='.'.join(keys) or 'list',
+                place=self.last_path,
+            )
 
         return items
 
@@ -312,6 +378,7 @@ class ProfileSource:
             ) as response:
                 text: str = await response.text(errors='replace')
                 status: int = response.status
+                self.last_path = self._mask_path(response.url.path)
                 retry_after: str = response.headers.get('Retry-After', '')
 
         except aiohttp.ClientConnectorError as error:
@@ -330,7 +397,7 @@ class ProfileSource:
         return SourceReply(
             status=status,
             content=content,
-            retry_after_s=float(retry_after)
+            retry_after_s=min(float(retry_after), 86400.0)  # 1 day
             if retry_after.isdecimal()
             else 0.0,
             is_app=is_app,

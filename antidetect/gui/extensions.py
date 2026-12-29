@@ -73,8 +73,10 @@ class AddExtensionDialog:
         state: GuiState,
         on_added: Callable[[Extension], None],
         is_library: bool = False,
+        one_title: str = '',
     ):
         self.state: GuiState = state
+        self.one_title: str = one_title
         self.on_added: Callable[[Extension], None] = on_added
         self.is_library: bool = is_library
         self.catalog: ExtensionCatalog = ExtensionCatalog(state.manager.store)
@@ -232,7 +234,7 @@ class AddExtensionDialog:
                 ui.label(say(EXTENSION_TRUST_TEXT)).classes('hint')
             with ui.element('div').classes('sheet-line'):
                 ui.label(say('Load it in'))
-                one_title: str = say('Only this profile')
+                one_title: str = self.one_title or say('Only this profile')
                 if self.is_library:
                     one_title = say('Chosen profiles')
                 place: Segments = Segments(
