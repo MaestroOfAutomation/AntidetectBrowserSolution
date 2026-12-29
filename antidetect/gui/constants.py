@@ -520,6 +520,7 @@ OLD_ABS_TITLE = 'Runs on ABS {old_version}, {new_version} is installed.'
 RISK_TITLE_BY_NAME: dict[StartRisk, str] = {
     StartRisk.OWN_IP: '{verb} {subject} without a proxy?',
     StartRisk.COUNTRY: '{verb} {subject} from another country?',
+    StartRisk.OLDER_BROWSER: '{verb} {subject} in an older browser?',
 }
 RISK_TEXT_BY_NAME: dict[StartRisk, str] = {
     StartRisk.OWN_IP: (
@@ -528,6 +529,10 @@ RISK_TEXT_BY_NAME: dict[StartRisk, str] = {
     ),
     StartRisk.COUNTRY: (
         'Sites can ask to log in again. If you did not change the proxy, cancel and check it.'
+    ),
+    StartRisk.OLDER_BROWSER: (
+        'An older browser can delete the cookies and logins of a newer one for good. Cancel and '
+        'update the browser in Settings, or give the profile the browser that it had.'
     ),
 }
 OWN_IP_PLACE = 'Your own IP and location'

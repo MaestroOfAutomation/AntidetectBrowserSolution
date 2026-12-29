@@ -307,8 +307,15 @@ class ProfileImportDialog:
                 )
                 ui.element('div').classes('space')
                 Buttons.quiet(say('Cancel'), on_click=self.dialog.close)
-                next_button: ui.button = Buttons.primary(say('Next'), on_click=self._take_text)
-                next_button.bind_enabled_from(self, 'text', backward=lambda text: bool(text.strip()))
+                next_button: ui.button = Buttons.primary(
+                    say('Next'),
+                    on_click=self._take_text,
+                )
+                next_button.bind_enabled_from(
+                    self,
+                    'text',
+                    backward=lambda text: bool(text.strip()),
+                )
 
     def show(self):
         """

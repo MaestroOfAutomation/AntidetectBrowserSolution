@@ -396,6 +396,10 @@ than the last time:
 - with your own IP instead of a proxy;
 - from another country.
 
+It also asks before an older browser opens the data of a newer one: you went from Google Chrome 160 to ABS 159, or
+took an older version. Chrome itself says nothing and can delete the cookies and logins for good. Update the browser,
+or give the profile the one that it had.
+
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-country-dark.png">
@@ -405,7 +409,8 @@ than the last time:
 
 Several selected profiles get one question for each reason. If you did not change the proxy, cancel and check
 it: sites can ask to log in again. The API, the command line and the library never ask:
-they start the browser, and refuse only a [warm-up](#warm-up-a-profile) until you allow the new exit.
+they start the browser, and refuse only a [warm-up](#warm-up-a-profile) until you allow the new exit, and an older
+browser until you add `allow_older_browser=true`, `--allow-older-browser` or `allow_older_browser=True`.
 
 ### Connect a script
 

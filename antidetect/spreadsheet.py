@@ -37,7 +37,7 @@ class XmlPart:
 
     def doctype(self, name: str, public_id: str | None, system: str | None):
         """
-        Refuse entities: ten lines of them grow into gigabytes.
+        Refuse a file with a DOCTYPE, ten lines of its entities grow into gigabytes.
         """
         raise CellFileError(DAMAGED_SPREADSHEET_TEXT)
 
@@ -198,7 +198,7 @@ class SheetCells(TextPart):
     @staticmethod
     def _parse_number(text: str) -> str:
         """
-        Return a number as the sheet shows it: '1080.0' -> '1080', '4.4791112E+11' -> '447911120000'.
+        Return a number without a power: '1080.0' -> '1080', '4.4791112E+11' -> '447911120000'.
         """
         try:
             number: Decimal = Decimal(text)
@@ -206,7 +206,11 @@ class SheetCells(TextPart):
         except InvalidOperation:
             return text
 
-        is_whole: bool = number.is_finite() and abs(number) < 10 ** 20 and number == int(number)
+        is_whole: bool = (
+            number.is_finite()
+            and abs(number) < 10 ** 20
+            and number == int(number)
+        )
 
         return str(int(number)) if is_whole else text
 

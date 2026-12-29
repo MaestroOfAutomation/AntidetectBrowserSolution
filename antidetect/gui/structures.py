@@ -176,6 +176,7 @@ class StartRisk(StrEnum):
     """
     OWN_IP = 'own_ip'
     COUNTRY = 'country'
+    OLDER_BROWSER = 'older_browser'
 
 
 class StartChange(NamedTuple):

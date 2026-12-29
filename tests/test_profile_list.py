@@ -28,7 +28,7 @@ from tests.test_store import add_proxy
 
 COOKIES = '[{"name": "sid", "value": "a=b", "domain": ".shop.example", "path": "/"}]'
 NETSCAPE = '.shop.example\tTRUE\t/\tFALSE\t0\tsid\t7'
-ADSPOWER = f'''Delete this text before the import.
+ADSPOWER = f"""Delete this text before the import.
 
 acc_id=7
 id=k1abc
@@ -59,7 +59,7 @@ cookie=
 proxytype=noproxy
 proxy=
 ************************************
-'''
+"""
 
 
 @pytest.fixture

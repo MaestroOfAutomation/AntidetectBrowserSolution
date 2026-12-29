@@ -267,6 +267,15 @@ class ProfileRoutes:
             HeadlessMode,
             Query(description='true: no window. virtual: a window on Xvfb, Linux only.'),
         ] = False,
+        allow_older_browser: Annotated[
+            bool,
+            Query(
+                description=(
+                    'Start also when a newer browser has written the data of the profile. An older '
+                    'one can delete its cookies and logins.'
+                ),
+            ),
+        ] = False,
     ) -> ProfileSummary:
         """
         Start a profile with CDP on, or return it running already.
@@ -276,6 +285,7 @@ class ProfileRoutes:
             profile_id=profile.profile_id,
             headless=headless,
             restore_tabs=True,
+            allow_older_browser=allow_older_browser,
         )
 
         return self.generate_summary(

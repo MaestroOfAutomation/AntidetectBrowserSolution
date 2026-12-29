@@ -1291,6 +1291,7 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 | `profile_open` | 409 | The browser of the profile is open, and this needs it closed: stop the profile first. |
 | `profile_busy` | 409 | The profile warms up already, takes a file or has a task of AI automation. `detail` says which: wait for its end. |
 | `new_exit` | 409 | Sites know the profile by the exit of a proxy that it does not have any more. Give it a proxy, or send `"allow_new_exit": true`. |
+| `older_browser` | 409 | A newer browser has written the data of the profile, and this one can delete its cookies and logins. Update the browser, or start with `?allow_older_browser=true`. |
 | `profile_damaged` | 409 | The file of the deleted profile does not load, so it cannot come back. |
 | `open_elsewhere` | 409 | Another program has this profile open, such as the library or a second app. Close it there. |
 | `start_cancelled` | 409 | Somebody stopped or deleted the profile while it started. |

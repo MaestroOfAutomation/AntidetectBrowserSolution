@@ -91,6 +91,7 @@ class ErrorCode(StrEnum):
     OPEN_ELSEWHERE = 'open_elsewhere'
     START_CANCELLED = 'start_cancelled'
     NEW_EXIT = 'new_exit'
+    OLDER_BROWSER = 'older_browser'
     COOKIES_UNREADABLE = 'cookies_unreadable'
     TASK_NOT_READY = 'task_not_ready'
     RUN_NOT_ASKING = 'run_not_asking'

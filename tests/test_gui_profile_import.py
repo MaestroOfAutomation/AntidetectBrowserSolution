@@ -14,11 +14,11 @@ from antidetect.manager import ProfileManager
 from antidetect.structures import Profile, SavedCookies
 from tests.conftest import wait_until
 
-TABLE = '''name,proxy,cookie,password
+TABLE = """name,proxy,cookie,password
 Bad,no address,,
 Shop,203.0.113.5:80:bob:pw,"[{""name"": ""sid"", ""value"": ""1"", ""domain"": ""shop.example""}]",x
 New,,,
-'''
+"""
 
 
 @pytest.fixture

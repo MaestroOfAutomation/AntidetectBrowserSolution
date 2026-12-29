@@ -2,12 +2,17 @@ from patchright.async_api import Error as PlaywrightError
 from pydantic import JsonValue
 
 from antidetect.ai.service import AiUnavailableError
-from antidetect.browser import BrowserUnavailableError, FingerprintConfigError
+from antidetect.browser import (
+    BrowserUnavailableError,
+    FingerprintConfigError,
+    OlderBrowserError,
+)
 from antidetect.constants import (
     AI_WORKS_THERE_TEXT,
     EMPTY_IMPORT_TEXT,
     NO_PROXY_WARM_UP_TEXT,
     NO_VISITS_TEXT,
+    OLDER_BROWSER_TEXT,
     OPEN_PROFILE_VISITS_TEXT,
     TOKEN_COOKIE,
     TOKEN_ENV,
@@ -88,6 +93,7 @@ ERROR_CODE_BY_TYPE: tuple[tuple[type[Exception], ErrorCode], ...] = (
     (ProfileBusyError, ErrorCode.PROFILE_BUSY),
     (NewExitError, ErrorCode.NEW_EXIT),
     (ProfileAlreadyRunningError, ErrorCode.OPEN_ELSEWHERE),
+    (OlderBrowserError, ErrorCode.OLDER_BROWSER),
     (BrowserUnavailableError, ErrorCode.BROWSER_MISSING),
     (GeoLookupError, ErrorCode.PROXY_FAILED),
     (RelayError, ErrorCode.PROXY_FAILED),
@@ -271,6 +277,16 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
         ),
         example=AI_WORKS_THERE_TEXT.format(profile='shop-1'),
     ),
+    ErrorCode.OLDER_BROWSER: ErrorFact(
+        status_code=409,
+        meaning='A newer browser has written the data of the profile, this one can delete them.',
+        example=OLDER_BROWSER_TEXT.format(
+            profile='shop-1',
+            data_version='160.0.8195.85',
+            browser='ABS',
+            version='159.0.8154.113',
+        ),
+    ),
     ErrorCode.PROFILE_DAMAGED: ErrorFact(
         status_code=409,
         meaning='The file of the deleted profile does not load, so it cannot come back.',
@@ -448,6 +464,7 @@ START_ERROR_CODES: tuple[ErrorCode, ...] = (
     ErrorCode.BAD_IDENTITY,
     ErrorCode.OPEN_ELSEWHERE,
     ErrorCode.START_CANCELLED,
+    ErrorCode.OLDER_BROWSER,
     ErrorCode.PROXY_FAILED,
     ErrorCode.PROXY_GONE,
     ErrorCode.PROXY_PORTS_TAKEN,

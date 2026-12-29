@@ -250,9 +250,14 @@ TRASHED_FOLDER_BUSY_TEXT = (
     'Another program holds files of {profile}, so it stays as it is. Close that program and try '
     'again.'
 )
+OLDER_BROWSER_TEXT = (
+    '{profile} was open in version {data_version} of its browser, here is {browser} {version}. An '
+    'older browser can delete the cookies and logins of a newer one for good: update {browser} or '
+    'give the profile the browser that it had'
+)
 SPREADSHEET_SIGN = b'PK\x03\x04'
 OLD_SPREADSHEET_SIGN = b'\xd0\xcf\x11\xe0'
-# Excel writes a sign that XML cannot have by its number: '_x000D_', and '_x005F_' for '_' before 'x'.
+# Excel writes signs that XML cannot have by their number: '_x000D_', '_x005F_' is '_'.
 EXCEL_ESCAPE_PATTERN: re.Pattern = re.compile(r'_x(00[01][0-9A-Fa-f]|005F)_')
 DAMAGED_SPREADSHEET_TEXT = (
     'This Excel file is damaged: open it, save it again, or copy its cells and paste them here'
@@ -360,7 +365,9 @@ IMPORT_HOST_PATTERN: re.Pattern = re.compile(r'(?:https?://)?[\w-]+(?:\.[\w-]+)+
 IMPORT_LONG_COOKIES_PATTERN: re.Pattern = re.compile(r'cookie is too long', re.IGNORECASE)
 NO_PROXY_TYPES: frozenset[str] = frozenset({'noproxy', 'no', 'none', 'direct', 'local', 'off'})
 EMPTY_IMPORT_TEXT = 'There are no profiles here'
-LARGE_IMPORT_TEXT = 'These are {count} profiles, at most {limit} fit into one import: split the file'
+LARGE_IMPORT_TEXT = (
+    'These are {count} profiles, at most {limit} fit into one import: split the file'
+)
 IMPORT_TAKEN_TEXT = 'You have a profile with this name'
 IMPORT_SAVED_PROXY_TEXT = (
     'Its proxy is saved in the other program and the file has only its number: put the address '

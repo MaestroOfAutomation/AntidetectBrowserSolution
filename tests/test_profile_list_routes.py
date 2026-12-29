@@ -14,11 +14,11 @@ from antidetect.structures import Profile
 from antidetect.warm_up.service import WarmUpService
 from tests.test_cli import run_cli
 
-TABLE = b'''name,proxy,password
+TABLE = b"""name,proxy,password
 shop-1,,
 shop-2,http://bob:pw@203.0.113.5:80,x
 shop-3,ssh://203.0.113.5:22,
-'''
+"""
 
 
 @pytest.fixture

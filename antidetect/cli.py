@@ -423,6 +423,11 @@ class Cli:
         start.add_argument('name')
         start.add_argument('--headless', action='store_true', help='without a window')
         start.add_argument('--cdp', action='store_true', help='print a CDP address for automation')
+        start.add_argument(
+            '--allow-older-browser',
+            action='store_true',
+            help='start also when a newer browser has written the profile, it can lose its logins',
+        )
         reset = commands.add_parser(
             'reset',
             help='delete the cookies, logins and tabs of profiles and take a new exit IP',
@@ -587,6 +592,7 @@ class Cli:
             profile_id=profile.profile_id,
             headless=arguments.headless,
             cdp=arguments.cdp,
+            allow_older_browser=arguments.allow_older_browser,
         )
         geo: GeoInfo | None = None
         if session.proxy_check:

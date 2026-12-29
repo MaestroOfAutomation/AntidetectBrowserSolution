@@ -802,6 +802,7 @@ class ProfileManager:
         opens_pages: bool,
         known_geo: GeoInfo | None,
         muted: bool,
+        allow_older_browser: bool,
     ) -> BrowserSession:
         """
         Start the browser of a profile and open its tabs or its start pages.
@@ -827,6 +828,7 @@ class ProfileManager:
                 known_geo=known_geo,
                 keeps_ip=self.sticky.keeps_ip(profile),
                 muted=muted,
+                allow_older_browser=allow_older_browser,
             )
 
         except GeoLookupError as error:
@@ -1077,6 +1079,7 @@ class ProfileManager:
         opens_pages: bool = True,
         known_geo: GeoInfo | None = None,
         is_warm_up: bool = False,
+        allow_older_browser: bool = False,
     ) -> BrowserSession:
         """
         Start the browser of a profile, with its tabs or without, in the country of `known_geo`.
@@ -1119,6 +1122,7 @@ class ProfileManager:
                     opens_pages=opens_pages,
                     known_geo=known_geo,
                     muted=is_warm_up,
+                    allow_older_browser=allow_older_browser,
                 ),
             )
             try:
@@ -1185,6 +1189,7 @@ class ProfileManager:
         profile_id: str,
         headless: HeadlessMode,
         restore_tabs: bool,
+        allow_older_browser: bool = False,
     ) -> OpenedSession:
         """
         Return the running browser of a profile, starting it with a CDP port when it is closed.
@@ -1195,6 +1200,7 @@ class ProfileManager:
                 headless=headless,
                 cdp=True,
                 restore_tabs=restore_tabs,
+                allow_older_browser=allow_older_browser,
             )
 
         except ProfileOpenElsewhereError:

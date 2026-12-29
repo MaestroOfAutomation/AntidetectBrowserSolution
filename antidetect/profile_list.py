@@ -195,7 +195,7 @@ class ProfileListParser:
         text_by_title: dict[str, str],
     ) -> dict[str, str]:
         """
-        Extract the known fields of a record, the first filled one of 'acc_id' and 'id'.
+        Extract the known fields of a record, 'acc_id' goes before 'id'.
         """
         text_by_field: dict[str, str] = {}
         for title, text in text_by_title.items():

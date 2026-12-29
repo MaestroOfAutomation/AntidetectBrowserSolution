@@ -5,7 +5,7 @@ from functools import partial
 from nicegui import ui
 
 from antidetect.ai.structures import AiRun
-from antidetect.browser import ChromeSetup
+from antidetect.browser import ChromeSetup, OlderBrowserError
 from antidetect.display import VirtualDisplay
 from antidetect.geo import GeoLookupError
 from antidetect.gui.constants import (
@@ -57,7 +57,7 @@ class ProfileStarter:
         self.semaphore: asyncio.Semaphore = asyncio.Semaphore(
             BULK_START_CONCURRENCY,
         )
-        self.move_by_profile: dict[str, ExitMovedError] = {}
+        self.change_by_profile: dict[str, StartChange] = {}
         self.asked_ids: set[str] = set()
         self.questions: list[StartQuestion] = []
         self.is_asking: bool = False
@@ -184,6 +184,7 @@ class ProfileStarter:
                 profile_id=profile_id,
                 headless=headless,
                 known_geo=known_geo,
+                allow_older_browser=StartRisk.OLDER_BROWSER in agreed_risks,
             )
             if headless is False and self.store.settings.stops_pages_on_new_ip:
                 self.state.manager.sticky.guard_pages(
@@ -198,7 +199,19 @@ class ProfileStarter:
             return self.state.manager.get_session(profile_id)
 
         except ExitMovedError as error:
-            self.move_by_profile[profile_id] = error
+            self.change_by_profile[profile_id] = StartChange(
+                risk=StartRisk.COUNTRY,
+                now=Formatter.place(error.geo),
+                before=Formatter.place(error.known_geo),
+            )
+
+        except OlderBrowserError as error:
+            title: str = BROWSER_TITLE_BY_KIND[profile.browser]
+            self.change_by_profile[profile_id] = StartChange(
+                risk=StartRisk.OLDER_BROWSER,
+                now=f'{title} {error.version}',
+                before=f'version {error.data_version}',
+            )
 
         except GeoLookupError as error:
             self._save_dead_proxy(profile=profile, error=error)
@@ -211,24 +224,15 @@ class ProfileStarter:
 
         return None
 
-    def _take_moves(self, profile_ids: list[str]) -> dict[str, StartChange]:
+    def _take_changes(self, profile_ids: list[str]) -> dict[str, StartChange]:
         """
-        Return the profiles that did not start with their exit in another country.
+        Return the profiles that did not start, in another country or in an older browser.
         """
-        change_by_profile: dict[str, StartChange] = {}
-        for profile_id in profile_ids:
-            move: ExitMovedError | None = self.move_by_profile.pop(
-                profile_id,
-                None,
-            )
-            if move:
-                change_by_profile[profile_id] = StartChange(
-                    risk=StartRisk.COUNTRY,
-                    now=Formatter.place(move.geo),
-                    before=Formatter.place(move.known_geo),
-                )
-
-        return change_by_profile
+        return {
+            profile_id: self.change_by_profile.pop(profile_id)
+            for profile_id in profile_ids
+            if profile_id in self.change_by_profile
+        }
 
     async def _start_agreed(
         self,
@@ -456,7 +460,7 @@ class ProfileStarter:
         )
         if not session:
             self.ask(
-                change_by_profile=self._take_moves([profile_id]),
+                change_by_profile=self._take_changes([profile_id]),
                 wish=self._generate_wish(headless),
                 agreed_risks=agreed_risks,
             )
@@ -610,7 +614,7 @@ class ProfileStarter:
                 strict=True,
             )
         )
-        change_by_profile: dict[str, StartChange] = self._take_moves(
+        change_by_profile: dict[str, StartChange] = self._take_changes(
             stopped_ids,
         )
         count: int = len(stopped_ids) - len(change_by_profile)
