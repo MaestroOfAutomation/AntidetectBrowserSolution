@@ -263,8 +263,12 @@ class LoginCard:
             for profile_id in self.login.profile_ids
             if profile_id in profile_by_id
         ]
-        names: str = Formatter.names([*allowed_names, *self.login.tags]) or '—'
-        sentences.append(say('Only for {names}.', names=names))
+        names: str = Formatter.names([*allowed_names, *self.login.tags])
+        sentences.append(
+            say('Only for {names}.', names=names)
+            if names
+            else say('Only for a deleted profile.'),
+        )
 
         return ' '.join(sentences)
 
