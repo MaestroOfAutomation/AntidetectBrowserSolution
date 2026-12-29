@@ -6,8 +6,9 @@ from nicegui import ui
 from nicegui.events import GenericEventArguments, ValueChangeEventArguments
 
 from antidetect.ai.service import AiService
-from antidetect.ai.structures import AiRun, AiTask, RunStatus
+from antidetect.ai.structures import AiRun, AiTask, RunStatus, ValueKind
 from antidetect.ai.value_book import ValueBook
+from antidetect.ai.value_lists import ValueLists
 from antidetect.gui.ai_settings import ModelField
 from antidetect.gui.browser_field import BrowserDownload
 from antidetect.gui.constants import (
@@ -168,7 +169,21 @@ class RunResults:
         """
         Generate the book that knows which values of a run are passwords.
         """
-        return ValueBook(run.text_by_name, secret_names=run.secret_names)
+        book: ValueBook = ValueBook(
+            run.text_by_name,
+            secret_names=run.secret_names,
+        )
+        for name, source in run.source_by_name.items():
+            line: str | None = run.line_by_list.get(source.list_name)
+            if source.kind is ValueKind.TWO_FACTOR and line:
+                key_text: str = ValueLists.get_part(
+                    line=line,
+                    part=source.part,
+                    line_format=source.line_format,
+                )
+                book.keep_secret(name=name, text=key_text)
+
+        return book
 
     def _generate_columns(self, value_names: list[str]) -> list[dict]:
         """

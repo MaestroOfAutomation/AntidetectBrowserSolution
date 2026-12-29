@@ -242,6 +242,15 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
 .dialog-line { display: flex; align-items: center; gap: 8px; }
 .dialog-warning { display: grid; grid-template-columns: 26px minmax(0, 1fr); overflow-wrap: anywhere; }
 .dialog-warning .q-icon { padding-top: 1px; }
+.code-lines { width: 100%; display: flex; flex-direction: column; gap: 4px; }
+.code-lines:empty { display: none; }
+.code-lines .hint { overflow-wrap: anywhere; }
+.code-line { display: grid; grid-template-columns: minmax(0, 1fr) auto 36px auto auto; align-items: center;
+             gap: 4px 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.code-site { min-width: 0; overflow-wrap: anywhere; }
+.code-digits { font-family: var(--font-mono); font-size: 18px; line-height: 24px; font-weight: 600;
+               font-variant-numeric: tabular-nums; white-space: nowrap; }
+.code-line .left { text-align: right; font-variant-numeric: tabular-nums; }
 .findings { width: 100%; border-bottom: 1px solid var(--line); }
 .finding { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: start;
            padding: 8px 0; border-top: 1px solid var(--line); }

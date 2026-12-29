@@ -130,7 +130,11 @@ class TaskSharing:
             if source.kind is ValueKind.LIST and source.list_name:
                 list_names.append(source.list_name)
 
-        return list(dict.fromkeys(list_names))
+        return [
+            list_name
+            for list_name in dict.fromkeys(list_names)
+            if list_name not in task.two_factor_lists
+        ]
 
     @staticmethod
     def _get_new_rows(task: AiTask) -> dict[str, dict[str, str]]:
@@ -262,6 +266,7 @@ class TaskSharing:
                 ValueKind.LIST: f'a line of the list {source.list_name}',
                 ValueKind.MADE: f'made up by the AI, {source.wish}',
                 ValueKind.NUMBER: f'{number.service_title}, {number.country_title}, at 5sim',
+                ValueKind.TWO_FACTOR: 'a 2FA code',
             }
             if source.kind in text_by_kind:
                 lines.append(f'{name}: {text_by_kind[source.kind].strip(", ")}')
@@ -316,6 +321,9 @@ class TaskSharing:
         source: ValueSource = task.source_by_name.get(name, ValueSource())
         if source.kind is ValueKind.NUMBER:
             return f'a number of 5sim for {{{name}}}'
+
+        if source.kind is ValueKind.TWO_FACTOR:
+            return f'the 2FA key for {{{name}}}'
 
         has_list: bool = source.list_name in shared.lines_by_list
         if source.kind is ValueKind.LIST and not has_list:

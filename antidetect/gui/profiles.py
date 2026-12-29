@@ -52,6 +52,7 @@ from antidetect.gui.sticky_field import (
 )
 from antidetect.gui.structures import PagePlace, ProfileForm
 from antidetect.gui.table_page import TablePage
+from antidetect.gui.two_factor import TwoFactorDialog
 from antidetect.gui.visits import VisitsDialog
 from antidetect.gui.warm_up_bar import WarmUpBar
 from antidetect.gui.warm_up_dialog import WarmUpDialog
@@ -782,6 +783,11 @@ class ProfilesPage(TablePage):
                 starter=self.starter,
                 profile=self.store.get_profile(profile_id),
             ).show()
+        elif event_name == 'two_factor':
+            TwoFactorDialog(
+                state=self.state,
+                profile=self.store.get_profile(profile_id),
+            ).show()
         elif event_name == 'visits':
             VisitsDialog(
                 state=self.state,
@@ -950,6 +956,7 @@ class ProfilesPage(TablePage):
             'proxy',
             'connect',
             'cookies',
+            'two_factor',
             'visits',
             'warm_up',
             'warm_up_journal',

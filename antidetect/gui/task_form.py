@@ -52,16 +52,20 @@ from antidetect.gui.constants import (
     TASK_VALUES_HINT,
     TASKS_TEXT,
     TRIAL_HINT,
+    TWO_FACTOR_HINT,
+    TWO_FACTOR_NEW_HINT,
     VALUE_KIND_TITLES,
 )
 from antidetect.gui.device import DeviceFields
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say
 from antidetect.gui.number_panel import NumberPanel
 from antidetect.gui.plan_fields import PlanFields
 from antidetect.gui.proxy_field import ProxyActions
 from antidetect.gui.slots import PROXY_OPTION_LABEL, PROXY_OPTION_SLOT
 from antidetect.gui.state import DOWNLOAD_ERRORS, GuiState
 from antidetect.gui.structures import TaskExample
+from antidetect.gui.two_factor import TwoFactorDialog
 from antidetect.gui.value_table import ValueTable
 from antidetect.gui.widgets import Buttons, PropertySheet, Segments, Toast
 from antidetect.store import Store
@@ -81,6 +85,7 @@ class ValueFields:
         on_cells: Callable[[], object],
         on_kind: Callable[[], object],
     ):
+        self.state: GuiState = state
         self.service: AiService = state.ai
         self.list_row_ids: Callable[[], list[str]] = list_row_ids
         self.on_new_list: Callable[[], object] = on_new_list
@@ -232,6 +237,18 @@ class ValueFields:
         """
         text_input.set_value(PasswordMaker.make(self._get_source(name)))
 
+    def _add_part(self, name: str):
+        """
+        Add the choice of a part of the lines.
+        """
+        part_select: ui.select = ui.select(
+            LIST_PART_TITLES,
+            value=self._get_source(name).part,
+            on_change=partial(self._pick_part, name),
+        )
+        part_select.props('outlined dense options-dense')
+        PropertySheet.name_control(part_select, f'Part of the line for {name}')
+
     def _add_list(self, name: str):
         """
         Add the choice of a list and of the part of its lines.
@@ -252,13 +269,7 @@ class ValueFields:
             )
             list_select.props('outlined dense options-dense')
             PropertySheet.name_control(list_select, f'List for {name}')
-            part_select: ui.select = ui.select(
-                LIST_PART_TITLES,
-                value=source.part,
-                on_change=partial(self._pick_part, name),
-            )
-            part_select.props('outlined dense options-dense')
-            PropertySheet.name_control(part_select, f'Part of the line for {name}')
+            self._add_part(name)
         self.lines_label_by_name[name] = ui.label()
 
     @staticmethod
@@ -293,19 +304,23 @@ class ValueFields:
                 part=source.part,
                 line_format=source.line_format,
             )
-            if ValueBook.is_secret_name(name):
+            is_key: bool = source.kind is ValueKind.TWO_FACTOR
+            if is_key or ValueBook.is_secret_name(name):
                 text = self._hide_middle(text)
             lines_label.set_text(f'{len(lines)} left, next: {text}')
             lines_label.classes(replace='hint cut')
 
     def _fit_list(self, name: str, list_name: str):
         """
-        Take a value from a list, from the first part of 'ann@mail.example:password' lines.
+        Take a value from its part of 'ann@mail.example:password:2FA key' lines.
         """
         lines: list[str] = self.service.lists.read(list_name) if list_name else []
         line_format: LineFormat = self.service.lists.determine_format(lines)
+        is_key: bool = self._get_source(name).kind is ValueKind.TWO_FACTOR
         part: int = 0
-        if line_format.separator:
+        if line_format.separator and is_key:
+            part = min(line_format.part_count, max(LIST_PART_TITLES))
+        elif line_format.separator:
             part = 2 if ValueBook.is_secret_name(name) else 1
         self._change(
             name=name,
@@ -317,6 +332,9 @@ class ValueFields:
         Choose a list for the values that have none, and a part once their lines have parts.
         """
         list_names: list[str] = self.service.lists.list_names()
+        for name in self.list_kind_names(ValueKind.TWO_FACTOR):
+            if self._get_source(name).list_name not in ('', *list_names):
+                self._change(name=name, changes={'list_name': ''})
         for name in self.list_kind_names(ValueKind.LIST):
             source: ValueSource = self._get_source(name)
             if source.list_name not in list_names:
@@ -486,6 +504,77 @@ class ValueFields:
         else:
             ui.label('Choose “5sim number” for the phone number too.').classes('hint bad line')
 
+    def _list_keyless_profiles(self) -> list[Profile]:
+        """
+        Return the chosen profiles without a 2FA key.
+        """
+        store: Store = self.state.manager.store
+
+        return [
+            store.get_profile(row_id)
+            for row_id in self.list_row_ids()
+            if row_id in store.profile_by_id
+            and not self.service.two_factor.has_keys(row_id)
+        ]
+
+    def _open_keys(self, profile: Profile):
+        """
+        Show the 2FA keys of a profile.
+        """
+        with self.box.parent_slot:
+            TwoFactorDialog(
+                state=self.state,
+                profile=profile,
+                on_change=self.show,
+            ).show()
+
+    def _add_profile_keys(self):
+        """
+        Add which profiles have no 2FA key yet and the button that adds one.
+        """
+        if self.task.uses_new_profiles:
+            ui.label(say(TWO_FACTOR_NEW_HINT)).classes('hint bad')
+            return
+
+        profiles: list[Profile] = self._list_keyless_profiles()
+        if not profiles:
+            ui.label(say(TWO_FACTOR_HINT)).classes('hint')
+            return
+
+        names: str = Formatter.names([profile.name for profile in profiles])
+        with ui.element('div').classes('sheet-line'):
+            ui.label(say('No 2FA key yet: {names}', names=names)).classes('hint bad')
+            Buttons.link(
+                say('Add a key…'),
+                on_click=partial(self._open_keys, profiles[0]),
+            )
+
+    def _add_two_factor(self, name: str):
+        """
+        Add the choice where the 2FA key of a code is, in the profile or in a list.
+        """
+        source: ValueSource = self._get_source(name)
+        titles: dict[str, str] = {'': say('Key of the profile')}
+        for list_name in self.service.lists.list_names():
+            titles[list_name] = say('List {name}', name=list_name)
+        with ui.element('div').classes('typed-line'):
+            key_select: ui.select = ui.select(
+                titles,
+                value=source.list_name,
+                on_change=partial(self._pick_list, name),
+            )
+            key_select.props('outlined dense options-dense')
+            PropertySheet.name_control(
+                control=key_select,
+                title=say('Where the 2FA key for {name} is', name=name),
+            )
+            if source.list_name:
+                self._add_part(name)
+        if source.list_name:
+            self.lines_label_by_name[name] = ui.label()
+        else:
+            self._add_profile_keys()
+
     def _generate_state(self) -> tuple[object, ...]:
         """
         Return what the fields depend on, the lines of a list change under the hands of a person.
@@ -506,6 +595,9 @@ class ValueFields:
             ],
             self.task.number,
             self.service.lists.list_names(),
+            self._list_keyless_profiles()
+            if self.list_kind_names(ValueKind.TWO_FACTOR)
+            else [],
         )
 
     def show(self):
@@ -522,6 +614,7 @@ class ValueFields:
             ValueKind.PASSWORD: self._add_password,
             ValueKind.NUMBER: self._add_number,
             ValueKind.CODE: self._add_code,
+            ValueKind.TWO_FACTOR: self._add_two_factor,
         }
         with self.box:
             for name in ValueBook.list_names(self.task.prompt):

@@ -113,6 +113,7 @@ APP_LOCK_FILE = 'app.lock'
 SCHEDULE_LOCK_FILE = 'schedule.lock'
 PROFILE_FILE = 'profile.json'
 HISTORY_FILE = 'history.jsonl'
+TWO_FACTOR_FILE = 'two-factor.json'
 PROFILES_LOCK_FILE = 'profiles.lock'
 EXTENSIONS_LOCK_FILE = 'extensions.lock'
 PROXIES_FILE = 'proxies.json'
@@ -150,7 +151,8 @@ wrong with the profiles after the update:
 Cookies and other data of the browsers and the runs of tasks are not in this copy. They stay in
 their folders. The lists in ai/lists have the lines again that tasks took after the update.
 
-This copy has the passwords of your proxies, the keys of your AIs and the values of your tasks.
+This copy has the passwords of your proxies, the keys of your AIs, the values of your tasks and
+the 2FA keys of your profiles.
 The app does not need this folder: delete it when everything works.
 """
 # Version 2.10 writes 'profile.json' and the other files again with only these fields.

@@ -761,6 +761,36 @@ class Extension(NamedTuple):
     problem: str = ''
 
 
+class TwoFactorKey(StoredModel):
+    """
+    Key of an authenticator app, the codes of 2FA come from it and from the time.
+    """
+    # Without 'repr=False' the key goes into every log line and traceback with the model.
+    secret: str = Field(repr=False)
+    algorithm: Literal['SHA1', 'SHA256', 'SHA512'] = 'SHA1'
+    digit_count: int = Field(default=6, ge=6, le=8)
+    period_s: int = Field(default=30, ge=10, le=300)
+    key_id: str = Field(default_factory=generate_short_id)
+    site: str = ''
+    account: str = ''
+
+
+class TwoFactorKeys(StoredModel):
+    """
+    Keys of 2FA of one profile.
+    """
+    keys: list[TwoFactorKey] = Field(default_factory=list)
+
+
+class TwoFactorCode(NamedTuple):
+    """
+    Code of an authenticator app, the period it belongs to and the seconds that it still lives.
+    """
+    text: str
+    period_index: int
+    left_s: float
+
+
 class FindingCode(StrEnum):
     """
     Problem that a check of a profile finds.

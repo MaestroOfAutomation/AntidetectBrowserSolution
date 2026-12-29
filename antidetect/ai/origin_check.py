@@ -164,7 +164,7 @@ class OriginCheck:
 
         # A site gives a new account the password of the model, an old one has its own.
         has_own: bool = traits.purpose == 'current-password' or any(
-            self.book.is_secret(name) and not self.book.is_card_name(name)
+            self.book.is_password(name)
             for name in self.book.text_by_name
         )
         if traits.kind == 'password' and has_own and text.casefold() not in words:
@@ -183,7 +183,7 @@ class OriginCheck:
         if invented == 'phone number':
             return TypingCheck.is_phone(value)
 
-        return self.book.is_secret(name) and not self.book.is_card_name(name)
+        return self.book.is_password(name)
 
     def find_refusal(
         self,

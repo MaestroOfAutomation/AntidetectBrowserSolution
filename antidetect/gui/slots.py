@@ -467,6 +467,9 @@ PROFILE_ACTIONS_SLOT = """
           <q-item clickable @click="() => $parent.$emit('cookies', props.row)">
             <q-item-section>Cookies…</q-item-section>
           </q-item>
+          <q-item clickable @click="() => $parent.$emit('two_factor', props.row)">
+            <q-item-section>2FA codes…</q-item-section>
+          </q-item>
           <q-item clickable @click="() => $parent.$emit('visits', props.row)">
             <q-item-section>Import browsing history…</q-item-section>
           </q-item>
