@@ -14,6 +14,7 @@ from antidetect.constants import (
     EXTENSION_WEBRTC_PERMISSION,
     NEW_PROFILE_ID,
     PLATFORM_TITLE_BY_NAME,
+    SCREEN_KEYS,
 )
 from antidetect.gui.structures import (
     NumberRow,
@@ -903,7 +904,25 @@ RENEW_DELETED_TEXT = (
     'Deleted cookies and logins do not come back, nor does what extensions keep, such as a wallet.'
 )
 RENEW_RUNNING_TEXT = 'Deleting them closes a running browser.'
-OLD_FINGERPRINT_TEXT = 'Sites saw another fingerprint of this profile before.'
+OLD_FINGERPRINT_TEXT = 'This profile had another fingerprint before.'
+RENEW_OWN_VALUES_TEXT = 'Also goes back to Auto: {names}.'
+RENEWED_KEYS_BY_TITLE: dict[str, frozenset[str]] = {
+    'graphics card': frozenset({
+        'gpu_renderer',
+        'gpu_vendor',
+        'webgl_extensions',
+        'webgl_parameters',
+        'webgpu_architecture',
+        'webgpu_vendor',
+    }),
+    'CPU cores': frozenset({'hardware_concurrency'}),
+    'memory': frozenset({'device_memory'}),
+    'screen': SCREEN_KEYS,
+    'battery': frozenset({'battery'}),
+    'camera and microphone': frozenset({'media_devices'}),
+    'system version': frozenset({'platform_version'}),
+    'taskbar or Dock': frozenset({'dock_height', 'taskbar_height'}),
+}
 RENEW_NOTHING_TEXT = 'Sites see no change: the fingerprint keys of the profile turn it off.'
 RENEW_NOISE_TEXT = (
     'Only the noise of canvas and WebGL changes, the device stays the real one. Sites can still '

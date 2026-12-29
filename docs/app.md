@@ -354,8 +354,8 @@ show your PC. The filter **Alike** lists the profiles with one device while this
 
 **New devices…** changes the profiles you pick, cookies stay. Sites see a login from a new computer and can ask to
 confirm it: profiles with browser data are not picked, keep the device of an account that works. **Undo** puts
-the old devices back. Later **Bring it back** in **New fingerprint…** of a profile does the same, if sites have
-seen its old device. Google Chrome and Chromium always show this computer.
+the old devices back. Later **Bring it back** in **New fingerprint…** of a profile does the same. Google Chrome and
+Chromium always show this computer.
 
 ### Start without a window
 
@@ -840,8 +840,10 @@ formats come from the documentation of the providers, not from tests with their 
 - **New fingerprint…** draws the device of an ABS profile anew. **Also delete cookies and logins** and **Also
   take a new IP** are switches in its dialog: with the old cookies or the old IP, sites can link the two devices.
   **Change fingerprint** remembers both for the next time.
-  With the cookies kept, sites see a login from a new computer and can ask to confirm it. **Bring it back** in
-  the same dialog returns the fingerprint that sites saw before, until you delete the browser data.
+  With the cookies kept, sites see a login from a new computer and can ask to confirm it. A screen, a battery or
+  another value of the device that you have set goes back to **Auto**: the dialog names it. **Bring it back** in
+  the same dialog returns the fingerprint that sites saw before, with those values, until you delete the browser data.
+  Before the first start it returns the one that you have set.
 
 Both dialogs say when a profile gets no new IP: its proxy has one IP or a rotation link, the login has a session id
 of your own, every port is taken, or **Keep one IP** is off.

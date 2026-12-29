@@ -470,7 +470,7 @@ class GivenSession(NamedTuple):
 
 class OldFingerprint(StoredModel):
     """
-    Fingerprint that sites saw of a profile before a new one.
+    Fingerprint that a profile had before a new one.
     """
     seed: int
     device: str | None
