@@ -536,6 +536,38 @@ async def test_start_takes_proxy_of_another_program(tmp_path: Path, monkeypatch:
     assert [proxy and proxy.server for proxy in started] == ['socks5://203.0.113.5:1080']
 
 
+@pytest.mark.parametrize(('hides_files', 'throwaway', 'is_needed', 'expected'), [
+    (True, False, True, [False, True]),
+    (True, False, False, [True]),
+    (True, True, True, [True]),
+    (False, False, True, [False]),
+])
+async def test_closed_pages_wait_for_setting(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hides_files: bool, throwaway: bool, is_needed: bool, expected: list[bool],
+):
+    """Сервер для чужих закрывает chrome://, а настройка кук живёт там: сохранённый профиль получает её в отдельном запуске."""
+    manager = ProfileManager(tmp_path)
+    manager.hides_files = hides_files
+    profile = manager.store.save_profile(Profile(name='Shop', throwaway=throwaway))
+    launches = []
+
+    async def launch(*_, hides_files: bool = False, **__) -> BrowserSession:
+        launches.append((hides_files, make_session(tmp_path, profile, pages=[], headless=True)))
+
+        return launches[-1][1]
+
+    close = AsyncMock()
+    monkeypatch.setattr(ChromeSetup, 'is_startup_setting_needed', lambda _: is_needed)
+    monkeypatch.setattr(Launcher, 'launch', launch)
+    monkeypatch.setattr(Launcher, 'close', close)
+    monkeypatch.setattr(Launcher, 'open_pages', AsyncMock())
+    monkeypatch.setattr(Launcher, 'keep_session_cookies', AsyncMock())
+    session = await manager.start(profile.profile_id, headless=True)
+    assert [is_closed for is_closed, _ in launches] == expected
+    assert session is launches[-1][1]
+    assert [call.args[0] for call in close.await_args_list] == [opened for _, opened in launches[:-1]]
+
+
 async def test_first_start_takes_steady_home(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, provider: ProviderProxy,
 ):

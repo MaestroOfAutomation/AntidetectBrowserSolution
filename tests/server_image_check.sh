@@ -30,14 +30,31 @@ export ANTIDETECT_TOKEN=check
 compose=(docker compose --project-name antidetect-check --file examples/docker/compose.yaml)
 trap '"${compose[@]}" logs; "${compose[@]}" down --volumes' EXIT
 "${compose[@]}" up --wait
+# Только на Linux: закрытая страница chrome:// лишней вкладкой вставала впереди, а кука без срока терялась с окном.
 "${compose[@]}" exec --no-TTY browsers python <<'END'
-from patchright.sync_api import sync_playwright
+from patchright.sync_api import Error, sync_playwright
 
 with sync_playwright() as playwright:
-    browser = playwright.chromium.connect_over_cdp('http://127.0.0.1:9222?os=windows&token=check')
-    system = browser.contexts[0].new_page().evaluate('navigator.platform')
-    assert system == 'Win32', system
-    browser.close()
+    for expected_names in ([], ['login']):
+        browser = playwright.chromium.connect_over_cdp('http://127.0.0.1:9222?os=windows&profile=shop-1&token=check')
+        context = browser.contexts[0]
+        [page] = context.pages
+        assert page.evaluate('navigator.platform') == 'Win32'
+        names = [cookie['name'] for cookie in context.cookies()]
+        assert names == expected_names, names
+        context.add_cookies([{'name': 'login', 'value': '1', 'url': 'https://example.com'}])
+        page.set_content('<a href="#next">next</a>')
+        page.click('a')
+        try:
+            page.goto('file:///etc/passwd')
+
+        except Error as error:
+            assert 'ERR_BLOCKED_BY_ADMINISTRATOR' in str(error), error
+
+        else:
+            raise SystemExit('A client reads the files of the server')
+
+        browser.close()
 END
 
 docker build --tag antidetect-check-visit examples/docker

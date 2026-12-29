@@ -846,22 +846,37 @@ class ProfileManager:
         extension_paths: list[str] = []
         if profile.extensions:
             extension_paths = self.store.list_extension_paths(profile)
+        launch: Callable[..., Awaitable[BrowserSession]] = partial(
+            launcher.launch,
+            profile=profile,
+            user_data_dir=browser_path,
+            proxy=proxy,
+            last_geo=last_geo,
+            headless=headless,
+            cdp=cdp,
+            extension_paths=extension_paths,
+            waits_for_person=headless is False,
+            known_geo=known_geo,
+            keeps_ip=self.sticky.keeps_ip(profile),
+            muted=muted,
+            allow_older_browser=allow_older_browser,
+        )
+        is_setting_needed: bool = (
+            self.hides_files
+            and not profile.throwaway
+            and ChromeSetup.is_startup_setting_needed(browser_path)
+        )
         try:
-            session: BrowserSession = await launcher.launch(
-                profile=profile,
-                user_data_dir=browser_path,
-                proxy=proxy,
-                last_geo=last_geo,
-                headless=headless,
-                cdp=cdp,
-                extension_paths=extension_paths,
-                waits_for_person=headless is False,
-                known_geo=known_geo,
-                keeps_ip=self.sticky.keeps_ip(profile),
-                muted=muted,
-                hides_files=self.hides_files,
-                allow_older_browser=allow_older_browser,
-            )
+            if is_setting_needed:
+                # Workaround: the setting for cookies without a date is on a page of chrome://,
+                # and a server for others closes them. A profile gets it before its first client.
+                first_session: BrowserSession = await launch()
+                try:
+                    await launcher.keep_session_cookies(first_session)
+
+                finally:
+                    await Launcher.close(first_session)
+            session: BrowserSession = await launch(hides_files=self.hides_files)
 
         except GeoLookupError as error:
             login: StickyLogin = self.sticky.determine_login(profile)
