@@ -727,6 +727,8 @@ for line in answer['left_out']:
   cookies take a few seconds for each.
 - A line whose proxy cannot be read is left out: its profile would show your own IP. Cookies that cannot be
   read are in `warnings`, the profile is made without them. In a table without titles such a line is left out.
+- In a table without titles a name is one word. A line where it is not clear what the name is has an empty `name` in
+  `left_out`, as its text can have a password in it.
 - A line whose name is taken is left out too, so the same file can be sent again after a stop.
   `?rename_taken=true` adds it as `shop-1 2`.
 - `unknown_columns` are those that a profile has no place for, such as `username` and `password`.

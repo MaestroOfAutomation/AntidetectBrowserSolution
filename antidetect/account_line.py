@@ -3,10 +3,10 @@ from itertools import pairwise
 
 from antidetect.constants import (
     LOCAL_HOSTS,
-    PACKED_CELL_PATTERN,
+    PACKED_BIRTH_PATTERN,
     PACKED_COOKIES_PATTERN,
     PACKED_LINE_TEXT,
-    PACKED_NAME_END_PATTERN,
+    PACKED_LOGIN_PATTERN,
     PACKED_PROXY_PATTERN,
     PACKED_SITE_PATTERN,
     PROXY_SCHEME_PATTERN,
@@ -57,13 +57,6 @@ class AccountLine:
         return is_host and not has_account and not is_email
 
     @staticmethod
-    def shorten(text: str) -> str:
-        """
-        Cut a line where its password can start: 'ann:pass:1.2.3.4' -> 'ann'.
-        """
-        return re.split(PACKED_NAME_END_PATTERN, text.strip(), maxsplit=1)[0]
-
-    @staticmethod
     def has_proxy_signs(text: str) -> bool:
         """
         Check if a text has something like a proxy, a port over 65535 too.
@@ -103,13 +96,14 @@ class AccountLine:
         if is_host_first and self.is_proxy(':'.join(tokens[-4:])):
             return 4
 
-        # 'ann:bob:pw@1.2.3.4:80' can be a password with a colon, '2FA|ann@mail.example|1990' is no
-        # proxy.
+        # 'ann:bob:pw@1.2.3.4:80' can be a password with a colon, '2FA|ann@mail.example|1990' and
+        # '2FA:ann@mail.example:1990' are no proxy.
         login_first: str = ':'.join(tokens[-3:])
         has_login_first: bool = (
             len(tokens) > 4
             and '@' in tokens[-2]
             and text.endswith(login_first)
+            and not re.search(PACKED_BIRTH_PATTERN, login_first, re.IGNORECASE)
         )
 
         return 3 if has_login_first and self.is_proxy(login_first) else 0
@@ -156,19 +150,13 @@ class AccountLine:
 
         return None
 
-    def is_packed(self, text: str) -> bool:
+    def is_login(self, text: str) -> bool:
         """
-        Check if a cell is more than a name: 'ann:pass', not 'Shop Berlin' and not 'shop.example/a'.
+        Check if a text is one word that cannot have a password in it: 'ann', not 'Shop Berlin'.
         """
-        is_site: bool = bool(re.fullmatch(PACKED_SITE_PATTERN, text))
-        has_signs: bool = bool(re.search(PACKED_CELL_PATTERN, text))
+        is_word: bool = bool(re.fullmatch(PACKED_LOGIN_PATTERN, text))
 
-        return bool(
-            (has_signs and not is_site)
-            or self.has_proxy_signs(text)
-            or self.has_cookie_signs(text)
-            or self.find_proxy(text),
-        )
+        return is_word and not self.has_proxy_signs(text)
 
     def parse(self, text: str) -> PackedAccount:
         """
