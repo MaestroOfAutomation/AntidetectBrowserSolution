@@ -452,7 +452,7 @@ A script does the same over [the local API](api.md#warm-up-a-profile), with [Pyt
 The page **Extensions** has each extension once, and every profile keeps its own data in it, such as a wallet or a
 login. **Add extension** opens the Chrome Web Store in a window of its own: press **Add to Chrome** there, and the
 app takes the extension. It takes a link of the store, a `.zip`, a `.crx` or a folder with a `manifest.json` too, and
-a file can be dropped on the page. Before it adds one, it shows what the extension can do.
+a file can be dropped on the page. Before it adds one, it shows what the extension can do and asks where to load it.
 
 The button of an extension says where it loads: in every profile, in those with a tag, in those that you choose or
 in none. Later profiles with the tag load it too. **More settings → Extensions** in the editor of a profile turns
@@ -595,9 +595,9 @@ Create a passkey on a site as usual: the app shows a window with the site and th
 press the button. The passkey then signs you in from every profile that may use the login. **Use a phone or a security
 key** in that window gives the site the usual window of the browser, on a Mac only for a security key.
 
-ABS 160 and newer have it on. In other browsers sites can notice that the browser keeps passkeys in its own way, so it
-is off there, and the switch at the end of the page Logins turns it on. A passkey of the app says what it is: made by
-software, without the name of another maker. A site that wants only keys of hardware refuses it.
+The next ABS, 160, will have it on. In ABS 159 and other browsers sites can notice that the browser keeps passkeys in
+its own way, so it is off there, and the switch at the end of the page Logins turns it on. A passkey of the app says what
+it is: made by software, without the name of another maker. A site that wants only keys of hardware refuses it.
 
 ### Where the logins are
 

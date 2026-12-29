@@ -237,15 +237,11 @@ class ExtensionsPage:
         record: ExtensionRecord = row.record
         version: str = record.new_version
         if record.new_rights:
-            rights: list[str] = ExtensionFace.list_rights(
-                tuple(record.new_rights),
-            )
             with ui.element('div').classes('extension-news'):
                 ui.label(
-                    say(
-                        'Version {version} asks for more: {rights}.',
+                    ExtensionFace.describe_new_rights(
                         version=version,
-                        rights=Formatter.join(rights),
+                        permissions=tuple(record.new_rights),
                     ),
                 ).classes('warn')
                 Buttons.link(
@@ -356,13 +352,11 @@ class ExtensionsPage:
 
     def _take_added(self, extension: Extension):
         """
-        Say what was added and ask for the profiles when it loads in none yet.
+        Say what was added.
         """
         name: str = f'{extension.title} {extension.version}'
         Toast.show(say('{name} added.', name=name))
         self.state.mark_changed()
-        if not self.catalog.list_users(extension) and not extension.is_shared:
-            self._open_place(extension)
 
     def _create_dialog(self) -> AddExtensionDialog:
         """

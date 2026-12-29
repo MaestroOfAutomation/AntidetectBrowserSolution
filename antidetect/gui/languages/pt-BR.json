@@ -2672,7 +2672,6 @@
   },
   "Where {title} loads": "Onde {title} carrega",
   "Open profiles change at their next start.": "Os perfis abertos mudam no próximo início.",
-  "Choose where…": "Escolher onde…",
   "Waiting for the store window": "Aguardando a janela da loja",
   "Open the Chrome Web Store": "Abrir a Chrome Web Store",
   "The app takes what you add there.": "O app pega o que você adicionar lá.",
@@ -3178,5 +3177,6 @@
   "a period": "período",
   "{name}: no free login is left for a new profile, choose more of them in the task.": "{name}: não sobrou login livre para um perfil novo, escolha mais na tarefa.",
   "message|2FA key": "chave 2FA",
-  "Its proxy was deleted, so it goes without one": "O proxy dele foi excluído, então ele vai sem proxy"
+  "Its proxy was deleted, so it goes without one": "O proxy dele foi excluído, então ele vai sem proxy",
+  "Settings never open a profile with your own IP. Choose a proxy.": "As Configurações não deixam abrir um perfil com seu próprio IP. Escolha um proxy."
 }

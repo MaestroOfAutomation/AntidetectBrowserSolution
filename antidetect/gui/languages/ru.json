@@ -2854,7 +2854,7 @@
   "Show the folder": "Показать папку",
   "There are no new versions.": "Новых версий нет.",
   "Stop updating by itself": "Не обновлять автоматически",
-  "Update by itself": "Обновлять самому",
+  "Update by itself": "Обновлять автоматически",
   "Add extension": "Добавить расширение",
   "Version {version} asks for more: {rights}.": "Версия {version} просит больше прав: {rights}.",
   "Version {version} is here. Close {names} to install it.": "Версия {version} уже скачана. Чтобы её установить, закройте {names}.",
@@ -2875,7 +2875,6 @@
   "Type a name to see the other {count}.": "Введите имя, чтобы увидеть ещё {count}.",
   "Where {title} loads": "Где загружается {title}",
   "Open profiles change at their next start.": "В открытых профилях изменится при следующем запуске.",
-  "Choose where…": "Выбрать где…",
   "Waiting for the store window": "Ждём окно магазина",
   "Open the Chrome Web Store": "Открыть Chrome Web Store",
   "The app takes what you add there.": "Приложение возьмёт то, что вы там добавите.",
@@ -2943,10 +2942,10 @@
   "And {count} more": "И ещё {count}",
   "Line {number}: {reason}": "Строка {number}: {reason}",
   "And {count} lines more do not fit.": {
-    "one": "И ещё {count} строка не поместилась.",
-    "few": "И ещё {count} строки не поместились.",
-    "many": "И ещё {count} строк не поместились.",
-    "other": "И ещё {count} строки не поместились."
+    "one": "И ещё {count} строка не подошла.",
+    "few": "И ещё {count} строки не подошли.",
+    "many": "И ещё {count} строк не подошли.",
+    "other": "И ещё {count} строки не подошли."
   },
   "The file is over 20 MB.": "Файл больше 20 МБ.",
   "Open {title}": "Открыть {title}",
@@ -2960,7 +2959,7 @@
   "{count} logins are back.": {
     "one": "Вернулся {count} логин.",
     "few": "Вернулись {count} логина.",
-    "many": "Вернулись {count} логинов.",
+    "many": "Вернулось {count} логинов.",
     "other": "Вернулись {count} логина."
   },
   "{count} logins are again as they were.": {
@@ -3019,7 +3018,7 @@
   "{count} logins came to the page Logins.": {
     "one": "На страницу «Логины» добавлен {count} логин.",
     "few": "На страницу «Логины» добавлены {count} логина.",
-    "many": "На страницу «Логины» добавлены {count} логинов.",
+    "many": "На страницу «Логины» добавлено {count} логинов.",
     "other": "На страницу «Логины» добавлены {count} логина."
   },
   "A clean browser that vanishes when you close it": "Чистый браузер, который исчезнет, когда вы его закроете",
@@ -3133,10 +3132,10 @@
   "Mail https://mail.example\n\nShops:\nAmazon https://amazon.example\nhttps://ebay.example": "Почта https://mail.example\n\nМагазины:\nAmazon https://amazon.example\nhttps://ebay.example",
   "Up to 1000 bookmarks and folders.": "До 1000 закладок и папок.",
   "{count} lines are not understood: {numbers}. The first one: {line}": {
-    "one": "{count} строка непонятна: {numbers}. Первая: {line}",
-    "few": "{count} строки непонятны: {numbers}. Первая: {line}",
-    "many": "{count} строк непонятны: {numbers}. Первая: {line}",
-    "other": "{count} строки непонятны: {numbers}. Первая: {line}"
+    "one": "Непонятна {count} строка: {numbers}. Первая: {line}",
+    "few": "Непонятны {count} строки: {numbers}. Первая: {line}",
+    "many": "Непонятно {count} строк: {numbers}. Первая: {line}",
+    "other": "Непонятны {count} строки: {numbers}. Первая: {line}"
   },
   "No bookmarks in this file. In the browser open the bookmark manager, choose “Export bookmarks” and take that file.": "В этом файле нет закладок. Откройте в браузере диспетчер закладок, выберите «Экспортировать закладки» и возьмите тот файл.",
   "To make one, open the menu of a profile and choose “Save as a template…”.": "Чтобы создать шаблон, откройте меню профиля и выберите «Сохранить как шаблон…».",
@@ -3224,7 +3223,7 @@
   "Sites can notice that this browser keeps passkeys in its own way. Some of them also offer to create a passkey right after a sign-in.": "Сайты могут заметить, что браузер хранит пасскеи по-своему. А некоторые предложат создать пасскей сразу после входа.",
   "It is off in Google Chrome and Chromium: there sites can notice that the browser keeps passkeys in its own way.": "В Google Chrome и Chromium выключено: там сайты могут заметить, что браузер хранит пасскеи по-своему.",
   "It is on in Google Chrome and Chromium too: there sites can notice that the browser keeps passkeys in its own way.": "В Google Chrome и Chromium тоже включено: там сайты могут заметить, что браузер хранит пасскеи по-своему.",
-  "It opens the logins on another computer, or here after the system is installed again. Nobody can bring it back: write it down.": "Он откроет логины на другом компьютере или здесь после переустановки системы. Восстановить его не сможет никто: запишите его.",
+  "It opens the logins on another computer, or here after the system is installed again. Nobody can bring it back: write it down.": "Пароль восстановления откроет логины на другом компьютере или здесь после переустановки системы. Вернуть забытый пароль не сможет никто: запишите его.",
   "Everything is here. Type the recovery password once on this computer.": "Всё на месте. Введите пароль восстановления один раз на этом компьютере.",
   "The logins are closed": "Логины закрыты",
   "The file with the logins is damaged": "Файл с логинами повреждён",
@@ -3242,7 +3241,7 @@
   "Left out: {count} keys whose codes count presses instead of time, or of a rare kind.": {
     "one": "Не взят {count} ключ: его коды считают нажатия, а не время, или он редкого вида.",
     "few": "Не взяты {count} ключа: их коды считают нажатия, а не время, или они редкого вида.",
-    "many": "Не взяты {count} ключей: их коды считают нажатия, а не время, или они редкого вида.",
+    "many": "Не взято {count} ключей: их коды считают нажатия, а не время, или они редкого вида.",
     "other": "Не взяты {count} ключа: их коды считают нажатия, а не время, или они редкого вида."
   },
   "There is no login in it.": "Логинов в нём нет.",
@@ -3316,7 +3315,7 @@
   "{name}: no free login is left for {shown_name}, choose more of them in the task.": "{name}: для {shown_name} не осталось свободного логина, выберите в задаче больше.",
   "{name}: {shown_name} uses several of the chosen logins: {titles}. Leave one of them in the task.": "{name}: {shown_name} пользуется несколькими из выбранных логинов: {titles}. Оставьте в задаче один из них.",
   "Choose a login for {name}.": "Выберите логин для {name}.",
-  "{name}: {title} has no {part_title}, add it on the page Logins.": "{name}: для {title} не указан {part_title}, добавьте его на странице «Логины».",
+  "{name}: {title} has no {part_title}, add it on the page Logins.": "{name}: у логина {title} не заполнено поле «{part_title}», добавьте его на странице «Логины».",
   "Write the keys as an object: {\"fonts\": \"all\"}.": "Запишите ключи объектом: {\"fonts\": \"all\"}.",
   "This is not JSON: line {lineno}, column {colno}.": "Это не JSON: строка {lineno}, столбец {colno}.",
   "GitHub has no build of ABS for this computer yet": "На GitHub ещё нет сборки ABS для этого компьютера",
@@ -3418,5 +3417,7 @@
   "a length of codes": "длина кодов",
   "a period": "частота смены кодов",
   "{name}: no free login is left for a new profile, choose more of them in the task.": "{name}: для нового профиля не осталось свободного логина, выберите в задаче больше.",
-  "message|2FA key": "ключ 2FA"
+  "message|2FA key": "ключ 2FA",
+  "Its proxy was deleted, so it goes without one": "Его прокси удалён, поэтому он уходит без прокси",
+  "Settings never open a profile with your own IP. Choose a proxy.": "В настройках запрещено открывать профили с вашим IP. Выберите прокси."
 }

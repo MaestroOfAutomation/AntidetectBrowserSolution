@@ -138,6 +138,9 @@ def test_missing_translation(tmp_path: Path):
     ('tr', 'İki saat', 'iki saat', 'İki saat'),
     ('tr', 'iki saat', 'iki saat', 'İki saat'),
     ('ja', 'たった今', 'たった今', 'たった今'),
+    ('ja', 'IDが違います', 'IDが違います', 'IDが違います'),
+    ('en', 'ABS refused', 'ABS refused', 'ABS refused'),
+    ('ru', 'Mihomo не запускается', 'Mihomo не запускается', 'Mihomo не запускается'),
     ('en', '', '', ''),
 ])
 def test_first_letter_of_text(
@@ -147,7 +150,7 @@ def test_first_letter_of_text(
     lower_text: str,
     upper_text: str,
 ):
-    """Немецкое слово в середине фразы остаётся с большой буквы, турецкая «i» превращается в «İ» и обратно."""
+    """В середине фразы немецкое слово, сокращение и имя остаются с большой буквы, турецкая «i» становится «İ»."""
     monkeypatch.setattr(LANGUAGE, 'catalog', LANGUAGE.load(code))
 
     assert Formatter.lower_start(text) == lower_text
