@@ -602,6 +602,7 @@ WINDOWLESS_PROFILES_TEXT = (
     '{names}: sites can notice that their browser has no window. Start them with one.'
 )
 THROWAWAY_NOTE = 'Vanishes when it closes'
+CRASHED_THROWAWAY_NOTE = 'Vanishes within 10 minutes'
 ONE_TIME_TEXT = 'It opens now and vanishes with everything in it when you close it.'
 ONE_TIME_PROXY_LOST_TEXT = (
     'The proxy of the last time is deleted. Without another one sites see your own IP.'

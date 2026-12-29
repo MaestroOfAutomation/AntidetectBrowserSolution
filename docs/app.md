@@ -223,7 +223,8 @@ settings are gone: it does not go into the trash either. Files that you download
 - **Keep** in the row of an open one makes it a usual profile with everything that is in it.
 - A script that works in it over [`/cdp/<name>`](api.md) leaves it open. **Quit** closes it: the question names what
   vanishes.
-- One that did not start, or that a crash has left, goes by itself after 10 minutes.
+- When its browser crashes, the profile stays for 10 minutes: the row says so, **Start** opens it again with its logins,
+  **Keep** leaves it for good. One that did not start, or that a crash of the app has left, goes after 10 minutes too.
 
 ### Templates
 
