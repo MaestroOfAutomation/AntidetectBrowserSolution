@@ -137,6 +137,13 @@ async def test_no_network_fails_at_once(releases: FakeReleases, make_fetcher: Ca
         await make_fetcher().get_build()
 
 
+async def test_mirror_without_scheme_is_named(releases: FakeReleases, make_fetcher: Callable, monkeypatch: pytest.MonkeyPatch):
+    """Зеркало без https:// в адресе: отказ называет переменную, а не роняет скрипт с TypeError."""
+    monkeypatch.setenv('ANTIDETECT_ABS_DOWNLOADS', 'files.example/abs')
+    with pytest.raises(AbsInstallError, match='ANTIDETECT_ABS_DOWNLOADS has to start with https://: files.example/abs'):
+        await make_fetcher().get_build()
+
+
 async def test_damaged_archive_is_refused(releases: FakeReleases, make_fetcher: Callable, tmp_path: Path):
     """Сумма не сошлась: сборки нет, архив удалён, следующий запуск качает снова."""
     releases.archive = releases.archive[:-1] + b'x'

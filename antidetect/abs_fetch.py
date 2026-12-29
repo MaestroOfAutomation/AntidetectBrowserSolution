@@ -155,6 +155,11 @@ class AbsFetcher:
         if not target:
             raise AbsInstallError(ABS_NO_BUILD_HINT)
 
+        if not self.folder_url.startswith(('https://', 'http://')):
+            raise AbsInstallError(
+                f'{ABS_DOWNLOADS_ENV} has to start with https://: {self.folder_url}',
+            )
+
         asset_name: str = (
             f'{ABS_TAG_PREFIX}{self.version}-{target}{ABS_ARCHIVE_SUFFIX}'
         )
