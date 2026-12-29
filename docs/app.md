@@ -586,7 +586,8 @@ copies its code at once.
 
 **Sign in** opens the site in a profile and types the login, the password and the 2FA code by the hand of that profile.
 It types only at the address of this login, over `https`, and each of them once: a refused password does not go in a second
-time, the app says what the site still asks for. A captcha, a code from a mail or an SMS and the last yes stay with you.
+time, the app says what the site still asks for. When the page changes or another site opens meanwhile, the rest is not
+typed, and the app says why. A captcha, a code from a mail or an SMS and the last yes stay with you.
 
 ### Passkeys
 
@@ -935,9 +936,10 @@ a copy of the 5sim API with its real prices, not with a paid number.
 - A 2FA key, its codes and the passwords of the page [Logins](#logins) never go to the AI, only their names. On another
   site than their own the run asks you first. A passkey is used only after your press. The codes of a key from a list
   follow the rule for passwords.
-- A password is typed only on a site that your task names. On another one, also in a frame of another site, the run
-  asks you first. It remembers a yes for the task and a no to the end of the run. Into an address a password goes only
-  when the task has that address.
+- A password is typed only on a site that your task names. On another one, also in a frame of another site, the run asks
+  you first. It remembers a yes for the task and a no to the end of the run. A frame that does not say which site it is
+  from needs a yes of its own, and so does a page that takes the keyboard away while a password is typed. Into an
+  address a password goes only when the task has that address.
 - A page on this computer or in its network, and a file that a site asks for, need your yes too when the task does not
   name them.
 - The provider sees everything else on the page, such as your name or an order. For private accounts take a model on

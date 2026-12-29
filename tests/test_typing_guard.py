@@ -9,13 +9,18 @@ from patchright.async_api import Error as PlaywrightError
 from antidetect.constants import TYPING_PLACE_JS
 from antidetect.humanize import KEY_CHECK, PageHost, watch_keys
 from antidetect.secret_text import hide_secrets
-from antidetect.typing_guard import TypingGuard, TypingStoppedError
+from antidetect.typing_guard import FocusTakenError, TypingGuard, TypingStoppedError
 from tests.test_humanize import make_keyboard_humanizer
 
-OWN = 'https://shop.example/login'
+OWN = 'https://shop.example'
 
 
-def make_field(address: str = OWN, is_focused: bool = True, frames: tuple[bool, ...] = ()) -> SimpleNamespace:
+def make_field(
+    origin: str = OWN,
+    is_focused: bool = True,
+    is_taken: bool = False,
+    frames: tuple[bool, ...] = (),
+) -> SimpleNamespace:
     """Поле документа, вокруг него рамки: в каждой либо есть курсор, либо его уже забрали."""
     frame = SimpleNamespace(parent_frame=None)
     for has_focus in frames:
@@ -24,7 +29,7 @@ def make_field(address: str = OWN, is_focused: bool = True, frames: tuple[bool, 
 
     return SimpleNamespace(
         owner_frame=AsyncMock(return_value=frame),
-        evaluate=AsyncMock(return_value=[address, is_focused]),
+        evaluate=AsyncMock(return_value=[origin, is_focused, is_taken]),
     )
 
 
@@ -37,15 +42,27 @@ def make_guard(text_field: SimpleNamespace, is_row: bool = False) -> TypingGuard
 
 
 @pytest.mark.parametrize('text_field', [
-    make_field(address='https://evil.example/login'),
+    make_field(origin='https://evil.example'),
+    make_field(origin='null 1798516824698.7'),
     make_field(is_focused=False),
+])
+async def test_other_place_stops_typing(text_field: SimpleNamespace):
+    """Чужой сайт, песочница без сайта, курсор в другом поле: следующей клавиши не будет."""
+    async with make_guard(text_field).watch():
+        with pytest.raises(TypingStoppedError) as error:
+            await KEY_CHECK.get()()
+    assert error.type is TypingStoppedError
+
+
+@pytest.mark.parametrize('text_field', [
+    make_field(is_taken=True, is_focused=False),
     make_field(frames=(False,)),
     make_field(frames=(True, False)),
 ])
-async def test_other_place_stops_typing(text_field: SimpleNamespace):
-    """Чужой адрес, курсор в другом поле, рамка без курсора: следующей клавиши не будет."""
+async def test_frame_that_takes_focus_is_known(text_field: SimpleNamespace):
+    """Курсор забрала рамка, ей могла достаться буква: это не то же, что перерисованная форма."""
     async with make_guard(text_field).watch():
-        with pytest.raises(TypingStoppedError):
+        with pytest.raises(FocusTakenError):
             await KEY_CHECK.get()()
 
 

@@ -89,6 +89,7 @@ PASSKEY_EXTENSION_PATH: Path = Path(__file__).resolve().parent / 'passkey_extens
 SIGN_IN_PASSWORD_FIELD = 'input[type="password"]:not([autocomplete="new-password"])'
 SIGN_IN_NAMED_FIELD = 'input[autocomplete~="username"]'
 SIGN_IN_ADDRESS_PATTERN = r'log-?in|sign-?in|auth|account|session|sso'
+SIGN_IN_HTTP_TEXT = 'The site opened without encryption (http://), so nothing is typed.'
 SIGN_IN_CHANGED_TEXT = (
     'The page has changed, nothing else is typed. Look at it and press Sign in again.'
 )
@@ -3264,6 +3265,12 @@ HUMANIZE_FRAME_ORIGIN_JS = (
     'e => { if (window === window.top) return null; '
     'const r = e.getBoundingClientRect(); return [r.x, r.y]; }'
 )
+# 'about:srcdoc', 'about:blank' and 'blob:' have no host, such a frame belongs to the site that has
+# made it. Trap: 'data:' and a sandbox have the origin 'null', only the time tells them apart.
+FIELD_ORIGIN_JS = """field => {
+  const {origin, performance} = field.ownerDocument.defaultView;
+  return origin === 'null' ? `null ${performance.timeOrigin}` : origin;
+}"""
 # The document of a field and whether the next key goes into it. With `isRow` the page may move the
 # focus to the next field of a code, but not into a frame: that can be another site.
 TYPING_PLACE_JS = """(field, isRow) => {
@@ -3273,12 +3280,11 @@ TYPING_PLACE_JS = """(field, isRow) => {
   // An editor that a page draws by itself has the focus around the field or inside it.
   let isFocused = (field.contains(inner) && !inner.matches(frames))
     || Boolean(inner?.isContentEditable && inner.contains(field));
-  if (!isFocused && isRow) {
-    let focused = page.activeElement;
-    while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
-    isFocused = !focused?.matches(frames);
-  }
-  return [page.location.href, isFocused];
+  let focused = page.activeElement;
+  while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
+  const isTaken = Boolean(focused?.matches(frames));
+  if (isRow) isFocused ||= !isTaken;
+  return [(""" + FIELD_ORIGIN_JS + """)(field), isFocused, isTaken];
 }"""
 HUMANIZE_KEY_METHODS: frozenset[str] = frozenset({
     'Input.dispatchKeyEvent',

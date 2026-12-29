@@ -19,6 +19,7 @@ from antidetect.constants import (
     SIGN_IN_ADDRESS_PATTERN,
     SIGN_IN_CHANGED_TEXT,
     SIGN_IN_FIELDS,
+    SIGN_IN_HTTP_TEXT,
     SIGN_IN_LOCKED_TEXTS,
     SIGN_IN_NAMED_FIELD,
     SIGN_IN_PASSWORD_FIELD,
@@ -85,9 +86,9 @@ class SignIn:
             is_abs=self.session.profile.browser is BrowserKind.ABS,
         )
 
-    def _is_own_address(self, url: str) -> bool:
+    def _is_own_host(self, url: str) -> bool:
         """
-        Check if an address belongs to the site of the account and nobody reads it on its way.
+        Check if an address belongs to the site of the account.
         """
         try:
             host: str = urlsplit(url).hostname or ''
@@ -95,12 +96,22 @@ class SignIn:
         except ValueError:
             return False
 
-        is_safe: bool = url.startswith('https://') or host in LOCAL_HOSTS
+        return self.book.is_for_host(site=self.login.site, host=host)
 
-        return is_safe and self.book.is_for_host(
-            site=self.login.site,
-            host=host,
+    def _is_own_address(self, url: str) -> bool:
+        """
+        Check if an address belongs to the site of the account and nobody reads it on its way.
+        """
+        return self._is_own_host(url) and (
+            url.startswith('https://')
+            or urlsplit(url).hostname in LOCAL_HOSTS
         )
+
+    def _is_open_text(self, url: str) -> bool:
+        """
+        Check if the site of the account has opened without encryption.
+        """
+        return self._is_own_host(url) and not self._is_own_address(url)
 
     def _list_wanted(self) -> list[TypedPart]:
         """
@@ -261,6 +272,9 @@ class SignIn:
         """
         Generate the error that says why a part is not typed.
         """
+        if self._is_open_text(page.url):
+            return SignInError(SIGN_IN_HTTP_TEXT)
+
         if not self._is_own_address(page.url):
             return SignInError(
                 f'The page is not {self.login.site} any more, nothing else is typed.',
@@ -369,6 +383,9 @@ class SignIn:
             timeout=self.load_timeout_ms,
             wait_until='domcontentloaded',
         )
+        if self._is_open_text(page.url):
+            raise SignInError(SIGN_IN_HTTP_TEXT)
+
         if not self._is_own_address(page.url):
             host: str = urlsplit(page.url).hostname or page.url
             raise SignInError(

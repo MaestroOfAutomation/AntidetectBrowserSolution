@@ -83,6 +83,9 @@ class SecretGuard:
         """
         Return the secret values of a text that a site gets only after a yes of the person.
         """
+        if not host:
+            return self.list_secrets(text)
+
         foreign: list[str] = []
         for name in self.list_secrets(text):
             site: str | None = self.site_by_name.get(name)

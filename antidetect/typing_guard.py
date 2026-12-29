@@ -18,6 +18,12 @@ class TypingStoppedError(ValueError):
     """
 
 
+class FocusTakenError(TypingStoppedError):
+    """
+    Another frame has the focus of a secret text, it can have got a letter of it.
+    """
+
+
 class TypingGuard:
     """
     Guard that lets each key of a secret text only into the checked field of the checked document.
@@ -46,21 +52,19 @@ class TypingGuard:
 
     async def _is_in_place(self) -> bool:
         """
-        Check the address of the document with the field and where the next key goes.
+        Check the site of the document with the field and where the next key goes.
         """
         # After a navigation it raises 'Execution context was destroyed'.
-        address, is_focused = await self.text_field.evaluate(
+        origin, is_focused, is_taken = await self.text_field.evaluate(
             TYPING_PLACE_JS,
             self.is_row,
         )
-        if not is_focused or not self.is_allowed(address):
-            return False
-
         for element in self.frame_elements:
-            if not await element.evaluate(FOCUSED_FRAME_JS):
-                return False
+            is_taken = is_taken or not await element.evaluate(FOCUSED_FRAME_JS)
+        if is_taken:
+            raise FocusTakenError('Another frame of the page has the focus.')
 
-        return True
+        return is_focused and self.is_allowed(origin)
 
     async def check(self):
         """
