@@ -4,7 +4,10 @@ from datetime import date, datetime
 from enum import StrEnum
 from typing import NamedTuple, TypedDict
 
-from antidetect.ai.structures import ValueKind
+from pydantic import BaseModel, Field
+
+from antidetect.ai.pause_book import SourcePause
+from antidetect.ai.structures import AiRun, AiTask, ValueKind
 from antidetect.constants import DEVICE_TABLE
 from antidetect.launcher import BrowserSession
 from antidetect.structures import (
@@ -70,6 +73,44 @@ class TaskExample(NamedTuple):
     kind_by_name: dict[str, ValueKind]
     text_by_name: dict[str, str]
     needs_own_profiles: bool = False
+
+
+class RunChangeKind(StrEnum):
+    """
+    Kind of the news about runs, a program at the webhook reads these words.
+    """
+    ASKING = 'question'
+    PAUSED = 'paused'
+    MISSED = 'not_started'
+    ENDED = 'ended'
+
+
+class RunChange(NamedTuple):
+    """
+    News about runs of the AI, a planned start that was missed has a task and no runs.
+    """
+    kind: RunChangeKind
+    runs: list[AiRun]
+    pause: SourcePause | None = None
+    task: AiTask | None = None
+
+
+class WebhookProfile(BaseModel):
+    """
+    Profile of a message to the webhook with the state of its run: 'success', 'asking'.
+    """
+    name: str
+    state: str
+
+
+class WebhookMessage(BaseModel):
+    """
+    Message about runs for the webhook of the person.
+    """
+    event: str
+    task: str = ''
+    profiles: list[WebhookProfile] = Field(default_factory=list)
+    text: str
 
 
 class ShelfEntry(NamedTuple):
@@ -149,6 +190,16 @@ class ProfileForm:
     lean: bool = False
     cdp: bool = False
     problem_by_field: dict[str, str] = field(default_factory=dict)
+
+
+@dataclass
+class SeveralProfilesForm:
+    """
+    Fields of the dialog that makes many profiles, 'offered_name' is the one nobody has typed.
+    """
+    name: str = 'Profile'
+    offered_name: str = 'Profile'
+    profile_count: float | None = 5
 
 
 @dataclass

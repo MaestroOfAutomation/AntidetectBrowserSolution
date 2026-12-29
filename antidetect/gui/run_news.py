@@ -16,7 +16,7 @@ from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_finished
 from antidetect.gui.run_words import RunWords
 from antidetect.gui.state import GuiState
-from antidetect.gui.structures import RunNotice
+from antidetect.gui.structures import RunChange, RunChangeKind, RunNotice
 from antidetect.gui.warm_up_words import WarmUpWords
 from antidetect.gui.widgets import Toast
 from antidetect.warm_up.service import WarmUpService
@@ -171,41 +171,78 @@ class RunNews:
             run_id=run.run_id,
         )
 
-    def take(self) -> list[RunNotice]:
+    def _generate_notice(self, change: RunChange) -> RunNotice:
         """
-        Return the messages about what has happened since the last call.
+        Generate the message of the system about a change.
         """
-        notices: list[RunNotice] = []
+        if change.kind is RunChangeKind.ASKING:
+            return self._generate_question(
+                new_runs=change.runs,
+                asking_count=len(self.asking_ids),
+            )
+
+        if change.kind is RunChangeKind.PAUSED:
+            return self._generate_stop(change.pause)
+
+        if change.kind is RunChangeKind.MISSED:
+            return self._generate_missed(change.task)
+
+        return self._generate_end(change.runs)
+
+    def _take_questions(self) -> list[RunChange]:
+        """
+        Return the new questions, all in one change.
+        """
         asking_runs: dict[str, AiRun] = self._list_asking()
         new_runs: list[AiRun] = [
             run
             for key, run in asking_runs.items()
             if key not in self.asking_ids
         ]
-        if new_runs:
-            question: RunNotice = self._generate_question(
-                new_runs=new_runs,
-                asking_count=len(asking_runs),
-            )
-            notices.append(question)
         self.asking_ids = set(asking_runs)
 
+        if not new_runs:
+            return []
+
+        return [RunChange(kind=RunChangeKind.ASKING, runs=new_runs)]
+
+    def _take_pauses(self) -> list[RunChange]:
+        """
+        Return the new pauses that only the person can end.
+        """
         pause_by_key: dict[tuple[str, str], SourcePause] = self._list_pauses()
-        notices += [
-            self._generate_stop(pause)
+        changes: list[RunChange] = [
+            RunChange(
+                kind=RunChangeKind.PAUSED,
+                runs=self.service.list_paused_runs(pause),
+                pause=pause,
+            )
             for key, pause in pause_by_key.items()
             if key not in self.pause_keys
         ]
         self.pause_keys = set(pause_by_key)
 
+        return changes
+
+    def _take_missed(self) -> list[RunChange]:
+        """
+        Return the tasks that have not started by their plans.
+        """
         missed_by_key: dict[tuple[str, datetime], AiTask] = self._list_missed()
-        notices += [
-            self._generate_missed(task)
+        changes: list[RunChange] = [
+            RunChange(kind=RunChangeKind.MISSED, runs=[], task=task)
             for key, task in missed_by_key.items()
             if key not in self.missed_keys
         ]
         self.missed_keys = set(missed_by_key)
 
+        return changes
+
+    def _take_ends(self) -> list[RunChange]:
+        """
+        Return the starts that have ended, unless the person has stopped them.
+        """
+        changes: list[RunChange] = []
         busy_ids_by_batch: dict[str, set[str]] = self._list_busy()
         for batch_id, run_ids in self.busy_ids_by_batch.items():
             if batch_id in busy_ids_by_batch:
@@ -222,10 +259,27 @@ class RunNews:
                 for run in runs
             )
             if not is_ended_by_person:
-                notices.append(self._generate_end(runs))
+                changes.append(RunChange(kind=RunChangeKind.ENDED, runs=runs))
         self.busy_ids_by_batch = busy_ids_by_batch
 
-        return notices
+        return changes
+
+    def take_changes(self) -> list[RunChange]:
+        """
+        Return what has happened to runs and plans since the last call.
+        """
+        return [
+            *self._take_questions(),
+            *self._take_pauses(),
+            *self._take_missed(),
+            *self._take_ends(),
+        ]
+
+    def take(self) -> list[RunNotice]:
+        """
+        Return the messages about what has happened since the last call.
+        """
+        return [self._generate_notice(change) for change in self.take_changes()]
 
     def show(self):
         """

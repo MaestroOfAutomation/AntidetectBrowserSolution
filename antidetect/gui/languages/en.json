@@ -371,6 +371,42 @@
     "one": "{count} profile is added.",
     "other": "{count} profiles are added."
   },
+  "{count} extensions": {
+    "one": "{count} extension",
+    "other": "{count} extensions"
+  },
+  "{count} lines are not understood: {numbers}. The first one: {line}": {
+    "one": "Line {numbers} is not understood: {line}",
+    "other": "{count} lines are not understood: {numbers}. The first one: {line}"
+  },
+  "{count} profiles are added. They have no proxy yet.": {
+    "one": "{count} profile is added. It has no proxy yet.",
+    "other": "{count} profiles are added. They have no proxy yet."
+  },
+  "{count} bookmarks": {
+    "one": "{count} bookmark",
+    "other": "{count} bookmarks"
+  },
+  "{count} bookmarks, folders: {names}": {
+    "one": "{count} bookmark, folders: {names}",
+    "other": "{count} bookmarks, folders: {names}"
+  },
+  "{count} start pages": {
+    "one": "{count} start page",
+    "other": "{count} start pages"
+  },
+  "{names} vanish with everything in them.": {
+    "one": "{names} vanishes with everything in it.",
+    "other": "{names} vanish with everything in them."
+  },
+  "{names} do not go there: they vanish with everything in them.": {
+    "one": "{names} does not go there: it vanishes with everything in it.",
+    "other": "{names} do not go there: they vanish with everything in them."
+  },
+  "{names} vanish when they close. Press Keep beside their names first.": {
+    "one": "{names} vanishes when it closes. Press Keep beside its name first.",
+    "other": "{names} vanish when they close. Press Keep beside their names first."
+  },
   "It loads in {count} profiles.": {
     "one": "It loads in {count} profile.",
     "other": "It loads in {count} profiles."

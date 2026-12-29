@@ -455,10 +455,11 @@ async def test_group_gets_different_devices(importer, monkeypatch):
     """Профили одной группы ещё не сохранены, но устройства у них разные."""
     monkeypatch.setattr('sys.platform', 'darwin')
     listed = importer.parser.parse_text('name;os\nA;\nB;\nC;').profiles
-    drafts = importer._generate_drafts([
+    group = [
         profile._replace(fields=ProfileFields(os='windows', browser='abs'))
         for profile in listed
-    ])
+    ]
+    drafts = importer._generate_drafts(group=group, template=None)
     traits = [importer.store.catalog.determine_traits(draft) for draft in drafts]
     assert len(set(map(str, traits))) == 3
 

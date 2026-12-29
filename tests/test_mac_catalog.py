@@ -215,8 +215,9 @@ def make_by_writer(manager: ProfileManager) -> Profile:
 def make_by_table(manager: ProfileManager) -> Profile:
     """Импорт таблицы: устройство выбирают до сохранения."""
     importer = ProfileImporter(manager)
+    listed_profiles = importer.parser.parse_text('ann').profiles
 
-    return importer._generate_drafts(importer.parser.parse_text('ann').profiles)[0]
+    return importer._generate_drafts(listed_profiles, template=None)[0]
 
 
 def make_by_script(manager: ProfileManager) -> Profile:
