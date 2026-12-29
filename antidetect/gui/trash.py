@@ -230,7 +230,7 @@ class TrashDialog:
                 continue
 
             except OSError as error:
-                Toast.error(self.formatter.save_error(error))
+                Toast.error(say_finished(self.formatter.save_error(error)))
                 continue
 
         self.state.mark_changed()

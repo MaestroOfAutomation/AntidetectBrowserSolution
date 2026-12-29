@@ -89,10 +89,10 @@ PASSKEY_EXTENSION_PATH: Path = Path(__file__).resolve().parent / 'passkey_extens
 SIGN_IN_PASSWORD_FIELD = 'input[type="password"]:not([autocomplete="new-password"])'
 SIGN_IN_NAMED_FIELD = 'input[autocomplete~="username"]'
 SIGN_IN_ADDRESS_PATTERN = r'log-?in|sign-?in|auth|account|session|sso'
-SIGN_IN_CHANGED_ERROR = (
+SIGN_IN_CHANGED_TEXT = (
     'The page has changed, nothing else is typed. Look at it and press Sign in again.'
 )
-SIGN_IN_LOCKED_ERRORS: dict[TypedPart, str] = {
+SIGN_IN_LOCKED_TEXTS: dict[TypedPart, str] = {
     TypedPart.LOGIN: 'The site does not let the app type the login. Copy it from its card.',
     TypedPart.PASSWORD: 'The site does not let the app type the password. Copy it from its card.',
     TypedPart.CODE: 'The site does not let the app type the 2FA code. Copy it from its card.',

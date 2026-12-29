@@ -17,9 +17,9 @@ from antidetect.browser import ChromeSetup
 from antidetect.constants import (
     LOCAL_HOSTS,
     SIGN_IN_ADDRESS_PATTERN,
-    SIGN_IN_CHANGED_ERROR,
+    SIGN_IN_CHANGED_TEXT,
     SIGN_IN_FIELDS,
-    SIGN_IN_LOCKED_ERRORS,
+    SIGN_IN_LOCKED_TEXTS,
     SIGN_IN_NAMED_FIELD,
     SIGN_IN_PASSWORD_FIELD,
 )
@@ -267,9 +267,9 @@ class SignIn:
             )
 
         if part in self.typed:
-            return SignInError(SIGN_IN_CHANGED_ERROR)
+            return SignInError(SIGN_IN_CHANGED_TEXT)
 
-        return SignInError(SIGN_IN_LOCKED_ERRORS[part])
+        return SignInError(SIGN_IN_LOCKED_TEXTS[part])
 
     async def _type(self, page: Page, part: TypedPart):
         """
