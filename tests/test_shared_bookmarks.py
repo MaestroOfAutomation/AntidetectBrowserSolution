@@ -1,4 +1,6 @@
 import json
+import os
+from datetime import datetime, timedelta
 from pathlib import Path
 from uuid import UUID
 
@@ -10,7 +12,7 @@ from antidetect.constants import BOOKMARK_LIMIT
 from antidetect.manager import ProfileManager
 from antidetect.shared_bookmarks import BookmarkTree, SharedFolder
 from antidetect.store import Store
-from antidetect.structures import Profile, SharedBookmarks, SharedLink
+from antidetect.structures import Profile, SharedBookmarks, SharedLink, utc_now
 
 LINKS_TEXT = """
 Mail https://mail.example/
@@ -379,6 +381,39 @@ def test_encrypted_copy_goes(store: Store, folder: SharedFolder, profile: Profil
     folder.save(generate_shared())
     folder.apply(profile)
     assert not encrypted_path.exists()
+
+
+@pytest.mark.parametrize(
+    ('changed_after_s', 'is_kept'),
+    [(5, False), (3600, True), (-3600, False)],
+)
+def test_newer_encrypted_file(
+    store: Store,
+    folder: SharedFolder,
+    profile: Profile,
+    changed_after_s: int,
+    is_kept: bool,
+):
+    """
+    Зашифрованный файл новее открытого на недели. Chrome 160 сам создал его сразу после старта: там
+    то же самое, список пишем. Его меняли через час после старта, а открытый нет: там закладки,
+    которых в открытом нет, не трогаем.
+    """
+    path: Path = write_file(store=store, profile=profile, text=CHROME_FILE)
+    encrypted_path: Path = path.with_name('EncryptedBookmarks2')
+    encrypted_path.write_bytes(b'v10')
+    started_at: datetime = utc_now() - timedelta(days=1)
+    started: Profile = profile.model_copy(
+        update={'last_started_at': started_at},
+    )
+    old_time: float = started_at.timestamp() - 14 * 86_400
+    changed_time: float = started_at.timestamp() + changed_after_s
+    os.utime(path, (old_time, old_time))
+    os.utime(encrypted_path, (changed_time, changed_time))
+    folder.save(generate_shared())
+    folder.apply(started)
+    assert encrypted_path.exists() is is_kept
+    assert (path.read_text(encoding='utf-8') == CHROME_FILE) is is_kept
 
 
 def test_only_encrypted_file_is_left_alone(

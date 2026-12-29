@@ -362,6 +362,28 @@ class SharedFolder:
 
         return not shared.tags or bool(set(shared.tags) & set(profile.tags))
 
+    @staticmethod
+    def _is_open_file_old(
+        profile: Profile,
+        path: Path,
+        encrypted_path: Path,
+    ) -> bool:
+        """
+        Check if the last browser has changed only the encrypted bookmarks.
+        """
+        if not profile.last_started_at or not encrypted_path.exists():
+            return False
+
+        # Chrome 160 writes a missing encrypted file seconds after its start and later changes both
+        # at once. In its next stage, 'write_only_encrypted_read_prefer_encrypted', it changes the
+        # encrypted one alone and deletes the open one only at the start after that.
+        known_at: float = max(
+            profile.last_started_at.timestamp(),
+            path.stat().st_mtime,
+        )
+
+        return encrypted_path.stat().st_mtime - known_at > 60.0
+
     def _write(self, profile: Profile):
         """
         Put the shared bookmarks into the file of a profile, or take them out of it.
@@ -372,13 +394,15 @@ class SharedFolder:
         path: Path = browser_path / PROFILE_BOOKMARKS_FILE
         encrypted_path: Path = browser_path / ENCRYPTED_BOOKMARKS_FILE
         text: str | None = None
+        is_text_lost: bool = encrypted_path.exists()
         if path.exists():
             text = path.read_text(encoding='utf-8')
+            is_text_lost = self._is_open_file_old(
+                profile=profile,
+                path=path,
+                encrypted_path=encrypted_path,
+            )
         elif not is_shown:
-            return
-        elif encrypted_path.exists():
-            # Trap: a later Chrome keeps only this file, a new open one would hide what is in it.
-            logger.warning('Bookmarks are encrypted', profile=profile.name)
             return
 
         tree: BookmarkTree = BookmarkTree(
@@ -387,6 +411,11 @@ class SharedFolder:
         )
         is_changed: bool = tree.update(shared if is_shown else None)
         if not is_changed or ChromeProcess(browser_path).is_running():
+            return
+
+        # Trap: a later Chrome keeps only the encrypted file, an open one would hide what is in it.
+        if is_text_lost:
+            logger.warning('Bookmarks are encrypted', profile=profile.name)
             return
 
         path.parent.mkdir(parents=True, exist_ok=True)
