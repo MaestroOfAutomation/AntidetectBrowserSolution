@@ -19,26 +19,35 @@ from antidetect.gui.widgets import Buttons, PropertySheet, Segments
 from antidetect.structures import Extension, ExtensionPlace, Profile
 
 
-class PlaceDialog:
+class PlacePicker:
     """
-    Dialog that chooses the profiles that load an extension.
+    Choice of the profiles that load an extension.
     """
 
-    def __init__(self, state: GuiState, extension: Extension):
+    def __init__(
+        self,
+        state: GuiState,
+        extension: Extension,
+        is_new: bool = False,
+    ):
         self.state: GuiState = state
         self.extension: Extension = extension
+        self.is_new: bool = is_new
         self.catalog: ExtensionCatalog = ExtensionCatalog(state.manager.store)
         self.profiles: list[Profile] = sorted(
             state.manager.store.list_profiles(),
             key=lambda profile: Formatter.sort_name(profile.name),
         )
-        self.users: list[Profile] = self.catalog.list_users(extension)
+        self.users: list[Profile] = (
+            []
+            if is_new
+            else self.catalog.list_users(extension)
+        )
         self.tags: set[str] = set(extension.tags)
         self.profile_ids: set[str] = {user.profile_id for user in self.users}
         self.kind: str = self._determine_kind()
         self.search: str = ''
         self.shown_limit: int = 200
-        self.dialog: ui.dialog | None = None
         self.picks: ui.element | None = None
         self.search_input: ui.input | None = None
         self.count_label: ui.label | None = None
@@ -49,8 +58,11 @@ class PlaceDialog:
 
     def _determine_kind(self) -> str:
         """
-        Return the choice that describes where the extension loads now.
+        Return the choice that the person sees first.
         """
+        if self.is_new:
+            return 'profiles' if self.extension.is_visible else 'all'
+
         if self.extension.is_shared:
             return 'all'
 
@@ -59,9 +71,9 @@ class PlaceDialog:
 
         return 'profiles' if self.users else 'none'
 
-    def _generate_place(self) -> ExtensionPlace:
+    def generate_place(self) -> ExtensionPlace:
         """
-        Generate the place that the dialog shows.
+        Generate the place that the person has chosen.
         """
         return ExtensionPlace(
             every_profile=self.kind == 'all',
@@ -77,7 +89,7 @@ class PlaceDialog:
         """
         Show how many profiles will load the extension and what changes for them.
         """
-        users: list[Profile] = self.catalog.list_place(self._generate_place())
+        users: list[Profile] = self.catalog.list_place(self.generate_place())
         user_ids: set[str] = {user.profile_id for user in users}
         old_ids: set[str] = {user.profile_id for user in self.users}
         new_names: list[str] = [
@@ -91,7 +103,7 @@ class PlaceDialog:
             if profile.profile_id in old_ids - user_ids
         ]
         changes: list[str] = []
-        if new_names:
+        if new_names and not self.is_new:
             changes.append(say('New: {names}.', names=Formatter.names(new_names)))
         if lost_names:
             changes.append(
@@ -104,7 +116,8 @@ class PlaceDialog:
         is_shared: bool = self.kind == 'all'
         self.shared_label.set_visibility(is_shared)
         self.visible_warning.set_visibility(
-            self.extension.is_visible and (is_shared or len(users) > 1),
+            self.extension.is_visible
+            and (self.is_new or is_shared or len(users) > 1),
         )
         changed_ids: set[str] = user_ids ^ old_ids
         self.open_label.set_visibility(
@@ -215,30 +228,11 @@ class PlaceDialog:
         self.search = (event.value or '').strip()
         self._show_picks()
 
-    async def _save(self):
+    def render(self):
         """
-        Load the extension in the chosen profiles.
+        Add the choice to the current container.
         """
-        place: ExtensionPlace = self._generate_place()
-        self.dialog.close()
-        await asyncio.to_thread(
-            self.catalog.place,
-            extension=self.extension,
-            place=place,
-        )
-        self.state.mark_changed()
-
-    def show(self):
-        """
-        Show the choice in a new dialog.
-        """
-        with (
-            ui.dialog() as self.dialog,
-            ui.card().props('flat').classes('dialog place'),
-        ):
-            ui.label(
-                say('Where {title} loads', title=self.extension.title),
-            ).classes('dialog-title')
+        with ui.element('div').classes('place-choice'):
             kinds: Segments = Segments(
                 titles={
                     kind: say(title)
@@ -250,6 +244,7 @@ class PlaceDialog:
             kinds.render(self.kind)
             self.search_input = ui.input(
                 placeholder=say('Name or tag'),
+                value=self.search,
                 on_change=self._type_search,
             )
             self.search_input.props('clearable debounce=200').classes('w-full')
@@ -270,9 +265,47 @@ class PlaceDialog:
                 self.visible_warning = ExtensionFace.add_warning(
                     say(VISIBLE_EXTENSION_TEXT),
                 )
+        self._show_picks()
+
+
+class PlaceDialog:
+    """
+    Dialog that changes the profiles that load an extension.
+    """
+
+    def __init__(self, state: GuiState, extension: Extension):
+        self.state: GuiState = state
+        self.extension: Extension = extension
+        self.picker: PlacePicker = PlacePicker(state=state, extension=extension)
+        self.dialog: ui.dialog | None = None
+
+    async def _save(self):
+        """
+        Load the extension in the chosen profiles.
+        """
+        place: ExtensionPlace = self.picker.generate_place()
+        self.dialog.close()
+        await asyncio.to_thread(
+            self.picker.catalog.place,
+            extension=self.extension,
+            place=place,
+        )
+        self.state.mark_changed()
+
+    def show(self):
+        """
+        Show the choice in a new dialog.
+        """
+        with (
+            ui.dialog() as self.dialog,
+            ui.card().props('flat').classes('dialog place'),
+        ):
+            ui.label(
+                say('Where {title} loads', title=self.extension.title),
+            ).classes('dialog-title')
+            self.picker.render()
             with ui.element('div').classes('dialog-buttons'):
                 Buttons.quiet(say('Cancel'), on_click=self.dialog.close)
                 Buttons.primary(say('Save'), on_click=self._save)
         self.dialog.on('hide', self.dialog.delete)
-        self._show_picks()
         self.dialog.open()

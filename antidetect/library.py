@@ -721,6 +721,10 @@ class LibraryLaunch:
             return self.target
 
         profile = await self.sticky.claim_steady_session(profile)
+        OwnIpGuard(self.store).check(
+            profile=profile,
+            allow_own_ip=self.allow_own_ip,
+        )
         proxy, last_geo = self.sticky.determine_proxy(profile)
         self.target = self.target._replace(
             profile=profile,
