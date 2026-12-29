@@ -31,6 +31,7 @@ from antidetect.ai.service import AiService
 from antidetect.gui.api import LocalApi
 from antidetect.gui.guard import AccessGuard
 from antidetect.manager import ProfileManager
+from antidetect.structures import Profile
 from antidetect.warm_up.service import WarmUpService
 from antidetect.warm_up.structures import WarmUpPlan, WarmUpRequest, WarmUpRun
 from tests.conftest import serve
@@ -290,6 +291,16 @@ async def test_profile_goes_through_its_life(call: Call, manager: ProfileManager
     )
     assert await call('delete_profile', profile='Shop 1') == ('Shop 1 is in the trash of the app', False)
     assert not manager.store.profile_by_id
+
+
+@pytest.mark.parametrize('name', ['stop_profile', 'delete_profile'])
+async def test_one_time_profile_is_not_closed(call: Call, manager: ProfileManager, name: str):
+    """Агент прибирает за собой, а в одноразовом профиле остались бы входы человека: закрывает его только человек."""
+    profile = manager.store.save_profile(Profile(name='One-time 1', throwaway=True))
+    text, is_error = await call(name, profile='One-time 1')
+    assert is_error
+    assert text.startswith('One-time 1 is a one-time profile, its logins vanish')
+    assert manager.store.get_profile(profile.profile_id).throwaway
 
 
 @pytest.mark.parametrize(('name', 'arguments', 'words'), [

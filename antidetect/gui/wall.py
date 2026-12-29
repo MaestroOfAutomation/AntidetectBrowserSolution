@@ -6,6 +6,7 @@ from nicegui import ui
 from patchright.async_api import Error as PlaywrightError
 
 from antidetect.ai.structures import AiRun, RunStatus
+from antidetect.gui.constants import THROWAWAY_NOTE
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_finished
 from antidetect.gui.launch import ProfileStarter
@@ -283,6 +284,8 @@ class WallView:
         site: str = ''
         if session and session.last_page:
             site = self._describe_site(session.last_page.url)
+        if profile.throwaway:
+            site = ' · '.join(filter(None, [say(THROWAWAY_NOTE), site]))
         look_text: str = say('Look closer')
         if session and self._has_window(session):
             look_text = say('Bring to front')

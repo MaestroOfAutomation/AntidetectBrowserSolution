@@ -55,6 +55,7 @@ from antidetect.structures import (
     Profile,
     ProfileFields,
     ProfileList,
+    ProfileTemplate,
     Proxy,
     SavedCookies,
     TableLine,
@@ -694,7 +695,29 @@ class ProfileImporter:
             left_out=sorted(left_out),
         )
 
-    def _generate_drafts(self, group: list[ListedProfile]) -> list[Profile]:
+    @staticmethod
+    def _add_template(
+        fields: ProfileFields,
+        template: ProfileTemplate | None,
+    ) -> ProfileFields:
+        """
+        Add the tags of a template to those of a line, and its start pages to a line without any.
+        """
+        if not template:
+            return fields
+
+        return fields.model_copy(
+            update={
+                'tags': list(dict.fromkeys([*template.tags, *(fields.tags or [])])),
+                'start_urls': fields.start_urls or template.start_urls,
+            },
+        )
+
+    def _generate_drafts(
+        self,
+        group: list[ListedProfile],
+        template: ProfileTemplate | None,
+    ) -> list[Profile]:
         """
         Generate the profiles of a group, each one with a device that the others do not show.
         """
@@ -702,7 +725,11 @@ class ProfileImporter:
         for listed in group:
             draft: Profile = self.writer.generate_profile(
                 name=listed.name,
-                fields=listed.fields,
+                fields=self._add_template(
+                    fields=listed.fields,
+                    template=template,
+                ),
+                template=template,
                 moved_from=listed.moved_from,
             )
             drafts.append(
@@ -760,11 +787,15 @@ class ProfileImporter:
     async def _add_group(
         self,
         group: list[ListedProfile],
+        template: ProfileTemplate | None,
     ) -> list[AddedProfile]:
         """
         Add profiles, a killed import leaves none of them without its cookies.
         """
-        drafts: list[Profile] = self._generate_drafts(group)
+        drafts: list[Profile] = self._generate_drafts(
+            group=group,
+            template=template,
+        )
         mark_by_folder: dict[Path, BinaryIO] = {}
         try:
             for draft in drafts:
@@ -799,6 +830,7 @@ class ProfileImporter:
     async def add(
         self,
         profiles: list[ListedProfile],
+        template: ProfileTemplate | None = None,
     ) -> AsyncIterator[list[AddedProfile]]:
         """
         Add planned profiles in groups, browsers without a window save the cookies of a group.
@@ -807,7 +839,8 @@ class ProfileImporter:
         for index in range(0, len(profiles), self.parallel_count):
             with self.manager.hold_job():
                 added_profiles: list[AddedProfile] = await self._add_group(
-                    profiles[index:index + self.parallel_count],
+                    group=profiles[index:index + self.parallel_count],
+                    template=template,
                 )
             yield added_profiles
             # Trap: without cookies nothing waits here, and the window does not get its turn.

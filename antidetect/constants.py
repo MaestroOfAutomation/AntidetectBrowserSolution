@@ -116,6 +116,7 @@ AGENT_FILES_DIR = 'files'
 SCHEDULE_LOCK_FILE = 'schedule.lock'
 WARM_UP_SCHEDULES_FILE = 'warm-up-schedules.json'
 PROFILE_FILE = 'profile.json'
+PROFILE_ID_PATTERN = r'[0-9a-f]{8}'
 HISTORY_FILE = 'history.jsonl'
 TWO_FACTOR_FILE = 'two-factor.json'
 # {"kind": "abs-profiles", "format_number": 1, "version": "6.0.0", "salt": "pB1...", ...}
@@ -141,6 +142,9 @@ PROXIES_FILE = 'proxies.json'
 PROXIES_LOCK_FILE = 'proxies.lock'
 SETTINGS_LOCK_FILE = 'settings.lock'
 SETTINGS_FILE = 'settings.json'
+TEMPLATES_FILE = 'templates.json'
+TEMPLATES_LOCK_FILE = 'templates.lock'
+BOOKMARKS_FILE = 'bookmarks.json'
 EXTRA_FILE_SUFFIX = '-extra.json'
 VERSION_FILE = 'version.json'
 LOCAL_SETTINGS_FIELDS: frozenset[str] = frozenset({
@@ -149,6 +153,8 @@ LOCAL_SETTINGS_FIELDS: frozenset[str] = frozenset({
     'gui_port',
     'legacy_converted',
     'is_chromium_automatic',
+    'one_time',
+    'webhook_url',
     'agent_folders',
     'agents_open_network',
 })
@@ -505,6 +511,9 @@ MOVED_NAME_PATTERN: re.Pattern[str] = re.compile(
 )
 SHORT_ID_PATTERN: re.Pattern[str] = re.compile(r'[0-9a-f]{8}')
 OPEN_PROFILE_EXPORT_TEXT = '{profile} is open: close it before the export'
+THROWAWAY_EXPORT_TEXT = (
+    '{profile} vanishes when it closes: press Keep beside its name before the export'
+)
 # Chrome deletes visits older than 90 days a moment after its start.
 VISIT_AGE_LIMIT_US = 90 * 24 * 60 * 60 * 1_000_000  # 90 days
 VISIT_FILE_SIZE_LIMIT = 500_000_000
@@ -530,6 +539,22 @@ FROM moz_historyvisits JOIN moz_places ON moz_places.id = moz_historyvisits.plac
 WHERE moz_places.hidden = 0 AND moz_historyvisits.visit_type NOT IN (4, 7, 8, 9)
 """
 VISIT_BY_FIREFOX_TYPE: dict[int, int] = {2: TYPED_VISIT, 3: BOOKMARK_VISIT}
+PROFILE_BOOKMARKS_FILE = 'Default/Bookmarks'
+# Chrome writes both files, 159 reads the open one and 160 the encrypted one. Without the encrypted
+# file it takes the open one and encrypts it again.
+ENCRYPTED_BOOKMARKS_FILE = 'Default/EncryptedBookmarks2'
+BOOKMARK_ROOTS: tuple[tuple[str, str, str], ...] = (
+    ('bookmark_bar', 'Bookmarks bar', '0bc5d13f-2cba-5d74-951f-3f233fe6c908'),
+    ('other', 'Other bookmarks', '82b081ec-3dd3-529c-8475-ab6c344590dd'),
+    ('synced', 'Mobile bookmarks', '4cf2e351-0e85-532b-bb37-df045d8f8d0f'),
+)
+BOOKMARK_LIMIT = 1000
+# 'Amazon https://amazon.example/' or 'amazon.example'.
+BOOKMARK_LINE_PATTERN = r'(?:(?P<title>.*?)[\s—–|-]+)?(?P<url>(?:https?|chrome)://\S+)'
+BOOKMARK_HOST_PATTERN = (
+    r'(?:(?P<title>.*?)[\s—–|-]+)?(?P<url>(?:[\w-]+\.)+[a-z]{2,}(?:[:/?#]\S*)?)'
+)
+BOOKMARK_FOLDER_SEPARATOR = ' / '
 # 'https://shop.example/item?id=7': the scheme, the host with its port, the rest. Half of an emoji,
 # '\ud83d' in JSON, goes into no database.
 WEB_ADDRESS_PATTERN = r'(https?)://([^\s/?#\ud800-\udfff]+)([/?#][^\s\ud800-\udfff]*)?'
@@ -3582,6 +3607,21 @@ CLONED_PROFILE_FIELDS: frozenset[str] = frozenset({
     'window_height',
     'window_width',
 })
+# Notes keep logins of one account, a proxy and its session belong to one profile.
+TEMPLATE_PROFILE_FIELDS: frozenset[str] = CLONED_PROFILE_FIELDS - {
+    'notes',
+    'proxy_id',
+    'replaces_session',
+    'sticky_session',
+}
+# 'https://bob:pass@shop.example/' and the parameters of 'https://shop.example/?lang=de&token=ab12'.
+ADDRESS_LOGIN_PATTERN = r'(?<=://)[^/?#@]*@'
+ADDRESS_SECRET_PATTERN = (
+    r'(?i)(?<=[?&#;])[^?&#;=]*'
+    r'(?:token|secret|passw|session|sessid|signature|jwt|credential|api[_-]?key|access[_-]?key|'
+    r'auth(?!or)|(?<![a-z_-])(?:key|pass|pwd|sid|sig|otp)(?![a-z_-]))'
+    r'[^?&#;=]*=[^&#;]*&?'
+)
 LEGACY_TAG = '1.x'
 PROFILE_COLORS: dict[ProfileColor, str] = {
     ProfileColor.TEAL: '#1d8a8a',
