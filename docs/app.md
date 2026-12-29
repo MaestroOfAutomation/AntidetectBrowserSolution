@@ -80,12 +80,12 @@ Settings → About and in the message after an update has every version. The tex
 The app takes it from `raw.githubusercontent.com` once a new version is out, and when you open the window and the text
 is older than four hours. Without an answer it shows the last text that it has.
 
-Before the first start of a new release the app copies profiles, proxies, settings and the tasks of AI automation
-with their lists, without the runs, into `backups/before-<version>` of the data folder. `README.txt` there says how to
-take them back. The copy has the passwords of your proxies, the keys of your AIs and the values of your tasks, and no
-cookies: delete it when everything works. Versions before 3.0.2 do not know that profiles of one pasted login have
-session ids of their own: after a return to one of them they share one IP again. Update, and each profile gets its IP
-back.
+Before the first start of a new release the app copies profiles, proxies, settings and the tasks of AI automation with
+their lists, without the runs, into `backups/before-<version>` of the data folder. `README.txt` there says how to take
+them back. The copy has the passwords of your proxies, the keys of your AIs, the 2FA keys of the profiles and the values
+of your tasks, and no cookies: delete it when everything works. Versions before 3.0.2 do not know that profiles of one
+pasted login have session ids of their own: after a return to one of them they share one IP again. Update, and each
+profile gets its IP back.
 
 The log is `logs/app.log` of the data folder. Versions before 3.0 could write proxy passwords into
 `logs/gui.log`: the app offers once to delete the old logs, and the **Logs** page does it later.
@@ -225,8 +225,9 @@ types the code only there.
 - The app makes the codes itself, without a request to anybody. They depend on the clock of the computer: with a wrong
   one the site refuses them.
 - The keys are in `two-factor.json` in the folder of the profile, readable for your user only, in plain text. No log, no
-  answer of the API and no copy of the profile by **Clone** has them. **Reset browser data…** keeps them, deleting the
-  profile deletes them.
+  answer of the API and no copy of the profile by **Clone** has them. **Reset browser data…** keeps them, they go with
+  the profile when it is deleted for good. A copy stays in `backups/before-<version>`, which the app makes before a new
+  version: delete that folder too when the account must leave no trace.
 - Whoever has the password and the key gets into the account. Keep the backup codes of the site somewhere else.
 
 ### Import browsing history
@@ -354,8 +355,8 @@ show your PC. The filter **Alike** lists the profiles with one device while this
 
 **New devices…** changes the profiles you pick, cookies stay. Sites see a login from a new computer and can ask to
 confirm it: profiles with browser data are not picked, keep the device of an account that works. **Undo** puts
-the old devices back. Later **Bring it back** in **New fingerprint…** of a profile does the same, if sites have
-seen its old device. Google Chrome and Chromium always show this computer.
+the old devices back. Later **Bring it back** in **New fingerprint…** of a profile does the same. Google Chrome and
+Chromium always show this computer.
 
 ### Start without a window
 
@@ -455,8 +456,9 @@ The page leads you through the first task in three steps, and its examples fill 
 click. Say what to do and what to write down. A word in {braces} is a value, and you choose where it comes from:
 
 - **you type it**, for each run in a [table](#values-for-many-runs) or in one field for a single run;
-- **a list**, one line for each run. A line that a run takes leaves the list, so no email is used twice. A list can
-  hold `email:password`, and each value takes its part of the line. **Put back into the list** in the run returns it;
+- **a list**, one line for each run. A line that a run takes leaves the list, so no email is used twice. A list can hold
+  `email:password`, and each value takes its part of the line. **Put back into the list** in the run returns it. The run
+  keeps the whole line, a password and a 2FA key too, until you delete the run: the list no longer has it;
 - **the AI makes it up** from your words, such as *a random home address in London*, another one for each run;
 - **a password**, a new one for each run. You set the shortest and the longest length and the symbols that it may have;
 - **a phone number from 5sim**, and **the code** that the site sends to it, see [codes by SMS](#codes-by-sms);
@@ -840,8 +842,10 @@ formats come from the documentation of the providers, not from tests with their 
 - **New fingerprint…** draws the device of an ABS profile anew. **Also delete cookies and logins** and **Also
   take a new IP** are switches in its dialog: with the old cookies or the old IP, sites can link the two devices.
   **Change fingerprint** remembers both for the next time.
-  With the cookies kept, sites see a login from a new computer and can ask to confirm it. **Bring it back** in
-  the same dialog returns the fingerprint that sites saw before, until you delete the browser data.
+  With the cookies kept, sites see a login from a new computer and can ask to confirm it. A screen, a battery or
+  another value of the device that you have set goes back to **Auto**: the dialog names it. **Bring it back** in
+  the same dialog returns the fingerprint that sites saw before, with those values, until you delete the browser data.
+  Before the first start it returns the one that you have set.
 
 Both dialogs say when a profile gets no new IP: its proxy has one IP or a rotation link, the login has a session id
 of your own, every port is taken, or **Keep one IP** is off.
@@ -874,7 +878,7 @@ from a Mac to Windows or Linux and back. An app without profiles has the import 
   has no caches.
 - On ABS sites see the same device there. The picture that a page draws comes from the graphics card and the fonts of
   the computer: on another system or graphics card it can differ. A profile on Google Chrome or Chromium shows the new
-  computer.
+  computer. Then a site can notice the change and ask you to confirm the login.
 - Profiles that are there already stay as they are. When the name is taken, the new profile gets a number, such as
   *Shop 2*.
 - Passwords that you have saved in the browser itself stay: each computer encrypts them with a key of its own. The app

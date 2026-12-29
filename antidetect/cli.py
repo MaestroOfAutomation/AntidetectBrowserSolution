@@ -48,7 +48,11 @@ from antidetect.cookie_files import (
     CookieFormatError,
 )
 from antidetect.cookie_jar import CookieJar, UnreadableCookiesError
-from antidetect.gui.constants import BROWSER_TITLE_BY_KIND, TWO_COMPUTERS_TEXT
+from antidetect.gui.constants import (
+    BROWSER_TITLE_BY_KIND,
+    OTHER_SYSTEM_TEXT,
+    TWO_COMPUTERS_TEXT,
+)
 from antidetect.install import Installation, ShortcutError
 from antidetect.launcher import LAUNCH_ERRORS, BrowserSession
 from antidetect.manager import ProfileAlreadyRunningError, ProfileManager
@@ -783,6 +787,8 @@ class Cli:
             self.write(profile.name)
             for note in profile.notes:
                 self.write(f'  {note}')
+        if any(profile.is_from_other_system for profile in transferred):
+            self.write_note(OTHER_SYSTEM_TEXT)
         self.write_note(TWO_COMPUTERS_TEXT)
 
     async def _export_profiles(self, arguments: argparse.Namespace):

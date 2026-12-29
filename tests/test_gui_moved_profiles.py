@@ -15,6 +15,8 @@ from antidetect.gui.constants import (
     CONFIG_FILE_SIZE_ERROR,
     CONFIG_LOGINS_TEXT,
     EXPORT_LOGINS_SECRET_TEXT,
+    EXPORT_LOGINS_SITES_TEXT,
+    OTHER_SYSTEM_TEXT,
     TWO_COMPUTERS_TEXT,
 )
 from antidetect.gui.moved_profiles import ExportDialog
@@ -110,6 +112,7 @@ async def test_export_gives_file(state: GuiState, profile_ids: list[str], title:
     async with open_page(lambda: ui.button('Open', on_click=show)) as user:
         press_button(user, title='Open')
         await user.should_see(title)
+        await user.should_see(EXPORT_LOGINS_SITES_TEXT)
         await user.should_see(EXPORT_LOGINS_SECRET_TEXT)
         type_password(user, password='short')
         press_button(user, title='Export')
@@ -174,11 +177,25 @@ async def test_import_adds_profiles(state: GuiState, tmp_path: Path):
         await user.should_see('Imported 1 profile')
         await user.should_see('Shop is here already: the new profile is Shop 2')
         await user.should_see(TWO_COMPUTERS_TEXT)
+        await user.should_not_see(OTHER_SYSTEM_TEXT)
         close_window(user, title='Done')
         await user.should_not_see('Imported 1 profile')
     moved = state.manager.store.get_profile('Shop 2')
     assert TwoFactorBook(state.manager.store).has_keys(moved.profile_id)
     assert not list_kept(state)
+
+
+async def test_file_of_other_system_is_named(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Файл с другой системы: окно честно говорит, что сайт может заметить перемену и спросить подтверждение."""
+    with monkeypatch.context() as other_system:
+        other_system.setattr('antidetect.profile_export.sys', SimpleNamespace(platform='haiku'))
+        content = await make_file(state)
+    async with open_page(lambda: ConfigSection(state).render()) as user:
+        await give_file(user, content=content)
+        await user.should_see('Import profiles with logins')
+        type_password(user, password=PASSWORD)
+        press_button(user, title='Import')
+        await user.should_see(OTHER_SYSTEM_TEXT)
 
 
 async def test_closed_window_keeps_no_file(state: GuiState):

@@ -18,6 +18,7 @@ from antidetect.abs_install import AbsInstallation
 from antidetect.browser import ChromeSetup
 from antidetect.cli import Cli
 from antidetect.constants import APP_CONTROL_WARNING, TRANSFER_PASSWORD_ENV
+from antidetect.gui.constants import OTHER_SYSTEM_TEXT
 from antidetect.manager import ProfileManager
 from antidetect.structures import AbsBuild, GoogleParts
 from tests.cookie_browser import SECRET, FakeBrowser, fake_launches, make_cookie
@@ -700,6 +701,7 @@ def test_profiles_move_with_logins(monkeypatch, tmp_path: Path, quick_file: Path
     assert json.loads(run_cookies(monkeypatch, tmp_path / 'new', 'export', 'shop-1', '-'))[0]['value'] == 'вход'
     notes = capsys.readouterr().err
     assert 'one computer at a time' in notes
+    assert OTHER_SYSTEM_TEXT not in notes
     assert PASSWORD not in sent + taken + notes
 
 
@@ -746,3 +748,12 @@ def test_wrong_file_of_profiles(monkeypatch, tmp_path: Path, quick_file: Path, c
     [error] = [line for line in capsys.readouterr().err.splitlines() if line.startswith('error: ')]
     assert problem in error
     assert not ProfileManager(tmp_path / 'new').store.profile_by_id
+
+
+def test_file_of_other_system_is_named(monkeypatch, tmp_path: Path, quick_file: Path, capsys: pytest.CaptureFixture):
+    """Файл с другой системы: команда предупреждает, что сайт может попросить подтвердить вход."""
+    with monkeypatch.context() as other_system:
+        other_system.setattr('antidetect.profile_export.sys', Mock(platform='haiku'))
+        run_cli(other_system, tmp_path, 'profiles', 'export', str(quick_file), 'shop-1')
+    run_cli(monkeypatch, tmp_path / 'new', 'profiles', 'import', str(quick_file))
+    assert OTHER_SYSTEM_TEXT in capsys.readouterr().err

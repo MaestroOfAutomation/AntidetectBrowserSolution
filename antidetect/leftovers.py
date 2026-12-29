@@ -13,11 +13,11 @@ from antidetect.browser import ChromeProcess
 from antidetect.constants import (
     CHECK_COPY_PREFIX,
     COOKIES_COPY_DIR,
-    IMPORT_MARK_FILE,
     OLD_BROWSER_DIR_PREFIX,
     SCRIPT_BROWSER_PREFIX,
     TRANSFERS_DIR,
 )
+from antidetect.import_folders import ImportFolders
 from antidetect.metal_cache import MetalCache
 from antidetect.store import Store
 from antidetect.structures import Profile
@@ -77,11 +77,6 @@ class Leftovers:
             *self.store.profiles_path.glob(f'*/{COOKIES_COPY_DIR}'),
             *self.store.profiles_path.glob(f'*/{OLD_BROWSER_DIR_PREFIX}*'),
             *self.store.data_path.glob(f'{TRANSFERS_DIR}/*'),
-            # An import that is cut off leaves a folder without a 'profile.json'.
-            *(
-                path.parent
-                for path in self.store.profiles_path.glob(f'*/{IMPORT_MARK_FILE}')
-            ),
             *Path(tempfile.gettempdir()).glob(f'{CHECK_COPY_PREFIX}*'),
             *self._list_script_folders(),
         ]
@@ -143,4 +138,5 @@ class Leftovers:
         """
         Delete the copies of killed processes.
         """
+        ImportFolders(self.store).delete_cut()
         self._delete_stale(self._list_copies())

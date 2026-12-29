@@ -243,6 +243,7 @@ NEWER_BROWSER_TEXT = (
     '{browser} here first.'
 )
 IMPORT_MARK_FILE = 'importing'
+CUT_IMPORT_PREFIX = 'cut-'
 PROFILES_LOCK_FILE = 'profiles.lock'
 EXTENSIONS_LOCK_FILE = 'extensions.lock'
 PROXIES_FILE = 'proxies.json'

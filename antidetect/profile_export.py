@@ -3,6 +3,7 @@ import json
 import os
 import secrets
 import sqlite3
+import sys
 from contextlib import closing
 from io import BytesIO
 from pathlib import Path
@@ -28,6 +29,7 @@ from antidetect.extension_files import (
     ExtensionReader,
 )
 from antidetect.extensions import ExtensionCatalog
+from antidetect.import_folders import ImportFolders
 from antidetect.launcher import LAUNCH_ERRORS
 from antidetect.leftovers import finish
 from antidetect.manager import (
@@ -370,7 +372,7 @@ class ProfileExport:
                 ),
             )
 
-        return PackedContents(titles=titles)
+        return PackedContents(titles=titles, system=sys.platform)
 
     async def export(
         self,
@@ -393,6 +395,7 @@ class ProfileExport:
                     OPEN_PROFILE_EXPORT_TEXT.format(profile=profile.name),
                 )
 
+        await finish(asyncio.to_thread(ImportFolders(self.store).delete_cut))
         total_size: int = await asyncio.to_thread(self._measure, profiles)
         PartReader.check_space(folder=path.parent, size=total_size)
         part_path: Path = path.with_name(
