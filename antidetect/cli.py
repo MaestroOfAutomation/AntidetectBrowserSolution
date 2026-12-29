@@ -949,7 +949,7 @@ class Cli:
         for extension in sorted(mover.missing_extensions):
             self.write(f'  {extension.url or extension.title}')
 
-    async def _import_profiles(self, arguments: argparse.Namespace):
+    async def _move_profiles(self, arguments: argparse.Namespace):
         """
         Add the profiles of another antidetect browser and write which ones stay there.
         """
@@ -1422,7 +1422,7 @@ class Cli:
         elif arguments.command == 'browsing-history':
             asyncio.run(self._import_history(arguments))
         elif arguments.command == 'import':
-            asyncio.run(self._import_profiles(arguments))
+            asyncio.run(self._move_profiles(arguments))
         elif arguments.command == 'table' and arguments.action == 'import':
             asyncio.run(self._import_table(arguments))
         elif arguments.command == 'table':
