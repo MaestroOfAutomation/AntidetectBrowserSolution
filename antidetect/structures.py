@@ -40,6 +40,23 @@ class FingerprintPlatform(StrEnum):
     LINUX = 'linux'
 
 
+class ProfileColor(StrEnum):
+    """
+    Color that tells a profile apart in the app and in the frame of its browser.
+    """
+    TEAL = 'teal'
+    ORANGE = 'orange'
+    VIOLET = 'violet'
+    GREEN = 'green'
+    PINK = 'pink'
+    BLUE = 'blue'
+    YELLOW = 'yellow'
+    RED = 'red'
+    BROWN = 'brown'
+    GRAY = 'gray'
+    NONE = 'none'
+
+
 class DevicePreset(NamedTuple):
     """
     Device that the identity of ABS claims in place of this computer.
@@ -116,6 +133,17 @@ class MacBase(NamedTuple):
     core_weights: dict[int, int]
     memory_weights: dict[int, int]
     panel_displays: tuple[DisplayShare, ...]
+    first_macos: tuple[int, ...]
+    unsold_memory: dict[int, list[int]]
+
+
+class DrawnMac(NamedTuple):
+    """
+    Mac of the catalogue with one number of cores and one size of memory.
+    """
+    base: MacBase
+    cores: int
+    memory_gb: int
 
 
 class WindowsVoices(NamedTuple):
@@ -713,6 +741,7 @@ class Profile(StoredModel):
     proxy_id: str | None = None
     tags: list[str] = Field(default_factory=list)
     notes: str = ''
+    color: str | None = None
     start_urls: list[str] = Field(default_factory=list)
     tabs: list[str] = Field(default_factory=list)
     seed: int = Field(default_factory=generate_seed)
@@ -738,6 +767,7 @@ class Profile(StoredModel):
     lean: bool = False
     data_dir: str | None = None
     legacy: LegacyInfo | None = None
+    moved_from: str = ''
     throwaway: bool = False
     created_at: datetime = Field(default_factory=utc_now)
     last_started_at: datetime | None = None
@@ -1271,6 +1301,14 @@ class ProfileFields(RequestBody):
         examples=[['sample-wallet']],
     )
     tags: TagList | None = Field(default=None, examples=[['shop']])
+    color: ProfileColor | None = Field(
+        default=None,
+        description=(
+            'Color of the profile in the app and of the frame of its browser, which gets it at '
+            'the next start. A new profile without it gets one that few others have.'
+        ),
+        examples=['teal'],
+    )
     notes: str | None = Field(default=None, examples=['Paid until March'])
 
     @model_validator(mode='before')
@@ -1655,6 +1693,16 @@ class ListedProfile(NamedTuple):
     proxy: str
     cookies: ParsedCookies | None
     warnings: list[str]
+    moved_from: str = ''
+    needs_proxy: bool = False
+
+
+class ImportFile(NamedTuple):
+    """
+    File that a person gives to the import of profiles.
+    """
+    name: str
+    content: bytes
 
 
 class LeftOutProfile(NamedTuple):
@@ -1674,6 +1722,7 @@ class ProfileList(NamedTuple):
     profiles: list[ListedProfile]
     left_out: list[LeftOutProfile]
     unknown_columns: list[str]
+    has_lines: bool = True
 
 
 class AddedProfile(NamedTuple):

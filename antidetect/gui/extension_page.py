@@ -6,6 +6,7 @@ from pathlib import Path
 from nicegui import Client, ui
 from nicegui.events import UploadEventArguments
 
+from antidetect.constants import EXTENSION_PAGE_URL
 from antidetect.extension_files import ExtensionFormatError
 from antidetect.extension_updates import ExtensionUpdater
 from antidetect.extensions import ExtensionCatalog, ExtensionInUseError
@@ -19,7 +20,6 @@ from antidetect.gui.constants import (
     EXTENSIONS_PAGE_HINT,
     REFRESH_INTERVAL_S,
     REMOTE_EXTENSION_FOLDER_ERROR,
-    WEB_STORE_ITEM_URL,
 )
 from antidetect.gui.extension_face import ExtensionFace
 from antidetect.gui.extension_place import PlaceDialog
@@ -306,7 +306,7 @@ class ExtensionsPage:
                 )
                 # Trap: the app window on macOS opens a link that is clicked, never 'window.open()'.
                 store_item: ui.menu_item = ui.menu_item(say('Open in the store'))
-                store_item.props['href'] = WEB_STORE_ITEM_URL.format(
+                store_item.props['href'] = EXTENSION_PAGE_URL.format(
                     extension_id=extension.extension_id,
                 )
                 store_item.props['target'] = '_blank'

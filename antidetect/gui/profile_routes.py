@@ -41,6 +41,7 @@ from antidetect.gui.language import LANGUAGE
 from antidetect.gui.structures import FingerprintSummary
 from antidetect.launcher import BrowserSession
 from antidetect.manager import ProfileManager, RuntimeState
+from antidetect.profile_color import ProfileColors
 from antidetect.profile_writer import ProfileWriter
 from antidetect.store import Store
 from antidetect.structures import (
@@ -148,6 +149,7 @@ class ProfileRoutes:
             name=profile.name,
             browser=profile.browser,
             tags=profile.tags,
+            color=ProfileColors().determine_name(profile),
             os=profile.fingerprint_platform,
             device=profile.device,
             seed=profile.seed,

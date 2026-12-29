@@ -14,6 +14,8 @@ from antidetect.constants import (
     IMPORT_TAKEN_TEXT,
     PACKED_LINE_TEXT,
     PACKED_REST_TEXT,
+    PACKED_WORDS_TEXT,
+    UNTITLED_PROXY_TEXT,
 )
 from antidetect.manager import ProfileManager
 from antidetect.profile_list import ProfileImporter, ProfileListParser
@@ -146,21 +148,24 @@ def test_parse_excel(parser):
 
 def test_parse_table_without_titles(parser):
     """Столбцы без заголовков узнаются по содержимому."""
-    text = f'Shop A\t203.0.113.5:80\t{COOKIES}\thttps://shop.example\nShop B\t203.0.113.6:80\t\t\n'
+    text = f'shop-a\t203.0.113.5:80\t{COOKIES}\thttps://shop.example\nshop-b\t203.0.113.6:80\t\t\n'
 
     profile_list = parser.parse_text(text)
 
     first, second = profile_list.profiles
-    assert (first.name, first.proxy) == ('Shop A', 'http://203.0.113.5:80')
+    assert (first.name, first.proxy) == ('shop-a', 'http://203.0.113.5:80')
     assert first.fields.start_urls == ['https://shop.example']
     assert len(first.cookies.cookies) == 1
-    assert (second.name, second.proxy) == ('Shop B', 'http://203.0.113.6:80')
+    assert (second.name, second.proxy) == ('shop-b', 'http://203.0.113.6:80')
 
 
-@pytest.mark.parametrize('text', ['Shop A\nShop B\n', 'name\nShop A\nShop B'])
-def test_parse_names_only(parser, text):
-    """Одних имён достаточно."""
-    assert [listed.name for listed in parser.parse_text(text).profiles] == ['Shop A', 'Shop B']
+@pytest.mark.parametrize(('text', 'names'), [
+    ('shop-1\nАнна\nann@mail.example\n+4915112345678', ['shop-1', 'Анна', 'ann@mail.example', '+4915112345678']),
+    ('name\nShop A\nann: #2', ['Shop A', 'ann: #2']),
+])
+def test_parse_names_only(parser, text, names):
+    """Одних имён достаточно, из нескольких слов они бывают только под заголовком."""
+    assert [listed.name for listed in parser.parse_text(text).profiles] == names
 
 
 @pytest.mark.parametrize('line', [
@@ -219,14 +224,26 @@ def test_parse_account_without_proxy(parser, line):
     'ann:secret:sid=1;lang=secret',
     'ann\tTRUE\t/\tFALSE\t0\tsid\tsecret',
     'ann login: ann password: secret',
+    # Пароль бывает и рядом с логином через пробел, и на первом месте.
+    'https://shop.example/login:ann:secret',
+    'https://shop.example/login:ann:secret:203.0.113.5:80:bob:secret',
+    'https://shop.example/login,ann,secret',
+    'ann secret ann@mail.example',
+    'ann secret1',
+    'ann secret,203.0.113.5:80:bob:secret',
+    'secret#1:ann',
+    'secret!',
+    # Почта и год рождения похожи на прокси 'bob:pw@gw.example:1990'.
+    'ann:secret:secret:ann@mail.example:1990',
 ])
 def test_parse_unclear_line(parser, line):
-    """Строка, в которой не нашлись части, остаётся за бортом, её пароль не виден."""
+    """Строка, в которой неясно, где имя, остаётся за бортом, и её текста не видно нигде."""
     profile_list = parser.parse_text(line)
 
     assert profile_list.profiles == []
     [left_out] = profile_list.left_out
-    assert (left_out.name, left_out.reason) == ('ann', PACKED_LINE_TEXT)
+    assert left_out == (1, '', PACKED_LINE_TEXT, False)
+    assert 'secret' not in str(profile_list)
 
 
 def test_parse_other_line_among_accounts(parser):
@@ -238,8 +255,44 @@ def test_parse_other_line_among_accounts(parser):
     )
 
     assert [listed.name for listed in profile_list.profiles] == ['ann', 'eva']
-    assert profile_list.left_out[0].name == 'kim'
+    assert profile_list.left_out == [(3, '', PACKED_LINE_TEXT, False)]
     assert 'secret' not in str(profile_list)
+
+
+@pytest.mark.parametrize('line', ['Shop Berlin', 'Shop 2', 'Магазин Москва 3'])
+def test_parse_words_without_title(parser, line):
+    """Имена из нескольких слов просят одну строку «Name», с ней они входят."""
+    assert parser.parse_text(line).left_out == [(1, '', PACKED_WORDS_TEXT, False)]
+    assert [listed.name for listed in parser.parse_text(f'Name\n{line}').profiles] == [line]
+
+
+@pytest.mark.parametrize(('titles', 'column'), [
+    ('Name', 'column 2'),
+    ('Name,', 'column 2'),
+    ('Name,Exit', 'Exit'),
+])
+def test_parse_proxy_without_title(parser, titles, column):
+    """Прокси в столбце без знакомого заголовка не теряется молча: профиль вышел бы со своим IP."""
+    profile_list = parser.parse_text(f'{titles}\nShop,203.0.113.5:80:bob:secret\nMail,https://shop.example\n')
+
+    assert [listed.name for listed in profile_list.profiles] == ['Mail']
+    assert profile_list.left_out == [(2, 'Shop', UNTITLED_PROXY_TEXT.format(title=column), False)]
+    assert profile_list.unknown_columns == [column]
+    assert 'secret' not in str(profile_list)
+
+
+def test_parse_account_in_proxy_column(parser):
+    """Аккаунт среди одних прокси не становится логином прокси, слова «без прокси» остаются."""
+    profile_list = parser.parse_text(
+        '203.0.113.5:80:bob:pw\n'
+        '203.0.113.6:80:bob:pw\n'
+        'ann|secret|bob:pw@203.0.113.7:80\n',
+    )
+
+    assert len(profile_list.profiles) == 2
+    assert profile_list.left_out == [(3, '', PACKED_LINE_TEXT, False)]
+    text = 'ann,203.0.113.5:80\neva,203.0.113.6:80\nkim,noproxy\n'
+    assert [listed.proxy for listed in parser.parse_text(text).profiles][2:] == ['']
 
 
 def test_parse_proxy_in_name_column(parser):
@@ -247,7 +300,7 @@ def test_parse_proxy_in_name_column(parser):
     profile_list = parser.parse_text('name\nann:secret:203.0.113.5:80:bob:pw\nShop: Berlin\n')
 
     assert [listed.name for listed in profile_list.profiles] == ['Shop: Berlin']
-    assert profile_list.left_out == [(2, 'ann', PACKED_LINE_TEXT, False)]
+    assert profile_list.left_out == [(2, '', PACKED_LINE_TEXT, False)]
 
 
 def test_parse_bad_cookies_without_title(parser):

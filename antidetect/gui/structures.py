@@ -1,15 +1,17 @@
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
-from datetime import date
+from datetime import date, datetime
 from enum import StrEnum
 from typing import NamedTuple, TypedDict
 
 from antidetect.ai.structures import ValueKind
 from antidetect.constants import DEVICE_TABLE
+from antidetect.launcher import BrowserSession
 from antidetect.structures import (
     BrowserKind,
     Extension,
     ExtensionRecord,
+    GuiTheme,
     StartPageKind,
     WebRtcPolicy,
 )
@@ -121,6 +123,7 @@ class ProfileForm:
     proxy_id: str | None = ''
     tags: list[str] = field(default_factory=list)
     notes: str = ''
+    color: str | None = None
     start_urls: str = ''
     timezone: str | None = None
     language: str | None = None
@@ -355,6 +358,102 @@ class TaskLine(NamedTuple):
     look: str
     plan_text: str
     is_missed: bool
+
+
+class ScheduleLine(NamedTuple):
+    """
+    Planned warm-up in the list of all, with the traffic of a week.
+    """
+    schedule_id: str
+    profile_ids: list[str]
+    names: str
+    times_text: str
+    next_text: str
+    week_mb: float
+    is_on: bool
+
+
+class LivePicture(NamedTuple):
+    """
+    Picture of the page that a running profile shows.
+    """
+    started_at: datetime
+    taken_at: float
+    full: bytes
+    small: bytes
+
+
+class Worker(NamedTuple):
+    """
+    Who works in a running profile in place of the person, 'text' says what it does now.
+    """
+    icon: str
+    text: str
+    needs_person: bool = False
+
+
+class Command(NamedTuple):
+    """
+    Line of the palette, 'words' are found too and 'copied_path' goes to the clipboard.
+    """
+    key: str
+    title: str
+    icon: str
+    words: str
+    run: Callable[[], object] | None = None
+    hint: str = ''
+    color: str = ''
+    bonus: float = 0.0
+    copied_path: str = ''
+
+
+class SideMenu(NamedTuple):
+    """
+    Actions of the left side of the window for the palette, a server has no 'quit_app'.
+    """
+    open_help: Callable[[], None]
+    show_news: Callable[[], None]
+    show_config: Callable[[], None]
+    choose_theme: Callable[[GuiTheme], None]
+    quit_app: Callable[[], None] | None
+
+
+class FirstWay(NamedTuple):
+    """
+    Another way to begin on the page without profiles.
+    """
+    title: str
+    text: str
+    icon: str
+    open_way: Callable[[], None] | None
+
+
+class WindowLayout(StrEnum):
+    """
+    Order of the windows on the screen.
+    """
+    GRID = 'grid'
+    ROW = 'row'
+
+
+class WindowPlace(NamedTuple):
+    """
+    Rectangle on the screen in points.
+    """
+    left: int
+    top: int
+    width: int
+    height: int
+
+
+class OpenWindow(NamedTuple):
+    """
+    Window of a running profile that can move.
+    """
+    session: BrowserSession
+    window_id: int
+    size: tuple[int, int]
+    screen: WindowPlace
 
 
 class Deletion(NamedTuple):

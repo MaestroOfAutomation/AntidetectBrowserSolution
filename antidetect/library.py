@@ -539,14 +539,17 @@ class LibraryLaunch:
             browser=ChromeSetup(self.settings).determine_default_browser(),
         )
         profile = profile.model_copy(update=self._generate_changes())
-        if self.seed is None and not HostDevice.has_gpu():
-            seed: int = DeviceCatalog().draw_seed(
-                profile=profile,
-                others=[],
-            )
+        catalog: DeviceCatalog = DeviceCatalog()
+        # Trap: a random seed can show an M4 with macOS 14, but the first M4 came with macOS 15.
+        is_drawn: bool = (
+            not HostDevice.has_gpu()
+            or bool(catalog.list_host_macs())
+        )
+        if self.seed is None and is_drawn:
+            seed: int = catalog.draw_seed(profile=profile, others=[])
             profile = profile.model_copy(update={'seed': seed})
         if not profile.device:
-            drawn_pc: str | None = DeviceCatalog().find_drawn_pc(profile)
+            drawn_pc: str | None = catalog.find_drawn_pc(profile)
             profile = profile.model_copy(update={'device': drawn_pc})
         extension_paths: list[str] = []
         if self.extension_names:

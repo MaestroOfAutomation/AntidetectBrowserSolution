@@ -382,5 +382,37 @@
   "Type a name to see the other {count}.": {
     "one": "Type a name to see the other one.",
     "other": "Type a name to see the other {count}."
+  },
+  "{count} profiles found": {
+    "one": "{count} profile found",
+    "other": "{count} profiles found"
+  },
+  "{count} profiles stay in {title}": {
+    "one": "{count} profile stays in {title}",
+    "other": "{count} profiles stay in {title}"
+  },
+  "Import {count} profiles": {
+    "one": "Import {count} profile",
+    "other": "Import {count} profiles"
+  },
+  "{count} more are here already and stay as they are.": {
+    "one": "{count} more is here already and stays as it is.",
+    "other": "{count} more are here already and stay as they are."
+  },
+  "All {count} profiles are here already.": {
+    "one": "Its {count} profile is here already.",
+    "other": "All {count} profiles are here already."
+  },
+  "{count} profiles would come without their proxy, and sites would see your own IP. They are not ticked.": {
+    "one": "{count} profile would come without its proxy, and sites would see your own IP. It is not ticked.",
+    "other": "{count} profiles would come without their proxy, and sites would see your own IP. They are not ticked."
+  },
+  "Next time: {moment} or up to {count} minutes later. ABS has to be open then.": {
+    "one": "Next time: {moment} or up to {count} minute later. ABS has to be open then.",
+    "other": "Next time: {moment} or up to {count} minutes later. ABS has to be open then."
+  },
+  "Next time: {moment}, all are done within {count} hours. ABS has to be open then.": {
+    "one": "Next time: {moment}, all are done within {count} hour. ABS has to be open then.",
+    "other": "Next time: {moment}, all are done within {count} hours. ABS has to be open then."
   }
 }

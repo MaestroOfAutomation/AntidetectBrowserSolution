@@ -2,7 +2,8 @@
 
 - [Install](#install), [the first profile](#the-first-profile), [other ways to install](#other-ways-to-install),
   [updates](#updates)
-- [Profiles](#profiles), [from a table or AdsPower](#import-profiles), [trash](#deleted-profiles),
+- [Profiles](#profiles), [wall](#wall-of-running-profiles), [from another browser or a file](#import-profiles),
+  [trash](#deleted-profiles),
   [check](#check-a-profile), [move cookies](#move-cookies), [2FA codes](#2fa-codes),
   [browsing history](#import-browsing-history), [warm up](#warm-up-a-profile), [extensions](#extensions),
   [same device](#profiles-with-the-same-device), [without a window](#start-without-a-window),
@@ -121,6 +122,10 @@ A switch in Settings → Behaviour turns it off, the text about the versions the
 - **Save memory** is a switch per profile: tabs of one site share a process and a new profile skips the
   payment app of Google, about a fifth less memory with several tabs of a site. Pages see no difference,
   unlike low-end or battery-saver modes.
+- Every profile has a color in the table, on the wall and in the frame of its browser, and the profile menu of the
+  browser shows its name. **Color** in the editor changes it, the frame follows at the next start. Sites see neither.
+- `Ctrl+K`, on a Mac `⌘K`, or **Find** on the left finds a profile, a proxy, a task or an action by any word for it and
+  does it: `start shop 1`, `import`, `dark`. Without a word it shows what you did last.
 - `/` searches, `N` adds a profile or proxies, `--native` opens an own window. There is a light and a
   dark theme and no warning bar about command-line flags.
 
@@ -133,19 +138,65 @@ The editor shows what sites see of a profile:
 </picture>
 </p>
 
+### Wall of running profiles
+
+The second of the two buttons beside **New profile** shows the running profiles as a wall of their pages, live. A card
+says who works in the profile: the AI with its step, or a warm-up. A click brings the window of the profile to the
+front, or shows a large picture of one without a window. The search and the tags work here too.
+
+- **Arrange windows** puts the open windows in a grid or in a row. Their size stays, as sites see it: windows that do not
+  fit lie over each other. A minimized or full screen window stays where it is.
+- The pictures renew every 5 seconds, every 20 seconds during a warm-up. Nothing is taken while you look at another tab.
+  A page that shows a message of its own, `alert()`, keeps its last picture until somebody closes the message.
+
 ### Import profiles
 
-**⋮ → Import profiles…** beside **New profile** makes a profile for each line of a table:
+**⋮ → Import profiles…** beside **New profile** takes profiles from everywhere: from another antidetect browser, from a
+file or from a folder. The browsers that are installed on this computer are the first. Pick yours and follow the two or
+three steps on the screen:
 
-- Choose an Excel or CSV file, or the text file that AdsPower exports, or copy the cells of a table and paste them.
+| Browser | What it needs | What comes |
+| --- | --- | --- |
+| Dolphin{anty} | A token, a paid plan for the cookies | Name, folder, tags, notes, proxy, start pages, cookies, system, language |
+| AdsPower | The open app, a paid plan | Name, group, notes, proxy, start page, cookies |
+| Octo Browser | A token and the open app | Name, folder, tags, notes, proxy, start pages, cookies, system, language |
+| GoLogin | A token, a paid plan | Name, folder, tags, notes, proxy, start page, cookies, system, language |
+| Multilogin | A token, the open app for the cookies | Name, folder, notes, proxy, start pages, cookies, system, language |
+| MoreLogin | The open app | Name, group, tags, notes, proxy, start pages, cookies, system |
+| Vision | A token | Name, folder, tags, notes, proxy, cookies, system |
+| Undetectable | The open app | Name, folder, tags, notes, proxy, cookies, system, language |
+
+- You see the profiles first and tick those that you want. Nothing changes in the other browser.
+- Folders and groups become tags. Every profile gets a new fingerprint of this app, so some sites ask you to sign in
+  again. The system of a profile comes along when you use ABS. A profile of a phone becomes a computer.
+- A proxy that works only inside the other browser cannot come: one that it rents to you, SSH, SOCKS4. Such a profile is
+  not ticked, as it would show your own IP.
+- Extensions do not come. The end of the import lists those that you do not have here, with the links for
+  [**Add extension…**](#extensions).
+- The token goes only to that browser, over its official API. The app forgets it with the window.
+- After a stop or a break run the import again: profiles that are here already are left alone, also under a new name.
+
+Another browser, or no token? Drop files or a folder into the same window, or choose them. The app sees by the content
+what they are, the name of a file does not matter:
+
+| File | What comes |
+| --- | --- |
+| Excel or CSV | A profile for each line |
+| Text file that AdsPower exports | A profile for each part |
+| JSON or cookies.txt with cookies | A profile that is called like the file: `Shop 7.json` → Shop 7 |
+| `.absprofiles` of this app | [Profiles with their logins](#profiles-with-their-logins) from another computer, it asks for the password |
+| Folder | All its files together. Cookies go to the profile of a table with the name of their file |
+
+- **Paste a table…** takes the cells that you have copied.
 - The first line has the titles: `name`, `proxy`, `tags`, `notes`, `cookies`, `start pages`. The titles of AdsPower fit.
   In AdsPower export as a text file: a table cuts long cookies.
 - Before anything is saved you see which profiles will be added, and which stay out with the reason. A profile whose
-  proxy cannot be read stays out, as it would show your own IP. One without readable cookies is added without them.
+  proxy cannot be read or has no title stays out, as it would show your own IP. One without readable cookies is added without them.
 - A profile whose name is taken stays out too, so after a stop you can import the same file again. A switch adds it with
   a number.
 - A list of accounts without titles works too: `login:password:203.0.113.31:8000:user:pass` gives the profile `login` with
-  its proxy. A line that the app cannot take apart stays out, and its password is not shown.
+  its proxy. Without titles a name is one word: a line where it is not clear what the name is stays out, and its text is
+  not shown, as it can have a password in it.
 - Passwords of accounts are not taken, profiles have no place for them.
 
 **⋮ → Save the list as CSV** writes the names, tags, proxies, countries and notes of all profiles for a spreadsheet,
@@ -338,6 +389,11 @@ The journal stays until you close the app. **History of starts…** keeps the nu
   you change it, the others wait for their turn. You can open one that waits: its warm-up is left out unless you close
   the browser before its turn. A line above the table counts them and has **Stop all**. Behind one IP all profiles
   together make at most 30 searches an hour, then they go on with sites and videos.
+- **By schedule** in the row **When** starts the warm-up by itself on the days and at the time that you choose, up to 20
+  minutes later. Monday, Wednesday and Friday are ticked at first, and the window shows the traffic of a whole week.
+  The row of the profile names the next time, and **Planned warm-ups…** in the menu beside **New profile** has all of
+  them, each with a switch. The app has to be open then. When it was not, a line above the table offers **Start now**
+  and **Skip**.
 - **A profile that is signed in to Google** leaves the searches and videos in the history of that account. The window
   says so before the start.
 - After you make or copy a profile the app offers a warm-up, until you have started the first one. **Quit** names the
@@ -919,8 +975,8 @@ This file has no profiles. They have a file of their own.
 ### Profiles with their logins
 
 **Export with logins…** in the menu of a closed profile, or under **More** for the selected ones, writes them into one
-file under a password. On the other computer **Settings → Another computer → Import…** takes it, also on another system:
-from a Mac to Windows or Linux and back. An app without profiles has the import on its first page.
+file under a password. On the other computer **⋮ → Import profiles…** takes it, also on another system: from a Mac to
+Windows or Linux and back. **Settings → Another computer → Import…** takes it too.
 
 - The file has the settings of the profile, its device, proxy, tags, note, cookies, what sites keep in the browser
   (localStorage, IndexedDB and files), extensions with their data, visited pages, bookmarks, open tabs and 2FA keys. It
@@ -952,6 +1008,7 @@ antidetect proxies check                     # exit IP, country, timezone of eve
 antidetect create shop-1 --proxy socks5://user:pass@1.2.3.4:1080 --tag shop
 antidetect create shop-2 --browser abs --proxy user:pass@1.2.3.4:8080 --sticky
 antidetect create shop-3 --os windows        # sites see a Windows PC, on ABS
+antidetect create shop-4 --color red         # its mark in the app and the frame of its browser
 antidetect sticky shop-2 new-ip              # another exit IP of a rotating proxy
 antidetect reset shop-1 shop-2               # delete cookies and logins, take new exit IPs
 antidetect cookies export shop-1 shop.txt --site shop.example   # .txt: cookies.txt, else JSON
@@ -962,6 +1019,7 @@ antidetect browsing-history import shop-2 places.sqlite   # pages of Firefox, or
 antidetect warm-up shop-1 shop-2 --headless  # search, read, watch YouTube for 10 minutes
 antidetect start shop-1 --cdp                # print the CDP address of the browser, no filter
 antidetect list
+antidetect import dolphin --dry-run          # profiles of another antidetect browser, asks for the token
 antidetect table import profiles.xlsx --dry-run   # Excel, CSV or the text file of AdsPower
 antidetect table export profiles.csv         # all profiles for a spreadsheet, without passwords
 antidetect delete shop-1                     # into the trash for 30 days, --forever: at once

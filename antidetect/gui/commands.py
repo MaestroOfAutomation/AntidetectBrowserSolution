@@ -1,0 +1,456 @@
+from collections.abc import Callable
+from functools import partial
+
+from antidetect.gui.constants import (
+    CHANGELOG_TITLE,
+    PALETTE_THEMES,
+    PALETTE_WORDS,
+)
+from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say
+from antidetect.gui.profiles import ProfilesPage
+from antidetect.gui.proxies import ProxiesPage
+from antidetect.gui.state import GuiState
+from antidetect.gui.structures import (
+    Command,
+    PagePlace,
+    SideMenu,
+    WindowLayout,
+)
+from antidetect.gui.tasks import TasksPage
+from antidetect.launcher import BrowserSession
+from antidetect.profile_color import ProfileColors
+from antidetect.store import Store
+from antidetect.structures import BrowserKind, Profile, ProxyEntry
+
+
+class CommandBook:
+    """
+    Everything that the palette can do, found by the words that people use for it.
+    """
+
+    def __init__(
+        self,
+        state: GuiState,
+        profiles_page: ProfilesPage,
+        proxies_page: ProxiesPage,
+        tasks_page: TasksPage,
+        open_page: Callable[[str], None],
+        menu: SideMenu,
+    ):
+        self.state: GuiState = state
+        self.store: Store = state.manager.store
+        self.profiles_page: ProfilesPage = profiles_page
+        self.proxies_page: ProxiesPage = proxies_page
+        self.tasks_page: TasksPage = tasks_page
+        self.open_page: Callable[[str], None] = open_page
+        self.menu: SideMenu = menu
+        self.formatter: Formatter = Formatter()
+        self.page_bonus: float = 1.3
+        self.window_bonus: float = 1.2
+        self.main_bonus: float = 0.5
+
+    def _run_on_profiles(self, action: Callable[[], object]) -> object:
+        """
+        Show the page of the profiles and do something there.
+        """
+        self.open_page('profiles')
+
+        return action()
+
+    def _open_proxy(self, address: str):
+        """
+        Show a proxy in the table.
+        """
+        self.open_page('proxies')
+        self.proxies_page.clear_filters()
+        self.proxies_page.search_input.set_value(address)
+
+    def _add_proxies(self):
+        """
+        Show where a list of proxies goes, without a proxy the page itself asks for one.
+        """
+        self.open_page('proxies')
+        self.proxies_page.open_add_dialog()
+
+    async def _check_proxies(self):
+        """
+        Check every saved proxy.
+        """
+        self.open_page('proxies')
+        await self.proxies_page.check_proxies(list(self.store.proxy_by_id))
+
+    def _open_task(self, task_id: str):
+        """
+        Show a task of the AI with its last run.
+        """
+        self.open_page('tasks')
+        self.tasks_page.open_place(PagePlace(tab='tasks', task_id=task_id))
+
+    def _open_new_task(self):
+        """
+        Show the form of a new task of the AI.
+        """
+        self.open_page('tasks')
+        self.tasks_page.show_form(self.tasks_page.form.generate_task())
+
+    def _import_task(self):
+        """
+        Ask for the file of a task that another person has shared.
+        """
+        self.open_page('tasks')
+        self.tasks_page.import_dialog.show()
+
+    @staticmethod
+    def _generate_words(name: str, extra: str = '') -> str:
+        """
+        Generate what a person may type for a command, in English and in the language of the window.
+        """
+        words: str = PALETTE_WORDS[name]
+
+        return f'{words} {say(words)} {extra}'
+
+    def _list_main_commands(self, profile: Profile) -> list[Command]:
+        """
+        Return how to start a closed profile, or how to show and stop a running one.
+        """
+        name: str = profile.name
+        profile_id: str = profile.profile_id
+        tags: str = ' '.join(profile.tags)
+        color: str = ProfileColors().determine_hex(profile)
+        if not self.profiles_page.wall.is_on_wall(profile):
+            return [
+                Command(
+                    key=f'open:{profile_id}',
+                    title=say('Start {name}', name=name),
+                    icon='sym_o_play_arrow',
+                    run=partial(self.profiles_page.starter.start, profile_id),
+                    words=self._generate_words(name='open', extra=tags),
+                    color=color,
+                    bonus=self.main_bonus,
+                ),
+            ]
+
+        return [
+            Command(
+                key=f'open:{profile_id}',
+                title=say('Show {name}', name=name),
+                icon='sym_o_open_in_new',
+                run=partial(self.profiles_page.wall.look, profile_id),
+                words=self._generate_words(name='show', extra=tags),
+                color=color,
+                bonus=self.main_bonus,
+            ),
+            Command(
+                key=f'stop:{profile_id}',
+                title=say('Stop {name}', name=name),
+                icon='sym_o_stop',
+                run=partial(self.profiles_page.starter.stop, profile_id),
+                words=self._generate_words(name='stop', extra=tags),
+                color=color,
+            ),
+        ]
+
+    def _list_actions(self, profile: Profile) -> list[tuple[str, str, str]]:
+        """
+        Return the actions of the menu of a profile that it has now, each with a title and an icon.
+        """
+        name: str = profile.name
+        is_running: bool = self.state.manager.is_running(profile.profile_id)
+        actions: list[tuple[str, str, str]] = [
+            ('edit', say('Settings of {name}', name=name), 'tune'),
+            ('warm_up', say('Warm up {name}', name=name), 'travel_explore'),
+            ('proxy', say('Change the proxy of {name}', name=name), 'dns'),
+            ('cookies', say('Cookies of {name}', name=name), 'cookie'),
+            ('check', say('Check {name}', name=name), 'fact_check'),
+            ('history', say('History of {name}', name=name), 'history'),
+            ('connect', say('Connect a script to {name}', name=name), 'terminal'),
+            ('two_factor', say('2FA codes of {name}', name=name), 'password'),
+            ('visits', say('Import browsing history into {name}', name=name), 'input'),
+            ('export', say('Export {name} with its logins', name=name), 'ios_share'),
+            ('clone', say('Clone {name}', name=name), 'content_copy'),
+            ('delete', say('Delete {name}', name=name), 'delete'),
+        ]
+        if is_running:
+            actions.append(('restart', say('Restart {name}', name=name), 'restart_alt'))
+        elif self.profiles_page.can_start_headless(profile):
+            actions.append((
+                'start_headless',
+                say('Start {name} without a window', name=name),
+                'visibility_off',
+            ))
+        if self.profiles_page.rows.texts.can_renew(profile):
+            actions.append(('renew_ip', say('New IP for {name}', name=name), 'autorenew'))
+        if profile.browser is BrowserKind.ABS:
+            actions.append((
+                'fingerprint',
+                say('New fingerprint for {name}', name=name),
+                'fingerprint',
+            ))
+        if self.store.has_saved_data(profile):
+            actions.append((
+                'reset',
+                say('Reset browser data of {name}', name=name),
+                'cleaning_services',
+            ))
+
+        return actions
+
+    def _list_profile_commands(self, profile: Profile) -> list[Command]:
+        """
+        Return what the palette can do with a profile.
+        """
+        profile_id: str = profile.profile_id
+        tags: str = ' '.join(profile.tags)
+        color: str = ProfileColors().determine_hex(profile)
+        commands: list[Command] = self._list_main_commands(profile)
+        commands += [
+            Command(
+                key=f'{action}:{profile_id}',
+                title=title,
+                icon=f'sym_o_{icon}',
+                run=partial(
+                    self._run_on_profiles,
+                    partial(
+                        self.profiles_page.run_action,
+                        event_name=action,
+                        profile_id=profile_id,
+                    ),
+                ),
+                words=self._generate_words(name=action, extra=tags),
+                color=color,
+            )
+            for action, title, icon in self._list_actions(profile)
+        ]
+        session: BrowserSession | None = self.state.manager.get_session(
+            profile_id,
+        )
+        if session and session.cdp_url:
+            commands.append(Command(
+                key=f'cdp:{profile_id}',
+                title=say('Copy the CDP address of {name}', name=profile.name),
+                icon='sym_o_content_copy',
+                words=self._generate_words(name='cdp', extra=tags),
+                color=color,
+                copied_path=f'/cdp/{profile_id}',
+            ))
+
+        return commands
+
+    @staticmethod
+    def _generate_proxy_words(entry: ProxyEntry, address: str) -> str:
+        """
+        Generate the words of a proxy: 'fr.example:1080 shop FR Paris'.
+        """
+        parts: list[str] = [address, *entry.tags]
+        if entry.check and entry.check.geo:
+            geo = entry.check.geo
+            parts += [geo.country_code, geo.city or '', geo.ip]
+
+        return ' '.join(parts)
+
+    def _list_proxy_commands(self) -> list[Command]:
+        """
+        Return a command for each proxy that shows it in the table.
+        """
+        commands: list[Command] = []
+        for entry in self.store.list_proxies():
+            address: str = self.formatter.address(self.store.parse_proxy(entry))
+            commands.append(Command(
+                key=f'address:{entry.proxy_id}',
+                title=entry.label or address,
+                icon='sym_o_dns',
+                run=partial(self._open_proxy, address),
+                words=f'proxy {self._generate_proxy_words(entry, address)}',
+                hint=say('Proxy'),
+            ))
+
+        return commands
+
+    def _list_page_commands(self) -> list[Command]:
+        """
+        Return the pages of the window.
+        """
+        pages: list[tuple[str, str, str]] = [
+            ('profiles', say('Profiles'), 'sym_o_group'),
+            ('proxies', say('Proxies'), 'sym_o_dns'),
+            ('extensions', say('Extensions'), 'sym_o_extension'),
+            ('tasks', say('AI automation'), 'sym_o_smart_toy'),
+            ('settings', say('Settings'), 'sym_o_settings'),
+            ('logs', say('Logs'), 'sym_o_article'),
+        ]
+
+        return [
+            Command(
+                key=f'page:{page}',
+                title=title,
+                icon=icon,
+                run=partial(self.open_page, page),
+                words=self._generate_words(page),
+                hint=say('Page'),
+                bonus=self.page_bonus,
+            )
+            for page, title, icon in pages
+        ]
+
+    def _generate_command(
+        self,
+        key: str,
+        title: str,
+        icon: str,
+        run: Callable[[], object],
+    ) -> Command:
+        """
+        Generate a command that needs no profile.
+        """
+        return Command(
+            key=key,
+            title=title,
+            icon=f'sym_o_{icon}',
+            run=run,
+            words=self._generate_words(key),
+            bonus=self.window_bonus,
+        )
+
+    def _list_profile_page_commands(self) -> list[Command]:
+        """
+        Return what the page of the profiles can do without a chosen one.
+        """
+        page: ProfilesPage = self.profiles_page
+        actions: list[tuple[str, str, str, Callable[[], object]]] = [
+            ('new-profile', say('New profile'), 'add', partial(page.editor.show, None)),
+            (
+                'wall',
+                say('Wall of running profiles'),
+                'grid_view',
+                partial(page.show_view, 'wall'),
+            ),
+            (
+                'warm-ups',
+                say('Planned warm-ups'),
+                'event_repeat',
+                page.warm_up_schedules.show,
+            ),
+            (
+                'import-profiles',
+                say('Import profiles'),
+                'move_to_inbox',
+                page.import_dialog.show,
+            ),
+            ('trash', say('Trash'), 'delete', page.trash_dialog.show),
+        ]
+        if page.view == 'wall':
+            actions[1] = (
+                'list',
+                say('List of all profiles'),
+                'format_list_bulleted',
+                partial(page.show_view, 'list'),
+            )
+        running_ids: list[str] = list(filter(
+            self.state.manager.is_running,
+            self.store.profile_by_id,
+        ))
+        if running_ids:
+            actions.append((
+                'stop-all',
+                say('Stop all running profiles'),
+                'stop_circle',
+                partial(page.starter.stop_many, running_ids),
+            ))
+        if len(page.wall.windows.list_sessions()) > 1:
+            actions.append((
+                'arrange-windows',
+                say('Arrange windows in a grid'),
+                'view_quilt',
+                partial(page.wall.arrange, WindowLayout.GRID),
+            ))
+
+        return [
+            self._generate_command(
+                key=key,
+                title=title,
+                icon=icon,
+                run=partial(self._run_on_profiles, run),
+            )
+            for key, title, icon, run in actions
+        ]
+
+    def _list_window_commands(self) -> list[Command]:
+        """
+        Return what the palette can do without a profile.
+        """
+        actions: list[tuple[str, str, str, Callable[[], object]]] = [
+            ('add-proxies', say('Add proxies'), 'playlist_add', self._add_proxies),
+            ('new-task', say('New task for the AI'), 'smart_toy', self._open_new_task),
+            ('help', say('Help'), 'help', self.menu.open_help),
+            ('news', say(CHANGELOG_TITLE), 'new_releases', self.menu.show_news),
+            (
+                'config',
+                say('Move settings, proxies and tasks to another computer'),
+                'import_export',
+                self.menu.show_config,
+            ),
+            (
+                'import-task',
+                say('Import an automation'),
+                'file_open',
+                self._import_task,
+            ),
+        ]
+        if self.store.proxy_by_id:
+            actions.append((
+                'check-proxies',
+                say('Check all proxies'),
+                'network_check',
+                self._check_proxies,
+            ))
+        if self.menu.quit_app:
+            actions.append(('quit', say('Quit'), 'power_settings_new', self.menu.quit_app))
+
+        return [
+            self._generate_command(key=key, title=title, icon=icon, run=run)
+            for key, title, icon, run in actions
+        ]
+
+    def _list_theme_commands(self) -> list[Command]:
+        """
+        Return the themes that the window does not have now.
+        """
+        return [
+            Command(
+                key=f'theme:{theme}',
+                title=say(title),
+                icon='sym_o_dark_mode',
+                run=partial(self.menu.choose_theme, theme),
+                words=self._generate_words(name='theme', extra=title),
+                bonus=self.window_bonus,
+            )
+            for theme, title in PALETTE_THEMES.items()
+            if theme is not self.store.settings.theme
+        ]
+
+    def list_commands(self) -> list[Command]:
+        """
+        Return everything that a person can do now.
+        """
+        commands: list[Command] = [
+            *self._list_profile_page_commands(),
+            *self._list_window_commands(),
+            *self._list_page_commands(),
+            *self._list_theme_commands(),
+        ]
+        for profile in self.store.list_profiles():
+            commands += self._list_profile_commands(profile)
+        commands += [
+            Command(
+                key=f'task:{task.task_id}',
+                title=task.title,
+                icon='sym_o_smart_toy',
+                run=partial(self._open_task, task.task_id),
+                words=self._generate_words('task'),
+                hint=say('AI task'),
+            )
+            for task in self.state.ai.list_tasks()
+        ]
+
+        return commands + self._list_proxy_commands()
