@@ -632,6 +632,30 @@ FORM_FIELDS_BY_PROFILE_FIELD: dict[str, tuple[str, ...]] = {
 }
 
 LANGUAGES_PATH: Path = Path(__file__).with_name('languages')
+COUNTRIES_PATH: Path = LANGUAGES_PATH / 'countries.json'
+# The menu of the app window on macOS by the names of its texts in pywebview.
+MAC_MENU_TEXT_BY_NAME: dict[str, str] = {
+    'cocoa.menu.about': 'About ABS',
+    'cocoa.menu.services': 'Services',
+    'cocoa.menu.hide': 'Hide ABS',
+    'cocoa.menu.hideOthers': 'Hide Others',
+    'cocoa.menu.showAll': 'Show All',
+    'cocoa.menu.quit': 'Quit ABS',
+    'cocoa.menu.view': 'macOS|View',
+    'cocoa.menu.fullscreen': 'Enter Full Screen',
+    'cocoa.menu.edit': 'macOS|Edit',
+    'cocoa.menu.cut': 'Cut',
+    'cocoa.menu.copy': 'macOS|Copy',
+    'cocoa.menu.paste': 'Paste',
+    'cocoa.menu.selectAll': 'Select All',
+    'global.saveFile': 'Save file',
+}
+# pywebview puts the name of the program behind these: 'About Python', also in German.
+MAC_MENU_NAME_BY_ACTION: dict[str, str] = {
+    'orderFrontStandardAboutPanel:': 'cocoa.menu.about',
+    'hide:': 'cocoa.menu.hide',
+    'terminate:': 'cocoa.menu.quit',
+}
 LANGUAGE_TITLE_BY_CODE: dict[str, str] = {
     'en': 'English',
     'de': 'Deutsch',
@@ -660,6 +684,12 @@ ZERO_IS_ONE_LANGUAGES: frozenset[str] = frozenset({'fr', 'pt-BR'})
 # 'verb|Open' and 'state|Open' are two keys of one English text: 'Открыть' and 'Открыт'.
 TEXT_HINT_MARK = '|'
 MESSAGE_HINT = 'message|'
+# Values of a message that are words of the program, all others can be names of a person.
+SAID_VALUES: frozenset[str] = frozenset({
+    'change', 'error', 'lifetime', 'problem', 'reason', 'text', 'values',
+})
+# 'DE Berlin' in a message of the core.
+PLACE_VALUES: frozenset[str] = frozenset({'new_place', 'old_place', 'place'})
 # '[[Stop {name}]]' in the HTML and the JavaScript of the window, not 'items[[0]]'.
 TEMPLATE_TEXT_PATTERN = r'\[\[(?P<text>[^\[\]]*[^\W\d][^\[\]]*)\]\]'
 MONTH_TITLES: tuple[str, ...] = (

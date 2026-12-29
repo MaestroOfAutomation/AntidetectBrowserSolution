@@ -27,7 +27,7 @@ ENGLISH_TEXTS = frozenset({
     # Хранится по-английски, переводится при показе.
     '{reason}. Try again.', 'Unknown error, see Logs.',
     # Куски ошибок и имён, по которым код ищет.
-    ' does not work: ', 'Apple ?', 'Contents', 'MacOS', 'AppleInterfaceStyle',
+    ' does not work: ', 'Apple ?', 'Contents', 'MacOS', 'AppleInterfaceStyle', 'AppleLanguages',
     # Примеры кода, ключа и пути.
     'JBSW Y3DP EHPK 3PXP', '~/Downloads/my-extension', ' -H "X-Token: $ANTIDETECT_TOKEN"',
     # Журнал, терминал и ответы сервера.
@@ -52,7 +52,7 @@ SAID_LATER = frozenset({
     'DELETE_BIG_RUN_TEXT', 'DELETE_MANY_PLANNED_TEXT', 'DELETE_PLANNED_TEXT', 'DELETE_RUNS_TEXT',
     'DELETE_RUN_TEXT', 'DISK_FULL_TEXT', 'EXAMPLE_TASK_TITLE', 'EXTENSION_NOTE_BY_PERMISSION',
     'EXTENSION_TEXT_BY_PERMISSION', 'HELP_LINKS', 'IMPORT_COLUMNS', 'LIST_PART_TITLES',
-    'LONG_MONTH_TITLES', 'MONTH_TITLES', 'NEAR_DAY_TITLE_BY_SHIFT', 'NEW_SYSTEM_TITLE_BY_NAME',
+    'LONG_MONTH_TITLES', 'MAC_MENU_TEXT_BY_NAME', 'MONTH_TITLES', 'NEAR_DAY_TITLE_BY_SHIFT',
     'NO_PROXY_TEXT', 'NO_ROW_FILTERED_TEXT_BY_NOUN', 'NO_ROW_FOUND_TEXT_BY_NOUN',
     'NUMBER_LIMIT_ROWS', 'OTHER_CHIPS_TITLE', 'PALETTE_THEMES', 'PALETTE_WORDS',
     'PROFILE_ACTIONS_SLOT', 'PROFILE_COLOR_TITLE_BY_NAME', 'PROFILE_COLUMNS',
@@ -65,6 +65,8 @@ SAID_LATER = frozenset({
     'TRASH_COLUMNS', 'TRASH_MANY_TEXT', 'TRASH_ONE_TEXT', 'USED_PROXIES_TEXT', 'USED_PROXY_TEXT',
     'VISIT_FILE_LOST_ERROR', 'VISIT_FILE_SIZE_ERROR', 'WEEK_DAY_TITLES',
 })
+# Готовые слова ядра, которые на этом языке пишутся так же, как по-английски.
+SAME_WORDS_BY_CODE: dict[str, set[str]] = {'de': {'Laptop', 'NAME'}, 'es': {'No'}}
 CODE_START = re.compile(r'curl -X POST|from antidetect import ')
 
 
@@ -102,10 +104,14 @@ def test_messages_of_core_are_translated(code: str, used_keys: set[str], monkeyp
         return find(english=english, count=count)
 
     monkeypatch.setattr(LANGUAGE.catalog, 'find', find_and_remember)
+    core_texts = list_core_texts()
+    same_words = {text.text for text in core_texts if LANGUAGE.catalog.text_by_english.get(text.text) == text.text}
+    assert same_words == SAME_WORDS_BY_CODE.get(code, set())
+
     english = [
         f'{text.place}: {text.text}'
-        for text in list_core_texts()
-        if say_finished(text.text) == text.text
+        for text in core_texts
+        if text.text not in same_words and say_finished(text.text) == text.text
     ]
     assert not english
 

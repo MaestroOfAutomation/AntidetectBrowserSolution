@@ -1242,6 +1242,7 @@ class AiService:
         else:
             run.verdict = Verdict.FAILED
             run.verdict_reason = run.entries[-1].text
+            run.is_reason_by_ai = run.entries[-1].kind is EntryKind.RESULT
         self._save_run(run)
         self._keep_path(run=run, agent=agent, is_new=is_new)
         agent.notes = self.task_by_id[run.task_id].notes
@@ -2039,6 +2040,7 @@ class AiService:
         run.model = model
         run.verdict = None
         run.verdict_reason = ''
+        run.is_reason_by_ai = False
         run.is_verdict_by_person = False
         run.entries.append(RunEntry(kind=EntryKind.PERSON, text=text))
         task: AiTask = self.task_by_id[run.task_id]

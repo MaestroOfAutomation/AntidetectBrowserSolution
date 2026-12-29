@@ -147,7 +147,11 @@ class HistoryDialog:
             return row
 
         if event.event is HistoryEventKind.COOKIES_IMPORTED:
-            row['text'] = say('{count} cookies imported', count=event.cookie_count)
+            row['text'] = say(
+                '{number} cookies imported',
+                number=Formatter.number(event.cookie_count),
+                count=event.cookie_count,
+            )
             return row
 
         if event.event is HistoryEventKind.VISITS_IMPORTED:

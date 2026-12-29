@@ -19,6 +19,8 @@ body { --bg: #ffffff; --bg-side: #f4f6f6; --surface: #ffffff; --hover: #f2f5f5; 
 body { --start-width: 76px; --last-width: 100px; }
 body:not(:lang(en)) { --start-width: 108px; --last-width: 122px; }
 body:is(:lang(zh), :lang(ja), :lang(ko)) { --start-width: 76px; }
+/* Korean has spaces: without keep-all Chrome breaks a word anywhere, '추/천합니다'. */
+body:lang(ko) { word-break: keep-all; }
 .nicegui-content { padding: 0; }
 .q-ripple, .q-focus-helper { display: none; }
 /* Quasar hides outlines with !important in the last layer: only !important of an earlier one wins. */

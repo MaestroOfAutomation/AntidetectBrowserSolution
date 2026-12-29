@@ -55,10 +55,6 @@
     "one": "{number} visit",
     "other": "{number} visits"
   },
-  "{count} cookies imported": {
-    "one": "{count} cookie imported",
-    "other": "{count} cookies imported"
-  },
   "{count} tasks did not start by their schedule: {names}.": {
     "one": "{count} task did not start by its schedule: {names}.",
     "other": "{count} tasks did not start by their schedule: {names}."
@@ -406,5 +402,9 @@
   "Next time: {moment}, all are done within {count} hours. ABS has to be open then.": {
     "one": "Next time: {moment}, all are done within {count} hour. ABS has to be open then.",
     "other": "Next time: {moment}, all are done within {count} hours. ABS has to be open then."
+  },
+  "{number} cookies imported": {
+    "one": "{number} cookie imported",
+    "other": "{number} cookies imported"
   }
 }
