@@ -273,7 +273,8 @@ for profile in call('GET', '/profiles', params={'tag': 'old'}):
 - A copy has the settings and the proxy, another device, no cookies.
 - `DELETE` closes the browser and moves the profile into the trash. There it waits for 30 days with
   its cookies and logins, its name and its port of the proxy are free at once. `DELETE …?forever=true`
-  deletes it at once, nothing brings it back then.
+  deletes it at once, nothing brings it back then. An AI task that works or waits in the profile ends
+  with the `reason` `The profile was deleted`.
 
 ```python
 call('POST', '/trash/shop-1-copy/restore')   # take it back, by its name or old profile_id

@@ -9,7 +9,7 @@ from pydantic import ValidationError
 
 from antidetect.ai.service import AiService
 from antidetect.ai.structures import AiRun, AiTask
-from antidetect.constants import DELETED_WARM_UP_TEXT, NEW_IP_WARM_UP_TEXT
+from antidetect.constants import DELETED_PROFILE_TEXT, NEW_IP_WARM_UP_TEXT
 from antidetect.cookie_jar import CookieJar
 from antidetect.launcher import BrowserSession, ExitMovedError
 from antidetect.manager import ProfileOpenElsewhereError, ProfileOpenError
@@ -459,7 +459,7 @@ async def test_deleted_profile_leaves_queue(stand):
     await stand.manager.delete_profile(runs[1].profile_id)
     await stand.service.stop(runs[0].profile_id)
     await stand.wait_for(runs[2], WarmUpStatus.WORKING)
-    assert (runs[1].status, runs[1].reason) == (WarmUpStatus.STOPPED, DELETED_WARM_UP_TEXT)
+    assert (runs[1].status, runs[1].reason) == (WarmUpStatus.STOPPED, DELETED_PROFILE_TEXT)
     assert [launch['name'] for launch in stand.launches] == ['a', 'c']
     assert not (stand.manager.store.profiles_path / runs[1].profile_id).exists()
 

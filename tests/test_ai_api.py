@@ -169,6 +169,16 @@ async def test_late_answer_is_refused(ai: AiTasks, monkeypatch: pytest.MonkeyPat
     assert (ended.status, PricingAgent.answers) == (RunState.SUCCESS, ['Blue', 'No'])
 
 
+async def test_script_hears_about_deleted_profile(ai: AiTasks, monkeypatch: pytest.MonkeyPatch):
+    """Профиль удалён через API, пока задача в нём спрашивает: скрипт сразу видит, что она кончилась и почему."""
+    monkeypatch.setattr(PricingAgent, 'questions', [('Which colour?', ())])
+    run = await ai.run(profile='ann 1', prompt='Buy a lamp')
+    assert run.status is RunState.ASKING
+    await ai._request(method='DELETE', path='/profiles/p1')
+    run = await ai.wait(run)
+    assert (run.status, run.reason, run.question) == (RunState.STOPPED, 'The profile was deleted', None)
+
+
 async def test_script_hears_about_money(ai: AiTasks, stand: Stand):  # noqa: F811
     """У нейросети кончились деньги: скрипт не ждёт вечно. Деньги пришли, тот же прогон доходит до конца."""
     stand.fail = lambda key, text: NO_MONEY

@@ -85,7 +85,6 @@ from antidetect.manager import (
     ProfileOpenElsewhereError,
     ProfileStartCancelledError,
 )
-from antidetect.store import ProfileNotFoundError
 from antidetect.structures import AiSource, BrowserKind, GeoInfo, Profile, utc_now
 from tests.conftest import wait_until
 
@@ -2031,7 +2030,6 @@ async def test_closed_browser_goes_on(state: GuiState, monkeypatch: pytest.Monke
 
 @pytest.mark.parametrize(('error', 'status', 'text'), [
     (ProfileOpenElsewhereError('ann is open elsewhere, close it there'), RunStatus.FAILED, 'ann is open elsewhere, close it there'),
-    (ProfileNotFoundError('No profile p1'), RunStatus.FAILED, 'The profile ann is deleted'),
     (ProfileStartCancelledError('Profile ann was stopped while it started'), RunStatus.STOPPED, 'Profile ann was stopped while it started'),
 ])
 async def test_browser_that_did_not_open(
@@ -2041,7 +2039,7 @@ async def test_browser_that_did_not_open(
     status: RunStatus,
     text: str,
 ):
-    """Профиль занят другой программой, удалён или остановлен на странице Profiles: в прогоне слова, а не имя класса ошибки."""
+    """Профиль занят другой программой или остановлен на странице Profiles: в прогоне слова, а не имя класса ошибки."""
     connect(state)
     monkeypatch.setattr(state.manager, 'start', AsyncMock(side_effect=error))
     [run] = await state.ai.start(make_task(prompt='Log in'))

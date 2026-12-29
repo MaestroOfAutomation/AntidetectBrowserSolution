@@ -159,6 +159,7 @@ class RuntimeState:
     tracker: asyncio.Task | None = None
     stop_count: int = 0
     is_restarting: bool = False
+    is_deleting: bool = False
     is_opened_by_person: bool = False
     changed_at: datetime | None = None
 
@@ -204,6 +205,7 @@ class ProfileManager:
         self.shared_folder: SharedFolder = SharedFolder(self.store)
         self.state_by_id: dict[str, RuntimeState] = {}
         self.listeners: list[Callable[[ProfileEvent], None]] = []
+        self.deletion_listeners: list[Callable[[], None]] = []
         self.tab_interval_s: float = 1.0
         self.tab_settle_s: float = 0.3
         self.check_concurrency: int = 20
@@ -287,6 +289,27 @@ class ProfileManager:
             except Exception:
                 logger.exception('Profile listener failed', profile_id=profile_id)
                 continue
+
+    def _tell_deleted(self):
+        """
+        Call the listeners after a profile is gone.
+        """
+        for listener in self.deletion_listeners:
+            try:
+                listener()
+
+            except Exception:
+                logger.exception('Deletion listener failed')
+                continue
+
+    def is_deleted(self, profile_id: str) -> bool:
+        """
+        Check if a profile is gone, or its browser closes to delete it.
+        """
+        if profile_id not in self.store.profile_by_id:
+            return True
+
+        return self.determine_state(profile_id).is_deleting
 
     def determine_status(self, profile_id: str) -> ProfileStatus:
         """
@@ -1081,6 +1104,7 @@ class ProfileManager:
             name=profile.name,
             move=partial(self.trash.put, profile),
         )
+        self._tell_deleted()
         await asyncio.to_thread(self.trash.shrink, trash_id)
         self.state_by_id.pop(profile.profile_id, None)
 
@@ -1116,6 +1140,7 @@ class ProfileManager:
         if not deleted_path:
             return
 
+        self._tell_deleted()
         self.store.delete_throwaway_proxies()
         # Chrome leaves thousands of files, deleting them here would stop every relay.
         await asyncio.to_thread(self.trash.remove, deleted_path)
@@ -1675,17 +1700,16 @@ class ProfileManager:
 
         return exit_change
 
-    async def delete_profile(
+    async def _close_and_delete(
         self,
-        profile_id: str,
-        is_cleanup: bool = False,
-        is_forever: bool = False,
+        profile: Profile,
+        state: RuntimeState,
+        is_cleanup: bool,
+        is_forever: bool,
     ) -> str | None:
         """
-        Close the browser of a profile and move it into the trash, None when it is gone for good.
+        Close the browser of a profile and take it out of the list.
         """
-        profile: Profile = self.store.get_profile(profile_id)
-        state: RuntimeState = self.determine_state(profile.profile_id)
         was_open: bool = bool(state.session or state.launch)
         await self.stop(profile.profile_id)
         async with state.lock:
@@ -1708,6 +1732,29 @@ class ProfileManager:
             await self._delete_files(profile=profile, is_cleanup=is_cleanup)
 
             return None
+
+    async def delete_profile(
+        self,
+        profile_id: str,
+        is_cleanup: bool = False,
+        is_forever: bool = False,
+    ) -> str | None:
+        """
+        Close the browser of a profile and move it into the trash, None when it is gone for good.
+        """
+        profile: Profile = self.store.get_profile(profile_id)
+        state: RuntimeState = self.determine_state(profile.profile_id)
+        state.is_deleting = True
+        try:
+            return await self._close_and_delete(
+                profile=profile,
+                state=state,
+                is_cleanup=is_cleanup,
+                is_forever=is_forever,
+            )
+
+        finally:
+            state.is_deleting = False
 
     async def restore_profile(self, reference: str) -> RestoredProfile:
         """

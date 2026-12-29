@@ -1489,7 +1489,7 @@ MOVED_EXIT_WARM_UP_TEXT = (
 )
 OPENED_WARM_UP_TEXT = 'The profile was opened for other work'
 CLOSED_WARM_UP_TEXT = 'Its browser was closed'
-DELETED_WARM_UP_TEXT = 'The profile was deleted'
+DELETED_PROFILE_TEXT = 'The profile was deleted'
 NEW_IP_WARM_UP_TEXT = 'The exit IP has changed'
 EMPTY_WARM_UP_TEXT = 'No page has opened'
 COOKIES_BUSY_TEXT = (

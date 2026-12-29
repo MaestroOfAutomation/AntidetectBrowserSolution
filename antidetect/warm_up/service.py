@@ -13,7 +13,7 @@ from antidetect.browser import BrowserUnavailableError, ChromeSetup
 from antidetect.constants import (
     AI_WORKS_THERE_TEXT,
     CLOSED_WARM_UP_TEXT,
-    DELETED_WARM_UP_TEXT,
+    DELETED_PROFILE_TEXT,
     EMPTY_WARM_UP_TEXT,
     IMPORT_GOES_ON_TEXT,
     MOVED_EXIT_WARM_UP_TEXT,
@@ -515,7 +515,7 @@ class WarmUpService:
         reason: str = str(error).partition('\n')[0] or type(error).__name__
         if isinstance(error, ProfileNotFoundError):
             status = WarmUpStatus.STOPPED
-            reason = DELETED_WARM_UP_TEXT
+            reason = DELETED_PROFILE_TEXT
         elif isinstance(
             error,
             (ClosedBrowserError, ProfileStartCancelledError),
