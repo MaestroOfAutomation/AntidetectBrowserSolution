@@ -1,5 +1,4 @@
 import asyncio
-import re
 from collections import Counter
 from collections.abc import Callable
 from functools import partial
@@ -16,10 +15,10 @@ from antidetect.extension_files import (
     ExtensionPackage,
     ExtensionReader,
 )
+from antidetect.extension_rights import ExtensionRights
 from antidetect.extensions import ExtensionCatalog, ExtensionInUseError
 from antidetect.gui.constants import (
     DELETE_EXTENSION_TEXT,
-    EVERY_PAGE_PATTERN,
     EXTENSION_FILE_SIZE_ERROR,
     EXTENSION_FILE_SIZE_LIMIT,
     EXTENSION_FOLDER_ERROR,
@@ -81,18 +80,6 @@ class AddExtensionDialog:
         self.shared_hint: ui.label | None = None
 
     @staticmethod
-    def _parse_version(version: str) -> tuple[int, ...]:
-        """
-        Parse a version as Chrome compares it: '1.10' -> (1, 10, 0, 0).
-        """
-        numbers: list[int] = [
-            int(digits)
-            for digits in re.findall(r'\d+', version)
-        ]
-
-        return tuple([*numbers, 0, 0, 0, 0][:4])
-
-    @staticmethod
     def _add_warning(text: str):
         """
         Add a sentence with the sign of a warning.
@@ -114,11 +101,7 @@ class AddExtensionDialog:
         Add what the extension can do in a profile.
         """
         extension: Extension = self.new_extension
-        is_everywhere: bool = any(
-            re.fullmatch(EVERY_PAGE_PATTERN, page)
-            for page in extension.pages
-        )
-        if is_everywhere:
+        if ExtensionRights.is_everywhere(extension.pages):
             ui.label('It can read and change every page.')
         elif extension.pages:
             pages: str = Formatter.names(list(extension.pages))
@@ -234,7 +217,8 @@ class AddExtensionDialog:
         old_version: str = self.old_extension.version
         new_version: str = self.new_extension.version
         is_older: bool = (
-            self._parse_version(new_version) < self._parse_version(old_version)
+            ExtensionManifest.parse_version(new_version)
+            < ExtensionManifest.parse_version(old_version)
         )
         users: list[str] = [
             profile.name

@@ -1590,8 +1590,6 @@ EXTENSION_PLACE_TEXT = (
 EXTENSION_LINK_TEXT = 'Or paste its link in the Chrome Web Store.'
 EXTENSION_LINK_ERROR = 'This is not a link of an extension in the Chrome Web Store.'
 REMOTE_EXTENSION_FOLDER_ERROR = 'A folder cannot be dropped here: drop a .zip of it.'
-# '<all_urls>', '*://*/*', 'https://*/' in the permissions of an extension.
-EVERY_PAGE_PATTERN = r'<all_urls>|(\*|https?)://\*/.*'
 EXTENSIONS_HINT = (
     'Checked ones load in this profile. A site can notice an extension that changes its pages.'
 )

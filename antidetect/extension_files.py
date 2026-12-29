@@ -24,12 +24,14 @@ from antidetect.constants import (
     CRX_MAGIC,
     CRX_VERSION,
     DAMAGED_CRX_TEXT,
+    EVERY_PAGE_PATTERN,
     JSON_PART_PATTERN,
     LEFT_OUT_FILE_NAMES,
     LINK_IN_ARCHIVE_TEXT,
     MANIFEST_FILE,
     NO_MANIFEST_TEXT,
     PAGE_PATTERN,
+    WEB_STORE_UPDATE_HOST,
 )
 from antidetect.structures import Extension
 
@@ -131,6 +133,18 @@ class ExtensionManifest:
             ) from None
 
     @staticmethod
+    def parse_version(version: str) -> tuple[int, ...]:
+        """
+        Parse a version as Chrome compares it: '1.10' -> (1, 10, 0, 0).
+        """
+        numbers: list[int] = [
+            int(digits)
+            for digits in re.findall(r'\d+', version)
+        ]
+
+        return tuple([*numbers, 0, 0, 0, 0][:4])
+
+    @staticmethod
     def generate_id(content: bytes) -> str:
         """
         Generate the id that Chrome gives to a key or a path: 'pmpfpnafgoajehacekmnpibboiphcaml'.
@@ -226,6 +240,67 @@ class ExtensionManifest:
             if isinstance(page, str)
         ]
 
+    def _find_icon(self) -> str:
+        """
+        Find the file of the icon for the list: {"16": "a.png", "48": "/b.png"} -> 'b.png'.
+        """
+        icons: JsonValue = self.fields.get('icons')
+        name_by_size: dict[int, str] = {
+            int(size): name.lstrip('/')
+            for size, name in (icons if isinstance(icons, dict) else {}).items()
+            if size.isdecimal() and isinstance(name, str)
+        }
+        if not name_by_size:
+            return ''
+
+        size: int = min(
+            (size for size in name_by_size if size >= 48),
+            default=max(name_by_size),
+        )
+        path: PurePosixPath = PurePosixPath(name_by_size[size])
+
+        return '' if '..' in path.parts else str(path)
+
+    def _is_visible(self) -> bool:
+        """
+        Check if any site can ask for a file of the extension and find out that it is there.
+        """
+        raw_resources: JsonValue = self.fields.get('web_accessible_resources')
+        resources: list[JsonValue] = (
+            raw_resources
+            if isinstance(raw_resources, list)
+            else []
+        )
+        # Manifest V2 opens these files to every site: ["icon.png"].
+        if any(isinstance(resource, str) for resource in resources):
+            return True
+
+        # V3: [{"resources": ["icon.png"], "matches": ["<all_urls>"], "use_dynamic_url": true}].
+        # With the last field the address of a file is another one at every start.
+        pages: list[JsonValue] = [
+            page
+            for resource in resources
+            if isinstance(resource, dict)
+            and resource.get('resources')
+            and resource.get('use_dynamic_url') is not True
+            and isinstance(resource.get('matches'), list)
+            for page in resource['matches']
+        ]
+
+        return any(
+            re.fullmatch(EVERY_PAGE_PATTERN, str(page))
+            for page in pages
+        )
+
+    def _is_from_store(self) -> bool:
+        """
+        Check if the Chrome Web Store has given the files.
+        """
+        # 'https://clients2.google.com/service/update2/crx'.
+        update_url: str = str(self.fields.get('update_url', ''))
+
+        return bool(self.key) and f'//{WEB_STORE_UPDATE_HOST}/' in update_url
+
     @staticmethod
     def generate_name(path: Path) -> str:
         """
@@ -265,6 +340,9 @@ class ExtensionManifest:
                 if permission not in pages
             )),
             pages=tuple(dict.fromkeys(pages)),
+            icon=self._find_icon(),
+            is_visible=self._is_visible(),
+            is_from_store=self._is_from_store(),
         )
 
 

@@ -43,6 +43,7 @@ from antidetect.cookie_files import CookieFileParser
 from antidetect.cookie_jar import CookieJar, CookiesLockedError, SiteFilter
 from antidetect.display import VirtualDisplay
 from antidetect.exit_renewal import ExitRenewal
+from antidetect.extension_updates import ExtensionUpdater
 from antidetect.geo import GeoLocator, GeoLookupError
 from antidetect.history import ProfileHistory
 from antidetect.install_pages import InstallPageGuard
@@ -176,6 +177,7 @@ class ProfileManager:
         self.browsing_history: BrowsingHistory = BrowsingHistory(self.store)
         self.writer: ProfileWriter = ProfileWriter(self.store)
         self.leftovers: Leftovers = Leftovers(self.store)
+        self.extension_updater: ExtensionUpdater = ExtensionUpdater(self.store)
         self.trash: Trash = Trash(self.store)
         self.jobs: set[asyncio.Task[object]] = set()
         self.importing_ids: list[str] = []
@@ -816,6 +818,10 @@ class ProfileManager:
         headless = VirtualDisplay.determine_mode(headless)
         browser_path: Path = self.store.determine_browser_path(profile)
         await asyncio.to_thread(self.leftovers.delete_cookies_copy, profile)
+        await asyncio.to_thread(self.extension_updater.install_ready, profile)
+        extension_paths: list[str] = []
+        if profile.extensions:
+            extension_paths = self.store.list_extension_paths(profile)
         try:
             session: BrowserSession = await launcher.launch(
                 profile=profile,
@@ -824,7 +830,7 @@ class ProfileManager:
                 last_geo=last_geo,
                 headless=headless,
                 cdp=cdp,
-                extension_paths=self.store.list_extension_paths(profile),
+                extension_paths=extension_paths,
                 waits_for_person=headless is False,
                 known_geo=known_geo,
                 keeps_ip=self.sticky.keeps_ip(profile),
@@ -858,6 +864,25 @@ class ProfileManager:
                 ) from error
 
             raise
+
+        is_old_back: bool = await asyncio.to_thread(
+            self.extension_updater.settle,
+            paths=extension_paths,
+            opened_paths=session.plan.extension_paths,
+        )
+        if is_old_back:
+            # Google Chrome keeps an extension of DevTools off beside those of its switch.
+            await Launcher.close(session)
+            return await self._launch(
+                profile=profile,
+                headless=headless,
+                cdp=cdp,
+                restore_tabs=restore_tabs,
+                opens_pages=opens_pages,
+                known_geo=known_geo,
+                muted=muted,
+                allow_older_browser=allow_older_browser,
+            )
 
         for warning in session.warnings:
             logger.warning(

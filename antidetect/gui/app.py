@@ -30,6 +30,8 @@ from antidetect.constants import (
     REOPEN_ENV,
     UPDATED_TO_ENV,
 )
+from antidetect.extension_files import ExtensionFormatError
+from antidetect.extension_updates import ExtensionUpdater
 from antidetect.gui.api import LocalApi
 from antidetect.gui.changelog_view import ChangelogDialog, ChangelogView
 from antidetect.gui.connect import ConnectDialog
@@ -778,6 +780,7 @@ class GuiServer:
         self.api_port: int = manager.store.settings.gui_port
         self.api_token: str | None = None
         self.update_interval_s: float = 60 * 60 * 4  # 4 hours
+        self.extension_interval_s: float = 60 * 10  # 10 minutes
         self.folder_interval_s: float = 2.0
         self.dead_proxy_interval_s: float = 30.0
 
@@ -825,6 +828,30 @@ class GuiServer:
                     logger.warning('Failed to update ABS', error=str(error))
 
             await asyncio.sleep(self.update_interval_s)
+
+    async def extension_worker(self):
+        """
+        Ask the store for new versions of the extensions once a day, install them between starts.
+        """
+        updater: ExtensionUpdater = self.manager.extension_updater
+        await asyncio.to_thread(updater.catalog.return_lost)
+        while True:
+            try:
+                if await asyncio.to_thread(updater.install_ready):
+                    self.state.mark_changed()
+                is_due: bool = await asyncio.to_thread(updater.is_due)
+                if self.manager.store.settings.check_updates and is_due:
+                    await updater.check()
+                    await asyncio.to_thread(updater.install_ready)
+                    self.state.mark_changed()
+
+            except ExtensionFormatError as error:
+                logger.warning('New versions of extensions not found', error=str(error))
+
+            except Exception:
+                logger.exception('Extensions not updated')
+
+            await asyncio.sleep(self.extension_interval_s)
 
     async def folder_worker(self):
         """
@@ -1013,6 +1040,7 @@ class GuiServer:
         app.on_shutdown(self.manager.stop_all)
         app.on_shutdown(self._close_window)
         app.on_startup(self.update_worker)
+        app.on_startup(self.extension_worker)
         app.on_startup(self.folder_worker)
         app.on_startup(self.dead_proxy_worker)
         app.on_startup(self.manager.throwaway_worker)

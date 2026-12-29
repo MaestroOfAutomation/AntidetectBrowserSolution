@@ -33,6 +33,7 @@ from antidetect.constants import (
     DEVICE_BOUND_KEYS,
     DEVICE_TABLE,
     EXTENSIONS_DIR,
+    EXTENSIONS_FILE,
     EXTENSIONS_LOCK_FILE,
     EXTRA_FILE_SUFFIX,
     FIELDS_LOST_IN_2_10,
@@ -62,6 +63,7 @@ from antidetect.device import DeviceCatalog
 from antidetect.metal_cache import MetalCache
 from antidetect.proxy import ProxyFormatError, ProxyParser
 from antidetect.structures import (
+    ExtensionRecord,
     FileStamp,
     FolderVersion,
     OldFingerprint,
@@ -227,24 +229,6 @@ class Store:
 
         return list(folder_by_name.values())
 
-    def list_extension_paths(self, profile: Profile) -> list[str]:
-        """
-        Return the folders of the unpacked extensions that a profile loads when it loads any.
-        """
-        folders: list[Path] = self._list_manifest_folders(self.extensions_path)
-        if profile.extension_names is not None:
-            folder_by_name: dict[str, Path] = {
-                folder.name: folder
-                for folder in self.list_extension_folders()
-            }
-            # Chrome names a folder that is gone in the warning of the start.
-            folders = [
-                folder_by_name.get(name, self.picked_extensions_path / name)
-                for name in profile.extension_names
-            ]
-
-        return [str(folder.resolve()) for folder in folders]
-
     @staticmethod
     def determine_data_path() -> Path:
         """
@@ -311,6 +295,90 @@ class Store:
         """
         # PowerShell 5.1 and an old Notepad start a file in UTF-8 with '\ufeff'.
         return replace_half_emoji(json.loads(path.read_text(encoding='utf-8-sig')))
+
+    def read_extension_records(self) -> dict[str, ExtensionRecord]:
+        """
+        Read where the extensions load and their updates, by the names of their folders.
+        """
+        try:
+            return {
+                name: ExtensionRecord.model_validate(record)
+                for name, record in self._read_json(
+                    self.data_path / EXTENSIONS_FILE,
+                ).items()
+            }
+
+        except FileNotFoundError:
+            return {}
+
+        except (OSError, AttributeError, ValueError) as error:
+            logger.warning('List of the extensions not read', error=str(error))
+            return {}
+
+    def save_extension_records(
+        self,
+        record_by_name: dict[str, ExtensionRecord],
+    ):
+        """
+        Save where the extensions load and their updates, for a holder of lock_extensions().
+        """
+        records: dict[str, JsonValue] = {
+            name: record.model_dump(mode='json')
+            for name, record in sorted(record_by_name.items())
+        }
+        self.write_atomic(
+            path=self.data_path / EXTENSIONS_FILE,
+            text=json.dumps(records, indent=2),
+        )
+
+    def _list_own_folders(self, profile: Profile) -> list[Path]:
+        """
+        Return the folders that load in a profile by themselves, for all and for its tags.
+        """
+        record_by_name: dict[str, ExtensionRecord] = (
+            self.read_extension_records()
+        )
+        folder_by_name: dict[str, Path] = {}
+        for path in (self.extensions_path, self.picked_extensions_path):
+            is_every_profile: bool = path == self.extensions_path
+            for folder in self._list_manifest_folders(path):
+                record: ExtensionRecord = record_by_name.get(
+                    folder.name,
+                    ExtensionRecord(),
+                )
+                is_own: bool = record.every_profile is True or (
+                    record.every_profile is None
+                    and is_every_profile
+                )
+                if is_own or not set(record.tags).isdisjoint(profile.tags):
+                    folder_by_name.setdefault(folder.name, folder)
+
+        return list(folder_by_name.values())
+
+    def list_extension_paths(self, profile: Profile) -> list[str]:
+        """
+        Return the folders of the unpacked extensions that a profile loads when it loads any.
+        """
+        folders: list[Path] = self._list_own_folders(profile)
+        if profile.extension_names is not None:
+            names: list[str] = list(profile.extension_names)
+            if profile.extensions_left_out is not None:
+                names += [
+                    folder.name
+                    for folder in folders
+                    if folder.name not in {*names, *profile.extensions_left_out}
+                ]
+            folder_by_name: dict[str, Path] = {
+                folder.name: folder
+                for folder in self.list_extension_folders()
+            }
+            # Chrome names a folder that is gone in the warning of the start.
+            folders = [
+                folder_by_name.get(name, self.picked_extensions_path / name)
+                for name in names
+            ]
+
+        return [str(folder.resolve()) for folder in folders]
 
     def _read_extra(self, path: Path) -> dict[str, JsonValue]:
         """

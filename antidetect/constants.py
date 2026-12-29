@@ -115,6 +115,7 @@ PROFILE_FILE = 'profile.json'
 HISTORY_FILE = 'history.jsonl'
 PROFILES_LOCK_FILE = 'profiles.lock'
 EXTENSIONS_LOCK_FILE = 'extensions.lock'
+EXTENSIONS_FILE = 'extensions.json'
 PROXIES_FILE = 'proxies.json'
 PROXIES_LOCK_FILE = 'proxies.lock'
 SETTINGS_LOCK_FILE = 'settings.lock'
@@ -594,6 +595,9 @@ NEW_TAB_URL = 'chrome://newtab/'
 EXTENSIONS_DIR = 'extensions'
 PICKED_EXTENSIONS_DIR = 'picked_extensions'
 NEW_EXTENSION_PREFIX = '.new-'
+# Version 5.4 skips the folders of this prefix too: '.new-previous-sample-wallet'.
+PREVIOUS_EXTENSION_PREFIX = f'{NEW_EXTENSION_PREFIX}previous-'
+EXTENSION_UPDATES_DIR = 'extension_updates'
 MANIFEST_FILE = 'manifest.json'
 CRX_MAGIC = b'Cr24'
 CRX_VERSION = 3
@@ -602,6 +606,8 @@ LEFT_OUT_FILE_NAMES: frozenset[str] = frozenset({'.DS_Store', '.git', '__MACOSX'
 JSON_PART_PATTERN = r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/'
 # '<all_urls>', '*://*/*', 'https://shop.example/*' among the permissions of Manifest V2.
 PAGE_PATTERN = r'<all_urls>|[a-z*]+://'
+# '<all_urls>', '*://*/*', 'https://*/' in the permissions of an extension.
+EVERY_PAGE_PATTERN = r'<all_urls>|(\*|https?)://\*/.*'
 NO_MANIFEST_TEXT = (
     'There is no manifest.json in it: take the folder or the archive of the extension itself.'
 )
@@ -618,6 +624,13 @@ WEB_STORE_URL = (
     'https://clients2.google.com/service/update2/crx?response=redirect&acceptformat=crx3'
     '&prodversion={version}&x=id%3D{extension_id}%26uc'
 )
+WEB_STORE_ID_PATTERN = r'[a-p]{32}'
+WEB_STORE_CHECK_URL = (
+    'https://clients2.google.com/service/update2/crx?response=updatecheck&acceptformat=crx3'
+    '&prodversion={version}'
+)
+# "update_url" of an extension that comes from the Chrome Web Store.
+WEB_STORE_UPDATE_HOST = 'clients2.google.com'
 WEB_STORE_FAILED_TEXT = (
     'The Chrome Web Store does not answer: {reason}. Try again, or download the .crx yourself.'
 )
@@ -1953,6 +1966,28 @@ EXTENSION_WARNING_BY_PERMISSION: dict[str, str] = {
         '{names} can let WebRTC past the proxy: sites may see the real IP. '
         'Take it out of the profile or start without extensions'
     ),
+}
+EXTENSION_EVERY_PAGE_RIGHT = 'Reads and changes every page'
+# Only what Chrome itself warns about: 'storage', 'alarms' or 'contextMenus' give no power.
+EXTENSION_RIGHT_BY_PERMISSION: dict[str, str] = {
+    EXTENSION_PROXY_PERMISSION: 'Can change the proxy',
+    EXTENSION_WEBRTC_PERMISSION: 'Can change the privacy settings',
+    'debugger': 'Controls the whole browser',
+    'cookies': 'Reads and changes cookies',
+    'history': 'Sees the browsing history',
+    'tabs': 'Sees the open tabs',
+    'webNavigation': 'Sees the open tabs',
+    'topSites': 'Sees the browsing history',
+    'clipboardRead': 'Reads what you copy',
+    'nativeMessaging': 'Talks to programs of this computer',
+    'management': 'Manages other extensions',
+    'downloads': 'Manages downloads',
+    'bookmarks': 'Reads and changes bookmarks',
+    'declarativeNetRequest': 'Blocks parts of pages',
+    'contentSettings': 'Changes what sites may do',
+    'desktopCapture': 'Can record the screen',
+    'tabCapture': 'Can record the screen',
+    'geolocation': 'Knows where you are',
 }
 EXTENSION_FAILED_WARNING = (
     'The extension {name} did not load, fix its folder or delete it. Chrome says: {reason}'
@@ -3422,6 +3457,7 @@ CLONED_PROFILE_FIELDS: frozenset[str] = frozenset({
     'cdp',
     'extension_names',
     'extensions',
+    'extensions_left_out',
     'fingerprint_platform',
     'geolocation',
     'language',
@@ -3466,6 +3502,7 @@ RESTART_FIELDS: tuple[str, ...] = (
     'webrtc',
     'extensions',
     'extension_names',
+    'extensions_left_out',
     'cdp',
     'lean',
 )
