@@ -2,6 +2,7 @@
 import ast
 import re
 from collections.abc import Iterator
+from functools import lru_cache
 from pathlib import Path
 from types import ModuleType
 from typing import NamedTuple
@@ -52,6 +53,7 @@ QUIET_CALLS = frozenset({
     'say_titles', 'search', 'setdefault', 'split', 'startswith', 'strftime', 'strip', 'style',
     'sub', 'warning',
 })
+SAY_CALLS = frozenset({'say', 'say_columns', 'say_finished', 'say_template', 'say_titles'})
 QUIET_KEYWORDS = frozenset({
     'js_handler', 'language', 'look', 'media_type', 'tone', 'code', 'field_name', 'extra_props',
 })
@@ -316,6 +318,17 @@ class CodeTexts:
             if not self._is_quiet(string) and not self._is_counted(string):
                 yield ShownText(text=text, place=place)
 
+    def list_unsaid_constants(self) -> Iterator[ShownText]:
+        """Константы с текстом окна вне say(…): text здесь - имя константы."""
+        shown = {text.place for text in list_constant_texts() if text.text not in SAME_TEXTS}
+        for node in ast.walk(self.tree):
+            if not isinstance(node, ast.Name) or node.id not in shown or isinstance(node.ctx, ast.Store):
+                continue
+
+            calls = {self.get_call_name(parent) for _, parent in self._list_parents(node)}
+            if not calls & SAY_CALLS:
+                yield ShownText(text=node.id, place=f'{self.path.name}:{node.lineno}')
+
     def list_raised(self) -> Iterator[ShownText]:
         """Тексты ошибок, которые код бросает."""
         for node in ast.walk(self.tree):
@@ -403,11 +416,10 @@ def list_template_texts() -> list[ShownText]:
     return shown
 
 
-def list_window_texts() -> list[ShownText]:
-    """Тексты, которые окно отдаёт в say(): это ключи словарей."""
-    shown: list[ShownText] = list_template_texts()
-    for path in sorted(GUI_PATH.glob('*.py')):
-        shown += CodeTexts(path).list_said()
+@lru_cache
+def list_constant_texts() -> list[ShownText]:
+    """Тексты констант окна и названия столбцов."""
+    shown: list[ShownText] = []
     for name, value in list_own_constants(antidetect.gui.constants):
         if re.fullmatch(ENGLISH_CONSTANT_PATTERN, name):
             continue
@@ -427,6 +439,15 @@ def list_window_texts() -> list[ShownText]:
                 for column in value
                 if column.get('label')
             ]
+
+    return shown
+
+
+def list_window_texts() -> list[ShownText]:
+    """Тексты, которые окно отдаёт в say(): это ключи словарей."""
+    shown: list[ShownText] = [*list_template_texts(), *list_constant_texts()]
+    for path in sorted(GUI_PATH.glob('*.py')):
+        shown += CodeTexts(path).list_said()
 
     return [text for text in shown if text.text not in SAME_TEXTS]
 

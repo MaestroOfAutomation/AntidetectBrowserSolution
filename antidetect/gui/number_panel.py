@@ -531,18 +531,18 @@ class NumberPanel:
         Add a limit of a run, minutes are seconds in the task.
         """
         with ui.element('div'):
-            ui.label(row.title).classes('hint')
+            ui.label(say(row.title)).classes('hint')
             limit_input: ui.number = ui.number(
                 value=self.choice.model_dump()[row.field_name] / row.unit_s,
                 min=row.least,
                 max=row.most,
                 prefix=row.prefix,
-                suffix=row.suffix,
+                suffix=say(row.suffix),
                 format='%g',
                 on_change=partial(self._set_limit, row),
             )
             limit_input.props('outlined dense').classes('ai-number')
-            PropertySheet.name_control(limit_input, row.title)
+            PropertySheet.name_control(limit_input, say(row.title))
         self.input_by_field[row.field_name] = limit_input
 
     async def _load_services(self):

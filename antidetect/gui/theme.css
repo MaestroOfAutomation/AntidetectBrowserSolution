@@ -64,6 +64,8 @@ a:hover, .nicegui-link:hover { text-decoration: underline; opacity: 1; }
 .side-item .q-btn__content { justify-content: flex-start; flex-wrap: nowrap; gap: 10px; }
 .side-item .q-icon { font-size: 18px; color: var(--text-2); }
 .side-item .side-count { margin-left: auto; font-size: 12px; color: var(--ok); white-space: nowrap; }
+.side-item .side-count.on:not(:empty)::before { content: ''; display: inline-block; width: 8px; height: 8px;
+                                               margin-right: 6px; border-radius: 4px; background: var(--ok); }
 .side-item.active { font-weight: 600; background: color-mix(in srgb, var(--text) 8%, transparent); }
 .side-item.q-btn.active:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
 .side-item.active::after { content: ''; position: absolute; left: 0; top: 6px; bottom: 6px;

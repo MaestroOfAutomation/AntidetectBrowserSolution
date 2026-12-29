@@ -449,7 +449,7 @@ PROFILE_ACTIONS_SLOT = """
             <q-item-section>[[Check…]]</q-item-section>
           </q-item>
           <q-item clickable @click="() => $parent.$emit('history', props.row)">
-            <q-item-section>[[History…]]</q-item-section>
+            <q-item-section>[[History of starts…]]</q-item-section>
           </q-item>
           <q-item v-if="props.row.can_start_headless && props.row.status !== 'running'" clickable
                   @click="() => $parent.$emit('start_headless', props.row)">
