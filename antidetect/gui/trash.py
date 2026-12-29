@@ -127,7 +127,7 @@ class TrashDialog:
                 continue
 
             except OSError as error:
-                Toast.error(say_finished(self.formatter.save_error(error)))
+                Toast.error(self.formatter.save_error(error))
                 continue
 
         self.state.mark_changed()
@@ -158,7 +158,7 @@ class TrashDialog:
             pass
 
         except OSError as error:
-            Toast.error(say_finished(self.formatter.save_error(error)))
+            Toast.error(self.formatter.save_error(error))
 
         finally:
             self.table.props(remove='loading')

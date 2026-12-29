@@ -978,6 +978,21 @@ class Store:
 
         return not old or profile.last_started_at > old.replaced_at
 
+    def _is_fingerprint_kept(self, profile: Profile) -> bool:
+        """
+        Check if sites have seen the fingerprint of a profile or a person has chosen it.
+        """
+        if self.is_fingerprint_seen(profile):
+            return True
+
+        has_own_keys: bool = not DEVICE_BOUND_KEYS.isdisjoint(
+            profile.fingerprint_config,
+        )
+        if not profile.old_fingerprint:
+            return has_own_keys or bool(profile.device)
+
+        return has_own_keys and not profile.last_started_at
+
     def draw_seed(self, profile: Profile) -> int:
         """
         Draw a seed that shows sites a device of its own among the saved profiles.
@@ -1301,7 +1316,7 @@ class Store:
             profile=profile,
             seed=seed,
         )
-        if self.is_fingerprint_seen(profile):
+        if self._is_fingerprint_kept(profile):
             changes['old_fingerprint'] = OldFingerprint(
                 seed=profile.seed,
                 device=profile.device,
@@ -1314,7 +1329,7 @@ class Store:
 
     def bring_fingerprint_back(self, profile_id: str) -> Profile:
         """
-        Give a profile the fingerprint that sites saw before the new one.
+        Give a profile the fingerprint that it had before the new one.
         """
         old: OldFingerprint = self.get_profile(profile_id).old_fingerprint
         changes: dict[str, object] = old.model_dump(exclude={'replaced_at'})

@@ -40,6 +40,7 @@ from antidetect.gui.device import DeviceFields
 from antidetect.gui.extensions import ExtensionField
 from antidetect.gui.fingerprint import FingerprintActions, FingerprintSummarizer
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say, say_titles
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.profile_form import ProfileFormMapper
 from antidetect.gui.proxy_field import ProxyField
@@ -311,7 +312,9 @@ class ProfileEditor:
             is StickyState.ACTIVE
         )
         self.identity_label.set_text(
-            IDENTITY_CHANGED_IP_TEXT if is_ip_old else IDENTITY_CHANGED_TEXT,
+            say(IDENTITY_CHANGED_IP_TEXT)
+            if is_ip_old
+            else say(IDENTITY_CHANGED_TEXT),
         )
         self.new_ip_button.set_visibility(is_ip_old)
 
@@ -333,9 +336,9 @@ class ProfileEditor:
             self.autosave.steps[-1] if self.autosave.steps else {}
         )
         self.save_status.show(
-            saved_text='Saved. Applies after a restart.'
+            saved_text=say('Saved. Applies after a restart.')
             if is_restart_needed
-            else 'Saved',
+            else say('Saved'),
             has_other_undo=bool(old_identity)
             and last_step.keys() <= IDENTITY_FIELDS,
         )
@@ -347,8 +350,8 @@ class ProfileEditor:
         )
         self.start_button.set_visibility(not is_busy and not is_running)
         self.stop_button.set_visibility(is_busy or is_running)
-        stop_title: str = 'Cancel' if is_busy else 'Stop'
-        self.stop_button.set_text('Stopping' if is_stopping else stop_title)
+        stop_title: str = say('Cancel') if is_busy else say('Stop')
+        self.stop_button.set_text(say('Stopping') if is_stopping else stop_title)
         self.stop_button.set_enabled(not is_stopping)
         reason: str = self.formatter.start_error(
             self.state.find_problem(profile_id),
@@ -360,7 +363,9 @@ class ProfileEditor:
             news and news.needs_restart,
         )
         self.summary_title.set_text(
-            'What sites see after a restart' if is_old_shown else 'What sites see',
+            say('What sites see after a restart')
+            if is_old_shown
+            else say('What sites see'),
         )
         self.identity_bar.set_visibility(bool(old_identity))
         if old_identity:
@@ -369,9 +374,9 @@ class ProfileEditor:
             self.store.has_saved_data(self.profile),
         )
         self.renew_button.set_text(
-            'New fingerprint…'
+            say('New fingerprint…')
             if self.store.has_browser_data(self.profile)
-            else 'New fingerprint',
+            else say('New fingerprint'),
         )
 
     def _can_choose_own(self) -> bool:
@@ -456,7 +461,9 @@ class ProfileEditor:
         has_noise: bool = ChromeSetup(self.store.settings).has_canvas_noise(
             self._generate_form_profile(),
         )
-        self.seed_label.set_text(SEED_HINT if has_noise else SEED_DEVICE_HINT)
+        self.seed_label.set_text(
+            say(SEED_HINT) if has_noise else say(SEED_DEVICE_HINT),
+        )
         self.config_row.set_visibility(is_abs)
         self.proxy_field.refresh()
         self.sticky_field.refresh()
@@ -494,7 +501,7 @@ class ProfileEditor:
         if not self.is_draft:
             if self.profile.profile_id not in self.store.profile_by_id:
                 self._finish()
-                Toast.show(f'{self.profile.name} was deleted.')
+                Toast.show(say('{name} was deleted.', name=self.profile.name))
                 return
 
             self._merge_outside_changes()
@@ -564,15 +571,15 @@ class ProfileEditor:
                 return
 
             ConfirmDialog.show(
-                title='Discard this profile?',
+                title=say('Discard this profile?'),
                 text='',
-                button_title='Discard',
+                button_title=say('Discard'),
                 on_confirm=self._finish,
-                cancel_title='Keep editing',
+                cancel_title=say('Keep editing'),
             )
             return
 
-        problem: str = '' if self._save_all() else PROXY_FORMAT_ERROR
+        problem: str = '' if self._save_all() else say(PROXY_FORMAT_ERROR)
         self._show_problems()
         problem = self.autosave.problem or problem
         if not problem:
@@ -580,11 +587,11 @@ class ProfileEditor:
             return
 
         ConfirmDialog.show(
-            title='One change is not saved',
+            title=say('One change is not saved'),
             text=problem,
-            button_title='Close without it',
+            button_title=say('Close without it'),
             on_confirm=self._finish,
-            cancel_title='Keep editing',
+            cancel_title=say('Keep editing'),
             is_danger=False,
         )
 
@@ -703,26 +710,26 @@ class ProfileEditor:
         Add name, tags and notes.
         """
         with ui.element('div').classes('sheet'):
-            with PropertySheet.add_row('Name'):
+            with PropertySheet.add_row(say('Name')):
                 self.name_input = ui.input().bind_value(self.form, 'name')
-                PropertySheet.name_control(control=self.name_input, title='Name')
+                PropertySheet.name_control(control=self.name_input, title=say('Name'))
                 self.name_input.on('blur', self._save)
                 self.name_input.on('keydown.enter', self._save)
                 if self.is_draft:
                     self.name_input.props('autofocus')
                     self.name_input.on('focus', js_handler='(event) => event.target.select()')
-            with PropertySheet.add_row('Tags'):
+            with PropertySheet.add_row(say('Tags')):
                 self.tags_field.render()
-            with PropertySheet.add_row('Notes'):
+            with PropertySheet.add_row(say('Notes')):
                 notes_input: ui.textarea = ui.textarea().bind_value(self.form, 'notes')
                 notes_input.props('autogrow rows=1').on('blur', self._save)
-                PropertySheet.name_control(control=notes_input, title='Notes')
+                PropertySheet.name_control(control=notes_input, title=say('Notes'))
 
     def _add_proxy_section(self):
         """
         Add the proxy with the paste field and its last check.
         """
-        with ui.element('div').classes('sheet'), PropertySheet.add_row('Proxy'):
+        with ui.element('div').classes('sheet'), PropertySheet.add_row(say('Proxy')):
             self.proxy_field = ProxyField(state=self.state, form=self.form)
             state_line: SessionStateLine = SessionStateLine(
                 state=self.state,
@@ -745,16 +752,16 @@ class ProfileEditor:
         Add the browser and the system that abs shows.
         """
         with ui.element('div').classes('sheet'):
-            with PropertySheet.add_row('Browser'):
+            with PropertySheet.add_row(say('Browser')):
                 self.browser_field = BrowserField(
                     state=self.state,
                     form=self.form,
                 )
                 self.browser_field.render()
-            with PropertySheet.add_row('System') as self.platform_row:
+            with PropertySheet.add_row(say('System')) as self.platform_row:
                 platform_select: ui.select = ui.select(
                     DeviceFields.list_system_titles(
-                        titles=FINGERPRINT_PLATFORM_TITLE_BY_NAME,
+                        titles=say_titles(FINGERPRINT_PLATFORM_TITLE_BY_NAME),
                         current=self.form.fingerprint_platform,
                     ),
                 )
@@ -762,51 +769,55 @@ class ProfileEditor:
                 platform_select.on_value_change(
                     self.mapper.device_fields.refresh,
                 )
-                PropertySheet.name_control(control=platform_select, title='System')
-                self.platform_hint = ui.label(SYSTEM_HINT).classes('hint')
+                PropertySheet.name_control(control=platform_select, title=say('System'))
+                self.platform_hint = ui.label(say(SYSTEM_HINT)).classes('hint')
 
     def _add_location_fields(self):
         """
         Add the time zone, the language, the geolocation and WebRTC.
         """
-        with PropertySheet.add_row('Time zone'):
+        with PropertySheet.add_row(say('Time zone')):
             self.timezone_select = ui.select(
                 self._list_timezones(),
                 with_input=True,
                 clearable=True,
             )
             self.timezone_select.bind_value(self.form, 'timezone')
-            self.timezone_select.props('placeholder="From the proxy"')
-            PropertySheet.name_control(control=self.timezone_select, title='Time zone')
-        with PropertySheet.add_row('Language'):
+            self.timezone_select.props['placeholder'] = say('From the proxy')
+            PropertySheet.name_control(control=self.timezone_select, title=say('Time zone'))
+        with PropertySheet.add_row(say('Language')):
             self.language_select = ui.select(
                 self._list_languages(),
                 with_input=True,
                 clearable=True,
             )
             self.language_select.bind_value(self.form, 'language')
-            self.language_select.props('placeholder="From the proxy"')
-            PropertySheet.name_control(control=self.language_select, title='Language')
+            self.language_select.props['placeholder'] = say('From the proxy')
+            PropertySheet.name_control(control=self.language_select, title=say('Language'))
         self.typed_pickers = [
             TypedPicker(
                 select=self.timezone_select,
                 form=self.form,
                 field_name='timezone',
-                wrong_text=TIMEZONE_FORMAT_ERROR,
+                wrong_text=say(TIMEZONE_FORMAT_ERROR),
             ),
             TypedPicker(
                 select=self.language_select,
                 form=self.form,
                 field_name='language',
-                wrong_text=LANGUAGE_FORMAT_ERROR,
+                wrong_text=say(LANGUAGE_FORMAT_ERROR),
                 add_value=self._add_language,
             ),
         ]
-        with PropertySheet.add_row('Geolocation'):
-            geolocation_switch: ui.switch = ui.switch('Follows the proxy').props('dense')
+        with PropertySheet.add_row(say('Geolocation')):
+            geolocation_switch: ui.switch = ui.switch(say('Follows the proxy')).props(
+                'dense',
+            )
             geolocation_switch.bind_value(self.form, 'geolocation')
         with PropertySheet.add_row('WebRTC'):
-            webrtc_select: ui.select = ui.select(WEBRTC_TITLE_BY_POLICY)
+            webrtc_select: ui.select = ui.select(
+                say_titles(WEBRTC_TITLE_BY_POLICY),
+            )
             webrtc_select.bind_value(self.form, 'webrtc')
             PropertySheet.name_control(control=webrtc_select, title='WebRTC')
 
@@ -815,10 +826,13 @@ class ProfileEditor:
         Add the warning about old cookies under a new fingerprint.
         """
         with ui.element('div').classes('notice-bar') as self.identity_bar:
-            self.identity_label = ui.label(IDENTITY_CHANGED_TEXT)
-            Buttons.link('Undo', on_click=self._undo_identity)
-            self.new_ip_button = Buttons.link('New IP', on_click=self.sticky_field.renew)
-            Buttons.link('Reset browser data…', on_click=self._ask_reset)
+            self.identity_label = ui.label(say(IDENTITY_CHANGED_TEXT))
+            Buttons.link(say('Undo'), on_click=self._undo_identity)
+            self.new_ip_button = Buttons.link(
+                say('New IP'),
+                on_click=self.sticky_field.renew,
+            )
+            Buttons.link(say('Reset browser data…'), on_click=self._ask_reset)
         self.identity_bar.set_visibility(False)
 
     def _add_summary_section(self):
@@ -827,12 +841,14 @@ class ProfileEditor:
         """
         with ui.element('div').classes('sheet'):
             with ui.element('div').classes('sheet-title'):
-                self.summary_title = ui.label('What sites see').classes('section-title')
+                self.summary_title = ui.label(say('What sites see')).classes(
+                    'section-title',
+                )
                 with ui.element('div').classes('sheet-line toggles'):
                     if not self.is_draft:
-                        Buttons.link('Check profile…', on_click=self._check)
+                        Buttons.link(say('Check profile…'), on_click=self._check)
                     self.renew_button = Buttons.link(
-                        'New fingerprint',
+                        say('New fingerprint'),
                         on_click=self._renew_fingerprint,
                     )
             self.summary_box = ui.element('div').classes('w-full')
@@ -845,11 +861,11 @@ class ProfileEditor:
                 self._add_location_fields()
             with toggles:
                 self.device_toggle = PropertySheet.add_toggle(
-                    title='Change device',
+                    title=say('Change device'),
                     sheet=self.device_sheet,
                 )
                 self.location_toggle = PropertySheet.add_toggle(
-                    title='Change location and WebRTC',
+                    title=say('Change location and WebRTC'),
                     sheet=self.location_sheet,
                 )
 
@@ -857,16 +873,16 @@ class ProfileEditor:
         """
         Add the window size.
         """
-        with PropertySheet.add_row('Window size'):
-            ui.switch('Fixed').bind_value(self.form, 'custom_window').props('dense')
+        with PropertySheet.add_row(say('Window size')):
+            ui.switch(say('Fixed')).bind_value(self.form, 'custom_window').props('dense')
             with ui.element('div').classes('sheet-line') as size_line:
                 width_input: ui.number = ui.number(format='%d').classes('w-24')
                 width_input.bind_value(self.form, 'window_width')
-                PropertySheet.name_control(control=width_input, title='Window width')
+                PropertySheet.name_control(control=width_input, title=say('Window width'))
                 ui.label('×').classes('muted')
                 height_input: ui.number = ui.number(format='%d').classes('w-24')
                 height_input.bind_value(self.form, 'window_height')
-                PropertySheet.name_control(control=height_input, title='Window height')
+                PropertySheet.name_control(control=height_input, title=say('Window height'))
             size_line.bind_visibility_from(self.form, 'custom_window')
             self.window_label = ui.label().classes('hint bad')
 
@@ -874,21 +890,27 @@ class ProfileEditor:
         """
         Add the number and the keys of the fingerprint.
         """
-        with PropertySheet.add_row('Fingerprint number') as self.seed_row:
+        with PropertySheet.add_row(say('Fingerprint number')) as self.seed_row:
             self.seed_input = ui.number(format='%d').bind_value(self.form, 'seed')
             self.seed_input.on_value_change(self.mapper.device_fields.refresh)
             self.seed_input.on('blur', self._save)
-            PropertySheet.name_control(control=self.seed_input, title='Fingerprint number')
+            PropertySheet.name_control(
+                control=self.seed_input,
+                title=say('Fingerprint number'),
+            )
             self.seed_label = ui.label().classes('hint')
-        with PropertySheet.add_row('Fingerprint keys') as self.config_row:
+        with PropertySheet.add_row(say('Fingerprint keys')) as self.config_row:
             self.config_input = ui.textarea(
                 placeholder=FINGERPRINT_CONFIG_PLACEHOLDER,
             )
             self.config_input.bind_value(self.form, 'fingerprint_config')
             self.config_input.props('autogrow rows=1').classes('mono')
             self.config_input.on('blur', self._save)
-            PropertySheet.name_control(control=self.config_input, title='Fingerprint keys')
-            ui.label(FINGERPRINT_CONFIG_HINT).classes('hint')
+            PropertySheet.name_control(
+                control=self.config_input,
+                title=say('Fingerprint keys'),
+            )
+            ui.label(say(FINGERPRINT_CONFIG_HINT)).classes('hint')
 
     def _add_profile_facts(self):
         """
@@ -897,49 +919,60 @@ class ProfileEditor:
         data_path: Path = self.store.determine_browser_path(self.profile)
         with PropertySheet.add_row('Id'), ui.element('div').classes('sheet-line'):
             ui.label(self.profile.profile_id).classes('mono')
-            copy_button: ui.button = Buttons.link('Copy')
+            copy_button: ui.button = Buttons.link(say('Copy'))
             copy_button.props['data-copy'] = self.profile.profile_id
-        with PropertySheet.add_row('Data folder'), ui.element('div').classes('sheet-line'):
+        with (
+            PropertySheet.add_row(say('Data folder')),
+            ui.element('div').classes('sheet-line'),
+        ):
             ui.label(str(data_path)).classes('mono path')
             if self.state.is_local:
-                Buttons.link('Open', on_click=partial(FolderOpener.open_folder, data_path))
-        with PropertySheet.add_row('Created'):
-            created: str = f'{self.profile.created_at.astimezone():%d %b %Y, %H:%M}'
+                Buttons.link(
+                    say('verb|Open'),
+                    on_click=partial(FolderOpener.open_folder, data_path),
+                )
+        with PropertySheet.add_row(say('Created')):
+            created: str = self.formatter.full_date(self.profile.created_at)
             if self.profile.legacy:
-                created += ', converted from version 1.x'
+                created = say('{date}, converted from version 1.x', date=created)
             ui.label(created)
-        self.reset_button = Buttons.quiet('Reset browser data…', on_click=self._ask_reset)
+        self.reset_button = Buttons.quiet(
+            say('Reset browser data…'),
+            on_click=self._ask_reset,
+        )
         self.reset_button.classes('bad self-start -ml-2')
 
     def _add_more_section(self):
         """
         Add the rare settings, collapsed.
         """
-        self.more_expansion = ui.expansion('More settings').classes('w-full')
+        self.more_expansion = ui.expansion(say('More settings')).classes('w-full')
         self.more_expansion.props('dense expand-icon=sym_o_expand_more header-class=section-title')
         with self.more_expansion, ui.element('div').classes('sheet'):
-            with PropertySheet.add_row('Start pages'):
+            with PropertySheet.add_row(say('Start pages')):
                 start_pages: ui.textarea = ui.textarea(placeholder='https://example.com')
                 start_pages.bind_value(self.form, 'start_urls')
                 start_pages.props('autogrow rows=1').on('blur', self._save)
-                PropertySheet.name_control(control=start_pages, title='Start pages')
-                ui.label('One per line, opened when there are no saved tabs.').classes('hint')
+                PropertySheet.name_control(control=start_pages, title=say('Start pages'))
+                ui.label(
+                    say('One per line, opened when there are no saved tabs.'),
+                ).classes('hint')
             self._add_window_row()
-            with PropertySheet.add_row('Extensions'):
+            with PropertySheet.add_row(say('Extensions')):
                 self.extension_field = ExtensionField(
                     state=self.state,
                     form=self.form,
                     generate_profile=self._generate_form_profile,
                 )
                 self.extension_field.render()
-            with PropertySheet.add_row('Automation'):
-                ui.switch('Open a CDP port for Playwright and Puppeteer').bind_value(
+            with PropertySheet.add_row(say('Automation')):
+                ui.switch(say('Open a CDP port for Playwright and Puppeteer')).bind_value(
                     self.form,
                     'cdp',
                 ).props('dense')
-            with PropertySheet.add_row('Memory'):
-                ui.switch('Save memory').bind_value(self.form, 'lean').props('dense')
-                ui.label(LEAN_HINT).classes('hint')
+            with PropertySheet.add_row(say('Memory')):
+                ui.switch(say('Save memory')).bind_value(self.form, 'lean').props('dense')
+                ui.label(say(LEAN_HINT)).classes('hint')
             self._add_fingerprint_rows()
             if not self.is_draft:
                 self._add_profile_facts()
@@ -950,31 +983,37 @@ class ProfileEditor:
         """
         with ui.element('div').classes('panel-header'):
             with ui.element('div').classes('cut col'):
-                title: str = 'New profile' if self.is_draft else self.profile.name
+                title: str = say('New profile') if self.is_draft else self.profile.name
                 self.title_label = ui.label(title).classes('page-title cut')
                 if not self.is_draft:
                     with ui.element('div').classes('sheet-line hint'):
                         self.save_status.render()
-                        self.restart_button = Buttons.link('Restart', on_click=self._restart)
+                        self.restart_button = Buttons.link(
+                            say('Restart'),
+                            on_click=self._restart,
+                        )
                         Buttons.disable_hidden(self.restart_button)
             if not self.is_draft:
                 self.start_button = Buttons.primary(
-                    'Start',
+                    say('Start'),
                     on_click=self._start,
                     icon='play_arrow',
                 )
                 Buttons.disable_hidden(self.start_button)
-                self.stop_button = Buttons.default('Stop', on_click=self._stop)
+                self.stop_button = Buttons.default(say('Stop'), on_click=self._stop)
                 self.stop_button.classes('btn-stopping')
-            Buttons.icon(icon='close', label='Close', on_click=self._close)
+            Buttons.icon(icon='close', label=say('Close'), on_click=self._close)
 
     def _add_footer(self):
         """
         Add the buttons that create the profile.
         """
         with ui.element('div').classes('panel-footer'):
-            Buttons.primary('Create and start', on_click=partial(self._create, is_started=True))
-            Buttons.default('Create', on_click=partial(self._create, is_started=False))
+            Buttons.primary(
+                say('Create and start'),
+                on_click=partial(self._create, is_started=True),
+            )
+            Buttons.default(say('Create'), on_click=partial(self._create, is_started=False))
 
     def show(
         self,

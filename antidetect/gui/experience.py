@@ -6,6 +6,7 @@ from antidetect.ai.service import AiService
 from antidetect.ai.structures import SiteNotes
 from antidetect.gui.constants import EXPERIENCE_TEXT, RULES_HINT, RULES_PLACEHOLDER
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say
 from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import Buttons, PropertySheet
 from antidetect.store import Store
@@ -85,12 +86,15 @@ class ExperienceView:
                 ui.element('div').classes('space')
                 Buttons.icon(
                     icon='delete',
-                    label=f'Forget {notes.host}',
+                    label=say('Forget {host}', host=notes.host),
                     on_click=partial(self._delete, notes.host),
                 )
             notes_input: ui.textarea = ui.textarea(value=notes.text)
             notes_input.props('outlined dense autogrow').classes('w-full')
-            PropertySheet.name_control(notes_input, f'Notes about {notes.host}')
+            PropertySheet.name_control(
+                notes_input,
+                say('Notes about {host}', host=notes.host),
+            )
             self.state.typed_saves.follow(
                 control=notes_input,
                 save=partial(self._save_notes, notes.host),
@@ -121,21 +125,23 @@ class ExperienceView:
         Add the rules and the notes to the current container.
         """
         with ui.element('div').classes('task-form wide'):
-            PropertySheet.add_title('Rules for all tasks')
+            PropertySheet.add_title(say('Rules for all tasks'))
             self.rules_input = ui.textarea(
                 value=self.seen_rules,
-                placeholder=RULES_PLACEHOLDER,
+                placeholder=say(RULES_PLACEHOLDER),
             )
             self.rules_input.props('outlined dense autogrow').classes('w-full')
-            PropertySheet.name_control(self.rules_input, 'Rules for all tasks')
+            PropertySheet.name_control(self.rules_input, say('Rules for all tasks'))
             self.state.typed_saves.follow(
                 control=self.rules_input,
                 save=self._save_rules,
             )
-            ui.label(RULES_HINT).classes('hint')
-            PropertySheet.add_title('What the AI knows about sites')
-            ui.label(EXPERIENCE_TEXT).classes('hint')
-            self.empty_label = ui.label('Nothing yet: the AI writes here after its runs.')
+            ui.label(say(RULES_HINT)).classes('hint')
+            PropertySheet.add_title(say('What the AI knows about sites'))
+            ui.label(say(EXPERIENCE_TEXT)).classes('hint')
+            self.empty_label = ui.label(
+                say('Nothing yet: the AI writes here after its runs.'),
+            )
             self.empty_label.classes('muted')
             self.sites_box = ui.element('div').classes('site-list')
         self.refresh()

@@ -37,6 +37,7 @@ from antidetect.gui.api_structures import (
     UpdateProfileRequest,
 )
 from antidetect.gui.fingerprint import FingerprintSummarizer
+from antidetect.gui.language import LANGUAGE
 from antidetect.gui.structures import FingerprintSummary
 from antidetect.launcher import BrowserSession
 from antidetect.manager import ProfileManager, RuntimeState
@@ -444,7 +445,8 @@ class ProfileRoutes:
                 for key, value in setup.generate_fingerprint(plan).items()
                 if key not in FONT_TABLE_KEYS
             }
-        summary: FingerprintSummary = self.summarizer.summarize(profile)
+        with LANGUAGE.speak_english():
+            summary: FingerprintSummary = self.summarizer.summarize(profile)
 
         return ProfileIdentity(
             fingerprint=fingerprint,

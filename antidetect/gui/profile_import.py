@@ -151,7 +151,7 @@ class ProfileImportDialog:
             title: str = say('{count} profiles are added.', count=len(run.added))
             ui.label(title).classes('dialog-title').props('role=status')
             if run.problem:
-                ui.label(say_finished(run.problem)).classes('bad')
+                ui.label(run.problem).classes('bad')
             lines: list[AddedProfile] = [
                 added
                 for added in run.added

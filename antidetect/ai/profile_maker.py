@@ -53,7 +53,7 @@ class ProfileMaker:
             for name in ValueBook.list_names(task.prompt)
             if not ValueBook.is_secret_name(name)
             and task.source_by_name.get(name, ValueSource()).kind
-            not in (ValueKind.PASSWORD, ValueKind.CODE)
+            not in (ValueKind.PASSWORD, ValueKind.CODE, ValueKind.TWO_FACTOR)
         ]
 
     def find_name_problem(self, task: AiTask) -> str | None:

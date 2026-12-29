@@ -44,6 +44,7 @@ from antidetect.gui.api_constants import (
 )
 from antidetect.gui.api_errors import ApiError, ApiRoute, ErrorTranslator
 from antidetect.gui.api_structures import ErrorCode, FieldProblem
+from antidetect.gui.language import LANGUAGE
 from antidetect.gui.run_pictures import RunPictures
 from antidetect.gui.run_words import RunWords
 from antidetect.store import Store
@@ -152,7 +153,8 @@ class AiRoutes:
             return pause.text
 
         if state is RunState.WAITING:
-            return self.words.generate_wait(run) or None
+            with LANGUAGE.speak_english():
+                return self.words.generate_wait(run) or None
 
         if state in (RunState.RUNNING, RunState.ASKING):
             return None

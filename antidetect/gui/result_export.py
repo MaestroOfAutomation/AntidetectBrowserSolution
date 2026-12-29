@@ -16,6 +16,7 @@ from antidetect.gui.constants import (
     RESULT_SEPARATOR_TITLES,
     SECRET_DOTS,
 )
+from antidetect.gui.language import say, say_titles
 from antidetect.gui.widgets import Buttons, PropertySheet, Segments
 
 
@@ -133,7 +134,7 @@ class ResultExport:
             number: str = str(columns.index(column) + 1) if is_pressed else ''
             self.number_by_column[column].set_text(number)
         file_format: ResultFormat = self.choice.file_format
-        self.format_hint.set_text(RESULT_FORMAT_HINT_BY_NAME[file_format])
+        self.format_hint.set_text(say(RESULT_FORMAT_HINT_BY_NAME[file_format]))
         self.separator_row.set_visibility(file_format is ResultFormat.LINES)
         preview: ResultTable = ResultTable(
             self.runs[:self.preview_count],
@@ -144,9 +145,10 @@ class ResultExport:
         secret_columns: set[str] = self.table.secret_columns & set(columns)
         self.secret_label.set_visibility(bool(secret_columns))
         self.copy_button.props['data-copy'] = self.table.generate_text(self.choice)
-        count: int = len(self.runs)
-        noun: str = 'run' if count == 1 else 'runs'
-        self.copy_button.props['data-copy-note'] = f'Copied {count} {noun}'
+        self.copy_button.props['data-copy-note'] = say(
+            'Copied {count} runs',
+            count=len(self.runs),
+        )
         for button in (self.copy_button, self.download_button):
             button.set_enabled(bool(columns))
             button.update()
@@ -194,9 +196,9 @@ class ResultExport:
         """
         self.button_by_column = {}
         groups: list[tuple[str, dict[str, str]]] = [
-            ('Values', self.table.title_by_value_column),
-            ('Found', self.table.title_by_found_column),
-            ('Run', self.table.title_by_run_column),
+            (say('Values'), self.table.title_by_value_column),
+            (say('Found'), self.table.title_by_found_column),
+            (say('Run'), say_titles(self.table.title_by_run_column)),
         ]
         for group_title, title_by_column in groups:
             if not title_by_column:
@@ -243,35 +245,38 @@ class ResultExport:
         """
         Add the choice between the selected runs and all that the table shows.
         """
-        all_title: str = f'All {len(self.shown_runs)} shown'
-        with PropertySheet.add_row('Runs'):
+        all_title: str = say('All {count} shown', count=len(self.shown_runs))
+        with PropertySheet.add_row(say('Runs')):
             if not self.selected_runs:
                 ui.label(all_title)
-                ui.label(RESULT_ROWS_HINT).classes('hint')
+                ui.label(say(RESULT_ROWS_HINT)).classes('hint')
                 return
 
             Segments(
-                titles={'selected': f'{len(self.selected_runs)} selected', 'all': all_title},
+                titles={
+                    'selected': say('{count} selected', count=len(self.selected_runs)),
+                    'all': all_title,
+                },
                 on_pick=self._pick_rows,
-                label='Runs',
+                label=say('Runs'),
             ).render('selected')
 
     def _add_format_choice(self):
         """
         Add the choice of the format with the sign between the fields of a line.
         """
-        with PropertySheet.add_row('Format'):
+        with PropertySheet.add_row(say('Format')):
             Segments(
-                titles=RESULT_FORMAT_TITLES,
+                titles=say_titles(RESULT_FORMAT_TITLES),
                 on_pick=self._pick_format,
-                label='Format',
+                label=say('Format'),
             ).render(self.choice.file_format)
             self.format_hint = ui.label().classes('hint')
-        with PropertySheet.add_row('Between fields') as self.separator_row:
+        with PropertySheet.add_row(say('Between fields')) as self.separator_row:
             Segments(
-                titles=RESULT_SEPARATOR_TITLES,
+                titles=say_titles(RESULT_SEPARATOR_TITLES),
                 on_pick=self._pick_separator,
-                label='Between fields',
+                label=say('Between fields'),
             ).render(self.choice.separator)
 
     def show(self):
@@ -279,23 +284,26 @@ class ResultExport:
         Open the choice in a dialog.
         """
         with ui.dialog() as self.dialog, ui.card().props('flat').classes('dialog export'):
-            ui.label('Export the results').classes('dialog-title')
+            ui.label(say('Export the results')).classes('dialog-title')
             with ui.element('div').classes('sheet'):
                 self._add_rows_choice()
                 self.fields_box = ui.element('div').classes('sheet')
                 with self.fields_box:
                     self._add_fields()
                 with PropertySheet.add_row(''), ui.element('div').classes('sheet-line'):
-                    Buttons.link('All fields', on_click=self._choose_all_fields)
-                    Buttons.link('No fields', on_click=lambda: self._choose_fields([]))
-                    ui.label(RESULT_FIELDS_HINT).classes('hint')
+                    Buttons.link(say('All fields'), on_click=self._choose_all_fields)
+                    Buttons.link(say('No fields'), on_click=lambda: self._choose_fields([]))
+                    ui.label(say(RESULT_FIELDS_HINT)).classes('hint')
                 self._add_format_choice()
             self.preview_label = ui.label().classes('mono export-preview')
-            self.secret_label = ui.label(RESULT_SECRET_TEXT).classes('hint warn')
+            self.secret_label = ui.label(say(RESULT_SECRET_TEXT)).classes('hint warn')
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.quiet('Close', on_click=self.dialog.close)
-                self.copy_button = Buttons.default('Copy', on_click=self._remember)
-                self.download_button = Buttons.primary('Download', on_click=self._download)
+                Buttons.quiet(say('Close'), on_click=self.dialog.close)
+                self.copy_button = Buttons.default(say('Copy'), on_click=self._remember)
+                self.download_button = Buttons.primary(
+                    say('Download'),
+                    on_click=self._download,
+                )
         self._show()
         self.dialog.on('hide', self.dialog.delete)
         self.dialog.open()

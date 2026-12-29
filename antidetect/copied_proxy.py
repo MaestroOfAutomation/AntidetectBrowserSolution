@@ -82,7 +82,7 @@ class CopiedProxy:
         """
         Parse a line with labels: 'Host: 1.2.3.4 Port: 80' -> {'host': '1.2.3.4', 'port': '80'}.
         """
-        # 'user:pass@1.2.3.4:80' and 'host:pass:1.2.3.4:80' have the name of a label for their login.
+        # 'user:pass@1.2.3.4:80' and 'host:pass:1.2.3.4:80' have the name of a label for a login.
         if re.fullmatch(LABEL_LOGIN_PATTERN, line.strip()):
             return {}
 

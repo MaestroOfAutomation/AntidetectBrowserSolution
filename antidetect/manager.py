@@ -33,6 +33,7 @@ from antidetect.constants import (
     EXIT_TEXT_BY_FAILURE,
     OFFLINE_ERROR_PATTERN,
     OPEN_ELSEWHERE_TEXT,
+    OPEN_PROFILE_EXPORT_TEXT,
     OPEN_PROFILE_VISITS_TEXT,
     RESTART_FIELDS,
     SESSION_LOGIN_REFUSED,
@@ -1318,6 +1319,20 @@ class ProfileManager:
 
                 except (CookiesLockedError, VisitsLockedError) as error:
                     raise ProfileOpenElsewhereError(str(error)) from error
+
+    @asynccontextmanager
+    async def hold_closed(self, profile_id: str) -> AsyncIterator[Profile]:
+        """
+        Keep a closed profile closed while its files leave for another computer.
+        """
+        async with self._hold_browser(profile_id) as session:
+            profile: Profile = self.store.get_profile(profile_id)
+            if session:
+                raise ProfileOpenError(
+                    OPEN_PROFILE_EXPORT_TEXT.format(profile=profile.name),
+                )
+
+            yield profile
 
     async def read_cookies(
         self,

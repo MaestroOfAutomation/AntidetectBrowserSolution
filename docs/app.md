@@ -2,7 +2,8 @@
 
 - [Install](#install), [the first profile](#the-first-profile), [other ways to install](#other-ways-to-install),
   [updates](#updates)
-- [Profiles](#profiles), [from a table or AdsPower](#import-profiles), [trash](#deleted-profiles), [check](#check-a-profile), [move cookies](#move-cookies),
+- [Profiles](#profiles), [from a table or AdsPower](#import-profiles), [trash](#deleted-profiles),
+  [check](#check-a-profile), [move cookies](#move-cookies), [2FA codes](#2fa-codes),
   [browsing history](#import-browsing-history), [warm up](#warm-up-a-profile), [extensions](#extensions),
   [same device](#profiles-with-the-same-device), [without a window](#start-without-a-window),
   [questions before a start](#questions-before-a-start), [connect a script](#connect-a-script)
@@ -14,7 +15,7 @@
 - [Proxies](#proxies), [proxy formats](#proxy-formats)
 - [One proxy for many profiles](#one-proxy-for-many-profiles), [new IP](#new-ip), [keep one IP](#keep-one-ip)
 - [Start over with a profile](#start-over-with-a-profile)
-- [Move to another computer](#move-to-another-computer)
+- [Move to another computer](#move-to-another-computer), [profiles with their logins](#profiles-with-their-logins)
 - [Command line](#command-line)
 - [Docker](#docker)
 - [Good to know](#good-to-know)
@@ -80,12 +81,12 @@ Settings → About and in the message after an update has every version. The tex
 The app takes it from `raw.githubusercontent.com` once a new version is out, and when you open the window and the text
 is older than four hours. Without an answer it shows the last text that it has.
 
-Before the first start of a new release the app copies profiles, proxies, settings and the tasks of AI automation
-with their lists, without the runs, into `backups/before-<version>` of the data folder. `README.txt` there says how to
-take them back. The copy has the passwords of your proxies, the keys of your AIs and the values of your tasks, and no
-cookies: delete it when everything works. Versions before 3.0.2 do not know that profiles of one pasted login have
-session ids of their own: after a return to one of them they share one IP again. Update, and each profile gets its IP
-back.
+Before the first start of a new release the app copies profiles, proxies, settings and the tasks of AI automation with
+their lists, without the runs, into `backups/before-<version>` of the data folder. `README.txt` there says how to take
+them back. The copy has the passwords of your proxies, the keys of your AIs, the 2FA keys of the profiles and the values
+of your tasks, and no cookies: delete it when everything works. Versions before 3.0.2 do not know that profiles of one
+pasted login have session ids of their own: after a return to one of them they share one IP again. Update, and each
+profile gets its IP back.
 
 The log is `logs/app.log` of the data folder. Versions before 3.0 could write proxy passwords into
 `logs/gui.log`: the app offers once to delete the old logs, and the **Logs** page does it later.
@@ -115,7 +116,8 @@ A switch in Settings → Behaviour turns it off, the text about the versions the
   **Restart**. A profile that runs on an older ABS than the installed one offers **Restart to update**
   in its row.
 - The bar of selected profiles has **Start**, **Stop**, **Proxy…** and **Tag…**, and under **More**
-  **Start without a window**, **Warm up…**, **New fingerprint…**, **Reset browser data…** and **Delete…**.
+  **Start without a window**, **Warm up…**, **Export with logins…**, **New fingerprint…**,
+  **Reset browser data…** and **Delete…**.
 - **Save memory** is a switch per profile: tabs of one site share a process and a new profile skips the
   payment app of Google, about a fifth less memory with several tabs of a site. Pages see no difference,
   unlike low-end or battery-saver modes.
@@ -241,6 +243,21 @@ start shows it. Starts before version 3.0.2 are missing.
 Sites see a moved login from another device and IP and can ask to confirm it. A proxy in the old country helps.
 Some logins do not move with cookies: a site can keep them in localStorage, or tie them to the browser where you
 logged in. The export names the tied ones.
+
+### 2FA codes
+
+**2FA codes…** in the menu of a profile shows the codes that an authenticator app would show, with the seconds that
+each one lives and a button to copy it. Add the key once: a site shows it next to its QR code when you turn on 2FA, as
+letters and digits such as `JBSW Y3DP EHPK 3PXP` or as an `otpauth://` link. The site is part of the key, and an AI task
+types the code only there.
+
+- The app makes the codes itself, without a request to anybody. They depend on the clock of the computer: with a wrong
+  one the site refuses them.
+- The keys are in `two-factor.json` in the folder of the profile, readable for your user only, in plain text. No log, no
+  answer of the API and no copy of the profile by **Clone** has them. **Reset browser data…** keeps them, they go with
+  the profile when it is deleted for good. A copy stays in `backups/before-<version>`, which the app makes before a new
+  version: delete that folder too when the account must leave no trace.
+- Whoever has the password and the key gets into the account. Keep the backup codes of the site somewhere else.
 
 ### Import browsing history
 
@@ -369,8 +386,8 @@ show your PC. The filter **Alike** lists the profiles with one device while this
 
 **New devices…** changes the profiles you pick, cookies stay. Sites see a login from a new computer and can ask to
 confirm it: profiles with browser data are not picked, keep the device of an account that works. **Undo** puts
-the old devices back. Later **Bring it back** in **New fingerprint…** of a profile does the same, if sites have
-seen its old device. Google Chrome and Chromium always show this computer.
+the old devices back. Later **Bring it back** in **New fingerprint…** of a profile does the same. Google Chrome and
+Chromium always show this computer.
 
 ### Start without a window
 
@@ -475,11 +492,15 @@ The page leads you through the first task in three steps, and its examples fill 
 click. Say what to do and what to write down. A word in {braces} is a value, and you choose where it comes from:
 
 - **you type it**, for each run in a [table](#values-for-many-runs) or in one field for a single run;
-- **a list**, one line for each run. A line that a run takes leaves the list, so no email is used twice. A list can
-  hold `email:password`, and each value takes its part of the line. **Put back into the list** in the run returns it;
+- **a list**, one line for each run. A line that a run takes leaves the list, so no email is used twice. A list can hold
+  `email:password`, and each value takes its part of the line. **Put back into the list** in the run returns it. The run
+  keeps the whole line, a password and a 2FA key too, until you delete the run: the list no longer has it;
 - **the AI makes it up** from your words, such as *a random home address in London*, another one for each run;
 - **a password**, a new one for each run. You set the shortest and the longest length and the symbols that it may have;
-- **a phone number from 5sim**, and **the code** that the site sends to it, see [codes by SMS](#codes-by-sms).
+- **a phone number from 5sim**, and **the code** that the site sends to it, see [codes by SMS](#codes-by-sms);
+- **a 2FA code** of an authenticator app: its key comes from the [keys of the profile](#2fa-codes), or from a part of a
+  line of a list. The code is made at the moment of typing. When it has only a few seconds left, the run waits for the
+  next one.
 
 The AI only names a value, the app types it and then looks at the field. A word or a phone number that has lost a letter
 or a digit is typed once more. When the field still holds something else, the AI hears of it and tries another form. A
@@ -716,6 +737,8 @@ a copy of the 5sim API with its real prices, not with a paid number.
   secret.
 - **Payment cards are unsafe for now.** A card number can be typed wrong or reach the AI. Leave cards out of tasks, let
   the task stop before the payment and pay by hand.
+- A key of 2FA and its codes never go to the AI. A key of the profile gives codes only for its own site, the codes of a
+  key from a list follow the rule for passwords.
 - A password is typed only on a site that your task names. On another one, also in a frame of another site, the run
   asks you first. It remembers a yes for the task and a no to the end of the run. Into an address a password goes only
   when the task has that address.
@@ -857,8 +880,10 @@ formats come from the documentation of the providers, not from tests with their 
 - **New fingerprint…** draws the device of an ABS profile anew. **Also delete cookies and logins** and **Also
   take a new IP** are switches in its dialog: with the old cookies or the old IP, sites can link the two devices.
   **Change fingerprint** remembers both for the next time.
-  With the cookies kept, sites see a login from a new computer and can ask to confirm it. **Bring it back** in
-  the same dialog returns the fingerprint that sites saw before, until you delete the browser data.
+  With the cookies kept, sites see a login from a new computer and can ask to confirm it. A screen, a battery or
+  another value of the device that you have set goes back to **Auto**: the dialog names it. **Bring it back** in
+  the same dialog returns the fingerprint that sites saw before, with those values, until you delete the browser data.
+  Before the first start it returns the one that you have set.
 
 Both dialogs say when a profile gets no new IP: its proxy has one IP or a rotation link, the login has a session id
 of your own, every port is taken, or **Keep one IP** is off.
@@ -878,9 +903,31 @@ file has your passwords and keys in plain text: delete it after the import.
   would do it.
 - What was there before is in `backups/before-import-….json` of the data folder, and you can import it too.
 
-This file has no logins of your profiles. To move one, make a profile on the other computer, give it the same proxy and
-bring the cookies over with **Cookies…** in the menu of both profiles. Some sites ask to log in again all the same, see
-[move cookies](#move-cookies).
+This file has no profiles. They have a file of their own.
+
+### Profiles with their logins
+
+**Export with logins…** in the menu of a closed profile, or under **More** for the selected ones, writes them into one
+file under a password. On the other computer **Settings → Another computer → Import…** takes it, also on another system:
+from a Mac to Windows or Linux and back. An app without profiles has the import on its first page.
+
+- The file has the settings of the profile, its device, proxy, tags, note, cookies, what sites keep in the browser
+  (localStorage, IndexedDB and files), extensions with their data, visited pages, bookmarks, open tabs and 2FA keys. It
+  has no caches.
+- On ABS sites see the same device there. The picture that a page draws comes from the graphics card and the fonts of
+  the computer: on another system or graphics card it can differ. A profile on Google Chrome or Chromium shows the new
+  computer. Then a site can notice the change and ask you to confirm the login.
+- Profiles that are there already stay as they are. When the name is taken, the new profile gets a number, such as
+  *Shop 2*.
+- Passwords that you have saved in the browser itself stay: each computer encrypts them with a key of its own. The app
+  says how many there are, and the browser exports them at `chrome://password-manager/settings`. A site that ties a
+  login to the computer asks to sign in again, and the app names those that it knows of.
+- An extension of the Chrome Web Store comes with its data, but it does not update by itself there.
+- The browser on the other computer has to be as new as here, or newer: data of a newer one it cannot read.
+
+**Whoever has the file and its password gets into your accounts.** Nobody can open the file without the password, and
+nobody can restore it. Delete the file after the import. Use a profile on one computer at a time: with two, sites see
+one login in two places and can block it.
 
 ## Command line
 
@@ -898,6 +945,8 @@ antidetect sticky shop-2 new-ip              # another exit IP of a rotating pro
 antidetect reset shop-1 shop-2               # delete cookies and logins, take new exit IPs
 antidetect cookies export shop-1 shop.txt --site shop.example   # .txt: cookies.txt, else JSON
 antidetect cookies import shop-2 shop.txt    # --replace deletes the old ones of these sites first
+antidetect profiles export shops.absprofiles shop-1 shop-2   # with their logins, asks for a password
+antidetect profiles import shops.absprofiles   # on the other computer
 antidetect browsing-history import shop-2 places.sqlite   # pages of Firefox, or the file History of Chrome
 antidetect warm-up shop-1 shop-2 --headless  # search, read, watch YouTube for 10 minutes
 antidetect start shop-1 --cdp                # print the CDP address of the browser, no filter
@@ -912,6 +961,9 @@ antidetect shortcut --remove                 # delete the shortcuts
 
 `create` takes the browser that you have picked in Settings. Without a pick it takes ABS once that is downloaded, before
 that Google Chrome or Chromium: run `antidetect abs install` first. An open app shows the new profile by itself.
+
+`profiles export` and `profiles import` take the password from `ANTIDETECT_FILE_PASSWORD` where nobody can type it. It is
+no option of the command: other programs could read it there.
 
 `warm-up` prints what each profile does and ends with code 1 unless all of them are done. Its other options, such as
 `--minutes 20`, `--no-videos` and `--site shop.example`, are in `antidetect warm-up --help`. For Google Chrome and

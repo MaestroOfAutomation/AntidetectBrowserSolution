@@ -1,5 +1,7 @@
 import asyncio
 import os
+import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -150,3 +152,20 @@ async def test_finish_outlives_cancel():
     with pytest.raises(asyncio.CancelledError):
         await waiting
     assert steps == ['written']
+
+
+@pytest.mark.parametrize(('pgrep_code', 'left'), [
+    (1, ['code_sign_clone.fresh1']),
+    (0, ['code_sign_clone.dead01', 'code_sign_clone.fresh1']),
+])
+def test_clones_of_abs_go(manager: ProfileManager, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pgrep_code: int, left: list[str]):
+    """Копии abs.app от убитых браузеров удаляются, только пока не открыт ни один ABS: чья копия, узнать нельзя."""
+    clones_path = tmp_path / 'X' / 'io.github.maestroofautomation.abs.code_sign_clone'
+    make_copy(clones_path / 'code_sign_clone.dead01', age_s=OLD_S)
+    make_copy(clones_path / 'code_sign_clone.fresh1', age_s=FRESH_S)
+    monkeypatch.setattr(sys, 'platform', 'darwin')
+    monkeypatch.setattr(os, 'confstr', lambda name: f'{tmp_path}/T/', raising=False)
+    monkeypatch.setattr(subprocess, 'run', lambda command, **options: subprocess.CompletedProcess(command, pgrep_code))
+    app_copies = manager.leftovers._list_app_copies()
+    manager.leftovers._delete_stale(app_copies)
+    assert list_names(clones_path) == left
