@@ -1777,6 +1777,10 @@ RECENT_COMMANDS_FILE = 'recent-commands.json'
 ACCENTS_PATTERN = '[\u0300-\u036f]'
 # NFKD takes 'ü' apart and leaves 'ı' of Turkish and 'đ' of Vietnamese whole.
 PLAIN_LETTERS: dict[int, str] = str.maketrans({'ı': 'i', 'đ': 'd'})
+# Chinese and Japanese have no spaces between words: '导入cookie' is '导入' and 'cookie'.
+JOINED_SIGN_PATTERN = '[々\u3040-\u30ff\u3400-\u9fff]'
+JOINED_PARTS_PATTERN = rf'{JOINED_SIGN_PATTERN}|(?:(?!{JOINED_SIGN_PATTERN}).)+'
+JOINED_PARTICLES: frozenset[str] = frozenset('をのにでがはと的')
 PALETTE_WORDS: dict[str, str] = {
     'open': 'start open run launch',
     'show': 'show window open focus front',
