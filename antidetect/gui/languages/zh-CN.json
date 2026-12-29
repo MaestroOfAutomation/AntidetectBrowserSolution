@@ -1093,7 +1093,7 @@
   "Send again after": "多久后重发",
   "Cancel after": "多久后取消",
   "Try numbers": "最多尝试号码数",
-  "No code after {resend} min: the AI asks the site to send it again. After {wait} min the app gives the number back, 5sim returns the money, and the AI tries another one, {count} in a run. More of them, or one above ${price}, only after your yes.": "{resend} 分钟内没有收到验证码，AI 会让网站重发。{wait} 分钟后，应用会退回号码，5sim 退款，AI 再试另一个，最多连续 {count} 个。要更多号码，或价格高于 ${price}，都需要你同意。",
+  "No code after {resend} min: the AI asks the site to send it again. After {wait} min the app gives the number back, 5sim returns the money, and the AI tries another one, {count} in a run. More of them, or one above ${price}, only after your yes.": "{resend} 分钟内没有收到验证码，AI 会让网站重发。{wait} 分钟后，应用会退回号码，5sim 退款，AI 再试另一个，每次运行最多 {count} 个。要更多号码，或价格高于 ${price}，都需要你同意。",
   "A phone number and the code that comes to it can be values of a task: write {phone} and {code} there and choose “5sim number” and “5sim code” for them. The money is yours.": "手机号码和它收到的验证码可以作为任务的值：在任务中写上 {phone} 和 {code}，并为它们选择“5sim 号码”和“5sim 验证码”。费用由你承担。",
   "The code that the site sends to {{{number}}}.": "网站发送到 {{{number}}} 的验证码。",
   "Several profiles: each run asks you before it rents a number.": "多个环境时，每个运行租用号码前都会先问你。",
@@ -1850,10 +1850,17 @@
   "Paste": "粘贴",
   "Select All": "全选",
   "Save file": "保存文件",
+  "battery": "电池",
   "Sites see your real Mac": "网站看到你真实的 Mac",
   "Sites see your real computer": "网站看到你真实的电脑",
   "{host} asks for {names}. The task does not name this site. Type it there?": "{host} 要求填写 {names}。任务里没有提到这个网站。要在那里填写吗？",
   "{place} is on this computer or in its network. Open it?": "{place} 位于这台电脑或其网络中。要打开吗？",
   "{host} asks for the file {path}. Give it?": "{host} 要求提供文件 {path}。要提供吗？",
-  "macOS|View": "显示"
+  "macOS|View": "显示",
+  "short month|{day} {month} {year}": "{year}年{month}{day}日",
+  "graphics card": "显卡",
+  "screen": "屏幕",
+  "camera and microphone": "摄像头和麦克风",
+  "system version": "系统版本",
+  "taskbar or Dock": "任务栏或 Dock"
 }

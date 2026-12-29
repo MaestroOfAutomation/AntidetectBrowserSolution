@@ -1,11 +1,13 @@
 import json
 import re
+from datetime import UTC, datetime
 from pathlib import Path
 from time import monotonic
 
 import pytest
 
 from antidetect.gui.constants import (
+    COUNTRIES_PATH,
     LANGUAGE_TITLE_BY_CODE,
     LANGUAGES_PATH,
     LANGUAGES_WITHOUT_PLURAL,
@@ -14,6 +16,7 @@ from antidetect.gui.constants import (
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import LANGUAGE, Catalog, Language
+from antidetect.structures import GeoInfo
 
 
 def make_language(tmp_path: Path, texts: dict[str, str | dict[str, str]], code: str = 'ru') -> Language:
@@ -150,6 +153,50 @@ def test_first_letter_of_text(
     assert Formatter.upper_start(text) == upper_text
 
 
+@pytest.mark.parametrize(('code', 'short_day', 'long_day'), [
+    ('en', '18 Nov 2025', '18 November 2025'),
+    ('es', '18 nov 2025', '18 de noviembre de 2025'),
+    ('pt-BR', '18 nov 2025', '18 de novembro de 2025'),
+    ('de', '18. Nov. 2025', '18. November 2025'),
+    ('ja', '2025年11月18日', '2025年11月18日'),
+])
+def test_day_of_another_year(monkeypatch: pytest.MonkeyPatch, code: str, short_day: str, long_day: str):
+    """В испанском короткий месяц стоит без «de», полный с ним: у коротких и длинных дат свои образцы."""
+    monkeypatch.setattr(LANGUAGE, 'catalog', LANGUAGE.load(code))
+    moment = datetime(2025, 11, 18, 12, tzinfo=UTC)
+
+    assert Formatter.age(moment) == short_day
+    assert Formatter.day(moment) == long_day
+
+
+@pytest.mark.parametrize(('code', 'country_code', 'city', 'place'), [
+    ('en', 'DE', 'Berlin', 'DE Berlin'),
+    ('de', 'DE', 'Berlin', 'Berlin, Deutschland'),
+    ('ja', 'DE', None, 'ドイツ'),
+    ('fr', 'MC', 'Monaco', 'Monaco'),
+    ('ru', 'ZZ', 'Berlin', 'ZZ Berlin'),
+])
+def test_country_of_place(
+    monkeypatch: pytest.MonkeyPatch,
+    code: str,
+    country_code: str,
+    city: str | None,
+    place: str,
+):
+    """Страна названа на языке окна, по-английски остаётся код, как в таблицах."""
+    monkeypatch.setattr(LANGUAGE, 'catalog', LANGUAGE.load(code))
+
+    assert Formatter.place(GeoInfo(ip='203.0.113.7', country_code=country_code, city=city, timezone='UTC')) == place
+
+
+def test_countries_are_the_same_in_every_language():
+    """Названия одних и тех же стран есть на всех языках, кроме английского."""
+    countries = json.loads(COUNTRIES_PATH.read_text(encoding='utf-8'))
+
+    assert countries.keys() == LANGUAGE_TITLE_BY_CODE.keys() - {'en'}
+    assert len({frozenset(names) for names in countries.values()}) == 1
+
+
 def test_marks_of_language(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Точка и запятая списка у китайского свои, вторая точка в конце не появляется."""
     chinese = make_language(tmp_path, {'full stop|.': '。', 'list|, ': '、'}, code='zh-CN')
@@ -243,6 +290,11 @@ def test_catalog_is_whole(code: str):
     ('Profile Desktop is running already', 'Профиль Desktop уже запущен'),
     ('The browser of Settings was closed', 'Браузер профиля Settings закрыли'),
     ('Shop 1, Shop 2 and 7 more', 'Shop 1, Shop 2 и ещё 7'),
+    (
+        'The exit of Shop is in DE Berlin now, and sites know it from SG: check the proxy or allow a new exit',
+        'Внешний IP профиля Shop сейчас в другом месте: Berlin, Германия. Сайты знают прежнее: Сингапур. '
+        'Проверьте прокси или разрешите новый IP',
+    ),
     ('Delete everything', 'Delete everything'),
     ('price: 749 €', 'price: 749 €'),
 ])

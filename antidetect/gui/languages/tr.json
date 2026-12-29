@@ -1850,10 +1850,17 @@
   "Paste": "Yapıştır",
   "Select All": "Tümünü Seç",
   "Save file": "Dosyayı kaydet",
+  "battery": "pil",
   "Sites see your real Mac": "Siteler gerçek Mac’inizi görüyor",
   "Sites see your real computer": "Siteler gerçek bilgisayarınızı görüyor",
   "{host} asks for {names}. The task does not name this site. Type it there?": "{host} şunu istiyor: {names}. Görevde bu site yok. Oraya yazılsın mı?",
   "{place} is on this computer or in its network. Open it?": "{place} bu bilgisayarda veya onun ağında. Açılsın mı?",
   "{host} asks for the file {path}. Give it?": "{host} {path} dosyasını istiyor. Verilsin mi?",
-  "macOS|View": "Görüntü"
+  "macOS|View": "Görüntü",
+  "short month|{day} {month} {year}": "{day} {month} {year}",
+  "graphics card": "ekran kartı",
+  "screen": "ekran",
+  "camera and microphone": "kamera ve mikrofon",
+  "system version": "sistem sürümü",
+  "taskbar or Dock": "görev çubuğu veya Dock"
 }

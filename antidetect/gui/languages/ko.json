@@ -1850,10 +1850,17 @@
   "Paste": "붙여넣기",
   "Select All": "전체 선택",
   "Save file": "파일 저장",
+  "battery": "배터리",
   "Sites see your real Mac": "사이트에 실제 Mac의 정보가 보입니다",
   "Sites see your real computer": "사이트에 실제 컴퓨터의 정보가 보입니다",
   "{host} asks for {names}. The task does not name this site. Type it there?": "{host}에서 {names} 값을 요구합니다. 작업에 이 사이트가 적혀 있지 않습니다. 입력할까요?",
   "{place} is on this computer or in its network. Open it?": "{place}: 이 컴퓨터나 그 네트워크 안의 주소입니다. 열까요?",
   "{host} asks for the file {path}. Give it?": "{host}에서 {path} 파일을 요구합니다. 보낼까요?",
-  "macOS|View": "보기"
+  "macOS|View": "보기",
+  "short month|{day} {month} {year}": "{year}년 {month} {day}일",
+  "graphics card": "그래픽 카드",
+  "screen": "화면",
+  "camera and microphone": "카메라와 마이크",
+  "system version": "시스템 버전",
+  "taskbar or Dock": "작업 표시줄 또는 Dock"
 }

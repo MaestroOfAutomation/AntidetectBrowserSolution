@@ -626,6 +626,7 @@ FORM_FIELDS_BY_PROFILE_FIELD: dict[str, tuple[str, ...]] = {
 }
 
 LANGUAGES_PATH: Path = Path(__file__).with_name('languages')
+COUNTRIES_PATH: Path = LANGUAGES_PATH / 'countries.json'
 # The menu of the app window on macOS by the names of its texts in pywebview.
 MAC_MENU_TEXT_BY_NAME: dict[str, str] = {
     'cocoa.menu.about': 'About ABS',
@@ -681,6 +682,8 @@ MESSAGE_HINT = 'message|'
 SAID_VALUES: frozenset[str] = frozenset({
     'change', 'error', 'lifetime', 'problem', 'reason', 'text', 'values',
 })
+# 'DE Berlin' in a message of the core.
+PLACE_VALUES: frozenset[str] = frozenset({'new_place', 'old_place', 'place'})
 # '[[Stop {name}]]' in the HTML and the JavaScript of the window, not 'items[[0]]'.
 TEMPLATE_TEXT_PATTERN = r'\[\[(?P<text>[^\[\]]*[^\W\d][^\[\]]*)\]\]'
 MONTH_TITLES: tuple[str, ...] = (

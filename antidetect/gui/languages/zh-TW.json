@@ -1850,10 +1850,17 @@
   "Paste": "貼上",
   "Select All": "全選",
   "Save file": "儲存檔案",
+  "battery": "電池",
   "Sites see your real Mac": "網站會看到你真正的 Mac",
   "Sites see your real computer": "網站會看到你真正的電腦",
   "{host} asks for {names}. The task does not name this site. Type it there?": "{host} 要求輸入 {names}。任務沒有提到這個網站。要在那裡輸入嗎？",
   "{place} is on this computer or in its network. Open it?": "{place} 在這台電腦上或它的網路裡。要開啟嗎？",
   "{host} asks for the file {path}. Give it?": "{host} 要求提供檔案 {path}。要提供嗎？",
-  "macOS|View": "顯示方式"
+  "macOS|View": "顯示方式",
+  "short month|{day} {month} {year}": "{year}年{month}{day}日",
+  "graphics card": "顯示卡",
+  "screen": "螢幕",
+  "camera and microphone": "相機和麥克風",
+  "system version": "系統版本",
+  "taskbar or Dock": "工作列或 Dock"
 }

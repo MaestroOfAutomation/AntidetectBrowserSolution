@@ -1850,10 +1850,17 @@
   "Paste": "Dán",
   "Select All": "Chọn tất cả",
   "Save file": "Lưu tệp",
+  "battery": "pin",
   "Sites see your real Mac": "Trang web thấy máy Mac thật của bạn",
   "Sites see your real computer": "Trang web thấy máy tính thật của bạn",
   "{host} asks for {names}. The task does not name this site. Type it there?": "{host} yêu cầu {names}. Tác vụ không nhắc đến trang này. Có nhập vào đó không?",
   "{place} is on this computer or in its network. Open it?": "{place} nằm trên máy tính này hoặc trong mạng của nó. Có mở không?",
   "{host} asks for the file {path}. Give it?": "{host} yêu cầu tệp {path}. Có đưa không?",
-  "macOS|View": "Xem"
+  "macOS|View": "Xem",
+  "short month|{day} {month} {year}": "{day} {month}, {year}",
+  "graphics card": "card đồ họa",
+  "screen": "màn hình",
+  "camera and microphone": "camera và micrô",
+  "system version": "phiên bản hệ thống",
+  "taskbar or Dock": "thanh tác vụ hoặc Dock"
 }

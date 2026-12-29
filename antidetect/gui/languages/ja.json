@@ -1850,10 +1850,17 @@
   "Paste": "ペースト",
   "Select All": "すべてを選択",
   "Save file": "ファイルを保存",
+  "battery": "バッテリー",
   "Sites see your real Mac": "サイトに実際のMacが見えます",
   "Sites see your real computer": "サイトに実際のパソコンが見えます",
   "{host} asks for {names}. The task does not name this site. Type it there?": "{host}が{names}を求めています。タスクにこのサイトの指定はありません。入力しますか？",
   "{place} is on this computer or in its network. Open it?": "{place}はこのパソコンか、そのネットワーク内にあります。開きますか？",
   "{host} asks for the file {path}. Give it?": "{host}がファイル{path}を求めています。渡しますか？",
-  "macOS|View": "表示"
+  "macOS|View": "表示",
+  "short month|{day} {month} {year}": "{year}年{month}{day}日",
+  "graphics card": "グラフィックカード",
+  "screen": "画面",
+  "camera and microphone": "カメラとマイク",
+  "system version": "システムのバージョン",
+  "taskbar or Dock": "タスクバーまたはDock"
 }

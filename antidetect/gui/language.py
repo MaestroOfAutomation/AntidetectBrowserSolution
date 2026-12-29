@@ -7,10 +7,12 @@ from pathlib import Path
 from typing import NamedTuple
 
 from antidetect.gui.constants import (
+    COUNTRIES_PATH,
     LANGUAGE_TITLE_BY_CODE,
     LANGUAGES_PATH,
     LANGUAGES_WITHOUT_PLURAL,
     MESSAGE_HINT,
+    PLACE_VALUES,
     SAID_VALUES,
     SLAVIC_LANGUAGES,
     TEMPLATE_TEXT_PATTERN,
@@ -39,6 +41,7 @@ class Catalog:
         self.path: Path = LANGUAGES_PATH / f'{code}.json'
         self.text_by_english: dict[str, str | dict[str, str]] = {}
         self.patterns: list[MessagePattern] = []
+        self.country_by_code: dict[str, str] = {}
         self.read()
 
     @staticmethod
@@ -89,6 +92,22 @@ class Catalog:
             for english in sorted(self.text_by_english, key=len, reverse=True)
             if self._is_message(english)
         ]
+        countries: dict[str, dict[str, str]] = json.loads(
+            COUNTRIES_PATH.read_text(encoding='utf-8'),
+        )
+        self.country_by_code = countries.get(self.code, {})
+
+    def name_place(self, place: str) -> str:
+        """
+        Return a place with the name of its country: 'DE Berlin' -> 'Berlin, Deutschland'.
+        """
+        country_code, _, city = place.partition(' ')
+        country: str | None = self.country_by_code.get(country_code)
+        if not country:
+            return place
+
+        # 'MC Monaco' -> 'Monaco'
+        return f'{city}, {country}' if city and city != country else country
 
     def determine_plural(self, count: int) -> str:
         """
@@ -236,6 +255,9 @@ class Language:
         """
         if name in SAID_VALUES:
             return self.say_finished(value)
+
+        if name in PLACE_VALUES:
+            return self.catalog.name_place(value)
 
         # 'Shop 1, Shop 2 and 7 more'
         return self._say_by_pattern(text=value, takes_sentences=False) or value
