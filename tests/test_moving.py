@@ -42,13 +42,12 @@ def manager(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ProfileManager:
     manager = ProfileManager(tmp_path)
     manager.cookies_by_name = {}
 
-    async def save_cookies(profile_id: str, parsed: ParsedCookies, **_) -> SavedCookies:
-        profile = manager.store.get_profile(profile_id)
+    async def save_cookies(profile: Profile, parsed: ParsedCookies, **_) -> SavedCookies:
         manager.cookies_by_name[profile.name] = parsed.cookies
 
         return SavedCookies(saved=len(parsed.cookies), skipped=parsed.skipped)
 
-    monkeypatch.setattr(manager, 'save_cookies', save_cookies)
+    monkeypatch.setattr(manager.cookie_jar, 'save', save_cookies)
 
     return manager
 

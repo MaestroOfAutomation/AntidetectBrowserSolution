@@ -8,6 +8,7 @@ from fastapi import FastAPI
 
 from antidetect.ai.service import AiService
 from antidetect.cli import Cli
+from antidetect.cookie_jar import CookieJar
 from antidetect.gui.api import LocalApi
 from antidetect.manager import ProfileManager
 from antidetect.moving.source import ProfileSource
@@ -25,13 +26,11 @@ def quick_moves(monkeypatch: pytest.MonkeyPatch):
     async def keep_pace(_: ProfileSource):
         pass
 
-    async def save_cookies(_: ProfileManager, profile_id: str, parsed: ParsedCookies) -> SavedCookies:
-        assert profile_id
-
+    async def save_cookies(_: CookieJar, parsed: ParsedCookies, **__) -> SavedCookies:
         return SavedCookies(saved=len(parsed.cookies), skipped=parsed.skipped)
 
     monkeypatch.setattr(ProfileSource, '_keep_pace', keep_pace)
-    monkeypatch.setattr(ProfileManager, 'save_cookies', save_cookies)
+    monkeypatch.setattr(CookieJar, 'save', save_cookies)
 
 
 @pytest.fixture

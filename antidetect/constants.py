@@ -420,12 +420,12 @@ LARGE_IMPORT_TEXT = (
     'These are {count} profiles, at most {limit} fit into one import: split the file'
 )
 IMPORT_TAKEN_TEXT = 'You have a profile with this name'
-SEALED_FILE_START = b'{"kind":"abs-profiles"'
 SEALED_FILE_TEXT = 'It has its own password: choose this file alone'
 UNKNOWN_FILE_TEXT = (
     'The app does not know this file: it takes Excel, CSV, the text file of AdsPower and files '
     'with cookies'
 )
+SETTINGS_FILE_TEXT = 'This file has the settings of a computer: import it in Settings'
 BAD_COOKIES_FILE_TEXT = 'No cookie of this file is good. The first one: {reason}'
 BARE_LIST_TEXT = 'It has no proxies and no cookies: choose this file alone'
 IMPORT_SAVED_PROXY_TEXT = (

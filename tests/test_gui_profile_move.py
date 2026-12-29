@@ -24,14 +24,12 @@ def state(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> GuiState:
     async def keep_pace(source: ProfileSource):
         await source._wait(0.0)
 
-    async def save_cookies(profile_id: str, parsed: ParsedCookies) -> SavedCookies:
-        assert profile_id
-
+    async def save_cookies(parsed: ParsedCookies, **_) -> SavedCookies:
         return SavedCookies(saved=len(parsed.cookies), skipped=parsed.skipped)
 
     monkeypatch.setattr(ProfileSource, '_keep_pace', keep_pace)
     state = GuiState(ProfileManager(tmp_path))
-    monkeypatch.setattr(state.manager, 'save_cookies', save_cookies)
+    monkeypatch.setattr(state.manager.cookie_jar, 'save', save_cookies)
 
     return state
 

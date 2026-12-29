@@ -7,7 +7,8 @@ from nicegui import ui
 from nicegui.events import UploadEventArguments
 from nicegui.testing import User, UserInteraction, user_simulation
 
-from antidetect.constants import SEALED_FILE_START
+from antidetect.constants import SEALED_FILE_KIND
+from antidetect.gui.moved_profiles import ProfileUpload
 from antidetect.gui.profile_import import ProfileImportDialog
 from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.state import GuiState
@@ -153,7 +154,7 @@ async def test_first_run_offers_import(tmp_path: Path):
     )
     async with user_simulation(page.render) as user:
         await user.open('/')
-        user.find('Import profiles from another browser or a table').click()
+        user.find(kind=ui.button, content='Import profiles…').click()
         await user.should_see('From another browser')
         await user.should_see('Dolphin{anty}')
 
@@ -183,15 +184,16 @@ async def test_import_knows_files(state: GuiState):
         assert [(row['name'], row['cookies']) for row in table.rows] == [('News', 1)]
 
 
-async def test_import_opens_sealed_file(state: GuiState):
-    """Файл с логинами под паролем уходит в своё окно вместе с содержимым."""
+async def test_import_opens_sealed_file(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Файл с логинами под паролем уходит в своё окно вместе с содержимым и под любым именем."""
     contents: list[bytes] = []
 
-    async def open_sealed_file(event: UploadEventArguments):
+    async def take_file(_: ProfileUpload, event: UploadEventArguments):
         contents.append(await event.file.read())
 
-    sealed = SEALED_FILE_START + b',"format_number":1}\n' + bytes(3000)
-    dialog = ProfileImportDialog(state=state, open_sealed_file=open_sealed_file)
+    monkeypatch.setattr(ProfileUpload, 'take_file', take_file)
+    sealed = b'{"kind":"%b","format_number":1}\n' % SEALED_FILE_KIND.encode() + bytes(3000)
+    dialog = ProfileImportDialog(state)
     async with user_simulation(lambda: None) as user:
         await user.open('/')
         with user:

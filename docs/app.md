@@ -167,6 +167,7 @@ what they are, the name of a file does not matter:
 | Excel or CSV | A profile for each line |
 | Text file that AdsPower exports | A profile for each part |
 | JSON or cookies.txt with cookies | A profile that is called like the file: `Shop 7.json` → Shop 7 |
+| `.absprofiles` of this app | [Profiles with their logins](#profiles-with-their-logins) from another computer, it asks for the password |
 | Folder | All its files together. Cookies go to the profile of a table with the name of their file |
 
 - **Paste a table…** takes the cells that you have copied.
@@ -942,8 +943,8 @@ This file has no profiles. They have a file of their own.
 ### Profiles with their logins
 
 **Export with logins…** in the menu of a closed profile, or under **More** for the selected ones, writes them into one
-file under a password. On the other computer **Settings → Another computer → Import…** takes it, also on another system:
-from a Mac to Windows or Linux and back. An app without profiles has the import on its first page.
+file under a password. On the other computer **⋮ → Import profiles…** takes it, also on another system: from a Mac to
+Windows or Linux and back. **Settings → Another computer → Import…** takes it too.
 
 - The file has the settings of the profile, its device, proxy, tags, note, cookies, what sites keep in the browser
   (localStorage, IndexedDB and files), extensions with their data, visited pages, bookmarks, open tabs and 2FA keys. It

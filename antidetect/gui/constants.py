@@ -1166,6 +1166,7 @@ SOURCE_LOOK_BY_KIND: dict[SourceKind, tuple[str, str]] = {
 MOVE_COLUMNS: tuple[dict[str, str], ...] = (
     {
         'name': 'name',
+        'headerClasses': 'import-name',
         'label': 'Name',
         'field': 'name',
         'align': 'left',
@@ -1173,6 +1174,8 @@ MOVE_COLUMNS: tuple[dict[str, str], ...] = (
     },
     {
         'name': 'tags',
+        'classes': 'import-wide',
+        'headerClasses': 'import-wide',
         'label': 'Tags',
         'field': 'tags',
         'align': 'left',
@@ -1180,12 +1183,21 @@ MOVE_COLUMNS: tuple[dict[str, str], ...] = (
     },
     {
         'name': 'proxy',
+        'classes': 'import-middle',
+        'headerClasses': 'import-middle',
         'label': 'Proxy',
         'field': 'proxy',
         'align': 'left',
         'headerStyle': 'width: 232px',
     },
-    {'name': 'note', 'label': 'Note', 'field': 'note', 'align': 'left'},
+    {
+        'name': 'note',
+        'classes': 'import-wide',
+        'headerClasses': 'import-wide',
+        'label': 'Note',
+        'field': 'note',
+        'align': 'left',
+    },
 )
 MOVE_NOTE_COLUMNS: tuple[dict[str, str], ...] = (
     MOVE_COLUMNS[0],

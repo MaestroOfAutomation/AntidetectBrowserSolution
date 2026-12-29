@@ -5,12 +5,13 @@ from antidetect.constants import (
     BARE_LIST_TEXT,
     IMPORT_PROFILE_LIMIT,
     LARGE_IMPORT_TEXT,
-    SEALED_FILE_START,
     SEALED_FILE_TEXT,
+    SETTINGS_FILE_TEXT,
     UNKNOWN_FILE_TEXT,
 )
 from antidetect.cookie_files import CookieFileParser, CookieFormatError
 from antidetect.profile_list import ProfileListParser
+from antidetect.sealed_file import SealedReader
 from antidetect.spreadsheet import CellFileError
 from antidetect.structures import (
     ImportFile,
@@ -30,13 +31,6 @@ class ImportFileReader:
     def __init__(self, parser: ProfileListParser):
         self.parser: ProfileListParser = parser
         self.cookies: CookieFileParser = CookieFileParser()
-
-    @staticmethod
-    def is_sealed(content: bytes) -> bool:
-        """
-        Check if a file has profiles under a password, it starts with '{"kind":"abs-profiles"'.
-        """
-        return content.startswith(SEALED_FILE_START)
 
     def _find_jar(self, file: ImportFile) -> ListedProfile | None:
         """
@@ -66,7 +60,7 @@ class ImportFileReader:
         """
         Read a table, a text of AdsPower or a file with the cookies of one profile.
         """
-        if self.is_sealed(file.content):
+        if SealedReader.is_sealed(file.content):
             raise CellFileError(SEALED_FILE_TEXT)
 
         jar: ListedProfile | None = self._find_jar(file)
@@ -79,7 +73,12 @@ class ImportFileReader:
             )
 
         if file.content.lstrip().startswith((b'{', b'[')):
-            raise CellFileError(UNKNOWN_FILE_TEXT)
+            has_settings: bool = b'"abs-config"' in file.content[:100]
+            raise CellFileError(
+                SETTINGS_FILE_TEXT
+                if has_settings
+                else UNKNOWN_FILE_TEXT,
+            )
 
         return self.parser.parse_file(file.content)
 

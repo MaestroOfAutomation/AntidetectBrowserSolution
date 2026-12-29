@@ -1,10 +1,9 @@
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import Callable
 from contextlib import aclosing
 from functools import partial
 
 from nicegui import background_tasks, ui
-from nicegui.elements.upload_files import FileUpload
 from nicegui.events import (
     GenericEventArguments,
     MultiUploadEventArguments,
@@ -19,6 +18,7 @@ from antidetect.gui.constants import (
     IMPORT_DROP_TEXT,
     IMPORT_EMPTY_FOLDER_TEXT,
     IMPORT_FILE_SIZE_ERROR,
+    IMPORT_FILE_SIZE_LIMIT,
     IMPORT_FILTER_SCRIPT,
     IMPORT_FOLDER_HANDLER,
     IMPORT_LARGE_FOLDER_TEXT,
@@ -30,6 +30,7 @@ from antidetect.gui.constants import (
 )
 from antidetect.gui.import_run import ProfileImportRun
 from antidetect.gui.language import say, say_finished
+from antidetect.gui.moved_profiles import ProfileUpload
 from antidetect.gui.profile_move import ProfileMovePanel, SourceTiles
 from antidetect.gui.slots import IMPORT_NAME_SLOT, IMPORT_NOTE_SLOT
 from antidetect.gui.state import GuiState
@@ -37,6 +38,7 @@ from antidetect.gui.widgets import Buttons, Toast
 from antidetect.import_files import ImportFileReader
 from antidetect.moving.structures import SourceKind
 from antidetect.profile_list import ProfileImporter
+from antidetect.sealed_file import SealedReader
 from antidetect.spreadsheet import CellFileError
 from antidetect.structures import (
     AddedProfile,
@@ -46,21 +48,15 @@ from antidetect.structures import (
     ProfileList,
 )
 
-SealedFileOpener = Callable[[UploadEventArguments], Awaitable[None]]
-
 
 class ProfileImportDialog:
     """
     Dialog that adds profiles of other antidetect browsers, tables, files and folders.
     """
 
-    def __init__(
-        self,
-        state: GuiState,
-        open_sealed_file: SealedFileOpener | None = None,
-    ):
+    def __init__(self, state: GuiState):
         self.state: GuiState = state
-        self.open_sealed_file: SealedFileOpener | None = open_sealed_file
+        self.profile_upload: ProfileUpload = ProfileUpload(state)
         self.importer: ProfileImporter = ProfileImporter(state.manager)
         self.reader: ImportFileReader = ImportFileReader(self.importer.parser)
         self.text: str = ''
@@ -281,36 +277,17 @@ class ProfileImportDialog:
         """
         await self._read(partial(self.importer.parser.parse_text, self.text))
 
-    async def _read_upload(self, file: FileUpload) -> ImportFile:
+    async def _open_sealed(self, event: MultiUploadEventArguments) -> bool:
         """
-        Read a given file, one under a password can have gigabytes and gives only its start.
+        Ask for the password of a file with logins, return False for other files.
         """
-        async with aclosing(file.iterate(chunk_size=1024)) as chunks:
-            content: bytes = await anext(chunks, b'')
-        if not self.reader.is_sealed(content):
-            content = await file.read()
-
-        return ImportFile(name=file.name, content=content)
-
-    async def _take_files(self, event: MultiUploadEventArguments):
-        """
-        Read the given files, the app sees by their content what they are.
-        """
-        self.upload.reset()
-        if not self.takes_files:
-            return
-
-        files: list[ImportFile] = [
-            await self._read_upload(file)
-            for file in event.files
-        ]
-        is_sealed: bool = self.reader.is_sealed(files[0].content)
-        if not is_sealed or len(files) > 1 or not self.open_sealed_file:
-            await self._read(partial(self.reader.read, files))
-            return
+        async with aclosing(event.files[0].iterate(chunk_size=1024)) as chunks:
+            start: bytes = await anext(chunks, b'')
+        if len(event.files) > 1 or not SealedReader.is_sealed(start):
+            return False
 
         with self.dialog.parent_slot:
-            await self.open_sealed_file(
+            await self.profile_upload.take_file(
                 UploadEventArguments(
                     sender=event.sender,
                     client=event.client,
@@ -318,6 +295,33 @@ class ProfileImportDialog:
                 ),
             )
         self.dialog.close()
+
+        return True
+
+    async def _take_files(self, event: MultiUploadEventArguments):
+        """
+        Read the given files, the app sees by their content what they are.
+        """
+        self.upload.reset()
+        if self.takes_files and await self._open_sealed(event):
+            return
+
+        self.profile_upload.hide_reading()
+        if not self.takes_files:
+            return
+
+        if sum(file.size() for file in event.files) > IMPORT_FILE_SIZE_LIMIT:
+            Toast.error(say(IMPORT_FILE_SIZE_ERROR))
+            return
+
+        files: list[ImportFile] = [
+            ImportFile(
+                name=file.name,
+                content=await file.read(),
+            )
+            for file in event.files
+        ]
+        await self._read(partial(self.reader.read, files))
 
     def _show_table_source(self):
         """
@@ -373,13 +377,6 @@ class ProfileImportDialog:
                 else IMPORT_EMPTY_FOLDER_TEXT,
             ),
         )
-
-    @staticmethod
-    def _show_reading():
-        """
-        Say that a large file is on its way, gigabytes need some seconds.
-        """
-        Toast.show(say('Reading the file…'))
 
     def _add_file_place(self):
         """
@@ -444,9 +441,10 @@ class ProfileImportDialog:
         self.upload.classes('hidden').props[':filter'] = IMPORT_FILTER_SCRIPT
         self.upload.on(
             'uploading',
-            handler=self._show_reading,
+            handler=self.profile_upload.show_reading,
             js_handler=IMPORT_READING_HANDLER,
         )
+        self.upload.on('failed', self.profile_upload.hide_reading, args=[])
         # Chrome opens a dropped file in place of the app without it.
         self.dialog.on('dragover', js_handler='(event) => event.preventDefault()')
         self.dialog.on(

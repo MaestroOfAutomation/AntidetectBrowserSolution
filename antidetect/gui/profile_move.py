@@ -16,8 +16,8 @@ from antidetect.gui.constants import (
     SOURCE_LOOK_BY_KIND,
 )
 from antidetect.gui.import_run import ProfileImportRun
-from antidetect.gui.language import say, say_finished
-from antidetect.gui.slots import IMPORT_NOTE_SLOT
+from antidetect.gui.language import say, say_columns, say_finished
+from antidetect.gui.slots import IMPORT_NAME_SLOT, IMPORT_NOTE_SLOT
 from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import Buttons, PropertySheet
 from antidetect.moving.constants import SOURCE_INFO_BY_KIND
@@ -137,23 +137,21 @@ class ProfileMovePanel:
     def _add_line_table(
         self,
         rows: list[dict[str, object]],
-        columns: tuple[dict[str, str], ...],
+        columns: list[dict[str, str]],
         is_selectable: bool,
     ) -> ui.table:
         """
         Add a table of profiles, those with a note are above the others.
         """
         table: ui.table = ui.table(
-            columns=[
-                {**column, 'label': say(column['label'])}
-                for column in columns
-            ],
+            columns=columns,
             rows=sorted(rows, key=lambda row: not row['note']),
             row_key='line',
             selection='multiple' if is_selectable else None,
             pagination={'rowsPerPage': 0},
         )
         table.props('flat hide-bottom virtual-scroll').classes('events import')
+        table.add_slot('body-cell-name', IMPORT_NAME_SLOT)
         table.add_slot('body-cell-note', IMPORT_NOTE_SLOT)
 
         return table
@@ -212,7 +210,7 @@ class ProfileMovePanel:
             if rows:
                 self._add_line_table(
                     rows=rows,
-                    columns=MOVE_NOTE_COLUMNS,
+                    columns=say_columns(MOVE_NOTE_COLUMNS),
                     is_selectable=False,
                 )
             if self.mover.missing_extensions:
@@ -347,7 +345,7 @@ class ProfileMovePanel:
                     }
                     for listed in plan.profiles
                 ],
-                columns=MOVE_COLUMNS,
+                columns=say_columns(MOVE_COLUMNS),
                 is_selectable=True,
             )
             self.table.bind_filter_from(

@@ -34,7 +34,7 @@ from antidetect.gui.formatter import Formatter
 from antidetect.gui.history import HistoryDialog
 from antidetect.gui.language import say, say_finished
 from antidetect.gui.launch import ProfileStarter
-from antidetect.gui.moved_profiles import ExportDialog, ProfileUpload
+from antidetect.gui.moved_profiles import ExportDialog
 from antidetect.gui.profile_import import ProfileImportDialog
 from antidetect.gui.proxy_dialog import ProxyDialog
 from antidetect.gui.proxy_field import ProxyActions, ProxyField
@@ -217,13 +217,8 @@ class FirstRun:
                     on_click=self.open_proxies,
                 )
                 Buttons.link(
-                    say('Import profiles from another browser or a table'),
+                    say('Import profiles…'),
                     on_click=self.open_import,
-                )
-            with ui.element('div').classes('sheet-line hint'):
-                ui.label(say('Profiles on another computer?'))
-                ProfileUpload(self.state).add_link(
-                    say('Import them with their logins'),
                 )
         self.refresh()
 
