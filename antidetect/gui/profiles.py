@@ -303,6 +303,7 @@ class ProfilesPage(TablePage):
             warm_up_hint=self.warm_up_hint,
             on_created=self._show_created,
         )
+            open_proxies=self._open_proxy_dialog,
         self.one_time: OneTimeProfile = OneTimeProfile(
             state=state,
             starter=self.starter,

@@ -86,7 +86,10 @@ async def test_save_as_template(state: GuiState, toasts: list[str]):
 
 
 async def test_several_profiles_from_template(state: GuiState, toasts: list[str]):
-    """Имя берётся у шаблона, номера идут с первого, у каждого профиля своё устройство."""
+    """
+    Имя берётся у шаблона, номера идут с первого, у каждого профиля своё устройство. Прокси у них
+    нет, и окно говорит об этом сразу.
+    """
     page = make_page(state)
     state.manager.store.save_profile(Profile(name='Mine'))
     async with user_simulation(page.render) as user:
@@ -107,6 +110,25 @@ async def test_several_profiles_from_template(state: GuiState, toasts: list[str]
         (FingerprintPlatform.WINDOWS, 'Europe/Berlin', True),
     }
     assert len({profile.seed for profile in profiles}) == 3
+    assert toasts == ['3 profiles are added. They have no proxy yet.']
+
+
+async def test_new_profiles_get_proxy(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Кнопка сообщения спрашивает прокси сразу для всех новых профилей."""
+    buttons: list[Callable[[], None]] = []
+    monkeypatch.setattr(Toast, 'show_button', lambda text, button_title, on_click, timeout_ms: buttons.append(on_click))
+    page = make_page(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.several_dialog.show()
+        [count_input] = user.find(kind=ui.number).elements
+        count_input.set_value(3)
+        user.find('Create 3 profiles').click()
+        await wait_until(lambda: buttons, 'Профили не созданы')
+        with user:
+            buttons[0]()
+        await user.should_see('Proxy for 3 profiles')
 
 
 async def test_typed_name_is_kept(state: GuiState):

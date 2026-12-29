@@ -16,7 +16,6 @@ from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import SeveralProfilesForm
-from antidetect.gui.warm_up_hint import WarmUpHint
 from antidetect.gui.widgets import Buttons, PropertySheet, Toast
 from antidetect.profile_templates import ProfileTemplates
 from antidetect.store import DuplicateNameError, Store
@@ -271,13 +270,13 @@ class SeveralProfilesDialog:
     def __init__(
         self,
         state: GuiState,
-        warm_up_hint: WarmUpHint,
         on_created: Callable[[str], None],
+        open_proxies: Callable[[list[str]], None],
     ):
         self.state: GuiState = state
         self.store: Store = state.manager.store
-        self.warm_up_hint: WarmUpHint = warm_up_hint
         self.on_created: Callable[[str], None] = on_created
+        self.open_proxies: Callable[[list[str]], None] = open_proxies
         self.form: SeveralProfilesForm = SeveralProfilesForm()
         self.template_field: TemplateField = TemplateField(
             state=state,
@@ -379,8 +378,15 @@ class SeveralProfilesDialog:
             return
 
         self.on_created(profile_ids[0])
-        if not self.warm_up_hint.show(profile_ids):
-            Toast.show(say('{count} profiles are added.', count=len(profile_ids)))
+        Toast.show_button(
+            text=say(
+                '{count} profiles are added. They have no proxy yet.',
+                count=len(profile_ids),
+            ),
+            button_title=say('Choose a proxy…'),
+            on_click=partial(self.open_proxies, profile_ids),
+            timeout_ms=15000,
+        )
 
     def show(self, template_name: str = ''):
         """

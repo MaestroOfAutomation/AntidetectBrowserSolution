@@ -129,6 +129,37 @@ async def test_too_long_list_is_not_saved(state: GuiState):
         assert not dialog.save_button.enabled
 
 
+async def test_unknown_line_stays(state: GuiState, toasts: list[str]):
+    """
+    Строка со ссылкой, которую не разобрать, не пропадает молча: окно называет её и не сохраняет,
+    а файл браузера дополняет список, не выбрасывая её.
+    """
+    dialog = SharedBookmarksDialog(state)
+    page: bytes = b'<DL><p><DT><A HREF="https://a.example/">A</A></DL>'
+    async with user_simulation(root=lambda: ui.button('Open', on_click=dialog.show)) as user:
+        await user.open('/')
+        user.find('Open').click()
+        await user.should_see(BOOKMARKS_HINT)
+        with user:
+            dialog.text_input.set_value('Shops\nebay https://ebay.example hello\nB b.example')
+        assert dialog.count_label.text == '1 line is not understood: ebay https://ebay.example hello'
+        assert not dialog.save_button.enabled
+        with user:
+            await dialog._take_file(PickedFile(page))
+        assert dialog.text_input.value.splitlines() == [
+            'A https://a.example/',
+            '',
+            'Shops:',
+            'B https://b.example/',
+            'ebay https://ebay.example hello',
+        ]
+        with user:
+            dialog.text_input.set_value('Shops\nebay https://ebay.example\nB b.example')
+        assert dialog.count_label.text == '2 bookmarks, folders: Shops'
+        assert dialog.save_button.enabled
+    assert toasts == []
+
+
 async def test_menu_opens_bookmarks(state: GuiState):
     """Общие закладки стоят в меню страницы профилей."""
     page = ProfilesPage(

@@ -245,6 +245,21 @@ async def test_check_survives_long_name(state: GuiState, monkeypatch: pytest.Mon
     assert await RunWebhook(state).check('https://hooks.example/x') == WEBHOOK_SILENCE_ERROR
 
 
+async def test_answer_of_check_goes_with_address(state: GuiState, receiver: Receiver):
+    """Адрес стёрли или меняют: «It works» от прежнего уходит, ссылки на Slack и Discord на месте."""
+    field = WebhookField(state)
+    async with user_simulation(root=field.render) as user:
+        await user.open('/')
+        await user.should_see('Get the address in Slack')
+        await user.should_see('Get the address in Discord')
+        with user:
+            field.address_input.set_value(receiver.address)
+            await field._check()
+            assert field.label.text == 'It works: a message has arrived.'
+            field.address_input.set_value('')
+        assert field.label.text == ''
+
+
 async def test_old_messages_make_room(state: GuiState, logs: list[str]):
     """Адрес молчит, а новостей больше ста: старые выпадают, слежка не встаёт."""
     webhook = RunWebhook(state)

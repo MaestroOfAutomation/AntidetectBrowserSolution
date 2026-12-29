@@ -165,10 +165,21 @@ class BookmarkText:
             link: SharedLink | None = cls._parse_link(line=line, folder=folder)
             if link:
                 links.append(link)
-            elif line:
+            elif line and '://' not in line:
                 folder = cls._parse_folder(line)
 
         return links
+
+    @classmethod
+    def list_unknown_lines(cls, text: str) -> list[str]:
+        """
+        List the lines whose link is not understood: 'Shop https://shop.example hello'.
+        """
+        return [
+            line
+            for line in map(str.strip, text.splitlines())
+            if '://' in line and not cls._parse_link(line=line, folder='')
+        ]
 
     @classmethod
     def parse_page(cls, content: bytes) -> list[SharedLink]:

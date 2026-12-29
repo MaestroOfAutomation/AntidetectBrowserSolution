@@ -186,8 +186,8 @@ settings are gone: it does not go into the trash either. Files that you download
 pages, extensions, language, time zone, window size. Cookies, logins, notes and the proxy stay out of it, and each
 profile made from a template gets a device of its own.
 
-- **⋮ → Several new profiles…** makes up to 500 of them at once, with a template or without one. It deletes a
-  template too, the profiles made from it stay.
+- **⋮ → Several new profiles…** makes up to 500 of them at once, with a template or without one, and then offers
+  proxies for them. It deletes a template too, the profiles made from it stay.
 - The panel **New profile**, **Create profiles** on the **Proxies** page and the import of a table offer the saved
   templates. A line of a table keeps its own proxy, notes and start pages, and its tags join those of the template.
 
@@ -200,7 +200,8 @@ a folder on its bookmarks bar, from its next start.
   a folder, `Shops / Germany` is a folder inside another one.
 - **Add from a browser file…** takes the page that **Export bookmarks** of Chrome or another browser saves.
 - Bookmarks that a profile already has stay as they are, also those that you put into the shared folder. A shared
-  bookmark that you delete in one profile comes back at its next start: delete it from the list.
+  bookmark that you change or delete in one profile comes back at its next start: change the list.
+- A line whose link is not understood stays in the window, which names it, and nothing is saved until it is right.
 - An empty list takes the folder out of every profile.
 
 ### Deleted profiles

@@ -9,6 +9,7 @@ from antidetect.gui.constants import (
     BOOKMARKS_FILE_ERROR,
     BOOKMARKS_HINT,
     BOOKMARKS_LIMIT_ERROR,
+    BOOKMARKS_LINE_ERROR,
     BOOKMARKS_PLACEHOLDER,
     BOOKMARKS_TEXT,
     FILE_PICK_HANDLER,
@@ -64,30 +65,39 @@ class SharedBookmarksDialog:
         """
         Say how the text is read.
         """
-        links: list[SharedLink] = BookmarkText.parse(self.text_input.value)
+        text: str = self.text_input.value
+        links: list[SharedLink] = BookmarkText.parse(text)
+        unknown_lines: list[str] = BookmarkText.list_unknown_lines(text)
         is_too_long: bool = BookmarkText.is_too_long(links)
+        is_problem: bool = is_too_long or bool(unknown_lines)
         folders: dict[str, None] = dict.fromkeys(
             link.folder
             for link in links
             if link.folder
         )
-        text: str = say(BOOKMARKS_HINT)
+        answer: str = say(BOOKMARKS_HINT)
         if is_too_long:
-            text = say(BOOKMARKS_LIMIT_ERROR)
+            answer = say(BOOKMARKS_LIMIT_ERROR)
+        elif unknown_lines:
+            answer = say(
+                BOOKMARKS_LINE_ERROR,
+                count=len(unknown_lines),
+                line=Formatter.cut(text=unknown_lines[0], limit=100),
+            )
         elif folders:
-            text = say(
+            answer = say(
                 '{count} bookmarks, folders: {names}',
                 count=len(links),
                 names=Formatter.join(folders),
             )
         elif links:
-            text = say('{count} bookmarks', count=len(links))
-        self.count_label.set_text(text)
+            answer = say('{count} bookmarks', count=len(links))
+        self.count_label.set_text(answer)
         self.count_label.classes(
-            add='bad' if is_too_long else 'hint',
-            remove='hint' if is_too_long else 'bad',
+            add='bad' if is_problem else 'hint',
+            remove='hint' if is_problem else 'bad',
         )
-        self.save_button.set_enabled(not is_too_long)
+        self.save_button.set_enabled(not is_problem)
 
     async def _take_file(self, event: UploadEventArguments):
         """
@@ -103,13 +113,18 @@ class SharedBookmarksDialog:
             Toast.error(say(BOOKMARKS_FILE_ERROR))
             return
 
-        known: list[SharedLink] = BookmarkText.parse(self.text_input.value)
+        text: str = self.text_input.value
+        known: list[SharedLink] = BookmarkText.parse(text)
         new_links: list[SharedLink] = [
             link
             for link in links
             if link not in known
         ]
-        self.text_input.set_value(BookmarkText.generate([*known, *new_links]))
+        parts: list[str] = [
+            BookmarkText.generate([*known, *new_links]),
+            *BookmarkText.list_unknown_lines(text),
+        ]
+        self.text_input.set_value('\n'.join(parts))
 
     def _save(self, dialog: ui.dialog):
         """

@@ -1052,7 +1052,7 @@ TEMPLATE_TEXT = (
 )
 BOOKMARKS_TEXT = (
     'A new tab shows a folder with these sites on the bookmarks bar. A profile keeps its own '
-    'bookmarks.'
+    'bookmarks. Change the shared ones only here: each start of a profile brings them back.'
 )
 BOOKMARKS_HINT = 'One link per line. A line without a link starts a folder.'
 BOOKMARKS_PLACEHOLDER = (
@@ -1060,6 +1060,7 @@ BOOKMARKS_PLACEHOLDER = (
     'https://ebay.example'
 )
 BOOKMARKS_LIMIT_ERROR = 'Up to 1000 bookmarks and folders.'
+BOOKMARKS_LINE_ERROR = '{count} lines are not understood. The first one: {line}'
 BOOKMARKS_FILE_ERROR = (
     'No bookmarks in this file. In the browser open the bookmark manager, choose “Export '
     'bookmarks” and take that file.'
@@ -1404,6 +1405,10 @@ WEBHOOK_TEXT_FIELD_BY_HOST: dict[str, str] = {
 }
 WEBHOOK_TEXT = (
     'The app writes to this address when an AI task ends, fails, does not start or waits for you: '
+WEBHOOK_HELP_URL_BY_NAME: dict[str, str] = {
+    'Slack': 'https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/',
+    'Discord': 'https://support.discord.com/hc/en-us/articles/228383668-Intro-to-Webhooks',
+}
     'Slack, Discord, n8n or your own server. It sends the profile, the task and the state, '
     'nothing else.'
 )

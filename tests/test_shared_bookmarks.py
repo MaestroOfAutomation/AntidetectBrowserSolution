@@ -168,7 +168,7 @@ def test_line_with_site(line: str, title: str, url: str):
 
 @pytest.mark.parametrize(
     'line',
-    ['Shops', 'Shops:', 'Node.js:', 'javascript:alert(1)', 'file:///etc/hosts'],
+    ['Shops', 'Shops:', 'Node.js:', 'javascript:alert(1)'],
 )
 def test_line_without_site(line: str):
     """
@@ -177,6 +177,21 @@ def test_line_without_site(line: str):
     links: list[SharedLink] = BookmarkText.parse(f'{line}\nhttps://a.example/')
     assert [link.url for link in links] == ['https://a.example/']
     assert links[0].folder == line.strip(' :/')
+    assert BookmarkText.list_unknown_lines(line) == []
+
+
+@pytest.mark.parametrize(
+    'line',
+    ['file:///etc/hosts', 'ebay https://ebay.example hello', 'https://', 'https://[::1/x'],
+)
+def test_link_not_understood(line: str):
+    """
+    Строка со ссылкой, которую не разобрать, названа и не становится папкой для следующих.
+    """
+    text: str = f'Shops\n{line}\nhttps://a.example/'
+    [link] = BookmarkText.parse(text)
+    assert (link.url, link.folder) == ('https://a.example/', 'Shops')
+    assert BookmarkText.list_unknown_lines(text) == [line]
 
 
 def test_text_saved_unchanged():

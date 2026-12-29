@@ -413,8 +413,8 @@ class SharedFolder:
         if not is_changed or ChromeProcess(browser_path).is_running():
             return
 
-        # Trap: a later Chrome keeps only the encrypted file, an open one would hide what is in it.
         if is_text_lost:
+            # Trap: a later Chrome keeps only this file, an open one would hide what is in it.
             logger.warning('Bookmarks are encrypted', profile=profile.name)
             return
 

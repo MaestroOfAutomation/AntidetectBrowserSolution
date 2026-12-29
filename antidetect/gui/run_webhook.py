@@ -1,4 +1,5 @@
 import asyncio
+from functools import partial
 from http import HTTPStatus
 
 import aiohttp
@@ -11,6 +12,7 @@ from antidetect.gui.constants import (
     RUN_GROUP_TITLES,
     WEBHOOK_ADDRESS_ERROR,
     WEBHOOK_CHECK_TEXT,
+    WEBHOOK_HELP_URL_BY_NAME,
     WEBHOOK_IP_HINT,
     WEBHOOK_MOVED_ERROR,
     WEBHOOK_SILENCE_ERROR,
@@ -160,8 +162,8 @@ class RunWebhook:
         if HTTPStatus.OK <= status < HTTPStatus.MULTIPLE_CHOICES:
             return
 
-        # 'http://hooks.example' answers 301 with 'Location: https://hooks.example'.
         if status < HTTPStatus.BAD_REQUEST:
+            # 'http://hooks.example' answers 301 with 'Location: https://hooks.example'.
             raise WebhookError(WEBHOOK_MOVED_ERROR, is_final=True)
 
         is_busy: bool = status == HTTPStatus.TOO_MANY_REQUESTS
@@ -321,6 +323,14 @@ class WebhookField:
                 )
             self.label = ui.label()
             ui.label(say(WEBHOOK_IP_HINT)).classes('hint')
+            with ui.element('div').classes('sheet-line'):
+                for name, url in WEBHOOK_HELP_URL_BY_NAME.items():
+                    ui.link(
+                        say('Get the address in {name}', name=name),
+                        url,
+                        new_tab=True,
+                    )
+        self.address_input.on_value_change(partial(self._show, text='', look=''))
         self.state.typed_saves.follow(
             control=self.address_input,
             save=self._save,
