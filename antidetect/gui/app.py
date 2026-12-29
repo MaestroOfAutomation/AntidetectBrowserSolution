@@ -788,6 +788,7 @@ class GuiShell:
                 state=self.state,
                 profiles_page=profiles_page,
                 proxies_page=self.proxies_page,
+                logins_page=self.logins_page,
                 tasks_page=self.tasks_page,
                 open_page=self._open_page,
                 menu=SideMenu(

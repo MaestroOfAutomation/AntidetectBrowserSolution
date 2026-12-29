@@ -1014,12 +1014,48 @@ class SiteLogin(StoredModel):
         return bool(self.profile_ids or self.tags)
 
 
+class DeletedLogin(StoredModel):
+    """
+    Account in the trash, or a passkey of it with the names of its account.
+    """
+    deleted_id: str = Field(default_factory=generate_short_id)
+    login: SiteLogin = Field(repr=False)
+    is_passkey: bool = False
+    deleted_at: datetime = Field(default_factory=utc_now)
+
+
 class LoginRecords(StoredModel):
     """
     Accounts of the vault, the disk has them only encrypted.
     """
     logins: list[SiteLogin] = Field(default_factory=list, repr=False)
+    deleted: list[DeletedLogin] = Field(default_factory=list, repr=False)
     is_link_told: bool = False
+
+
+class SignInEnd(NamedTuple):
+    """
+    What a profile has typed into a site, and the part that the site still asks for after that.
+    """
+    typed: list[TypedPart]
+    refused: TypedPart | None = None
+
+
+class VaultCopy(NamedTuple):
+    """
+    Copy of the vault with the number of its accounts, None when its key is not here.
+    """
+    name: str
+    made_at: datetime
+    login_count: int | None
+
+
+class RestoredCopy(NamedTuple):
+    """
+    What a copy of the vault has brought back: accounts that were gone and older fields of others.
+    """
+    returned_count: int
+    changed_count: int
 
 
 class LoginColumn(StrEnum):
@@ -1041,6 +1077,15 @@ class ParsedLogin(NamedTuple):
     number: int
     login: SiteLogin | None = None
     problem: str = ''
+
+
+class LoginTable(NamedTuple):
+    """
+    Rows of a table with the numbers of their lines, 'columns' are the places of the known ones.
+    """
+    rows: list[tuple[int, list[str]]]
+    columns: dict[LoginColumn, list[int]]
+    has_header: bool = False
 
 
 class LoginChange(StrEnum):

@@ -131,7 +131,7 @@ def run(state: GuiState, tmp_path: Path) -> Callable[..., tuple[Profile, Browser
 @asynccontextmanager
 async def open_wall(state: GuiState) -> AsyncIterator[tuple[User, ProfilesPage]]:
     """Стена на странице профилей."""
-    page = ProfilesPage(state=state, open_proxies=lambda: None, connect_script=lambda profile_id: None, open_run=print)
+    page = ProfilesPage(state=state, open_proxies=lambda: None, connect_script=print, open_run=print, open_logins=print)
     async with user_simulation(page.render) as user:
         await user.open('/')
         with user:

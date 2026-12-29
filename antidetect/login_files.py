@@ -7,6 +7,7 @@ from antidetect.login_vault import LoginVaultError
 from antidetect.logins import LoginBook
 from antidetect.structures import (
     LoginColumn,
+    LoginTable,
     ParsedLogin,
     SiteLogin,
     TwoFactorKey,
@@ -119,37 +120,44 @@ class LoginReader:
             for column, indexes in columns.items()
         }
 
-    def _guess_cells(self, cells: list[str]) -> dict[LoginColumn, str]:
+    def _guess_order(self, cells: list[str]) -> list[LoginColumn]:
         """
-        Return the cells of a row without a header: site, login, password, 2FA key.
+        Return what the cells of a row without a header are: site, login, password, 2FA key.
         """
-        order: tuple[LoginColumn, ...] = (
-            LoginColumn.SITE,
+        order: list[LoginColumn] = [
             LoginColumn.LOGIN,
             LoginColumn.PASSWORD,
             LoginColumn.TWO_FACTOR,
-        )
-        if not self._is_site(cells[0]):
-            order = order[1:]
+        ]
+        # 'ann.smith:Kq7' looks like a site with a login, but nobody sends those without passwords.
+        has_site: bool = self._is_site(cells[0]) and len(list(filter(None, cells))) > 2
 
-        return dict(zip(order, cells, strict=False))
+        return [LoginColumn.SITE, *order] if has_site else order
+
+    def _is_key(self, text: str) -> bool:
+        """
+        Check if a cell is a 2FA key and not a short password or a word: 'password' is base32 too.
+        """
+        try:
+            return len(self.maker.parse_key(text).secret) >= 16
+
+        except TwoFactorError:
+            return False
 
     def _make_login(self, cell_by_column: dict[LoginColumn, str]) -> SiteLogin:
         """
         Make an account of the cells of a row.
         """
         address: str = cell_by_column.get(LoginColumn.SITE, '')
-        if not address:
-            raise LoginVaultError('the line does not start with a site, such as shop.example')
-
-        site: str = LoginBook.parse_site(address)
+        # Sellers of accounts leave it out: 'ann@mail.example:Kq7-violet'.
+        site: str = LoginBook.parse_site(address) if address else ''
         key_text: str = cell_by_column.get(LoginColumn.TWO_FACTOR, '')
         two_factor: TwoFactorKey | None = None
         if key_text:
             two_factor = self.maker.parse_key(key_text)
         login: SiteLogin = SiteLogin(
             site=site,
-            address=LoginBook.parse_address(address),
+            address=LoginBook.parse_address(address) if address else '',
             login=cell_by_column.get(LoginColumn.LOGIN, ''),
             password=cell_by_column.get(LoginColumn.PASSWORD, ''),
             two_factor=two_factor,
@@ -162,23 +170,87 @@ class LoginReader:
         if not login.login and not login.password:
             raise LoginVaultError('there is no login and no password')
 
+        if not address and not (login.login and login.password):
+            raise LoginVaultError('the line needs a login and a password')
+
         return login
 
-    def parse(self, text: str) -> list[ParsedLogin]:
+    def read_table(self, text: str) -> LoginTable:
         """
-        Parse a table with or without a header: 'shop.example,ann,Kq7-violet,JBSWY3DPEHPK3PXP'.
+        Cut a text into a table and find the columns that its first row names.
         """
         rows: list[tuple[int, list[str]]] = self._split_rows(text)
-        if not rows:
-            return []
+        columns: dict[LoginColumn, list[int]] = (
+            self._find_columns(rows[0][1])
+            if rows
+            else {}
+        )
 
-        columns: dict[LoginColumn, list[int]] = self._find_columns(rows[0][1])
+        return LoginTable(
+            rows=rows[1:] if columns else rows,
+            columns=columns,
+            has_header=bool(columns),
+        )
+
+    def is_clear(self, table: LoginTable) -> bool:
+        """
+        Check if the cells of a table without a header are the usual ones in the usual order.
+        """
+        if table.has_header:
+            return True
+
+        cells: list[str] = table.rows[0][1]
+        cell_by_column: dict[LoginColumn, str] = dict(
+            zip(self._guess_order(cells), cells, strict=False),
+        )
+        has_more: bool = any(cells[len(cell_by_column):])
+        # 'ann.smith:Kq7:JBSWY3DPEHPK3PXP' has its key where a site would have its password.
+        has_key_only: bool = (
+            LoginColumn.SITE in cell_by_column
+            and not cell_by_column.get(LoginColumn.TWO_FACTOR)
+            and self._is_key(cell_by_column.get(LoginColumn.PASSWORD, ''))
+        )
+
+        return not has_more and not has_key_only
+
+    def guess_columns(self, table: LoginTable) -> list[LoginColumn | None]:
+        """
+        Return what each column of a table can be, None for one that nobody needs.
+        """
+        cells: list[str] = table.rows[0][1]
+        if self.is_clear(table):
+            order: list[LoginColumn] = self._guess_order(cells)
+
+            return [*order, *[None] * len(cells)][:len(cells)]
+
+        key_index: int | None = next(
+            (index for index, cell in enumerate(cells) if self._is_key(cell)),
+            None,
+        )
+        free: list[LoginColumn] = [LoginColumn.LOGIN, LoginColumn.PASSWORD]
+        if len(cells) > 3 and self._is_site(cells[0]):
+            free.insert(0, LoginColumn.SITE)
+        columns: list[LoginColumn | None] = []
+        for index, cell in enumerate(cells):
+            column: LoginColumn | None = None
+            if index == key_index:
+                column = LoginColumn.TWO_FACTOR
+            elif cell and free:
+                column = free.pop(0)
+            columns.append(column)
+
+        return columns
+
+    def parse_table(self, table: LoginTable) -> list[ParsedLogin]:
+        """
+        Parse the rows of a table, an account without a site has an empty one.
+        """
         parsed: list[ParsedLogin] = []
-        for number, cells in rows[1:] if columns else rows:
+        for number, cells in table.rows:
             cell_by_column: dict[LoginColumn, str] = (
-                self._take_cells(cells=cells, columns=columns)
-                if columns
-                else self._guess_cells(cells)
+                self._take_cells(cells=cells, columns=table.columns)
+                if table.columns
+                else dict(zip(self._guess_order(cells), cells, strict=False))
             )
             try:
                 login: SiteLogin = self._make_login(cell_by_column)
@@ -190,3 +262,28 @@ class LoginReader:
             parsed.append(ParsedLogin(number=number, login=login))
 
         return parsed
+
+    def parse(self, text: str, site: str = '') -> list[ParsedLogin]:
+        """
+        Parse a table with or without a header: 'shop.example,ann,Kq7-violet,JBSWY3DPEHPK3PXP'.
+        """
+        parsed: list[ParsedLogin] = self.parse_table(self.read_table(text))
+
+        return self.add_site(parsed=parsed, address=site) if site else parsed
+
+    @staticmethod
+    def add_site(parsed: list[ParsedLogin], address: str) -> list[ParsedLogin]:
+        """
+        Give a site to the accounts of a table that have none.
+        """
+        changes: dict[str, str] = {
+            'site': LoginBook.parse_site(address),
+            'address': LoginBook.parse_address(address),
+        }
+
+        return [
+            row._replace(login=row.login.model_copy(update=changes))
+            if row.login and not row.login.site
+            else row
+            for row in parsed
+        ]

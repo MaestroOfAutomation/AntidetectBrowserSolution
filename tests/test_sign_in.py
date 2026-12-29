@@ -124,6 +124,7 @@ def make_sign_in(book: LoginBook, page: StubPage, *open_pages: StubPage, **chang
     sign_in.look_interval_s = 0.0
     sign_in.field_wait_s = 0.02
     sign_in.code_left_s = 0.0
+    sign_in.answer_wait_s = 0.02
 
     return sign_in
 
@@ -139,7 +140,7 @@ async def test_fields_of_each_step(book: LoginBook, steps: list[set[TypedPart]],
     """Форма целиком или по шагам: печатается то, что сайт просит сейчас, каждое один раз."""
     page = StubPage(SITE, steps)
     sign_in = make_sign_in(book, page)
-    assert await sign_in.run() == typed
+    assert (await sign_in.run()).typed == typed
     text_by_part = dict(page.typed)
     assert [part for part, _ in page.typed] == typed
     if CODE in typed:
@@ -152,8 +153,36 @@ async def test_refused_password_is_not_typed_again(book: LoginBook):
     """Сайт показал ту же форму снова: пароль второй раз не печатается, чтобы не заблокировать аккаунт."""
     page = StubPage(SITE, [{LOGIN, PASSWORD}, {LOGIN, PASSWORD}, {LOGIN, PASSWORD}])
     sign_in = make_sign_in(book, page)
-    assert await sign_in.run() == [LOGIN, PASSWORD]
+    assert await sign_in.run() == ([LOGIN, PASSWORD], PASSWORD)
     assert len(page.typed) == 2
+
+
+@pytest.mark.parametrize(('steps', 'url', 'refused'), [
+    ([{LOGIN, PASSWORD}, set()], SITE, None),
+    ([{LOGIN, PASSWORD}, {PASSWORD}], SITE, PASSWORD),
+    ([{LOGIN, PASSWORD}, {CODE}, {CODE}], SITE, CODE),
+    ([{LOGIN}, {LOGIN}], SITE, LOGIN),
+    ([{LOGIN, PASSWORD}, {LOGIN}], 'https://shop.example/', None),
+])
+async def test_refusal_of_site_is_seen(book: LoginBook, steps: list[set[TypedPart]], url: str, refused: TypedPart | None):
+    """После Enter сайт снова ждёт пароль, код или логин, а поле «Подпишись на новости» после входа не отказ."""
+    page = StubPage(SITE, steps)
+    page.moves_to = url
+    assert (await make_sign_in(book, page).run()).refused == refused
+
+
+async def test_form_that_blinks_is_refusal(book: LoginBook):
+    """Страница с «неверный пароль» грузится заново: миг без полей ещё не вход."""
+    page = StubPage(SITE, [{PASSWORD}])
+    sign_in = make_sign_in(book, page)
+    sign_in.typed = [PASSWORD]
+    answers = [set(), set(), {PASSWORD}]
+
+    async def find_refused(_: StubPage) -> TypedPart | None:
+        return PASSWORD if PASSWORD in (answers.pop(0) if len(answers) > 1 else answers[0]) else None
+
+    sign_in._find_refused = find_refused
+    assert await sign_in._wait_answer(page) == PASSWORD
 
 
 @pytest.mark.parametrize('url', [
@@ -173,7 +202,7 @@ async def test_other_address_gets_nothing(book: LoginBook, url: str):
 async def test_foreign_frame_gets_nothing(book: LoginBook):
     """Форма чужого сайта в рамке: пароль от shop.example в неё не идёт."""
     page = StubPage(SITE, [{LOGIN, PASSWORD}], frame_url='https://evil.example/form')
-    assert not await make_sign_in(book, page).run()
+    assert await make_sign_in(book, page).run() == ([], None)
     assert not page.typed
 
 
@@ -182,7 +211,7 @@ async def test_site_moves_between_steps(book: LoginBook):
     page = StubPage(SITE, [{LOGIN}, {PASSWORD}])
     page.moves_to = 'https://evil.example/password'
     sign_in = make_sign_in(book, page)
-    assert await sign_in.run() == [LOGIN]
+    assert await sign_in.run() == ([LOGIN], None)
     assert page.typed == [(LOGIN, 'ann')]
 
 
@@ -195,7 +224,7 @@ async def test_open_form_is_taken(book: LoginBook):
     assert (len(own.typed), len(foreign.typed), len(new_tab.typed)) == (2, 0, 0)
 
 
-async def test_page_left_under_the_hand(book: LoginBook):
+async def test_page_left_under_hand(book: LoginBook):
     """Поле нашлось, а вкладка уже на чужом сайте: ввод останавливается с причиной."""
     page = StubPage(SITE, [{LOGIN}, {PASSWORD}])
     sign_in = make_sign_in(book, page)
@@ -216,7 +245,7 @@ async def test_field_of_news_gets_no_login(book: LoginBook, url: str, is_named: 
     """Одинокое поле почты на первой странице это подписка на новости: логин идёт только в форму входа."""
     page = StubPage(url, [{LOGIN}])
     page.is_named = is_named
-    assert await make_sign_in(book, page, **changes).run() == ([LOGIN] if is_typed else [])
+    assert (await make_sign_in(book, page, **changes).run()).typed == ([LOGIN] if is_typed else [])
 
 
 async def test_address_of_form_wins(book: LoginBook):
@@ -238,9 +267,9 @@ async def test_page_with_form_opens(book: LoginBook, changes: dict[str, str], ur
     assert page.opened_url.rstrip('/') == url
 
 
-async def test_only_what_the_account_has(book: LoginBook):
+async def test_only_what_account_has(book: LoginBook):
     """Записи без ключа и логина: печатается один пароль, остальные поля остаются человеку."""
     page = StubPage(SITE, [{LOGIN, PASSWORD}, {CODE}])
     sign_in = make_sign_in(book, page, login='', two_factor=None)
-    assert await sign_in.run() == [PASSWORD]
+    assert await sign_in.run() == ([PASSWORD], None)
     assert page.typed == [(PASSWORD, 'Kq7-violet')]

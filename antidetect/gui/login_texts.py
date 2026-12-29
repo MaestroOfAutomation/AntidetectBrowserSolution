@@ -1,4 +1,4 @@
-from antidetect.structures import KeyPlace, LoginChange, TypedPart
+from antidetect.structures import KeyPlace, LoginChange, LoginColumn, TypedPart
 
 LOGINS_EMPTY_TEXT = (
     'Keep a login, its password and its 2FA key together: the codes are here, and one press signs '
@@ -33,20 +33,20 @@ PASSKEYS_TITLE = 'Passkeys in all profiles'
 PASSKEYS_TEXT = 'Create a passkey on a site once and sign in with it from any profile.'
 # 'conditionalGet' of PublicKeyCredential.getClientCapabilities() is false with the extension.
 PASSKEYS_OFF_TEXT = (
-    'Off, because sites can notice it: the browser suggests no passkeys in the login field. Some '
-    'sites also offer to create a passkey right after a sign-in.'
+    'It is off: with it sites can notice that this browser keeps passkeys in its own way. Some of '
+    'them also offer to create a passkey right after a sign-in.'
 )
 PASSKEYS_TRACE_TEXT = (
-    'Sites can notice one thing: the browser suggests no passkeys in the login field. Some sites '
-    'also offer to create a passkey right after a sign-in.'
+    'Sites can notice that this browser keeps passkeys in its own way. Some of them also offer to '
+    'create a passkey right after a sign-in.'
 )
 PASSKEYS_CHROME_OFF_TEXT = (
-    'Off in Google Chrome and Chromium, because there sites can notice it: the browser suggests '
-    'no passkeys in the login field.'
+    'It is off in Google Chrome and Chromium: there sites can notice that the browser keeps '
+    'passkeys in its own way.'
 )
 PASSKEYS_CHROME_ON_TEXT = (
-    'On in Google Chrome and Chromium too. There sites can notice one thing: the browser suggests '
-    'no passkeys in the login field.'
+    'It is on in Google Chrome and Chromium too: there sites can notice that the browser keeps '
+    'passkeys in its own way.'
 )
 
 RECOVERY_TEXT = (
@@ -63,16 +63,21 @@ START_ANEW_TEXT = (
 )
 NO_COPIES_TEXT = 'There are no copies yet: the app makes one before the first change of a day.'
 RESTORE_TEXT = (
-    'Passwords, keys and passkeys become as they were in the copy. Logins that were added later '
-    'stay.'
+    'Passwords and 2FA keys become as they were then. Logins and passkeys that were added later '
+    'stay. What is here now becomes a copy too.'
 )
+COPY_SAME_TEXT = 'Nothing has changed: this copy has the same logins as here.'
+COPY_CLOSED_TEXT = 'does not open on this computer'
 
 EXPORT_VAULT_TEXT = (
     'All logins go into one file: passwords, 2FA keys, backup codes and passkeys. It opens with '
     'the password that you give it here.'
 )
 
-IMPORT_LINES_TEXT = 'Paste one login per line: site, login, password, 2FA key.'
+IMPORT_LINES_TEXT = (
+    'Paste one login per line: site, login, password, 2FA key. Another order is fine too, the next '
+    'step asks about it.'
+)
 IMPORT_LINES_PLACEHOLDER = 'shop.example, ann@mail.example, password, 2FA key'
 IMPORT_FILES_HINT = (
     'Or a file: a table, passwords of Chrome, Firefox or a password manager, a picture with a QR '
@@ -93,6 +98,14 @@ CHANGE_TITLES: dict[LoginChange, str] = {
     LoginChange.NEW: 'new',
     LoginChange.CHANGED: 'changes the one here',
     LoginChange.SAME: 'here already',
+}
+LOGIN_COLUMN_TITLES: dict[LoginColumn, str] = {
+    LoginColumn.SITE: 'Site',
+    LoginColumn.LOGIN: 'Login',
+    LoginColumn.PASSWORD: 'Password',
+    LoginColumn.TWO_FACTOR: '2FA key',
+    LoginColumn.BACKUP_CODES: 'Backup codes',
+    LoginColumn.NOTE: 'Note',
 }
 LOGIN_FILE_SIZE_LIMIT = 20_000_000
 # An image from the clipboard goes the way of a chosen file.
@@ -116,20 +129,36 @@ LOGIN_VALUE_FEW_TEXT = (
     '{login_count} logins for {run_count} profiles: choose one for each, or a single one for all.'
 )
 
-DELETE_LOGIN_TEXT = (
-    'The password, the 2FA key, the backup codes and the passkeys go with it. Without another copy '
-    'you can lose the way into the account.'
+ERASE_LOGIN_TEXT = (
+    'Its password, 2FA key, backup codes and passkeys are deleted from this computer, also from '
+    'the copies of the logins. There is no undo.'
+)
+ERASE_PASSKEY_TEXT = (
+    'The passkey is deleted from this computer, also from the copies of the logins. There is no '
+    'undo. Remove it in the settings of the site too.'
+)
+ERASE_ALL_TEXT = (
+    'Profiles with their cookies and wallets and logins with their passkeys are deleted from this '
+    'computer, also from the copies of the logins. There is no undo.'
+)
+CLOSED_COPIES_TEXT = (
+    'Deleted. {count} old copies of the logins do not open on this computer, so it can still be in '
+    'them.'
 )
 # Trap: WKWebView of the app window writes to the clipboard only inside a click. The promise of the
 # text can come later, the code itself comes from the app.
 CODE_SCRIPT = """
 <script>
 document.addEventListener('click', (event) => {
-  const source = event.target.closest('[data-code-of]');
+  const source = event.target.closest('[data-code-of], [data-code-login]');
   if (!source) return;
   const canCopy = window.isSecureContext && Boolean(navigator.clipboard?.write);
   const answer = new Promise((resolve) => { window.codeAnswer = {resolve}; });
-  emitEvent('copy_code', {profile_id: source.dataset.codeOf, can_copy: canCopy});
+  emitEvent('copy_code', {
+    profile_id: source.dataset.codeOf ?? '',
+    login_id: source.dataset.codeLogin ?? '',
+    can_copy: canCopy,
+  });
   if (!canCopy) return;
   const text = answer.then(([code]) => new Blob([code], {type: 'text/plain'}));
   const written = navigator.clipboard.write([new ClipboardItem({'text/plain': text})]);
@@ -154,6 +183,11 @@ TYPED_PART_TITLES: dict[TypedPart, str] = {
 }
 SIGN_IN_WAIT_TEXT = 'The profile types it now. Leave its window alone for a moment.'
 SIGN_IN_DONE_TEXT = 'Typed at {site}: {parts}.'
+SIGN_IN_REFUSED_TEXTS: dict[TypedPart, str] = {
+    TypedPart.LOGIN: 'The site still asks for the login. Check it.',
+    TypedPart.PASSWORD: 'The site still asks for the password. Check it.',
+    TypedPart.CODE: 'The site still asks for the 2FA code. Check its key.',
+}
 SIGN_IN_NOTHING_TEXT = (
     'Nothing typed: {site} shows no field for it. Open its login form in the profile and press '
     'Sign in again.'

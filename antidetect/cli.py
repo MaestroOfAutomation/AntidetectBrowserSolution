@@ -319,6 +319,12 @@ class Cli:
                 'manager, or a file of "logins export"'
             ),
         )
+        import_command.add_argument(
+            '--site',
+            default='',
+            metavar='shop.example',
+            help='site of the lines that have none: "ann@mail.example:password"',
+        )
         export: argparse.ArgumentParser = actions.add_parser(
             'export',
             help='write all logins into one file under a password',
@@ -1285,7 +1291,7 @@ class Cli:
         )
         self.write(f'Exported {count} logins')
 
-    def _import_logins(self, path: Path):
+    def _import_logins(self, path: Path, site: str):
         """
         Add the accounts of a table or of an exported file.
         """
@@ -1301,7 +1307,15 @@ class Cli:
             self.write(f'{taken.added_count} added, {taken.united_count} united with those here')
             return
 
-        parsed: list[ParsedLogin] = LoginReader().parse(text)
+        parsed: list[ParsedLogin] = [
+            ParsedLogin(
+                number=row.number,
+                problem='no site in it: add --site shop.example',
+            )
+            if row.login and not row.login.site
+            else row
+            for row in LoginReader().parse(text=text, site=site)
+        ]
         rows: list[SiteLogin] = [row.login for row in parsed if row.login]
         count_by_change: Counter[LoginChange] = Counter(
             self.manager.logins.compare(rows),
@@ -1848,7 +1862,7 @@ class Cli:
         elif arguments.command == 'logins' and arguments.action == 'export':
             self._export_logins(arguments.file)
         elif arguments.command == 'logins':
-            self._import_logins(arguments.file)
+            self._import_logins(path=arguments.file, site=arguments.site)
         elif arguments.command == 'browsing-history':
             asyncio.run(self._import_history(arguments))
         elif arguments.command == 'import':

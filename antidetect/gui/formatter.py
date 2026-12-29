@@ -32,6 +32,7 @@ from antidetect.structures import (
     Proxy,
     ProxyCheck,
     ProxyEntry,
+    SiteLogin,
     utc_now,
 )
 from antidetect.warm_up.structures import DeedCounts
@@ -287,6 +288,16 @@ class Formatter:
             return first_names
 
         return say('{names} and {count} more', names=first_names, count=len(names) - 3)
+
+    @staticmethod
+    def login_title(login: SiteLogin) -> str:
+        """
+        Return an account in words: 'ann@mail.example at shop.example'.
+        """
+        if not login.login:
+            return login.site
+
+        return say('{login} at {site}', login=login.login, site=login.site)
 
     @staticmethod
     def cut(text: str, limit: int) -> str:

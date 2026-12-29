@@ -12,6 +12,7 @@ from nicegui.testing.user_simulation import user_simulation
 
 from antidetect.abs_features import AbsFeatures
 from antidetect.gui.constants import SECRET_DOTS
+from antidetect.gui.formatter import Formatter
 from antidetect.gui.login_card import LoginCard
 from antidetect.gui.login_codes import CodeDesk
 from antidetect.gui.login_form import LoginForm
@@ -30,7 +31,7 @@ from antidetect.gui.logins import LoginsPage
 from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import Toast
 from antidetect.manager import ProfileManager
-from antidetect.structures import BrowserKind, Passkey, Profile, SiteLogin, TypedPart
+from antidetect.structures import BrowserKind, Passkey, Profile, SignInEnd, SiteLogin, TypedPart
 from antidetect.two_factor import TwoFactorMaker
 from tests.test_gui_cookies import make_patient, press_button, wait_for
 from tests.test_two_factor import make_export
@@ -71,6 +72,15 @@ def toasts(monkeypatch: pytest.MonkeyPatch) -> list[str]:
     return texts
 
 
+@pytest.fixture
+def undos(monkeypatch: pytest.MonkeyPatch) -> list[Callable[[], object]]:
+    """Кнопки Undo из сообщений."""
+    undos: list[Callable[[], object]] = []
+    monkeypatch.setattr(Toast, 'show_undo', lambda text, on_undo: undos.append(on_undo))
+
+    return undos
+
+
 def save(state: GuiState, **changes) -> SiteLogin:
     """Аккаунт с паролем и ключом."""
     login = SiteLogin(**({
@@ -108,7 +118,7 @@ def generate_code(at_s: float) -> str:
 
 
 async def test_new_login_shows_its_code(state: GuiState, clock: SimpleNamespace):
-    """Пустая страница зовёт добавить; после записи виден код, через период он другой, и копируется уже новый."""
+    """Пустая страница зовёт добавить, после записи виден код, через период он другой, и копируется уже новый."""
     page = LoginsPage(state)
     async with open_page(page.render) as user:
         await user.should_see('No logins yet')
@@ -158,7 +168,7 @@ async def test_wrong_field_says_what_to_change(state: GuiState, values: dict[str
     assert not list_logins(state)
 
 
-async def test_qr_code_fills_the_form(state: GuiState):
+async def test_qr_code_fills_form(state: GuiState):
     """Ссылка из QR-кода даёт сайт и логин, но не затирает то, что человек уже написал."""
     form = LoginForm(state=state, on_saved=print)
     async with open_dialog(form.show) as user:
@@ -204,8 +214,8 @@ async def test_login_of_profile_page_belongs_to_profile(state: GuiState, clock: 
     assert state.manager.logins.list_code_owners() == {'shop', 'ads'}
 
 
-async def test_card_hides_the_password(state: GuiState, clock: SimpleNamespace):
-    """Пароль виден только по глазу, использованный запасной код помечен, пасскей и запись удаляются после вопроса."""
+async def test_card_hides_password(state: GuiState, clock: SimpleNamespace, undos: list[Callable[[], object]]):
+    """Пароль виден только по глазу, использованный запасной код помечен, удалённое сразу возвращает Undo."""
     passkey = Passkey(passkey_id='key', rp_id='shop.example', user_id='dQ', user_name='ann', private_key='a2V5')
     login = save(state, backup_codes=['1f4a-88b2', '77c0-19de'], passkeys=[passkey])
     card = LoginCard(state=state, login=login, on_edit=print, on_sign_in=print, on_change=list)
@@ -220,29 +230,27 @@ async def test_card_hides_the_password(state: GuiState, clock: SimpleNamespace):
             card._mark_code('1f4a-88b2', SimpleNamespace(value=True))
         assert list_logins(state)[0].used_codes == ['1f4a-88b2']
         with user:
-            card._confirm_passkey(passkey)
-        await user.should_see('Delete the passkey for shop.example?')
-        with user:
             card._delete_passkey(passkey)
         await user.should_not_see('Passkeys: 1')
         with user:
-            card._confirm_delete()
-        await user.should_see('you can lose the way into the account')
-        assert list_logins(state)
-        with user:
             card._delete()
-    assert not list_logins(state)
+        assert not list_logins(state)
+        with user:
+            for undo in reversed(undos):
+                undo()
+    [login] = list_logins(state)
+    assert (login.password, len(login.passkeys), state.manager.login_trash.list_deleted()) == (PASSWORD, 1, [])
 
 
 async def test_import_shows_changes_first(state: GuiState, toasts: list[str]):
     """Сначала видно, что изменится и какая строка не подошла, а после записи повтор ничего не меняет."""
     save(state, password='old')
-    lines = f'shop.example, ann, {PASSWORD}\nforum.example, bob, x, {KEY}\nbob, x'
+    lines = f'shop.example, ann, {PASSWORD}\nforum.example, bob, x, {KEY}\nbob'
     window = LoginImport(state=state, on_change=list)
     async with open_dialog(window.show) as user:
         with user:
             window._read_text(lines)
-        for text in ('Import 2 logins', 'changes the one here', 'new', 'Line 3: the line does not start with a site'):
+        for text in ('Import 2 logins', 'changes the one here', 'new', 'Line 3: the line needs a login and a password'):
             await user.should_see(text)
         assert list_logins(state)[0].password == 'old'
         press_button(user, 'Import')
@@ -253,6 +261,65 @@ async def test_import_shows_changes_first(state: GuiState, toasts: list[str]):
             window._read_text(lines)
         press_button(user, 'Import')
     assert toasts == ['Added 1, changed 1.', 'Added 0, changed 0.']
+
+
+async def test_site_is_asked_once(state: GuiState):
+    """Строки «логин:пароль» от продавца: один вопрос о сайте на все строки, и дальше обычный список."""
+    window = LoginImport(state=state, on_change=list)
+    async with open_dialog(window.show) as user:
+        with user:
+            window._read_text('ann.smith:Kq7-violet\nbob:Mv2')
+        await user.should_see('Which site are these logins for?')
+        await user.should_see('2 logins come without a site.')
+        user.find(kind=ui.input).type('nowhere')
+        press_button(user, 'Continue')
+        await user.should_see('Which site are these logins for?')
+        user.find(kind=ui.input).clear().type('shop.example')
+        press_button(user, 'Continue')
+        await user.should_see('Import 2 logins')
+        press_button(user, 'Import')
+    assert {(login.site, login.login, login.password) for login in list_logins(state)} == {
+        ('shop.example', 'ann.smith', 'Kq7-violet'), ('shop.example', 'bob', 'Mv2'),
+    }
+
+
+async def test_unusual_columns_are_named_by_person(state: GuiState):
+    """Сайт, логин, пароль, почта, пароль почты и ключ: догадка стоит в столбцах, человек поправил, почта не взята."""
+    window = LoginImport(state=state, on_change=list)
+    async with open_dialog(window.show) as user:
+        with user:
+            window._read_text(f'shop.example;ann;x;ann@mail.example;Mv2;{KEY}')
+        await user.should_see('What is in these columns?')
+        selects = list(user.find(kind=ui.select).elements)
+        selects.sort(key=lambda select: select.id)
+        assert [select.value for select in selects] == ['site', 'login', 'password', '', '', 'two_factor']
+        with user:
+            selects[2].set_value('note')
+            selects[4].set_value('password')
+        press_button(user, 'Continue')
+        await user.should_see('Import 1 login')
+        press_button(user, 'Import')
+    [login] = list_logins(state)
+    assert (login.site, login.login, login.password, login.note, login.two_factor.secret) == ('shop.example', 'ann', 'Mv2', 'x', KEY)
+
+
+async def test_copies_tell_what_comes_back(state: GuiState, toasts: list[str]):
+    """У копии время и число записей, сообщение говорит, что вышло, и не хвалится, когда не изменилось ничего."""
+    vault = state.manager.logins.vault
+    save(state)
+    save(state, login='bob')
+    [copy] = vault.list_copies()
+    page = LoginsPage(state)
+    async with open_page(page.render) as user:
+        with user:
+            await page.closed.copies.show()
+        await user.should_see(Formatter.full_date(copy.made_at))
+        await user.should_see('1 login')
+        state.manager.login_trash.delete_login(list_logins(state)[0].login_id)
+        for _ in range(2):
+            with user:
+                await page.closed.copies._restore(copy)
+    assert toasts == ['1 login is back.', 'Nothing has changed: this copy has the same logins as here.']
 
 
 async def test_keys_of_google_authenticator(state: GuiState, toasts: list[str]):
@@ -324,7 +391,7 @@ async def test_switch_of_passkeys_tells_its_trace(
     is_on: bool,
     text: str,
 ):
-    """Где сайт замечает хранилище, оно выключено и об этом сказано; где нет, включено без лишних слов."""
+    """Где сайт замечает хранилище, оно выключено и об этом сказано, где нет, включено без лишних слов."""
     names = frozenset({'passkey_store'} if has_feature else ())
     monkeypatch.setattr(AbsFeatures, 'list_names', lambda self: names)
     for profile in state.manager.store.list_profiles():
@@ -362,7 +429,7 @@ async def test_switch_of_passkeys_asks_about_chrome_apart(state: GuiState, monke
 
 
 @pytest.mark.parametrize(('login_count', 'can_copy', 'is_copied'), [(1, True, True), (1, False, False), (2, True, False)])
-async def test_key_of_a_row(
+async def test_key_of_row(
     state: GuiState,
     clock: SimpleNamespace,
     monkeypatch: pytest.MonkeyPatch,
@@ -414,8 +481,14 @@ async def test_link_is_told_once(state: GuiState, monkeypatch: pytest.MonkeyPatc
     assert started == ['ads', 'ads']
 
 
-def test_typed_parts_are_named(state: GuiState):
-    """После входа сказано, что напечатано и где, а без полей на странице, что сделать."""
+def test_typed_parts_are_named(state: GuiState, toasts: list[str]):
+    """После входа сказано, что напечатано и где, без полей на странице, что сделать, а при отказе, что проверить."""
     dialog = SignInDialog(state=state, starter=None, login=save(state))
-    assert dialog._describe([TypedPart.LOGIN, TypedPart.CODE]) == 'Typed at shop.example: login, 2FA code.'
-    assert dialog._describe([]) == SIGN_IN_NOTHING_TEXT.format(site='shop.example')
+    dialog._show_end(SignInEnd([TypedPart.LOGIN, TypedPart.CODE]))
+    dialog._show_end(SignInEnd([]))
+    dialog._show_end(SignInEnd([TypedPart.LOGIN, TypedPart.PASSWORD], refused=TypedPart.PASSWORD))
+    assert toasts == [
+        'Typed at shop.example: login, 2FA code.',
+        SIGN_IN_NOTHING_TEXT.format(site='shop.example'),
+        'The site still asks for the password. Check it.',
+    ]

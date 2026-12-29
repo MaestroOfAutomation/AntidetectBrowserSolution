@@ -53,6 +53,8 @@ from antidetect.install_pages import InstallPageGuard
 from antidetect.launcher import BrowserSession, ExitMovedError, Launcher
 from antidetect.leftovers import Leftovers
 from antidetect.legacy import LegacyConverter
+from antidetect.login_trash import LoginTrash
+from antidetect.login_vault import VAULT_ERRORS
 from antidetect.logins import LoginBook
 from antidetect.metal_cache import MetalCache
 from antidetect.passkey_link import PasskeyDesk
@@ -189,6 +191,7 @@ class ProfileManager:
         self.warm_up_stop_by_id: dict[str, Callable[[], Awaitable[None]]] = {}
         self.history: ProfileHistory = ProfileHistory(self.store)
         self.logins: LoginBook = LoginBook(self.store)
+        self.login_trash: LoginTrash = LoginTrash(self.logins)
         self.passkeys: PasskeyDesk = PasskeyDesk(self.logins)
         self.state_by_id: dict[str, RuntimeState] = {}
         self.listeners: list[Callable[[ProfileEvent], None]] = []
@@ -1685,6 +1688,12 @@ class ProfileManager:
 
             except Exception:
                 logger.exception('Failed to clean the trash')
+
+            try:
+                await asyncio.to_thread(self.login_trash.clean)
+
+            except VAULT_ERRORS as error:
+                logger.debug('Deleted logins stay until the logins open', error=str(error))
 
             await asyncio.sleep(self.trash_interval_s)
 

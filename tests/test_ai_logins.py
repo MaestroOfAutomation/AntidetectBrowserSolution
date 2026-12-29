@@ -119,7 +119,7 @@ def test_login_limited_to_other_profile_is_not_given(ai: AiService):
         ai._raise_if_no_login(task=make_task(['ann']), row_ids=['one', 'two'])
 
 
-def test_two_own_logins_need_a_choice(ai: AiService):
+def test_two_own_logins_need_choice(ai: AiService):
     """Профиль пользуется обоими выбранными: приложение не угадывает."""
     for login_id in ('ann', 'bob'):
         ai.manager.logins.mark_used(login_id=login_id, profile_id='one')
@@ -167,7 +167,7 @@ async def test_files_leave_without_logins(ai: AiService):
     assert 'the account for {password}' in sharing.list_missing(shared)
 
 
-async def test_closed_logins_stop_a_task(ai: AiService, keychain):
+async def test_closed_logins_stop_task(ai: AiService, keychain):
     """Доступы закрыты: задача не начинается и говорит, где их открыть."""
     keychain.key_by_id.clear()
     restarted = AiService(ProfileManager(ai.manager.store.data_path))

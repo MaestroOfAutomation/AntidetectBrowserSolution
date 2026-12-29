@@ -24,6 +24,7 @@ from antidetect.launcher import BrowserSession, Launcher
 from antidetect.logins import LoginBook
 from antidetect.structures import (
     BrowserKind,
+    SignInEnd,
     SiteLogin,
     TwoFactorCode,
     TypedPart,
@@ -59,6 +60,8 @@ class SignIn:
         # A site shows the next field after an answer of its server.
         self.field_wait_s: float = 12.0
         self.code_left_s: float = 6.0
+        self.answer_wait_s: float = 8.0
+        self.quiet_look_count: int = 4
 
     def _attach_hand(self):
         """
@@ -121,14 +124,13 @@ class SignIn:
 
         return None
 
-    async def _is_login_form(self, page: Page) -> bool:
+    async def _is_login_page(self, page: Page) -> bool:
         """
         Check if a lone field for an address of mail is no 'Get our news' of the first page.
         """
         parts: SplitResult = urlsplit(page.url)
         is_named: bool = bool(
-            self.login.address
-            or re.search(
+            re.search(
                 SIGN_IN_ADDRESS_PATTERN,
                 f'{parts.hostname}{parts.path}',
                 re.IGNORECASE,
@@ -149,7 +151,8 @@ class SignIn:
             if text_field:
                 field_by_part[part] = text_field
         is_login_alone: bool = field_by_part.keys() == {TypedPart.LOGIN}
-        if is_login_alone and not await self._is_login_form(page):
+        is_sure: bool = not is_login_alone or bool(self.login.address)
+        if not is_sure and not await self._is_login_page(page):
             return {}
 
         return field_by_part
@@ -281,9 +284,47 @@ class SignIn:
 
         return page
 
-    async def run(self) -> list[TypedPart]:
+    async def _find_refused(self, page: Page) -> TypedPart | None:
         """
-        Type the account where its site asks for it, return what is typed.
+        Return the typed part that the page shows a field for again.
+        """
+        for part in reversed(self.typed):
+            if not await self._find_field(page=page, part=part):
+                continue
+
+            # The page after a sign-in can ask for an address too: 'Get our news'.
+            if part is not TypedPart.LOGIN or await self._is_login_page(page):
+                return part
+
+        return None
+
+    async def _wait_answer(self, page: Page) -> TypedPart | None:
+        """
+        Wait for the answer of the site, return the part that it still asks for.
+        """
+        quiet_count: int = 0
+        refused: TypedPart | None = None
+        started_at: float = time.monotonic()
+        while time.monotonic() - started_at < self.answer_wait_s:
+            await asyncio.sleep(self.look_interval_s)
+            try:
+                refused = await self._find_refused(page)
+
+            except PlaywrightError as error:
+                logger.debug('Answer of a site not read', error=error.message)
+                quiet_count = 0
+                continue
+
+            quiet_count = 0 if refused else quiet_count + 1
+            # A page that loads again with 'Wrong password' has no fields for a moment.
+            if quiet_count == self.quiet_look_count:
+                return None
+
+        return refused
+
+    async def run(self) -> SignInEnd:
+        """
+        Type the account where its site asks for it, return what is typed and what is not taken.
         """
         self._attach_hand()
         page: Page = await self._find_open_page() or await self._open_page()
@@ -301,11 +342,13 @@ class SignIn:
                 profile_id=self.session.profile.profile_id,
             )
 
+        refused: TypedPart | None = await self._wait_answer(page) if self.typed else None
         logger.info(
             'Login typed',
             profile=self.session.profile.name,
             site=self.login.site,
             parts=[part.value for part in self.typed],
+            refused=refused,
         )
 
-        return self.typed
+        return SignInEnd(typed=self.typed, refused=refused)

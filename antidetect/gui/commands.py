@@ -9,6 +9,7 @@ from antidetect.gui.constants import (
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say
+from antidetect.gui.logins import LoginsPage
 from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.proxies import ProxiesPage
 from antidetect.gui.state import GuiState
@@ -21,9 +22,10 @@ from antidetect.gui.structures import (
 from antidetect.gui.tasks import TasksPage
 from antidetect.gui.widgets import ConfirmDialog
 from antidetect.launcher import BrowserSession
+from antidetect.login_vault import VAULT_ERRORS
 from antidetect.profile_color import ProfileColors
 from antidetect.store import Store
-from antidetect.structures import BrowserKind, Profile, ProxyEntry
+from antidetect.structures import BrowserKind, Profile, ProxyEntry, SiteLogin
 
 
 class CommandBook:
@@ -36,6 +38,7 @@ class CommandBook:
         state: GuiState,
         profiles_page: ProfilesPage,
         proxies_page: ProxiesPage,
+        logins_page: LoginsPage,
         tasks_page: TasksPage,
         open_page: Callable[[str], None],
         menu: SideMenu,
@@ -44,6 +47,7 @@ class CommandBook:
         self.store: Store = state.manager.store
         self.profiles_page: ProfilesPage = profiles_page
         self.proxies_page: ProxiesPage = proxies_page
+        self.logins_page: LoginsPage = logins_page
         self.tasks_page: TasksPage = tasks_page
         self.open_page: Callable[[str], None] = open_page
         self.menu: SideMenu = menu
@@ -74,6 +78,28 @@ class CommandBook:
         """
         self.open_page('proxies')
         self.proxies_page.open_add_dialog()
+
+    def _add_login(self):
+        """
+        Show the empty form of an account on a site.
+        """
+        self.open_page('logins')
+        self.logins_page.open_add_dialog()
+
+    def _import_logins(self):
+        """
+        Show where a list of accounts goes.
+        """
+        self.open_page('logins')
+        self.logins_page.open_import_dialog()
+
+    def _sign_in(self, login: SiteLogin):
+        """
+        Ask for the profile that signs in with an account.
+        """
+        self.open_page('logins')
+        self.logins_page.open_for('')
+        self.logins_page.sign_in(login)
 
     async def _check_proxies(self):
         """
@@ -214,7 +240,7 @@ class CommandBook:
             ('check', say('Check {name}', name=name), 'fact_check'),
             ('history', say('History of {name}', name=name), 'history'),
             ('connect', say('Connect a script to {name}', name=name), 'terminal'),
-            ('two_factor', say('2FA codes of {name}', name=name), 'password'),
+            ('logins', say('Logins of {name}', name=name), 'key'),
             ('visits', say('Import browsing history into {name}', name=name), 'input'),
             ('export', say('Export {name} with its logins', name=name), 'ios_share'),
             ('clone', say('Clone {name}', name=name), 'content_copy'),
@@ -325,6 +351,50 @@ class CommandBook:
 
         return commands
 
+    def _generate_login_words(self, login: SiteLogin) -> str:
+        """
+        Generate the words of an account: its tags and the profiles that it belongs to.
+        """
+        names: list[str] = [
+            self.store.profile_by_id[profile_id].name
+            for profile_id in (*login.used_at_by_profile, *login.profile_ids)
+            if profile_id in self.store.profile_by_id
+        ]
+
+        return ' '.join([*names, *login.tags])
+
+    def _list_login_commands(self) -> list[Command]:
+        """
+        Return the codes and the sign-ins of the accounts, none while nobody can open them.
+        """
+        try:
+            logins: list[SiteLogin] = self.logins_page.book.list_logins()
+
+        except VAULT_ERRORS:
+            return []
+
+        commands: list[Command] = []
+        for login in logins:
+            title: str = Formatter.login_title(login)
+            extra: str = self._generate_login_words(login)
+            if login.two_factor:
+                commands.append(Command(
+                    key=f'code:{login.login_id}',
+                    title=say('Copy the 2FA code of {login}', login=title),
+                    icon='sym_o_password',
+                    words=self._generate_words(name='code', extra=extra),
+                    code_login_id=login.login_id,
+                ))
+            commands.append(Command(
+                key=f'sign-in:{login.login_id}',
+                title=say('Sign in as {login}', login=title),
+                icon='sym_o_login',
+                run=partial(self._sign_in, login),
+                words=self._generate_words(name='sign-in', extra=extra),
+            ))
+
+        return commands
+
     def _list_page_commands(self) -> list[Command]:
         """
         Return the pages of the window.
@@ -332,6 +402,7 @@ class CommandBook:
         pages: list[tuple[str, str, str]] = [
             ('profiles', say('Profiles'), 'sym_o_group'),
             ('proxies', say('Proxies'), 'sym_o_dns'),
+            ('logins', say('Logins'), 'sym_o_key'),
             ('extensions', say('Extensions'), 'sym_o_extension'),
             ('tasks', say('AI automation'), 'sym_o_smart_toy'),
             ('settings', say('Settings'), 'sym_o_settings'),
@@ -440,6 +511,8 @@ class CommandBook:
         """
         actions: list[tuple[str, str, str, Callable[[], object]]] = [
             ('add-proxies', say('Add proxies'), 'playlist_add', self._add_proxies),
+            ('add-login', say('Add login'), 'key', self._add_login),
+            ('import-logins', say('Import logins'), 'key', self._import_logins),
             ('new-task', say('New task for the AI'), 'smart_toy', self._open_new_task),
             ('help', say('Help'), 'help', self.menu.open_help),
             ('news', say(CHANGELOG_TITLE), 'new_releases', self.menu.show_news),
@@ -503,6 +576,7 @@ class CommandBook:
             *self._list_window_commands(),
             *self._list_page_commands(),
             *self._list_theme_commands(),
+            *self._list_login_commands(),
         ]
         profiles: list[Profile] = self.store.list_profiles()
         for profile in profiles:

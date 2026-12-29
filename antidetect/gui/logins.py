@@ -41,6 +41,7 @@ from antidetect.gui.login_texts import (
 from antidetect.gui.moved_profiles import TransferDialog
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import PagePlace
+from antidetect.gui.trash import TrashDialog
 from antidetect.gui.widgets import Buttons, ConfirmDialog, Toast
 from antidetect.login_vault import VAULT_ERRORS
 from antidetect.logins import LoginBook
@@ -271,6 +272,7 @@ class LoginsPage:
             on_change=self._take_change,
         )
         self.passkeys: PasskeySwitch = PasskeySwitch(state)
+        self.trash_dialog: TrashDialog = TrashDialog(state)
         self.vault_state: VaultState = VaultState()
         self.profile_id: str = ''
         self.shown: tuple[object, ...] = ()
@@ -351,7 +353,7 @@ class LoginsPage:
             on_saved=self._show_saved,
         ).show()
 
-    def _open_import(self):
+    def open_import_dialog(self):
         """
         Show the import.
         """
@@ -487,6 +489,7 @@ class LoginsPage:
                     ),
                     (say('Recovery password…'), self._open_recovery),
                     (say('Bring back a copy…'), self.closed.copies.show),
+                    (say('Trash'), self.trash_dialog.show),
             ):
                 ui.menu_item(title, on_click=handler)
         self.header_tools.append(more_button)
@@ -525,7 +528,7 @@ class LoginsPage:
             ui.element('div').classes('space')
             self._add_more_menu()
             self.header_tools.append(
-                Buttons.default(say('Import…'), on_click=self._open_import),
+                Buttons.default(say('Import…'), on_click=self.open_import_dialog),
             )
             add_button: ui.button = Buttons.primary(
                 say('Add login'),
@@ -558,7 +561,7 @@ class LoginsPage:
                 ui.label(say(LOGINS_EMPTY_TEXT))
             with ui.element('div').classes('sheet-line'):
                 Buttons.primary(say('Add login'), on_click=self.open_add_dialog)
-                Buttons.default(say('Import…'), on_click=self._open_import)
+                Buttons.default(say('Import…'), on_click=self.open_import_dialog)
             ui.label(say(LOGINS_EMPTY_HINT)).classes('hint')
 
     def render(self):

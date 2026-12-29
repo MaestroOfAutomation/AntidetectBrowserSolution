@@ -327,6 +327,8 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
 .passkey-bar > .hint { padding-left: 42px; }
 .passkey-bar > .q-btn { align-self: flex-start; margin-left: 32px; }
 .import-text textarea { min-height: 132px; font-family: var(--font-mono); font-size: 12px; line-height: 20px; }
+.import-columns { width: 100%; display: flex; gap: 12px; overflow-x: auto; padding-bottom: 8px; }
+.import-column { flex: 1 0 132px; min-width: 0; max-width: 220px; display: flex; flex-direction: column; gap: 6px; }
 .import-lines { width: 100%; max-height: 46vh; overflow-y: auto; }
 .import-line { display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1.4fr) minmax(0, 1fr) 150px; align-items: center;
                gap: 12px; min-height: 36px; border-bottom: 1px solid var(--line); }

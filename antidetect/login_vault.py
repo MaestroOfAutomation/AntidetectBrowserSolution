@@ -5,9 +5,9 @@ import os
 import secrets
 import shutil
 import unicodedata
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from contextlib import contextmanager
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from cryptography.exceptions import InvalidTag
@@ -16,6 +16,8 @@ from loguru import logger
 from pydantic import ValidationError
 
 from antidetect.constants import (
+    CLOSED_COPY_ENDING,
+    COPY_TIME_FORMAT,
     LOGINS_COPIES_DIR,
     LOGINS_DIR,
     LOGINS_FILE,
@@ -27,8 +29,12 @@ from antidetect.structures import (
     ComputerSlot,
     LoginRecords,
     PasswordSlot,
+    RestoredCopy,
+    SiteLogin,
+    VaultCopy,
     VaultFile,
     VaultState,
+    utc_now,
 )
 from antidetect.vault_keys import ComputerKeys
 
@@ -258,7 +264,7 @@ class LoginVault:
 
         if vault.password:
             raise LockedVaultError(
-                'The logins came from another computer: type their recovery password.',
+                'The key of the logins is not on this computer: type their recovery password.',
             )
 
         raise LockedVaultError(
@@ -378,28 +384,93 @@ class LoginVault:
         )
         self._keep_key()
 
-    def _save_copy(self, name: str):
+    def _list_copy_names(self) -> list[str]:
         """
-        Keep the file as it is now under a name, one that is there stays.
+        Return the names of the copies, the newest first: '2026-12-29 10-15-03'.
         """
-        copy_path: Path = self.copies_path / f'{name}.json'
-        if copy_path.exists() or not self.path.exists():
+        return sorted(
+            (path.stem for path in self.copies_path.glob('????-??-?? ??-??-??*.json')),
+            reverse=True,
+        )
+
+    def _save_copy(self, ending: str = ''):
+        """
+        Keep the file as it is now under the time of this moment.
+        """
+        if not self.path.exists():
             return
 
         self.copies_path.mkdir(mode=0o700, parents=True, exist_ok=True)
+        made_at: datetime = datetime.now()
+        while any(self.copies_path.glob(f'{made_at:{COPY_TIME_FORMAT}}*')):
+            made_at += timedelta(seconds=1)
+        copy_path: Path = self.copies_path / (
+            f'{made_at:{COPY_TIME_FORMAT}}{ending}.json'
+        )
         shutil.copyfile(self.path, copy_path)
         copy_path.chmod(0o600)
-        for old_name in self.list_copies()[self.copy_count:]:
-            (self.copies_path / f'{old_name}.json').unlink(missing_ok=True)
+        # A closed file waits for its key as long as it takes.
+        names: list[str] = [
+            name
+            for name in self._list_copy_names()
+            if not name.endswith(CLOSED_COPY_ENDING)
+        ]
+        for name in names[self.copy_count:]:
+            (self.copies_path / f'{name}.json').unlink(missing_ok=True)
 
-    def list_copies(self) -> list[str]:
+    def _save_day_copy(self):
         """
-        Return the names of the copies, the newest first: '2026-12-29'.
+        Keep the file before the first change of a day.
         """
-        return sorted(
-            (path.stem for path in self.copies_path.glob('*.json')),
-            reverse=True,
-        )
+        day: str = f'{datetime.now():%Y-%m-%d} '
+        if not any(name.startswith(day) for name in self._list_copy_names()):
+            self._save_copy()
+
+    def list_copies(self) -> list[VaultCopy]:
+        """
+        Return the copies with their times and the numbers of their accounts, the newest first.
+        """
+        copies: list[VaultCopy] = []
+        for name in self._list_copy_names():
+            try:
+                _, records = self._open(
+                    self.read_file(self.copies_path / f'{name}.json'),
+                )
+                login_count: int | None = len(records.logins)
+
+            except (LoginVaultError, OSError):
+                login_count = None
+            copies.append(
+                VaultCopy(
+                    name=name,
+                    made_at=datetime.strptime(name[:19], COPY_TIME_FORMAT),
+                    login_count=login_count,
+                ),
+            )
+
+        return copies
+
+    def change_copies(self, change: Callable[[LoginRecords], None]) -> int:
+        """
+        Change the accounts of every copy, return how many copies this computer cannot open.
+        """
+        closed_count: int = 0
+        with self.store.lock_logins():
+            for name in self._list_copy_names():
+                path: Path = self.copies_path / f'{name}.json'
+                try:
+                    vault: VaultFile = self.read_file(path)
+                    key, records = self._open(vault)
+
+                except LoginVaultError:
+                    closed_count += 1
+                    continue
+
+                change(records)
+                self.cipher.seal(vault=vault, key=key, records=records)
+                self.store.write_atomic(path=path, text=vault.model_dump_json())
+
+        return closed_count
 
     @contextmanager
     def change(self) -> Iterator[LoginRecords]:
@@ -411,7 +482,7 @@ class LoginVault:
             records: LoginRecords = self.records.model_copy(deep=True)
             yield records
 
-            self._save_copy(f'{datetime.now():%Y-%m-%d}')
+            self._save_day_copy()
             if not self.vault:
                 self._create()
             self.cipher.seal(vault=self.vault, key=self.key, records=records)
@@ -502,31 +573,81 @@ class LoginVault:
         self.cipher.seal(vault=vault, key=key, records=records)
         self.store.write_atomic(path=path, text=vault.model_dump_json())
 
-    def restore(self, name: str):
+    @staticmethod
+    def _read_fields(login: SiteLogin) -> dict[str, object]:
         """
-        Bring the logins of a copy back, those that were added after it stay.
+        Return the fields of an account that a person sees change.
         """
-        if name not in self.list_copies():
+        return login.model_dump(exclude={'used_at_by_profile', 'changed_at'})
+
+    def _merge_copy(
+        self,
+        copied: LoginRecords,
+        present: LoginRecords,
+    ) -> RestoredCopy:
+        """
+        Add to a copy what it cannot know and count what it changes.
+        """
+        present_by_id: dict[str, SiteLogin] = {
+            login.login_id: login
+            for login in present.logins
+        }
+        returned_count: int = 0
+        changed_count: int = 0
+        for login in copied.logins:
+            known: SiteLogin | None = present_by_id.pop(login.login_id, None)
+            if not known:
+                returned_count += 1
+                continue
+
+            passkey_ids: set[str] = {
+                passkey.passkey_id
+                for passkey in login.passkeys
+            }
+            # Nobody can make a passkey again: a later one stays.
+            login.passkeys += [
+                passkey
+                for passkey in known.passkeys
+                if passkey.passkey_id not in passkey_ids
+            ]
+            login.used_at_by_profile |= known.used_at_by_profile
+            if self._read_fields(login) != self._read_fields(known):
+                login.changed_at = utc_now()
+                changed_count += 1
+        copied.logins += present_by_id.values()
+        copied.deleted = present.deleted
+        copied.is_link_told |= present.is_link_told
+
+        return RestoredCopy(
+            returned_count=returned_count,
+            changed_count=changed_count,
+        )
+
+    def restore(self, name: str) -> RestoredCopy:
+        """
+        Bring the accounts of a copy back, what is here now becomes a copy and later ones stay.
+        """
+        if name not in self._list_copy_names():
             raise LoginVaultError('This copy is gone.')
 
         vault: VaultFile = self.read_file(self.copies_path / f'{name}.json')
         with self.store.lock_logins():
             key, copied = self._open(vault)
-            self._save_copy(f'{datetime.now():%Y-%m-%d %H-%M-%S}')
+            present: LoginRecords = LoginRecords()
             try:
                 self._load()
+                present = self.records
+                self._save_copy()
 
             except LoginVaultError as error:
                 logger.warning('Logins replaced by a copy', error=str(error))
-                self.records = LoginRecords()
+                self._save_copy(CLOSED_COPY_ENDING)
                 self.vault = None
 
-            copied_ids: set[str] = {login.login_id for login in copied.logins}
-            copied.logins += [
-                login
-                for login in self.records.logins
-                if login.login_id not in copied_ids
-            ]
+            restored: RestoredCopy = self._merge_copy(
+                copied=copied,
+                present=present,
+            )
             if not self.vault:
                 self.vault = vault
                 self.key = key
@@ -535,11 +656,13 @@ class LoginVault:
             self.records = copied
         logger.info('Logins restored from a copy', copy=name)
 
+        return restored
+
     def start_anew(self):
         """
         Put away logins that nobody can open, their file stays among the copies.
         """
         with self.store.lock_logins():
-            self._save_copy(f'{datetime.now():%Y-%m-%d %H-%M-%S}')
+            self._save_copy(CLOSED_COPY_ENDING)
             self.path.unlink()
             self._load()

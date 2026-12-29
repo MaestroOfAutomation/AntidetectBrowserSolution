@@ -76,8 +76,12 @@ class CommandPalette:
         """
         Run the marked row, the page itself clicks one with a text for the clipboard.
         """
-        if self.found and not self.found[self.chosen_index].copied_path:
-            await self._run(self.found[self.chosen_index])
+        if not self.found:
+            return
+
+        command: Command = self.found[self.chosen_index]
+        if not command.copied_path and not command.code_login_id:
+            await self._run(command)
 
     def _add_row(self, command: Command):
         """
@@ -88,6 +92,8 @@ class CommandPalette:
             row.props['data-copy'] = command.copied_path
             row.props['data-copy-origin'] = 'ws'
             row.props['data-copy-note'] = say('CDP address copied')
+        if command.code_login_id:
+            row.props['data-code-login'] = command.code_login_id
         row.on('click', partial(self._run, command))
         with row:
             ui.icon(command.icon)

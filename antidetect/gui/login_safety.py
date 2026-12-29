@@ -11,6 +11,8 @@ from antidetect.constants import PASSWORDS_DIFFER_TEXT
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_finished
 from antidetect.gui.login_texts import (
+    COPY_CLOSED_TEXT,
+    COPY_SAME_TEXT,
     EXPORT_VAULT_TEXT,
     LOGINS_PLACE_TITLES,
     NO_COPIES_TEXT,
@@ -22,7 +24,7 @@ from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import Buttons, ConfirmDialog, Toast
 from antidetect.login_vault import VAULT_ERRORS, LoginVaultError
 from antidetect.logins import LoginBook
-from antidetect.structures import VaultState
+from antidetect.structures import RestoredCopy, VaultCopy, VaultState
 
 
 class NewPasswordDialog:
@@ -169,7 +171,7 @@ class LoginExport(NewPasswordDialog):
 
 class CopiesDialog:
     """
-    Copies of the logins by days.
+    Copies of the logins with their times and what is in them.
     """
 
     def __init__(self, state: GuiState, on_change: Callable[[], object]):
@@ -177,12 +179,30 @@ class CopiesDialog:
         self.on_change: Callable[[], object] = on_change
         self.dialog: ui.dialog | None = None
 
-    def _restore(self, name: str):
+    @staticmethod
+    def _describe(restored: RestoredCopy) -> str:
+        """
+        Describe what a copy has really brought back.
+        """
+        sentences: list[str] = []
+        if restored.returned_count:
+            sentences.append(say('{count} logins are back.', count=restored.returned_count))
+        if restored.changed_count:
+            sentences.append(
+                say('{count} logins are again as they were.', count=restored.changed_count),
+            )
+
+        return ' '.join(sentences) or say(COPY_SAME_TEXT)
+
+    async def _restore(self, copy: VaultCopy):
         """
         Bring the logins of a copy back.
         """
         try:
-            self.book.vault.restore(name)
+            restored: RestoredCopy = await asyncio.to_thread(
+                self.book.vault.restore,
+                copy.name,
+            )
 
         except VAULT_ERRORS as error:
             Toast.error(say_finished(Formatter.save_error(error)))
@@ -190,36 +210,47 @@ class CopiesDialog:
 
         self.dialog.close()
         self.on_change()
-        Toast.show(say('The logins of {date} are back', date=name))
+        Toast.show(self._describe(restored))
 
-    def _confirm(self, name: str):
+    def _confirm(self, copy: VaultCopy):
         """
         Ask before a copy replaces what is here.
         """
         ConfirmDialog.show(
-            title=say('Bring back the logins of {date}?', date=name),
+            title=say('Bring back the logins of {date}?', date=Formatter.full_date(copy.made_at)),
             text=say(RESTORE_TEXT),
             button_title=say('Bring back'),
-            on_confirm=partial(self._restore, name),
+            on_confirm=partial(self._restore, copy),
             cancel_title=say('Cancel'),
             is_danger=False,
         )
 
-    def show(self):
+    def _add_copy(self, copy: VaultCopy):
+        """
+        Add a copy with its time and the number of its logins.
+        """
+        with ui.element('div').classes('sheet-line'):
+            ui.label(Formatter.full_date(copy.made_at))
+            if copy.login_count is None:
+                ui.label(say(COPY_CLOSED_TEXT)).classes('hint')
+                return
+
+            ui.label(say('{count} logins', count=copy.login_count)).classes('hint')
+            ui.element('div').classes('space')
+            Buttons.link(say('Bring back…'), on_click=partial(self._confirm, copy))
+
+    async def show(self):
         """
         Show the copies.
         """
-        names: list[str] = self.book.vault.list_copies()
+        copies: list[VaultCopy] = await asyncio.to_thread(self.book.vault.list_copies)
         with ui.dialog() as self.dialog, ui.card().props('flat').classes('dialog'):
             ui.label(say('Copies of the logins')).classes('dialog-title')
-            if not names:
+            if not copies:
                 ui.label(say(NO_COPIES_TEXT))
             with ui.element('div').classes('sheet'):
-                for name in names:
-                    with ui.element('div').classes('sheet-line'):
-                        ui.label(name)
-                        ui.element('div').classes('space')
-                        Buttons.link(say('Bring back…'), on_click=partial(self._confirm, name))
+                for copy in copies:
+                    self._add_copy(copy)
             with ui.element('div').classes('dialog-buttons'):
                 Buttons.primary(say('Close'), on_click=self.dialog.close)
         self.dialog.on('hide', self.dialog.delete)

@@ -1101,12 +1101,13 @@ TRASH_MANY_TEXT = (
     'cookies and logins.'
 )
 TRASH_TEXT = (
-    'Deleted profiles wait here for {days} days with their cookies and logins. Then they are '
-    'deleted for good.'
+    'Deleted profiles and logins wait here for {days} days with all that is in them. Then they '
+    'are deleted for good.'
 )
 TRASH_EMPTY_TEXT = (
-    'The trash is empty. A deleted profile waits here for {days} days and can come back.'
+    'The trash is empty. A deleted profile or login waits here for {days} days and can come back.'
 )
+LOGIN_ROW_PREFIX = 'login:'
 DELETE_QUESTION_COUNT = 5
 TRASH_COLUMNS: tuple[dict[str, str], ...] = (
     {'name': 'name', 'label': 'Name', 'field': 'name', 'align': 'left'},
@@ -1655,7 +1656,11 @@ PALETTE_WORDS: dict[str, str] = {
     'renew_ip': 'ip change rotate another address',
     'connect': 'connect script code api playwright python automation agent',
     'cookies': 'cookies import export session login accounts',
-    'two_factor': '2fa code two factor authenticator otp login',
+    'logins': 'logins passwords 2fa code two factor authenticator otp passkey',
+    'code': '2fa code two factor authenticator otp login copy',
+    'sign-in': 'sign in log in login password open site',
+    'add-login': 'add new login password account 2fa key qr',
+    'import-logins': 'import logins passwords csv chrome bitwarden google authenticator',
     'visits': 'import browsing history visits',
     'export': 'export save move backup file logins cookies computer',
     'fingerprint': 'fingerprint device identity new change',
@@ -1671,7 +1676,7 @@ PALETTE_WORDS: dict[str, str] = {
         'import add bring move profiles accounts excel csv table file folder logins computer '
         'dolphin anty adspower octo gologin multilogin morelogin vision undetectable'
     ),
-    'trash': 'trash bin deleted removed profiles restore undo recover back',
+    'trash': 'trash bin deleted removed profiles logins passkeys restore undo recover back',
     'stop-all': 'stop close all everything browsers',
     'add-proxies': 'add import paste new proxy list',
     'check-proxies': 'check test proxy working dead',
@@ -1722,7 +1727,7 @@ PALETTE_SCRIPT = """
       event.stopImmediatePropagation();
       if (event.key.length === 1) early += event.key;
     } else if (event.key === 'Enter' && event.target.matches('.palette input')) {
-      document.querySelector('.palette-row.chosen[data-copy]')?.click();
+      document.querySelector('.palette-row.chosen:is([data-copy], [data-code-login])')?.click();
     }
   }, true);
   document.addEventListener('focusin', (event) => {

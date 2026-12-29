@@ -42,25 +42,30 @@ def read_cbor(content: bytes, at: int = 0) -> tuple[object, int]:
         number = info
     if kind == 0:
         return number, at
+
     if kind == 1:
         return -1 - number, at
+
     if kind in (2, 3):
         piece = content[at:at + number]
         if len(piece) != number:
             raise SiteError('CBOR оборван')
         return (piece if kind == 2 else piece.decode()), at + number
+
     if kind == 4:
         items = []
         for _ in range(number):
             item, at = read_cbor(content, at)
             items.append(item)
         return items, at
+
     if kind == 5:
         pairs = {}
         for _ in range(number):
             name, at = read_cbor(content, at)
             pairs[name], at = read_cbor(content, at)
         return pairs, at
+
     if kind == 7 and number in (20, 21):
         return number == 21, at
     raise SiteError(f'Вид CBOR {kind}')
@@ -123,6 +128,7 @@ class PasskeySite:
             return {'challenge': self.challenge, 'rpId': self.rp_id, 'userVerification': 'required'} | changes
 
         user_id = self.user_id_by_name.setdefault(user, secrets.token_bytes(16))
+
         return {
             'rp': {'id': self.rp_id, 'name': 'Shop'},
             'user': {'id': encode(user_id), 'name': user, 'displayName': user.title()},
@@ -148,8 +154,10 @@ class PasskeySite:
         facts = read_authenticator(content)
         if facts.rp_hash != hashlib.sha256(self.rp_id.encode()).digest():
             raise SiteError('Ключ другого сайта')
+
         if not facts.flags & UP or not facts.flags & UV:
             raise SiteError('Человек не подтвердил вход')
+
         if facts.flags & BS and not facts.flags & BE:
             raise SiteError('BS без BE')
 
@@ -162,6 +170,7 @@ class PasskeySite:
         attestation, end = read_cbor(decode(response['attestationObject']))
         if end != len(decode(response['attestationObject'])):
             raise SiteError('Лишние байты в attestationObject')
+
         if attestation['fmt'] == 'none' and attestation['attStmt']:
             raise SiteError('Аттестация none с подписью')
         facts = self._check_authenticator(attestation['authData'])
@@ -198,12 +207,14 @@ class PasskeySite:
         facts = self._check_authenticator(content)
         if (facts.flags & BE) != (key.flags & BE):
             raise SiteError('BE изменился')
+
         if response.get('userHandle') and decode(response['userHandle']) != key.user_id:
             raise SiteError('Чужой userHandle')
         try:
             load_der_public_key(key.public_key).verify(
                 decode(response['signature']), content + hashlib.sha256(client).digest(), ec.ECDSA(SHA256()),
             )
+
         except InvalidSignature:
             raise SiteError('Подпись не сходится') from None
         if (facts.count or key.count) and facts.count <= key.count:
@@ -288,6 +299,7 @@ class SiteServer:
 
     async def show_form(self, _: web.Request) -> web.Response:
         title, fields = STEPS[self.step]
+
         return web.Response(text=FORM.format(title=title, fields=fields), content_type='text/html')
 
     async def take_form(self, request: web.Request) -> web.Response:
@@ -308,18 +320,22 @@ class SiteServer:
             return await self.show_form(request)
 
         self.step = 0
+
         return web.Response(text=f'<!doctype html><title>Shop</title><h1>Welcome, {self.account.user}</h1>', content_type='text/html')
 
     async def start(self, request: web.Request) -> web.Response:
         body = json.loads(await request.text())
+
         return web.json_response(self.site.start(body['user'], **body.get('changes', {})))
 
     async def create(self, request: web.Request) -> web.Response:
         body = json.loads(await request.text())
         try:
             key = self.site.register(body['user'], body['credential'])
+
         except SiteError as error:
             return web.json_response({'refused': str(error)})
+
         return web.json_response({
             'created': key.user, 'aaguid': key.aaguid, 'flags': key.flags, 'attestation': key.attestation,
             'transports': key.transports,
@@ -329,5 +345,6 @@ class SiteServer:
         body = json.loads(await request.text())
         try:
             return web.json_response({'signed_in': self.site.login(body['credential'])})
+
         except SiteError as error:
             return web.json_response({'refused': str(error)})

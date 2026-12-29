@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from antidetect.login_vault import LoginVaultError
-from antidetect.logins import LoginBook, LoginNotFoundError
+from antidetect.logins import LoginBook
 from antidetect.passkeys import PasskeyMaker
 from antidetect.store import Store
 from antidetect.structures import LoginChange, Passkey, Profile, SiteLogin, TwoFactorKey, utc_now
@@ -88,16 +88,12 @@ def test_login_of_some_profiles(book: LoginBook, limits: dict, allowed: list[str
     assert sorted(name for name in ('shop', 'ads') if book.list_for_profile(book.store.get_profile(name))) == allowed
 
 
-def test_new_password_keeps_the_rest(book: LoginBook):
-    """Правка записи не создаёт вторую, удалённой больше нет."""
+def test_new_password_keeps_rest(book: LoginBook):
+    """Правка записи не создаёт вторую."""
     login = save(book, password='one', passkeys=[make_passkey()])
     book.save_login(login.model_copy(update={'password': 'two'}))
     [known] = book.list_logins()
     assert (known.password, len(known.passkeys)) == ('two', 1)
-    book.delete_login(login.login_id)
-    assert book.find_login(login.login_id) is None
-    with pytest.raises(LoginNotFoundError):
-        book.get_login(login.login_id)
 
 
 def test_used_ones_come_first(book: LoginBook):
@@ -154,7 +150,7 @@ def test_passkey_of_closed_login_stays_hidden(book: LoginBook):
     assert len(book.list_logins()) == 2
 
 
-def test_transfer_unites_the_same_account(book: LoginBook):
+def test_transfer_unites_same_account(book: LoginBook):
     """Второй перенос не плодит записей, профили получают здешние номера, более поздняя правка главнее."""
     known = save(book, password='', note='mine')
     later = utc_now() + timedelta(hours=1)

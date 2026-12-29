@@ -43,10 +43,15 @@ class CodeDesk:
 
     def copy(self, event: GenericEventArguments):
         """
-        Answer a click on the key of a profile, CODE_SCRIPT waits with the clipboard.
+        Answer a click on a key, CODE_SCRIPT waits with the clipboard.
         """
+        profile_id: str = event.args['profile_id']
         try:
-            logins: list[SiteLogin] = self.book.list_with_codes(event.args['profile_id'])
+            logins: list[SiteLogin] = (
+                self.book.list_with_codes(profile_id)
+                if profile_id
+                else [self.book.get_login(event.args['login_id'])]
+            )
 
         except VAULT_ERRORS as error:
             Toast.error(say_finished(Formatter.save_error(error)))
@@ -61,9 +66,13 @@ class CodeDesk:
             ui.run_javascript(f'codeAnswer.resolve({json.dumps([code, note])})')
         elif logins:
             self.show(
-                title=say(
-                    '2FA codes of {profile}',
-                    profile=self.book.store.get_profile(event.args['profile_id']).name,
+                title=(
+                    say(
+                        '2FA codes of {profile}',
+                        profile=self.book.store.get_profile(profile_id).name,
+                    )
+                    if profile_id
+                    else say('2FA code')
                 ),
                 logins=logins,
             )

@@ -8,11 +8,9 @@ from antidetect.gui.constants import SECRET_DOTS
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_finished
 from antidetect.gui.login_lines import LoginCodes
-from antidetect.gui.login_texts import DELETE_LOGIN_TEXT
 from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import (
     Buttons,
-    ConfirmDialog,
     PropertySheet,
     Toast,
 )
@@ -159,29 +157,58 @@ class LoginCard:
                 sheet=sheet,
             )
 
+    def _undo(self, deleted_id: str, name: str):
+        """
+        Take a deleted account or passkey back.
+        """
+        try:
+            self.state.manager.login_trash.restore(deleted_id)
+
+        except VAULT_ERRORS as error:
+            Toast.error(say_finished(Formatter.save_error(error)))
+            return
+
+        self.on_change()
+        login: SiteLogin | None = self.book.find_login(self.login.login_id)
+        if login and not self.card.is_deleted:
+            self.login = login
+            self._show()
+        Toast.show(say('{name} is back.', name=name))
+
+    def _put_away(self, delete: Callable[[], str], name: str) -> bool:
+        """
+        Move something of the account into the trash and offer to undo it.
+        """
+        try:
+            deleted_id: str = delete()
+
+        except VAULT_ERRORS as error:
+            Toast.error(say_finished(Formatter.save_error(error)))
+            return False
+
+        self.on_change()
+        Toast.show_undo(
+            text=say('{name} is in the trash.', name=name),
+            on_undo=partial(self._undo, deleted_id=deleted_id, name=name),
+        )
+
+        return True
+
     def _delete_passkey(self, passkey: Passkey):
         """
-        Delete a passkey after the yes of the person.
+        Move a passkey into the trash.
         """
-        left: list[Passkey] = [
-            known
-            for known in self.login.passkeys
-            if known.passkey_id != passkey.passkey_id
-        ]
-        if self._change({'passkeys': left}):
-            self._show()
-
-    def _confirm_passkey(self, passkey: Passkey):
-        """
-        Ask before a passkey is deleted.
-        """
-        ConfirmDialog.show(
-            title=say('Delete the passkey for {site}?', site=passkey.rp_id),
-            text=say('The site keeps asking for it until you remove it in its settings too.'),
-            button_title=say('Delete'),
-            on_confirm=partial(self._delete_passkey, passkey),
-            cancel_title=say('Cancel'),
+        is_deleted: bool = self._put_away(
+            delete=partial(
+                self.state.manager.login_trash.delete_passkey,
+                login_id=self.login.login_id,
+                passkey_id=passkey.passkey_id,
+            ),
+            name=say('Passkey for {site}', site=passkey.rp_id),
         )
+        if is_deleted:
+            self.login = self.book.get_login(self.login.login_id)
+            self._show()
 
     def _add_passkeys(self, toggles: ui.element):
         """
@@ -198,7 +225,7 @@ class LoginCard:
                     Buttons.icon(
                         icon='delete',
                         label=say('Delete this passkey'),
-                        on_click=partial(self._confirm_passkey, passkey),
+                        on_click=partial(self._delete_passkey, passkey),
                     )
         with toggles:
             PropertySheet.add_toggle(
@@ -235,29 +262,17 @@ class LoginCard:
 
     def _delete(self):
         """
-        Delete the account after the yes of the person.
+        Move the account into the trash.
         """
-        self.dialog.close()
-        try:
-            self.book.delete_login(self.login.login_id)
-
-        except VAULT_ERRORS as error:
-            Toast.error(say_finished(Formatter.save_error(error)))
-            return
-
-        self.on_change()
-
-    def _confirm_delete(self):
-        """
-        Ask before the account is deleted.
-        """
-        ConfirmDialog.show(
-            title=say('Delete the login for {site}?', site=self.login.site),
-            text=say(DELETE_LOGIN_TEXT),
-            button_title=say('Delete'),
-            on_confirm=self._delete,
-            cancel_title=say('Cancel'),
+        is_deleted: bool = self._put_away(
+            delete=partial(
+                self.state.manager.login_trash.delete_login,
+                self.login.login_id,
+            ),
+            name=Formatter.login_title(self.login),
         )
+        if is_deleted:
+            self.dialog.close()
 
     def _leave(self, on_click: Callable[[SiteLogin], object]):
         """
@@ -284,7 +299,7 @@ class LoginCard:
                 ui.label(self.login.note).classes('dialog-text')
             ui.label(self._generate_use()).classes('hint')
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.quiet(say('Delete…'), on_click=self._confirm_delete).classes('bad')
+                Buttons.quiet(say('Delete'), on_click=self._delete).classes('bad')
                 ui.element('div').classes('space')
                 Buttons.quiet(say('Close'), on_click=self.dialog.close)
                 Buttons.default(say('Edit…'), on_click=partial(self._leave, self.on_edit))

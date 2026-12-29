@@ -22,6 +22,7 @@ from antidetect.gui.login_texts import (
     IMPORT_NOTHING_ERROR,
     IMPORT_PARTS_TEXT,
     IMPORT_PROFILES_ERROR,
+    LOGIN_COLUMN_TITLES,
     LOGIN_FILE_SIZE_LIMIT,
     PICTURE_PASTE_HANDLER,
 )
@@ -34,6 +35,8 @@ from antidetect.logins import LoginBook
 from antidetect.qr_codes import QrCodeError, QrReader
 from antidetect.structures import (
     LoginChange,
+    LoginColumn,
+    LoginTable,
     ParsedLogin,
     SiteLogin,
     TakenLogins,
@@ -57,7 +60,9 @@ class LoginImport:
         self.logins: list[SiteLogin] = []
         self.keys: TwoFactorBatch = TwoFactorBatch(keys=[])
         self.site_input_by_index: dict[int, ui.input] = {}
+        self.table: LoginTable = LoginTable(rows=[], columns={})
         self.preview_limit: int = 100
+        self.sample_count: int = 3
         self.dialog: ui.dialog | None = None
         self.card: ui.card | None = None
         self.upload: ui.upload | None = None
@@ -197,8 +202,106 @@ class LoginImport:
                 ).classes('bad')
             with ui.element('div').classes('dialog-buttons'):
                 Buttons.quiet(say('Back'), on_click=self._show_question)
+                if self.table.rows and not self.table.has_header:
+                    Buttons.quiet(say('Change the columns…'), on_click=self._show_columns)
                 button: ui.button = Buttons.primary(say('Import'), on_click=self._save)
                 button.set_enabled(bool(self.logins))
+
+    def _take_rows(self, parsed: list[ParsedLogin]):
+        """
+        Take the accounts of lines, one question gives a site to all that have none.
+        """
+        if any(row.login and not row.login.site for row in parsed):
+            self._ask_site(parsed)
+            return
+
+        self.keys = TwoFactorBatch(keys=[])
+        self.logins = [row.login for row in parsed if row.login]
+        self._show_preview(problems=[row for row in parsed if not row.login])
+
+    def _take_site(self, parsed: list[ParsedLogin], site_input: ui.input):
+        """
+        Give the typed site to the accounts without one.
+        """
+        site_input.error = None
+        try:
+            rows: list[ParsedLogin] = self.reader.add_site(
+                parsed=parsed,
+                address=site_input.value or '',
+            )
+
+        except LoginVaultError as error:
+            site_input.error = say_finished(str(error))
+            return
+
+        self._take_rows(rows)
+
+    def _ask_site(self, parsed: list[ParsedLogin]):
+        """
+        Ask which site the accounts are for.
+        """
+        self.card.clear()
+        with self.card:
+            ui.label(say('Which site are these logins for?')).classes('dialog-title')
+            count: int = sum(bool(row.login and not row.login.site) for row in parsed)
+            ui.label(say('{count} logins come without a site.', count=count)).classes('hint')
+            site_input: ui.input = ui.input(placeholder='shop.example')
+            site_input.without_auto_validation()
+            site_input.props('outlined dense autofocus autocomplete=off').classes('w-full')
+            PropertySheet.name_control(site_input, say('Site'))
+            on_done: Callable[[], None] = partial(
+                self._take_site,
+                parsed=parsed,
+                site_input=site_input,
+            )
+            site_input.on('keydown.enter', on_done)
+            with ui.element('div').classes('dialog-buttons'):
+                Buttons.quiet(say('Back'), on_click=self._show_question)
+                Buttons.primary(say('Continue'), on_click=on_done)
+
+    def _take_columns(self, selects: list[ui.select]):
+        """
+        Read the table with the columns that the person has named.
+        """
+        columns: dict[LoginColumn, list[int]] = {}
+        for index, select in enumerate(selects):
+            if select.value:
+                columns.setdefault(LoginColumn(select.value), []).append(index)
+        self._take_rows(
+            self.reader.parse_table(self.table._replace(columns=columns)),
+        )
+
+    def _show_columns(self):
+        """
+        Ask what is in each column of an unusual table.
+        """
+        titles: dict[str, str] = {'': say('Leave out')} | {
+            column.value: say(title)
+            for column, title in LOGIN_COLUMN_TITLES.items()
+        }
+        selects: list[ui.select] = []
+        self.card.clear()
+        with self.card:
+            ui.label(say('What is in these columns?')).classes('dialog-title')
+            with ui.element('div').classes('import-columns'):
+                for index, column in enumerate(self.reader.guess_columns(self.table)):
+                    with ui.element('div').classes('import-column'):
+                        select: ui.select = ui.select(titles, value=column or '')
+                        select.props('outlined dense options-dense')
+                        PropertySheet.name_control(
+                            select,
+                            say('Column {number}', number=index + 1),
+                        )
+                        selects.append(select)
+                        for _, cells in self.table.rows[:self.sample_count]:
+                            cell: str = cells[index] if index < len(cells) else ''
+                            ui.label(cell or '—').classes('hint cut')
+            with ui.element('div').classes('dialog-buttons'):
+                Buttons.quiet(say('Back'), on_click=self._show_question)
+                Buttons.primary(
+                    say('Continue'),
+                    on_click=partial(self._take_columns, selects),
+                )
 
     def _read_keys(self, links: list[str]):
         """
@@ -244,14 +347,16 @@ class LoginImport:
             self.text_input.error = say_finished(str(error))
             return
 
-        parsed: list[ParsedLogin] = self.reader.parse(text)
-        if not parsed:
+        self.table = self.reader.read_table(text)
+        if not self.table.rows:
             self.text_input.error = say(IMPORT_NOTHING_ERROR)
             return
 
-        self.keys = TwoFactorBatch(keys=[])
-        self.logins = [row.login for row in parsed if row.login]
-        self._show_preview(problems=[row for row in parsed if not row.login])
+        if self.reader.is_clear(self.table):
+            self._take_rows(self.reader.parse_table(self.table))
+            return
+
+        self._show_columns()
 
     async def _import_file(self, path: Path):
         """

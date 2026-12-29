@@ -13,6 +13,7 @@ from antidetect.gui.login_texts import (
     SIGN_IN_DONE_TEXT,
     SIGN_IN_NOTHING_TEXT,
     SIGN_IN_PASSKEY_TEXT,
+    SIGN_IN_REFUSED_TEXTS,
     SIGN_IN_WAIT_TEXT,
     TYPED_PART_TITLES,
 )
@@ -27,7 +28,7 @@ from antidetect.launcher import BrowserSession
 from antidetect.login_vault import VAULT_ERRORS
 from antidetect.logins import LoginBook
 from antidetect.sign_in import SignIn, SignInError
-from antidetect.structures import Profile, SiteLogin, TypedPart
+from antidetect.structures import Profile, SignInEnd, SiteLogin
 
 
 class SignInDialog:
@@ -61,19 +62,24 @@ class SignInDialog:
 
         return is_linking and not self.book.vault.read().is_link_told
 
-    def _describe(self, typed: list[TypedPart]) -> str:
+    def _show_end(self, end: SignInEnd):
         """
-        Describe what the profile has typed: 'Typed at shop.example: login, password.'.
+        Show what the profile has typed: 'Typed at shop.example: login, password.'.
         """
-        if typed:
-            parts: str = ', '.join(say(TYPED_PART_TITLES[part]) for part in typed)
+        if end.refused:
+            Toast.error(say(SIGN_IN_REFUSED_TEXTS[end.refused]))
+            return
 
-            return say(SIGN_IN_DONE_TEXT, site=self.login.site, parts=parts)
+        if end.typed:
+            parts: str = ', '.join(say(TYPED_PART_TITLES[part]) for part in end.typed)
+            Toast.show(say(SIGN_IN_DONE_TEXT, site=self.login.site, parts=parts))
+            return
 
-        if self.login.passkeys:
-            return say(SIGN_IN_PASSKEY_TEXT)
-
-        return say(SIGN_IN_NOTHING_TEXT, site=self.login.site)
+        Toast.show(
+            say(SIGN_IN_PASSKEY_TEXT)
+            if self.login.passkeys
+            else say(SIGN_IN_NOTHING_TEXT, site=self.login.site),
+        )
 
     async def _type(self, profile_id: str):
         """
@@ -89,7 +95,7 @@ class SignInDialog:
 
         Toast.show(say(SIGN_IN_WAIT_TEXT))
         try:
-            typed: list[TypedPart] = await SignIn(
+            end: SignInEnd = await SignIn(
                 session=session,
                 book=self.book,
                 login=self.login,
@@ -106,7 +112,7 @@ class SignInDialog:
             return
 
         self.state.mark_changed()
-        Toast.show(self._describe(typed))
+        self._show_end(end)
 
     def _start(self, profile_id: str):
         """

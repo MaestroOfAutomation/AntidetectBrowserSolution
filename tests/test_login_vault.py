@@ -75,7 +75,7 @@ def test_new_start_opens_by_itself(vault: LoginVault, keychain):
     assert list(keychain.key_by_id) == [vault.vault.vault_id]
 
 
-def test_computer_without_keychain_uses_a_file(store: Store, keychain):
+def test_computer_without_keychain_uses_file(store: Store, keychain):
     """Сервер без рабочего стола: ключ в файле рядом, и состояние об этом говорит."""
     keychain.is_broken = True
     vault = LoginVault(store)
@@ -149,7 +149,7 @@ def test_damaged_file_comes_back_from_copy(vault: LoginVault, content: str):
     vault.path.write_text(content, encoding='utf-8')
     damaged = open_again(vault)
     assert damaged.determine_state().is_damaged
-    damaged.restore(name)
+    assert damaged.restore(name.name) == (1, 0)
     assert [login.password for login in open_again(vault).read().logins] == ['Kq7-violet']
     assert content in [path.read_text(encoding='utf-8') for path in vault.copies_path.iterdir()]
 
@@ -169,34 +169,58 @@ def test_newer_file_waits_for_newer_app(vault: LoginVault):
     assert 'newer version' in open_again(vault).determine_state().problem
 
 
-def test_copies_of_two_weeks_stay(vault: LoginVault):
-    """Первая правка дня бережёт вчерашний файл, старше двух недель копий нет."""
+def put_copy(vault: LoginVault, name: str):
+    """Кладёт нынешний файл в копии под прошлым временем."""
     vault.copies_path.mkdir(exist_ok=True)
+    shutil.copyfile(vault.path, vault.copies_path / f'{name}.json')
+
+
+def test_copies_of_two_weeks_stay(vault: LoginVault):
+    """Первая правка дня бережёт вчерашний файл, старше двух недель копий нет, у каждой время и число записей."""
     for day in range(1, 21):
-        shutil.copyfile(vault.path, vault.copies_path / f'2026-11-{day:02}.json')
+        put_copy(vault, name=f'2026-11-{day:02} 10-15-03')
     for note in ('one', 'two'):
         with vault.change() as records:
             records.logins[0].note = note
-    names = vault.list_copies()
-    assert (len(names), names[0], names[-1]) == (14, f'{datetime.now():%Y-%m-%d}', '2026-11-08')
+    copies = vault.list_copies()
+    assert (len(copies), copies[-1].made_at) == (14, datetime(2026, 11, 8, 10, 15, 3))
+    assert copies[0].name.startswith(f'{datetime.now():%Y-%m-%d} ')
+    assert {copy.login_count for copy in copies} == {1}
 
 
 def test_copy_keeps_later_logins(vault: LoginVault):
-    """Возврат к копии: старые записи прежние, добавленные позже остаются, а то, что было, лежит в новой копии."""
-    vault.copies_path.mkdir(exist_ok=True)
-    shutil.copyfile(vault.path, vault.copies_path / '2026-11-01.json')
+    """Возврат к копии: старые записи прежние, новые и их пасскеи остаются, ответ говорит, что вышло на самом деле."""
     with vault.change() as records:
-        records.logins[0].password = 'broken'
-        records.logins.append(make_login(site='later.example'))
-    vault.restore('2026-11-01')
-    assert [(login.site, login.password) for login in vault.read().logins] == [
-        ('shop.example', 'Kq7-violet'), ('later.example', 'Kq7-violet'),
+        records.logins.append(make_login(site='gone.example', passkeys=[]))
+    put_copy(vault, name='2026-11-01 10-15-03')
+    passkey = Passkey(passkey_id='later', rp_id='shop.example', user_id='dQ', private_key='a2V5')
+    with vault.change() as records:
+        records.logins = [
+            records.logins[0].model_copy(update={'password': 'broken', 'passkeys': [*records.logins[0].passkeys, passkey]}),
+            make_login(site='later.example', passkeys=[]),
+        ]
+    before = len(vault.list_copies())
+    assert vault.restore('2026-11-01 10-15-03') == (1, 1)
+    assert [(login.site, login.password, len(login.passkeys)) for login in vault.read().logins] == [
+        ('shop.example', 'Kq7-violet', 2), ('gone.example', 'Kq7-violet', 0), ('later.example', 'Kq7-violet', 0),
     ]
-    assert len(vault.list_copies()) == 3
+    assert len(vault.list_copies()) == before + 1
+    assert vault.restore('2026-11-01 10-15-03') == (0, 0)
+
+
+def test_restore_can_be_undone(vault: LoginVault):
+    """Нынешнее состояние перед возвратом тоже копия: второй возврат приводит туда, откуда начали."""
+    put_copy(vault, name='2026-11-01 10-15-03')
+    with vault.change() as records:
+        records.logins[0].password = 'newer'
+    vault.restore('2026-11-01 10-15-03')
+    assert vault.read().logins[0].password == 'Kq7-violet'
+    assert vault.restore(vault.list_copies()[0].name) == (0, 1)
+    assert vault.read().logins[0].password == 'newer'
 
 
 def test_start_anew_keeps_closed_file(vault: LoginVault, keychain):
-    """Доступов больше не открыть: страница пуста, а закрытый файл ждёт среди копий, если ключ вернётся."""
+    """Доступов больше не открыть: страница пуста, а закрытый файл ждёт среди копий, сколько бы их ни было."""
     keys = dict(keychain.key_by_id)
     keychain.key_by_id.clear()
     closed = open_again(vault)
@@ -204,9 +228,13 @@ def test_start_anew_keeps_closed_file(vault: LoginVault, keychain):
     assert (closed.determine_state().problem, list_sites(closed)) == ('', [])
     with closed.change() as records:
         records.logins.append(make_login(site='new.example'))
+    closed.copy_count = 1
+    put_copy(closed, name='2026-11-01 10-15-03')
+    closed._save_copy()
+    [locked] = [copy for copy in closed.list_copies() if copy.login_count is None]
     keychain.key_by_id.update(keys)
-    closed.restore(closed.list_copies()[-1])
-    assert sorted(list_sites(closed)) == ['new.example', 'shop.example']
+    assert open_again(vault).restore(locked.name) == (1, 0)
+    assert sorted(list_sites(open_again(vault))) == ['new.example', 'shop.example']
 
 
 def test_change_with_error_saves_nothing(vault: LoginVault):

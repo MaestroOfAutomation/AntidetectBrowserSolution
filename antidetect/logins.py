@@ -9,6 +9,7 @@ from loguru import logger
 from antidetect.login_vault import LoginVault, LoginVaultError
 from antidetect.store import Store
 from antidetect.structures import (
+    DeletedLogin,
     LoginChange,
     LoginRecords,
     Passkey,
@@ -184,18 +185,6 @@ class LoginBook:
 
             records.logins.append(login)
 
-    def delete_login(self, login_id: str):
-        """
-        Delete an account with its passkeys.
-        """
-        with self.vault.change() as records:
-            records.logins = [
-                login
-                for login in records.logins
-                if login.login_id != login_id
-            ]
-        logger.info('Login deleted')
-
     def mark_used(self, login_id: str, profile_id: str):
         """
         Remember that a profile has used an account.
@@ -271,6 +260,23 @@ class LoginBook:
             )
         )
 
+    @staticmethod
+    def generate_deleted_passkey(login: SiteLogin, passkey: Passkey) -> DeletedLogin:
+        """
+        Generate the record of the trash for a passkey, without the password of its account.
+        """
+        return DeletedLogin(
+            login=SiteLogin(
+                login_id=login.login_id,
+                site=login.site,
+                login=login.login,
+                passkeys=[passkey],
+                profile_ids=login.profile_ids,
+                tags=login.tags,
+            ),
+            is_passkey=True,
+        )
+
     def add_passkey(
         self,
         passkey: Passkey,
@@ -301,10 +307,20 @@ class LoginBook:
                 )
                 records.logins.append(owner)
             # WebAuthn: an authenticator keeps one passkey for a user of a site.
+            replaced: list[Passkey] = [
+                known
+                for known in owner.passkeys
+                if (known.rp_id, known.user_id) == (passkey.rp_id, passkey.user_id)
+            ]
+            # A site can refuse the new one after that, then the old one still signs in.
+            records.deleted += [
+                self.generate_deleted_passkey(login=owner, passkey=known)
+                for known in replaced
+            ]
             owner.passkeys = [
                 known
                 for known in owner.passkeys
-                if (known.rp_id, known.user_id) != (passkey.rp_id, passkey.user_id)
+                if known not in replaced
             ] + [passkey]
             owner.used_at_by_profile[profile.profile_id] = utc_now()
             owner.changed_at = utc_now()
@@ -393,6 +409,19 @@ class LoginBook:
 
         return None
 
+    def unite_with(self, logins: list[SiteLogin], taken: SiteLogin) -> bool:
+        """
+        Add an account to others or to the one that it is, return if that one was here.
+        """
+        known: SiteLogin | None = self._find_twin(logins=logins, taken=taken)
+        if not known:
+            logins.append(taken)
+            return False
+
+        logins[logins.index(known)] = self._unite(known=known, taken=taken)
+
+        return True
+
     @staticmethod
     def _move_profiles(
         login: SiteLogin,
@@ -430,18 +459,9 @@ class LoginBook:
                     login=login,
                     id_by_id=id_by_id,
                 )
-                known: SiteLogin | None = self._find_twin(
-                    logins=records.logins,
-                    taken=taken,
-                )
-                if known:
-                    records.logins[records.logins.index(known)] = self._unite(
-                        known=known,
-                        taken=taken,
-                    )
+                if self.unite_with(logins=records.logins, taken=taken):
                     united_count += 1
                 else:
-                    records.logins.append(taken)
                     added_count += 1
         logger.info('Logins imported', added=added_count, united=united_count)
 

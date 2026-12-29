@@ -90,7 +90,7 @@ def test_request_of_security_key(site: PasskeySite):
 
 
 @pytest.mark.parametrize('details', ['', '[]', '{}', '{"extensions": {}}', '{"challenge": 5, "rpId": "x"}'])
-def test_strange_request_is_an_error_of_its_own(details: str):
+def test_strange_request_is_error_of_its_own(details: str):
     """Непонятная просьба не роняет приложение и не попадает в журнал целиком."""
     with pytest.raises(PasskeyRequestError):
         MAKER.parse_request(action=PasskeyAction.GET, request_id=1, details=details)

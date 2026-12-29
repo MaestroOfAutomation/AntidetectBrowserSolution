@@ -231,7 +231,7 @@ async def test_logins_of_profiles_go_along(
     takes_all: bool,
     logins: set[str],
 ):
-    """С профилем уходят аккаунты, которыми в нём пользовались, остальные только по просьбе; повтор не плодит записей."""
+    """С профилем уходят аккаунты, которыми в нём пользовались, остальные только по просьбе, повтор не плодит записей."""
     shop, ads = [fill_profile(old, name=name) for name in ('Shop', 'Ads')]
     add_login(old, shop, ads)
     add_login(old, ads, login='bob')

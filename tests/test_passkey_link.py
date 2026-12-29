@@ -38,6 +38,7 @@ class StubWorker:
         self.calls.append(script)
         if self.error:
             raise PlaywrightError(self.error)
+
         if 'ask(' in script:
             self.asked.append(argument)
         elif 'answer(' in script:
@@ -128,7 +129,7 @@ async def test_passkey_of_one_profile_signs_in_another(book: LoginBook, site: Pa
 
 
 async def test_new_passkey_waits_for_person(book: LoginBook, site: PasskeySite):
-    """До нажатия нет ни ключа, ни ответа; отказ говорит словами самого Chrome и ничего не создаёт."""
+    """До нажатия нет ни ключа, ни ответа, отказ говорит словами самого Chrome и ничего не создаёт."""
     browser = Browser(book, 'shop', site)
     await browser.ask(site.start('ann'))
     assert 'ann' in browser.view['text']

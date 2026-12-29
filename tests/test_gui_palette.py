@@ -23,7 +23,7 @@ from antidetect.gui.session_text import SessionText
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import Command
 from antidetect.manager import ProfileManager
-from antidetect.structures import GuiTheme, Profile
+from antidetect.structures import GuiTheme, Profile, SiteLogin, TwoFactorKey
 from tests.conftest import wait_until
 from tests.test_driver import run_node
 from tests.test_gui_cookies import press_button
@@ -156,7 +156,7 @@ async def test_palette_runs_commands(shell: GuiShell):
         ('duplicate mail', 'Clone Mail Anna'),
         ('playwright shop', 'Connect a script to Shop DE'),
         ('export mail', 'Export Mail Anna with its logins'),
-        ('authenticator shop', '2FA codes of Shop DE'),
+        ('authenticator shop', 'Logins of Shop DE'),
         ('codex', 'Use with Claude Code, Codex or Cursor'),
         # Ничего похожего: вместо тупика справка.
         ('zebra', 'Help'),
@@ -343,3 +343,47 @@ def press_keys(script: str) -> dict:
 def test_keys_open_palette(script: str, answer: dict):
     """Клавиши строки команд в окне."""
     assert press_keys(script) == json.loads(json.dumps(answer))
+
+
+@pytest.mark.parametrize(('query', 'keys'), [
+    ('code anna', ['code:anna']),
+    ('2fa bank', ['code:anna']),
+    ('sign in anna', ['sign-in:anna']),
+    ('sign bob', ['sign-in:bob']),
+    ('code bob', []),
+    ('code mail', ['code:anna']),
+])
+async def test_palette_finds_codes(shell: GuiShell, query: str, keys: list[str]):
+    """Код и вход находятся по логину, сайту и профилю, а код только у записи с ключом."""
+    book = shell.state.manager.logins
+    book.save_login(SiteLogin(
+        login_id='anna', site='bank.example', login='anna', password='Kq7-violet',
+        two_factor=TwoFactorKey(secret='JBSWY3DPEHPK3PXP'),
+        profile_ids=['mail0001'],
+    ))
+    book.save_login(SiteLogin(login_id='bob', site='shop.example', login='bob'))
+    async with user_simulation(shell.render) as user:
+        await user.open('/')
+        await type_query(user, shell, query)
+        found = [command.key for command in shell.palette.found if command.key.startswith(('code:', 'sign-in:'))]
+        assert found[:1] == keys
+        if query == 'code anna':
+            assert shell.palette.rows[0].props['data-code-login'] == 'anna'
+            await shell.palette._run_chosen()
+            assert shell.palette.dialog.value
+        assert 'Kq7-violet' not in ' '.join(command.words + command.title for command in shell.palette.found)
+
+
+@pytest.mark.parametrize(('query', 'text'), [
+    ('add login', 'Or its QR code:'),
+    ('import passwords', 'Import logins'),
+])
+async def test_palette_opens_logins(shell: GuiShell, query: str, text: str):
+    """Новый логин и импорт открываются прямо из строки команд, на своей странице."""
+    async with user_simulation(shell.render) as user:
+        await user.open('/')
+        await type_query(user, shell, query)
+        with user:
+            await shell.palette._run_chosen()
+        assert shell.panels.value == 'logins'
+        await user.should_see(text)

@@ -446,5 +446,25 @@
   "Left out: {count} keys whose codes count presses instead of time, or of a rare kind.": {
     "one": "Left out: {count} key whose codes count presses instead of time, or of a rare kind.",
     "other": "Left out: {count} keys whose codes count presses instead of time, or of a rare kind."
+  },
+  "{count} logins are back.": {
+    "one": "{count} login is back.",
+    "other": "{count} logins are back."
+  },
+  "{count} logins are again as they were.": {
+    "one": "{count} login is again as it was.",
+    "other": "{count} logins are again as they were."
+  },
+  "{count} logins": {
+    "one": "{count} login",
+    "other": "{count} logins"
+  },
+  "{count} logins come without a site.": {
+    "one": "{count} login comes without a site.",
+    "other": "{count} logins come without a site."
+  },
+  "Deleted. {count} old copies of the logins do not open on this computer, so it can still be in them.": {
+    "one": "Deleted. {count} old copy of the logins does not open on this computer, so it can still be in it.",
+    "other": "Deleted. {count} old copies of the logins do not open on this computer, so it can still be in them."
   }
 }
