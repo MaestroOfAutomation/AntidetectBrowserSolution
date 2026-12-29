@@ -2816,6 +2816,21 @@ def test_lock_taken_by_other_start_stays(tmp_path: Path, monkeypatch: pytest.Mon
     assert os.readlink(lock_path).endswith(f'-{os.getpid()}')
 
 
+@pytest.mark.parametrize(('exit_mark', 'has_crashed'), [
+    ('{"user_experience_metrics.stability.exited_cleanly":false,"variations_crash_streak":0}', True),
+    ('{"user_experience_metrics.stability.exited_cleanly":true,"variations_crash_streak":0}', False),
+    ('{"variations_crash_streak":0}', False),
+    ('[]', False),
+    ('{"user_exp', False),
+    (None, False),
+])
+def test_crash_mark_of_browser(tmp_path: Path, exit_mark: str | None, has_crashed: bool):
+    """Chrome ставит false при запуске и true при выходе. Без понятной отметки браузер считается закрытым."""
+    if exit_mark is not None:
+        (tmp_path / 'Variations').write_text(exit_mark, encoding='utf-8')
+    assert ChromeProcess(tmp_path).has_crashed() is has_crashed
+
+
 @pytest.mark.skipif(sys.platform != 'win32', reason='Так файлы держит только Windows')
 def test_windows_lock_of_running_browser(tmp_path: Path):
     """Профиль открыт в другой программе: Chrome держит lockfile, и удалить его нельзя. После Chrome файла нет."""

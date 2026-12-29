@@ -50,12 +50,16 @@ class UndetectableSource(ProfileSource):
             ),
         )
 
-    def _parse_proxy(self, text: str) -> SourceProxy | None:
+    def _parse_proxy(self, profile: UndetectableProfile) -> SourceProxy | None:
         """
         Parse 'socks5://203.0.113.5:1080:login:pass', the id of a saved proxy or 'none'.
         """
-        if text.lower() in ('', 'none'):
+        text: str = profile.proxy
+        if text.lower() == 'none':
             return None
+
+        if not text:
+            return self._find_proxy_doubt(profile)
 
         saved: UndetectableProxy | None = self.proxy_by_id.get(text)
         if saved:
@@ -104,7 +108,7 @@ class UndetectableSource(ProfileSource):
             folder=profile.folder,
             tags=tuple(profile.tags),
             notes=profile.notes,
-            proxy=self._parse_proxy(profile.proxy),
+            proxy=self._parse_proxy(profile),
             platform=self._find_platform(system),
             is_phone=self._is_phone(system),
         )

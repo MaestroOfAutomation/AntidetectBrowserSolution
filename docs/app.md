@@ -169,13 +169,16 @@ three steps on the screen:
 | Vision | A token | Name, folder, tags, notes, proxy, cookies, system |
 | Undetectable | The open app | Name, folder, tags, notes, proxy, cookies, system, language |
 
+- **Beta** beside a browser: the import is made by its documentation, nobody has tried it with a real account yet. Look at
+  a few profiles before you delete anything there. **Take a file instead** goes to the files when it does not work.
 - You see the profiles first and tick those that you want. Nothing changes in the other browser.
 - Folders and groups become tags. Every profile gets a new fingerprint of this app, so some sites ask you to sign in
   again. The system of a profile comes along when you use ABS. A profile of a phone becomes a computer.
 - A proxy that works only inside the other browser cannot come: one that it rents to you, SSH, SOCKS4. Such a profile is
-  not ticked, as it would show your own IP.
-- Extensions do not come. The end of the import lists those that you do not have here, with the links for
-  [**Add extension…**](#extensions).
+  not ticked, as it would show your own IP. The same goes for a proxy that the app cannot read.
+- No cookies on the free plan of Dolphin{anty}: **Continue without cookies** takes the rest.
+- Extensions that you have here come along. The end of the import lists the others: **Add** takes one from the Chrome Web
+  Store and loads it in the profiles that had it.
 - The token goes only to that browser, over its official API. The app forgets it with the window.
 - After a stop or a break run the import again: profiles that are here already are left alone, also under a new name.
 
@@ -188,14 +191,18 @@ what they are, the name of a file does not matter:
 | Text file that AdsPower exports | A profile for each part |
 | JSON or cookies.txt with cookies | A profile that is called like the file: `Shop 7.json` → Shop 7 |
 | `.absprofiles` of this app | [Profiles with their logins](#profiles-with-their-logins) from another computer, it asks for the password |
-| Folder | All its files together. Cookies go to the profile of a table with the name of their file |
+| Folder | All its files together. Cookies go to the profile of a table with the name of their file, `shop 7.json` → Shop 7 |
 
-- **Paste a table…** takes the cells that you have copied.
+- **Paste text…** takes the cells that you have copied, or a list of accounts.
+- Upper and lower case, spaces, `_`, `-` and the word `cookies` in the name of a file do not matter. Beside a table with
+  proxies a file with cookies that fits no line stays out: nobody knows its proxy, and without one it would show your own
+  IP. Choose this file alone to add it.
 - The first line has the titles: `name`, `proxy`, `tags`, `notes`, `cookies`, `start pages`. The titles of AdsPower fit,
   and those in any language of the window. A proxy can also be in the columns `ip`, `port`, `login` and `password` side
   by side. In AdsPower export as a text file: a table cuts long cookies.
-- Before anything is saved you see which profiles will be added, and which stay out with the reason. A profile whose
-  proxy cannot be read or has no title stays out, as it would show your own IP. One without readable cookies is added without them.
+- Before anything is saved you see which profiles will be added, how many of them have no proxy, and which stay out with
+  the reason. A profile whose proxy cannot be read or has no title stays out, as it would show your own IP. One without
+  readable cookies is added without them.
 - A profile whose name is taken stays out too, so after a stop you can import the same file again. A switch adds it with
   a number.
 - A list of accounts without titles works too: `login:password:203.0.113.31:8000:user:pass` gives the profile `login` with
@@ -216,7 +223,8 @@ settings are gone: it does not go into the trash either. Files that you download
 - **Keep** in the row of an open one makes it a usual profile with everything that is in it.
 - A script that works in it over [`/cdp/<name>`](api.md) leaves it open. **Quit** closes it: the question names what
   vanishes.
-- One that did not start, or that a crash has left, goes by itself after 10 minutes.
+- When its browser crashes, the profile stays for 10 minutes: the row says so, **Start** opens it again with its logins,
+  **Keep** leaves it for good. One that did not start, or that a crash of the app has left, goes after 10 minutes too.
 
 ### Templates
 

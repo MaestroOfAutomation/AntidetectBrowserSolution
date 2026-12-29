@@ -52,6 +52,7 @@ def test_import_dry_run(client, manager):
     ]
     assert [(line['line'], line['name']) for line in answer['left_out']] == [(2, 'shop-1'), (4, 'shop-3')]
     assert answer['unknown_columns'] == ['password']
+    assert answer['without_proxy_count'] == 0
     assert len(manager.store.profile_by_id) == 1
 
 
@@ -66,6 +67,7 @@ def test_import_twice(client, manager):
     assert manager.store.proxy_by_id[profile.proxy_id].url == 'http://bob:pw@203.0.113.5:80'
     assert second['profiles'] == []
     assert [line['name'] for line in renamed['profiles']] == ['shop-1 2', 'shop-2 2']
+    assert renamed['without_proxy_count'] == 1
 
 
 @pytest.mark.parametrize(('body', 'detail'), [
@@ -108,7 +110,11 @@ def test_cli_imports_and_exports(manager, monkeypatch, tmp_path):
     source_path = tmp_path / 'profiles.csv'
     source_path.write_bytes(TABLE)
     argv = ('table', 'import', str(source_path))
-    assert 'Would add 1, leave out 2' in run_cli(monkeypatch, tmp_path, *argv, '--dry-run')
+    shown = run_cli(monkeypatch, tmp_path, *argv, '--dry-run')
+    assert 'Would add 1, leave out 2' in shown
+    assert 'No proxy' not in shown
+    shown = run_cli(monkeypatch, tmp_path, *argv, '--dry-run', '--rename-taken')
+    assert 'No proxy: 1. Sites see your own IP and location.' in shown
     assert 'Added 1, left out 2' in run_cli(monkeypatch, tmp_path, *argv)
     target_path = tmp_path / 'saved.csv'
 

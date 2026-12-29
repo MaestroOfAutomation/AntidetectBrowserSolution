@@ -92,8 +92,17 @@ class AdsPowerSource(ProfileSource):
                 SourceProxy(problem=self._generate_problem(HIDDEN_PROXY_TEXT)),
             )
 
-        if proxy.proxy_soft in ('', 'no_proxy'):
-            return None
+        if proxy.proxy_soft == 'no_proxy':
+            return self._find_proxy_doubt(
+                answer=profile,
+                field_names=('fbcc_proxy_acc_id',),
+            )
+
+        if not proxy.proxy_soft:
+            return self._find_proxy_doubt(
+                answer=profile,
+                field_names=('user_proxy_config', 'fbcc_proxy_acc_id'),
+            )
 
         return SourceProxy(problem=self._generate_problem(OWN_PROXY_TEXT))
 

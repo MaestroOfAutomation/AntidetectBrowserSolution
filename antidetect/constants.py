@@ -418,6 +418,10 @@ UNKNOWN_FILE_TEXT = (
 )
 SETTINGS_FILE_TEXT = 'This file has the settings of a computer: import it in Settings'
 BAD_COOKIES_FILE_TEXT = 'No cookie of this file is good. The first one: {reason}'
+LONELY_COOKIES_TEXT = (
+    'No line of the tables fits it, so its proxy is not known. Without a proxy sites see your own '
+    'IP: choose this file alone if this is right'
+)
 BARE_LIST_TEXT = 'The app finds no proxies and no cookies in it: choose this file alone'
 IMPORT_SAVED_PROXY_TEXT = (
     'Its proxy is saved in the other program and the file has only its number: put the address '
@@ -463,6 +467,11 @@ CONTAINER_HOST_PATTERN = r'[0-9a-f]{12}'
 DATABASE_LOCKS_PATTERN = 'Default/*/LOCK'
 # Chrome on Windows holds it open while it runs, and it disappears with the process.
 WINDOWS_CHROME_LOCK_FILE = 'lockfile'
+# Chrome writes {"user_experience_metrics.stability.exited_cleanly":false,…} into this file when it
+# starts and true when it quits. 'exit_type' in Preferences turns 'Crashed' 10 s after a start.
+CLEAN_EXIT_FILE = 'Variations'
+CLEAN_EXIT_KEY = 'user_experience_metrics.stability.exited_cleanly'
+BROWSER_CRASHED_TEXT = 'The browser has crashed'
 DEVTOOLS_PORT_FILE = 'DevToolsActivePort'
 # Chrome on macOS encrypts cookies and passwords. The switch --use-mock-keychain of patchright makes
 # the password of the keychain a constant. Since Chrome 158 a folder other than its default one has
