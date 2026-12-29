@@ -114,7 +114,9 @@ class ProfilesOutput(ToolOutput):
         if self.more:
             lines.append(f'{self.more} more: use find or limit')
 
-        return '\n'.join(lines) or 'No profiles. save_profile makes one.'
+        return '\n'.join(lines) or (
+            'None. Without find and running_only you see all, save_profile makes a new one.'
+        )
 
 
 class SavedProfileOutput(ToolOutput):

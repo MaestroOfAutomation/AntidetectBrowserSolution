@@ -11,6 +11,7 @@
   [start from a script](#start-from-a-script), [watch and answer](#watch-and-answer),
   [results](#compare-the-results), [what it learns](#what-it-learns), [share an automation](#share-an-automation),
   [codes by SMS](#codes-by-sms), [what the AI gets](#what-the-ai-gets)
+- [Use with Claude Code, Codex or Cursor](#use-with-claude-code-codex-or-cursor)
 - [Proxies](#proxies), [proxy formats](#proxy-formats)
 - [One proxy for many profiles](#one-proxy-for-many-profiles), [new IP](#new-ip), [keep one IP](#keep-one-ip)
 - [Start over with a profile](#start-over-with-a-profile)
@@ -697,6 +698,36 @@ a copy of the 5sim API with its real prices, not with a paid number.
 An AI makes mistakes, and a page can try to mislead it. Do not give a task more than it needs, and look at the first
 runs before you start many. Follow the rules of the sites that you use it on.
 
+## Use with Claude Code, Codex or Cursor
+
+If you already have one of these programs, it can work in your profiles by itself: you write what you want there, and it
+opens the pages, reads them, clicks and types. No key of an AI in the app is needed.
+
+1. Press **For Claude Code…** on the left, then **Connect** beside your program. Not there yet? **Get it** opens its page.
+2. Close the program and start it again.
+3. Tell it what to do: «Make a profile "Test", open google.com in it and find the weather in Berlin.»
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-agents-dark.png">
+  <img alt="Programs with an AI agent on this computer: Claude Code can use the profiles, Claude Desktop, Codex and Cursor have the button Connect" src="screenshots/gui-agents-light.png">
+</picture>
+</p>
+
+- The table of profiles shows where it works now: **Claude Code works here**.
+- When it needs you, for a captcha or a code from an SMS, a line above the profiles says so. Do it in the browser and
+  press **Done, go on**.
+- **Disconnect** works at once, also in a program that is open.
+- It can do what you can in your profiles, also where you are logged in. It does not see cookies and proxy passwords.
+- Sites get files from it only out of the folder where you have started it and out of the folder in **Settings → AI
+  agents**, where you can add more. It opens websites and `localhost`, your router and disks only when you allow it
+  there.
+- A page can try to mislead it, as any AI. Watch the first tasks, and keep logins that matter in a profile that it does
+  not need.
+
+Something does not work? `antidetect doctor` says what to repair. Any other program with MCP and an app on another
+computer: [the local API](api.md).
+
 ## Proxies
 
 **Add proxies** takes a list in any format. Each proxy is checked through itself: exit IP, country, city,
@@ -863,6 +894,8 @@ antidetect cookies export shop-1 shop.txt --site shop.example   # .txt: cookies.
 antidetect cookies import shop-2 shop.txt    # --replace deletes the old ones of these sites first
 antidetect browsing-history import shop-2 places.sqlite   # pages of Firefox, or the file History of Chrome
 antidetect warm-up shop-1 shop-2 --headless  # search, read, watch YouTube for 10 minutes
+antidetect connect                           # let Claude Code, Codex, Cursor and Gemini CLI use the profiles
+antidetect doctor                            # what to repair when they do not get through
 antidetect start shop-1 --cdp                # print the CDP address of the browser, no filter
 antidetect list
 antidetect delete shop-1
