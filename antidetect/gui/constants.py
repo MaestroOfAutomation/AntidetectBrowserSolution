@@ -16,6 +16,7 @@ from antidetect.constants import (
     PLATFORM_TITLE_BY_NAME,
 )
 from antidetect.gui.structures import (
+    BrowserRepairKind,
     NumberRow,
     PagePlace,
     ScriptExample,
@@ -531,10 +532,24 @@ RISK_TEXT_BY_NAME: dict[StartRisk, str] = {
         'Sites can ask to log in again. If you did not change the proxy, cancel and check it.'
     ),
     StartRisk.OLDER_BROWSER: (
-        'An older browser can delete the cookies and logins of a newer one for good. Cancel and '
-        'update the browser in Settings, or give the profile the browser that it had.'
+        'An older browser can delete the cookies and logins of a newer one for good.'
     ),
 }
+START_ANYWAY_TITLE = 'Start anyway'
+REPAIR_TITLE_BY_KIND: dict[BrowserRepairKind, str] = {
+    BrowserRepairKind.SWITCH: 'Open in {browser}',
+    BrowserRepairKind.DOWNLOAD: 'Download {browser} and open',
+    BrowserRepairKind.UPDATE_ABS: 'Update {browser} and open',
+    BrowserRepairKind.GET_CHROME: 'Get the newest Chrome',
+}
+SWITCH_REPAIR_TEXT = '{browser} {version} keeps them. The profile stays in {browser} then.'
+REPAIR_TEXT_BY_KIND: dict[BrowserRepairKind, str] = {
+    BrowserRepairKind.SWITCH: SWITCH_REPAIR_TEXT,
+    BrowserRepairKind.DOWNLOAD: SWITCH_REPAIR_TEXT,
+    BrowserRepairKind.UPDATE_ABS: '{browser} {version} is out and keeps them.',
+    BrowserRepairKind.GET_CHROME: 'Update Google Chrome, then start the profile again.',
+}
+NO_REPAIR_TEXT = 'Give the profile the browser that it had, or update this one.'
 OWN_IP_PLACE = 'Your own IP and location'
 WINDOW_NEEDED_TEXT = (
     '{count} not started: sites can notice that their browser has no window. Start them with one.'

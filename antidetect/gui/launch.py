@@ -6,23 +6,32 @@ from nicegui import ui
 
 from antidetect.ai.structures import AiRun
 from antidetect.browser import ChromeSetup, OlderBrowserError
+from antidetect.constants import BROWSER_SHORT_TITLE_BY_KIND
 from antidetect.display import VirtualDisplay
 from antidetect.geo import GeoLookupError
+from antidetect.gui.browser_repair import BrowserRepairs
 from antidetect.gui.constants import (
     ABS_UNSUPPORTED_ERROR,
     BROWSER_TITLE_BY_KIND,
     BULK_START_CONCURRENCY,
+    CHROME_DOWNLOAD_URL,
+    NO_REPAIR_TEXT,
     OWN_IP_PLACE,
+    REPAIR_TEXT_BY_KIND,
+    REPAIR_TITLE_BY_KIND,
     RISK_TEXT_BY_NAME,
     RISK_TITLE_BY_NAME,
+    START_ANYWAY_TITLE,
     STOP_RUN_TEXT,
     STOP_RUNS_TEXT,
 )
 from antidetect.gui.formatter import Formatter
-from antidetect.gui.language import say
+from antidetect.gui.language import say, say_finished
 from antidetect.gui.start_page import StartPage
 from antidetect.gui.state import DOWNLOAD_ERRORS, GuiState
 from antidetect.gui.structures import (
+    BrowserRepair,
+    BrowserRepairKind,
     StartChange,
     StartQuestion,
     StartRisk,
@@ -55,6 +64,7 @@ class ProfileStarter:
         self.state: GuiState = state
         self.store: Store = state.manager.store
         self.start_page: StartPage = StartPage(state.manager)
+        self.browser_repairs: BrowserRepairs = BrowserRepairs(state)
         self.semaphore: asyncio.Semaphore = asyncio.Semaphore(
             BULK_START_CONCURRENCY,
         )
@@ -207,11 +217,18 @@ class ProfileStarter:
             )
 
         except OlderBrowserError as error:
+            # The question has the reason.
+            self.state.forget_problem(profile_id)
             title: str = BROWSER_TITLE_BY_KIND[profile.browser]
+            major_version: int = BrowserRepairs.parse_major(error.version)
             self.change_by_profile[profile_id] = StartChange(
                 risk=StartRisk.OLDER_BROWSER,
-                now=f'{title} {error.version}',
-                before=say('version {version}', version=error.data_version),
+                now=f'{title} {major_version}',
+                before=str(BrowserRepairs.parse_major(error.data_version)),
+                repair=self.browser_repairs.find(
+                    profile=profile,
+                    data_version=error.data_version,
+                ),
             )
 
         except GeoLookupError as error:
@@ -285,6 +302,57 @@ class ProfileStarter:
             agreed_risks=agreed_risks,
         )
 
+    async def _update_abs(self, profile_ids: list[str]) -> bool:
+        """
+        Download the newest ABS for profiles that wait for it and return whether it is here.
+        """
+        self.state.waiting_profile_ids.update(profile_ids)
+        self.state.mark_changed()
+        try:
+            await self.state.install_latest_abs()
+
+        except DOWNLOAD_ERRORS as error:
+            reason: str = say_finished(Formatter.save_error(error))
+            Toast.error(say('ABS was not updated: {reason}.', reason=reason))
+            return False
+
+        finally:
+            self.state.waiting_profile_ids.difference_update(profile_ids)
+            self.state.mark_changed()
+
+        return True
+
+    async def _repair(
+        self,
+        profile_ids: list[str],
+        repair: BrowserRepair,
+        wish: StartWish,
+        agreed_risks: Set[StartRisk],
+    ):
+        """
+        Give profiles a browser that is not older than their data and start them in it.
+        """
+        if repair.kind is BrowserRepairKind.GET_CHROME:
+            ui.navigate.to(CHROME_DOWNLOAD_URL, new_tab=True)
+            return
+
+        is_update: bool = repair.kind is BrowserRepairKind.UPDATE_ABS
+        if is_update and not await self._update_abs(profile_ids):
+            return
+
+        for profile_id in profile_ids:
+            if profile_id in self.store.profile_by_id:
+                self.store.update_profile(
+                    profile_id=profile_id,
+                    changes={'browser': repair.browser},
+                )
+        self.state.mark_changed()
+        await self._go_on(
+            profile_ids=profile_ids,
+            wish=wish,
+            agreed_risks=agreed_risks,
+        )
+
     def _finish_question(self, question: StartQuestion):
         """
         Forget an answered question and show the next one.
@@ -310,6 +378,8 @@ class ProfileStarter:
                 button_title=question.button_title,
                 on_confirm=question.on_confirm,
                 is_danger=False,
+                risky_title=question.risky_title,
+                on_risk=question.on_risk,
             )
         dialog.on_value_change(partial(self._finish_question, question))
         # Workaround: the check of a proxy draws the row again, its button with the focus is gone.
@@ -363,6 +433,48 @@ class ProfileStarter:
             ),
         ))
 
+    def _offer_repair(
+        self,
+        question: StartQuestion,
+        repair: BrowserRepair | None,
+        wish: StartWish,
+        agreed_risks: Set[StartRisk],
+    ) -> StartQuestion:
+        """
+        Return the question about an older browser with the way that keeps the logins first.
+        """
+        risky: StartQuestion = question._replace(
+            risky_title=say(START_ANYWAY_TITLE),
+            on_risk=question.on_confirm,
+        )
+        if not repair:
+            return risky._replace(
+                text=f'{question.text} {say(NO_REPAIR_TEXT)}',
+                button_title='',
+            )
+
+        browser: str = BROWSER_SHORT_TITLE_BY_KIND[repair.browser]
+        repair_text: str = say(
+            REPAIR_TEXT_BY_KIND[repair.kind],
+            browser=browser,
+            version=repair.major_version,
+        )
+
+        return risky._replace(
+            text=f'{question.text} {repair_text}',
+            button_title=say(
+                REPAIR_TITLE_BY_KIND[repair.kind],
+                browser=browser,
+            ),
+            on_confirm=partial(
+                self._repair,
+                profile_ids=question.profile_ids,
+                repair=repair,
+                wish=wish,
+                agreed_risks=agreed_risks,
+            ),
+        )
+
     def ask(
         self,
         change_by_profile: dict[str, StartChange],
@@ -370,7 +482,7 @@ class ProfileStarter:
         agreed_risks: Set[StartRisk],
     ):
         """
-        Ask about profiles that sites would see another than before, one question for each risk.
+        Ask about profiles that sites would see another than before, by the risk and its repair.
         """
         for risk in StartRisk:
             risky: dict[str, StartChange] = {
@@ -380,13 +492,28 @@ class ProfileStarter:
                 and profile_id not in self.asked_ids
                 and profile_id in self.store.profile_by_id
             }
-            if risky:
+            repairs: list[BrowserRepair | None] = [
+                change.repair
+                for change in risky.values()
+            ]
+            for repair in dict.fromkeys(repairs):
                 self._add_question(
                     risk=risk,
-                    change_by_profile=risky,
+                    change_by_profile={
+                        profile_id: change
+                        for profile_id, change in risky.items()
+                        if change.repair == repair
+                    },
                     wish=wish,
                     agreed_risks=agreed_risks,
                 )
+                if risk is StartRisk.OLDER_BROWSER:
+                    self.questions[-1] = self._offer_repair(
+                        question=self.questions[-1],
+                        repair=repair,
+                        wish=wish,
+                        agreed_risks=agreed_risks,
+                    )
         self._show_question()
 
     def _can_start(self, profile_id: str) -> bool:

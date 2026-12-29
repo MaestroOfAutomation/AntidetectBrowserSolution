@@ -756,16 +756,34 @@ class ConfirmDialog:
         on_confirm: Callable[[], object],
         cancel_title: str = 'Cancel',
         is_danger: bool = True,
+        risky_title: str = '',
+        on_risk: Callable[[], object] | None = None,
     ) -> ui.dialog:
         """
-        Show the question and return its dialog, the confirm button calls on_confirm.
+        Show the question and return its dialog, without `button_title` only the risk is left.
         """
         with ui.dialog() as dialog, ui.card().props('flat').classes('dialog'):
             ui.label(title).classes('dialog-title')
             if text:
                 ui.label(text).classes('dialog-text')
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.quiet(cancel_title, on_click=dialog.close)
+                if on_risk:
+                    risky_button: ui.button = Buttons.quiet(
+                        risky_title,
+                        on_click=partial(cls._confirm, dialog, on_risk),
+                    )
+                    risky_button.classes('bad')
+                    ui.element('div').classes('space')
+                cancel_button: ui.button = Buttons.quiet(
+                    cancel_title,
+                    on_click=dialog.close,
+                )
+                if not button_title:
+                    cancel_button.classes(add='btn-primary', remove='btn-quiet')
+                    dialog.open()
+
+                    return dialog
+
                 button: ui.button = Buttons.danger(
                     button_title,
                     on_click=partial(cls._confirm, dialog, on_confirm),
