@@ -416,6 +416,9 @@ PACKED_LINE_TEXT = (
     'It is not clear what the name is here. Put the values into columns with the titles Name and '
     'Proxy'
 )
+PACKED_WORDS_PATTERN = r'[^\W\d_]+(?: (?:[^\W\d_]+|\d+))+'
+PACKED_WORDS_TEXT = 'Are these names? Write Name in the first line'
+UNTITLED_PROXY_TEXT = 'There is a proxy in "{title}". Give this column the title Proxy'
 PACKED_REST_TEXT = 'The password and the rest of this line are not taken'
 UNREADABLE_LINE_COOKIES_TEXT = 'Its cookies cannot be read. {reason}'
 NO_PROXY_TYPES: frozenset[str] = frozenset({'noproxy', 'no', 'none', 'direct', 'local', 'off'})
