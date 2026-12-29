@@ -361,7 +361,10 @@ IMPORT_BLOCK_KEYS: frozenset[str] = frozenset({
 IMPORT_BLOCK_PATTERN: re.Pattern = re.compile(
     r'^[ \t]*(?P<key>[a-z_]+)[ \t]*=(?P<text>.*)$|^[ \t]*(?P<end>\*{5,})[ \t]*$',
 )
-IMPORT_PAGE_PATTERN: re.Pattern = re.compile(r'[\s|]+|[,;]+(?=\s|https?://|www\.)')
+# Without '(?<![,;])' a cell of 100 000 commas takes minutes.
+IMPORT_PAGE_PATTERN: re.Pattern = re.compile(
+    r'[\s|]+|(?<![,;])[,;]+(?=\s|https?://|www\.)',
+)
 IMPORT_HOST_PATTERN: re.Pattern = re.compile(r'(?:https?://)?[\w-]+(?:\.[\w-]+)+(?:[:/?#]\S*)?')
 # AdsPower: 'Cookie is too long' in a table for cookies over the 32,767 letters of a cell.
 IMPORT_LONG_COOKIES_PATTERN: re.Pattern = re.compile(r'cookie is too long', re.IGNORECASE)
@@ -692,6 +695,7 @@ PROXY_HOST_PATTERN = r'[\w.-]+'
 # Free lists put notes behind an address: '1.2.3.4:80 # Germany', '1.2.3.4:80 US elite' and
 # '1.2.3.4:80 - 120ms'.
 NOTED_PROXY_PATTERN = r'((?:\w+://)?[\w.-]+[:\s]+\d+)\s+#.*'
+PROXY_LINE_LIMIT = 4_000
 PROXY_NOTE_PATTERN = r'\W+|[A-Z]{2}'
 # A list in Python or JSON: '"http://1.2.3.4:80",'.
 QUOTED_PROXY_PATTERN = r'(["\'])(.+)\1,?'

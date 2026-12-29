@@ -62,6 +62,7 @@ class ProfileListParser:
         self.cookies: CookieFileParser = CookieFileParser()
         self.accounts: AccountLine = AccountLine(self.parser)
         self.max_name_length: int = 200
+        self.max_cell_length: int = 2_000
         self.max_shown_length: int = 80
 
     @staticmethod
@@ -362,15 +363,21 @@ class ProfileListParser:
         Find the login and the proxy of a line whose columns have no titles.
         """
         text_by_title: dict[str, str] = record.text_by_title
-        if record.has_titles:
-            self._check_name(self._extract_fields(text_by_title).get('name', ''))
-            return record
-
         cells: list[str] = [
             text
             for title, text in text_by_title.items()
             if title not in ('proxy', 'cookies')
         ]
+        if record.has_titles:
+            cells = [self._extract_fields(text_by_title).get('name', '')]
+        # A text of 16 000 letters takes 5 s in the search for a proxy.
+        if any(len(cell) > self.max_cell_length for cell in cells):
+            raise PackedLineError(PACKED_LINE_TEXT)
+
+        if record.has_titles:
+            self._check_name(cells[0])
+            return record
+
         # 'ann,pass,1.2.3.4,80,bob,pw' has a column for each part of its proxy.
         has_parts: bool = (
             'proxy' not in text_by_title

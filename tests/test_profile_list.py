@@ -1,6 +1,7 @@
 import csv
 import io
 import json
+from time import monotonic
 
 import pytest
 
@@ -402,3 +403,21 @@ def test_write_table(store):
         tags=['a', 'b'],
         notes='=HYPERLINK("https://a.example")',
     )
+
+
+@pytest.mark.parametrize('piece', ['a', ':', '|', '-a', '[:', '1'])
+@pytest.mark.parametrize('table', ['ann {}\nkim', 'ann;{};x\nkim;b;c', 'name;proxy\n{};\nkim;', 'name;proxy\nann;{}\nkim;'])
+def test_huge_cell_stays_out(parser, table, piece):
+    """Ячейка в сотни тысяч букв не вешает программу: строка остаётся за бортом, соседняя на месте."""
+    started_at = monotonic()
+    found = parser.parse_text(table.format((piece * 200_000)[:200_000]))
+    assert ([profile.name for profile in found.profiles], len(found.left_out)) == (['kim'], 1)
+    assert monotonic() - started_at < 10.0
+
+
+def test_many_commas_in_pages(parser):
+    """Запятые без адресов между ними разбираются сразу, а не минуты."""
+    started_at = monotonic()
+    [profile] = parser.parse_text(f'name;url\nann;https://a.example/{"," * 200_000}').profiles
+    assert profile.name == 'ann'
+    assert monotonic() - started_at < 10.0

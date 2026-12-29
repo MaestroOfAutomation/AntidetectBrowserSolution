@@ -178,6 +178,8 @@ class SheetCells(TextPart):
         super().__init__()
         self.max_line_count: int = 20_000
         self.max_column_count: int = 500
+        self.max_letter_count: int = 200_000_000
+        self.letter_count: int = 0
         self.texts: list[str] = texts
         self.lines: list[list[str]] = []
         self.row: int = 0
@@ -233,7 +235,12 @@ class SheetCells(TextPart):
         if not text or self.column > self.max_column_count:
             return
 
-        if self.row > self.max_line_count:
+        # Any number of cells can name one text: 5 KB of a file hold 1900 cells of 4 MB each.
+        self.letter_count += len(text)
+        if (
+            self.row > self.max_line_count
+            or self.letter_count > self.max_letter_count
+        ):
             raise CellFileError(LARGE_SPREADSHEET_TEXT)
 
         while len(self.lines) < self.row:
