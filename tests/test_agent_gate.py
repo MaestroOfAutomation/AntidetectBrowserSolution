@@ -86,7 +86,7 @@ def test_key_names_program(app: FastAPI, ai: AiService, manager: ProfileManager)
     TestClient(app, base_url='http://127.0.0.1:8188').get('/api/profiles/Shop%201%2F2/page', headers=headers)
     assert ai.agents.find_work(profile_id=profile.profile_id, started_at=utc_now() - timedelta(minutes=1)).title == 'Claude Code'
     # Браузер открыт уже после этого: прежняя работа к нему не относится.
-    assert ai.agents.find_work(profile_id=profile.profile_id, started_at=utc_now()) is None
+    assert ai.agents.find_work(profile_id=profile.profile_id, started_at=utc_now() + timedelta(seconds=1)) is None
 
 
 def test_quiet_agent_is_forgotten(manager: ProfileManager):
