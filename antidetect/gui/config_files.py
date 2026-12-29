@@ -186,6 +186,13 @@ class ConfigSection:
         self.files: ConfigFiles = ConfigFiles(state.ai)
         self.profile_upload: ProfileUpload = ProfileUpload(state)
         self.upload: ui.upload | None = None
+        self.box: ui.element | None = None
+
+    def show(self):
+        """
+        Scroll the page to the section.
+        """
+        self.box.run_method('scrollIntoView', {'block': 'center'})
 
     async def _export(self):
         """
@@ -246,7 +253,7 @@ class ConfigSection:
         self.upload.classes('hidden')
         self.upload.on('uploading', self.profile_upload.show_reading, args=[])
         self.upload.on('failed', self.profile_upload.hide_reading, args=[])
-        with ui.element('div').classes('settings-section'):
+        with ui.element('div').classes('settings-section') as self.box:
             PropertySheet.add_title(say('Another computer'))
             ui.label(say(CONFIG_TEXT))
             with ui.element('div').classes('sheet-line'):

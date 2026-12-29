@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 from nicegui import ui
-from nicegui.testing import User, user_simulation
+from nicegui.testing import User, UserInteraction, user_simulation
 
 from antidetect.gui.profile_import import ProfileImportDialog
 from antidetect.gui.profiles import ProfilesPage
@@ -142,5 +142,6 @@ async def test_first_run_offers_import(tmp_path: Path):
     )
     async with user_simulation(page.render) as user:
         await user.open('/')
-        user.find('Import profiles from a table or AdsPower').click()
+        way = next(iter(user.find('Bring your profiles').elements)).parent_slot.parent
+        UserInteraction(user=user, elements={way}, target=None).click()
         await user.should_see('Choose a file…')

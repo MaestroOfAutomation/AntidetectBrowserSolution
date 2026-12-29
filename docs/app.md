@@ -2,7 +2,8 @@
 
 - [Install](#install), [the first profile](#the-first-profile), [other ways to install](#other-ways-to-install),
   [updates](#updates)
-- [Profiles](#profiles), [from a table or AdsPower](#import-profiles), [trash](#deleted-profiles),
+- [Profiles](#profiles), [wall](#wall-of-running-profiles), [from a table or AdsPower](#import-profiles),
+  [trash](#deleted-profiles),
   [check](#check-a-profile), [move cookies](#move-cookies), [2FA codes](#2fa-codes),
   [browsing history](#import-browsing-history), [warm up](#warm-up-a-profile), [extensions](#extensions),
   [same device](#profiles-with-the-same-device), [without a window](#start-without-a-window),
@@ -121,6 +122,10 @@ A switch in Settings → Behaviour turns it off, the text about the versions the
 - **Save memory** is a switch per profile: tabs of one site share a process and a new profile skips the
   payment app of Google, about a fifth less memory with several tabs of a site. Pages see no difference,
   unlike low-end or battery-saver modes.
+- Every profile has a color in the table, on the wall and in the frame of its browser, and the profile menu of the
+  browser shows its name. **Color** in the editor changes it, the frame follows at the next start. Sites see neither.
+- `Ctrl+K`, on a Mac `⌘K`, or **Find** on the left finds a profile, a proxy, a task or an action by any word for it and
+  does it: `start shop 1`, `import`, `dark`. Without a word it shows what you did last.
 - `/` searches, `N` adds a profile or proxies, `--native` opens an own window. There is a light and a
   dark theme and no warning bar about command-line flags.
 
@@ -132,6 +137,17 @@ The editor shows what sites see of a profile:
   <img alt="The editor of a profile: a Windows laptop with a German proxy and what sites see of it" src="screenshots/gui-editor-light.png">
 </picture>
 </p>
+
+### Wall of running profiles
+
+The second of the two buttons beside **New profile** shows the running profiles as a wall of their pages, live. A card
+says who works in the profile: the AI with its step, or a warm-up. A click brings the window of the profile to the
+front, or shows a large picture of one without a window. The search and the tags work here too.
+
+- **Arrange windows** puts the open windows in a grid or in a row. Their size stays, as sites see it: windows that do not
+  fit lie over each other. A minimized or full screen window stays where it is.
+- The pictures renew every 5 seconds, every 20 seconds during a warm-up. Nothing is taken while you look at another tab.
+  A page that shows a message of its own, `alert()`, keeps its last picture until somebody closes the message.
 
 ### Import profiles
 
@@ -339,6 +355,11 @@ The journal stays until you close the app. **History of starts…** keeps the nu
   you change it, the others wait for their turn. You can open one that waits: its warm-up is left out unless you close
   the browser before its turn. A line above the table counts them and has **Stop all**. Behind one IP all profiles
   together make at most 30 searches an hour, then they go on with sites and videos.
+- **By schedule** in the row **When** starts the warm-up by itself on the days and at the time that you choose, up to 20
+  minutes later. Monday, Wednesday and Friday are ticked at first, and the window shows the traffic of a whole week.
+  The row of the profile names the next time, and **Planned warm-ups…** in the menu beside **New profile** has all of
+  them, each with a switch. The app has to be open then. When it was not, a line above the table offers **Start now**
+  and **Skip**.
 - **A profile that is signed in to Google** leaves the searches and videos in the history of that account. The window
   says so before the start.
 - After you make or copy a profile the app offers a warm-up, until you have started the first one. **Quit** names the
@@ -944,6 +965,7 @@ antidetect proxies check                     # exit IP, country, timezone of eve
 antidetect create shop-1 --proxy socks5://user:pass@1.2.3.4:1080 --tag shop
 antidetect create shop-2 --browser abs --proxy user:pass@1.2.3.4:8080 --sticky
 antidetect create shop-3 --os windows        # sites see a Windows PC, on ABS
+antidetect create shop-4 --color red         # its mark in the app and the frame of its browser
 antidetect sticky shop-2 new-ip              # another exit IP of a rotating proxy
 antidetect reset shop-1 shop-2               # delete cookies and logins, take new exit IPs
 antidetect cookies export shop-1 shop.txt --site shop.example   # .txt: cookies.txt, else JSON

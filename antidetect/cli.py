@@ -82,6 +82,7 @@ from antidetect.structures import (
     ParsedCookies,
     ParsedVisits,
     Profile,
+    ProfileColor,
     ProfileCookies,
     ProfileFields,
     ProfileList,
@@ -452,6 +453,11 @@ class Cli:
         )
         create.add_argument('--tag', action='append', default=[], help='repeat it for several')
         create.add_argument(
+            '--color',
+            choices=[color.value for color in ProfileColor],
+            help='default: one that few other profiles have',
+        )
+        create.add_argument(
             '--sticky',
             action='store_true',
             help='experimental: keep one exit IP, see the sticky command',
@@ -592,6 +598,7 @@ class Cli:
                 browser=arguments.browser,
                 os=arguments.os,
                 tags=arguments.tag,
+                color=arguments.color,
                 sticky_session=arguments.sticky,
             ),
         )

@@ -26,6 +26,7 @@ from antidetect.structures import (
     MacBase,
     MediaNames,
     ModifierKey,
+    ProfileColor,
     Proxy,
     SchemeProbe,
     StickyProvider,
@@ -111,6 +112,7 @@ PROFILES_DIR = 'profiles'
 FOLDER_LOCK_FILE = 'folder.lock'
 APP_LOCK_FILE = 'app.lock'
 SCHEDULE_LOCK_FILE = 'schedule.lock'
+WARM_UP_SCHEDULES_FILE = 'warm-up-schedules.json'
 PROFILE_FILE = 'profile.json'
 HISTORY_FILE = 'history.jsonl'
 TWO_FACTOR_FILE = 'two-factor.json'
@@ -3542,7 +3544,20 @@ CLONED_PROFILE_FIELDS: frozenset[str] = frozenset({
     'window_width',
 })
 LEGACY_TAG = '1.x'
+PROFILE_COLORS: dict[ProfileColor, str] = {
+    ProfileColor.TEAL: '#1d8a8a',
+    ProfileColor.ORANGE: '#e07b39',
+    ProfileColor.VIOLET: '#7a62d2',
+    ProfileColor.GREEN: '#4c9a52',
+    ProfileColor.PINK: '#d2608f',
+    ProfileColor.BLUE: '#3f7fd4',
+    ProfileColor.YELLOW: '#c79a22',
+    ProfileColor.RED: '#cc5148',
+    ProfileColor.BROWN: '#8c6a4f',
+    ProfileColor.GRAY: '#76828e',
+}
 GIVEN_PROFILE_FIELDS: frozenset[str] = frozenset({
+    'color',
     'extensions',
     'geolocation',
     'lean',

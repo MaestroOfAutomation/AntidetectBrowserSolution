@@ -980,6 +980,7 @@ For `POST`, `PUT` and `PATCH`. All of them can be left out.
 | `extensions` | `false` leaves out the extensions of the app | `true` |
 | `extension_names` | Only these extensions: `["sample-wallet"]`, names from `GET /api/extensions`. `[]` is none | Each one of the `extensions` folder |
 | `tags` | `["shop"]` | `[]` |
+| `color` | `teal`, `orange`, `violet`, `green`, `pink`, `blue`, `yellow`, `red`, `brown`, `gray` or `none`: the mark of the profile in the app and the frame of its browser, which gets it at the next start | One that few other profiles have |
 | `notes` | Any text | Empty |
 | `throwaway` | `true`: the profile vanishes with its browser, or after 10 minutes without one. `POST` only, a new name or a `PUT` keeps the profile | `false` |
 
@@ -991,6 +992,7 @@ For `POST`, `PUT` and `PATCH`. All of them can be left out.
   "name": "shop-1",
   "browser": "abs",
   "tags": ["shop"],
+  "color": "teal",
   "os": "windows",
   "device": null,
   "seed": 1470165497,
