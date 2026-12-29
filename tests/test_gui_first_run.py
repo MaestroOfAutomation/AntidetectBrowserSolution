@@ -19,13 +19,13 @@ def state(tmp_path: Path) -> GuiState:
 
 async def test_ways_open_their_windows(state: GuiState):
     """Каждая карточка открывает своё окно и ничего больше."""
-    ways = {'Bring your profiles': Mock(), 'Connect your AI agent': Mock(), 'Paste a list of proxies': Mock()}
+    ways = {'Bring your profiles': Mock(), 'Use with Claude Code': Mock(), 'Paste a list of proxies': Mock()}
     first_run = FirstRun(
         state=state,
         starter=ProfileStarter(state),
         open_proxies=ways['Paste a list of proxies'],
-        open_profile_import=ways['Bring your profiles'],
-        open_agent_connection=ways['Connect your AI agent'],
+        open_import=ways['Bring your profiles'],
+        open_agent_connection=ways['Use with Claude Code'],
     )
     async with user_simulation(first_run.render) as user:
         await user.open('/')
@@ -37,9 +37,8 @@ async def test_ways_open_their_windows(state: GuiState):
 
 async def test_way_without_window_is_hidden(state: GuiState):
     """Дорога без окна не обещает ничего: карточки нет."""
-    first_run = FirstRun(state=state, starter=ProfileStarter(state), open_proxies=Mock())
+    first_run = FirstRun(state=state, starter=ProfileStarter(state), open_proxies=Mock(), open_import=Mock())
     async with user_simulation(first_run.render) as user:
         await user.open('/')
         await user.should_see('Paste a list of proxies')
-        await user.should_not_see('Bring your profiles')
-        await user.should_not_see('Connect your AI agent')
+        await user.should_not_see('Use with Claude Code')

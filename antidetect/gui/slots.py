@@ -456,7 +456,7 @@ PROFILE_ACTIONS_SLOT = """
             <q-item-section>[[Check…]]</q-item-section>
           </q-item>
           <q-item clickable @click="() => $parent.$emit('history', props.row)">
-            <q-item-section>[[History…]]</q-item-section>
+            <q-item-section>[[History of starts…]]</q-item-section>
           </q-item>
           <q-item v-if="props.row.can_start_headless && props.row.status !== 'running'" clickable
                   @click="() => $parent.$emit('start_headless', props.row)">
@@ -509,7 +509,7 @@ PROFILE_ACTIONS_SLOT = """
           </q-item>
           <q-separator></q-separator>
           <q-item clickable class="bad" @click="() => $parent.$emit('delete', props.row)">
-            <q-item-section>[[Delete…]]</q-item-section>
+            <q-item-section>[[Delete]]</q-item-section>
           </q-item>
         </q-list>
       </q-menu>
@@ -869,4 +869,28 @@ HISTORY_ROW_SLOT = """
     </q-td>
   </template>
 </q-tr>
+"""
+
+# A narrow window has no room for the columns of the proxy and the note.
+IMPORT_NAME_SLOT = """
+<q-td :props="props">
+  {{ props.value }}
+  <div class="import-proxy hint">{{ props.row.proxy }}</div>
+  <div class="import-note" :class="{ bad: props.row.is_bad }">{{ props.row.note }}</div>
+</q-td>
+"""
+IMPORT_NOTE_SLOT = """
+<q-td :props="props">
+  <span class="notice-text" :class="{ bad: props.row.is_bad }">{{ props.value }}</span>
+</q-td>
+"""
+TRASH_ACTIONS_SLOT = """
+<q-td :props="props">
+  <div class="trash-actions">
+    <q-btn flat no-caps class="btn-link" :label="props.row.restore_title"
+           @click="() => $parent.$emit('restore', props.row)"></q-btn>
+    <q-btn flat no-caps class="btn-link bad" :label="props.row.delete_title"
+           @click="() => $parent.$emit('delete', props.row)"></q-btn>
+  </div>
+</q-td>
 """

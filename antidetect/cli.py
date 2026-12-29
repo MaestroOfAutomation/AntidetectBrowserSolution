@@ -11,6 +11,7 @@ import signal
 import stat
 import sys
 from collections import Counter
+from datetime import datetime
 from functools import partial
 from pathlib import Path
 
@@ -41,6 +42,8 @@ from antidetect.constants import (
     STORAGE_LEFT_OUT_TEXT,
     TOKEN_ENV,
     TRANSFER_PASSWORD_ENV,
+    TRASH_DAYS,
+    TRASHED_PROFILE_HINT,
 )
 from antidetect.cookie_files import (
     CookieFileParser,
@@ -58,9 +61,12 @@ from antidetect.launcher import LAUNCH_ERRORS, BrowserSession
 from antidetect.manager import ProfileAlreadyRunningError, ProfileManager
 from antidetect.profile_export import TRANSFER_ERRORS, ProfileExport
 from antidetect.profile_import import ProfileImport
+from antidetect.profile_list import ProfileImporter
 from antidetect.profile_parts import TransferError, TransferProgress
+from antidetect.profile_table import ProfileTable
 from antidetect.profile_writer import IdentityConflictError, ProfileNameError
 from antidetect.proxy import ProxyFormatError
+from antidetect.spreadsheet import CellFileError
 from antidetect.sticky import StickySessionError, StickyTemplateError
 from antidetect.store import DuplicateNameError, ProfileNotFoundError, Store
 from antidetect.structures import (
@@ -79,12 +85,16 @@ from antidetect.structures import (
     ProfileColor,
     ProfileCookies,
     ProfileFields,
+    ProfileList,
     ProxyEntry,
+    RestoredProfile,
     SavedCookies,
     SavedVisits,
     StickyStatus,
     TransferredProfile,
+    TrashedProfile,
 )
+from antidetect.trash import DamagedProfileError, NotInTrashError
 from antidetect.visit_files import VisitFileParser, VisitFormatError
 from antidetect.warm_up.service import (
     NewExitError,
@@ -282,6 +292,46 @@ class Cli:
         )
 
     @staticmethod
+    def _add_table_commands(commands: argparse._SubParsersAction):
+        """
+        Add the commands that move profiles from and to a table.
+        """
+        table: argparse.ArgumentParser = commands.add_parser(
+            'table',
+            help='add the profiles of a table or of AdsPower, or write a table of all profiles',
+        )
+        actions: argparse._SubParsersAction = table.add_subparsers(
+            dest='action',
+            required=True,
+        )
+        import_command: argparse.ArgumentParser = actions.add_parser(
+            'import',
+            help='add a profile for each line of a file',
+        )
+        import_command.add_argument(
+            'file',
+            help=(
+                '.xlsx or CSV with the titles name, proxy, tags, notes, cookies, start pages, or '
+                'the text file of AdsPower, - for stdin'
+            ),
+        )
+        import_command.add_argument(
+            '--dry-run',
+            action='store_true',
+            help='only show what the import would do',
+        )
+        import_command.add_argument(
+            '--rename-taken',
+            action='store_true',
+            help='add a profile whose name is taken as "shop-1 2"',
+        )
+        export: argparse.ArgumentParser = actions.add_parser(
+            'export',
+            help='write a CSV table of all profiles, without passwords and cookies',
+        )
+        export.add_argument('file', help='profiles.csv, - for stdout')
+
+    @staticmethod
     def _add_warm_up_command(commands: argparse._SubParsersAction):
         """
         Add the command that lets profiles live by themselves for a time.
@@ -419,18 +469,43 @@ class Cli:
         start.add_argument('name')
         start.add_argument('--headless', action='store_true', help='without a window')
         start.add_argument('--cdp', action='store_true', help='print a CDP address for automation')
+        start.add_argument(
+            '--allow-older-browser',
+            action='store_true',
+            help='start also when a newer browser has written the profile, it can lose its logins',
+        )
         reset = commands.add_parser(
             'reset',
             help='delete the cookies, logins and tabs of profiles and take a new exit IP',
         )
         reset.add_argument('names', nargs='+', metavar='name')
         reset.add_argument('--keep-ip', action='store_true', help='keep the exit IP')
-        delete = commands.add_parser('delete', help='delete a profile with its browser data')
+        delete = commands.add_parser(
+            'delete',
+            help=f'move a profile into the trash, it can come back for {TRASH_DAYS} days',
+        )
         delete.add_argument('name')
+        delete.add_argument(
+            '--forever',
+            action='store_true',
+            help='delete it at once with its cookies and logins',
+        )
+        trash = commands.add_parser(
+            'trash',
+            help='list deleted profiles, take one back or empty the trash',
+        )
+        trash.add_argument(
+            'action',
+            choices=['list', 'restore', 'empty'],
+            nargs='?',
+            default='list',
+        )
+        trash.add_argument('name', nargs='?', help='restore: id or name of the profile')
         self._add_cookie_commands(commands)
         self._add_transfer_commands(commands)
         self._add_history_commands(commands)
         self._add_warm_up_command(commands)
+        self._add_table_commands(commands)
         proxies = commands.add_parser('proxies', help='list, add or check saved proxies')
         proxies.add_argument('action', choices=['list', 'add', 'check'], nargs='?', default='list')
         proxies.add_argument(
@@ -565,6 +640,7 @@ class Cli:
             profile_id=profile.profile_id,
             headless=arguments.headless,
             cdp=arguments.cdp,
+            allow_older_browser=arguments.allow_older_browser,
         )
         geo: GeoInfo | None = None
         if session.proxy_check:
@@ -619,8 +695,60 @@ class Cli:
         Delete a profile.
         """
         profile: Profile = self.manager.store.get_profile(arguments.name)
-        await self.manager.delete_profile(profile.profile_id)
+        trash_id: str | None = await self.manager.delete_profile(
+            profile_id=profile.profile_id,
+            is_forever=arguments.forever,
+        )
         self.write(f'Deleted {profile.name}')
+        if trash_id:
+            self.write_note(
+                TRASHED_PROFILE_HINT.format(days=TRASH_DAYS, trash_id=trash_id),
+            )
+        self.manager.trash.clean()
+
+    def _list_trash(self):
+        """
+        Write the table of the deleted profiles.
+        """
+        trashed_profiles: list[TrashedProfile] = (
+            self.manager.trash.list_profiles()
+        )
+        if not trashed_profiles:
+            self.write('The trash is empty')
+            return
+
+        for trashed in trashed_profiles:
+            deleted_at: datetime = trashed.deleted_at.astimezone()
+            expires_at: datetime = trashed.expires_at.astimezone()
+            self.write(
+                f'{trashed.trash_id}  {trashed.name:<24} deleted {deleted_at:%Y-%m-%d}, '
+                f'gone for good {expires_at:%Y-%m-%d}',
+            )
+
+    async def _run_trash(self, arguments: argparse.Namespace):
+        """
+        List deleted profiles, take one back or empty the trash.
+        """
+        if arguments.action == 'list':
+            self.manager.trash.clean()
+            self._list_trash()
+            return
+
+        if arguments.action == 'empty':
+            count: int = self.manager.trash.delete_all()
+            self.write(f'Deleted for good: {count}')
+            return
+
+        if not arguments.name:
+            self.write_error('Name the profile: antidetect trash restore shop-1')
+            raise SystemExit(2)
+
+        restored: RestoredProfile = await self.manager.restore_profile(
+            arguments.name,
+        )
+        self.write(f'Restored {restored.profile.name}')
+        for change in restored.changes:
+            self.write_note(change)
 
     def _write_export_notes(
         self,
@@ -764,6 +892,53 @@ class Cli:
                 self.write(f'  left out {count:,}: {reason}')
         if not saved.saved and not saved.known:
             raise SystemExit(1)
+
+    async def _import_table(self, arguments: argparse.Namespace):
+        """
+        Add the profiles of a table and write which lines have none.
+        """
+        importer: ProfileImporter = ProfileImporter(self.manager)
+        plan: ProfileList = importer.plan(
+            profile_list=importer.parser.parse_file(
+                self._read_source(arguments.file),
+            ),
+            renames_taken=arguments.rename_taken,
+        )
+        for left_out in plan.left_out:
+            self.write_error(f'  - {left_out.line}: {left_out.name}: {left_out.reason}')
+        if plan.unknown_columns:
+            self.write(f'Not taken: {", ".join(plan.unknown_columns)}')
+        if arguments.dry_run:
+            for listed in plan.profiles:
+                self.write(f'  + {listed.line}: {listed.name}  {listed.proxy or "no proxy"}')
+                for warning in listed.warnings:
+                    self.write(f'      {warning}')
+            self.write(f'Would add {len(plan.profiles)}, leave out {len(plan.left_out)}')
+            return
+
+        count: int = 0
+        async for added_profiles in importer.add(plan.profiles):
+            count += len(added_profiles)
+            for added in added_profiles:
+                self.write(f'  + {added.line}: {added.name}')
+                for warning in added.warnings:
+                    self.write(f'      {warning}')
+        self.write(f'Added {count}, left out {len(plan.left_out)}')
+        if not count:
+            raise SystemExit(1)
+
+    def _export_table(self, target: str):
+        """
+        Write a table of all profiles into a file or to stdout.
+        """
+        text: str = ProfileTable(self.manager.store).write()
+        if target == '-':
+            self.write(text.rstrip())
+            return
+
+        # Trap: Excel reads a CSV file without '\ufeff' in the code page of the country.
+        Path(target).write_text(text, encoding='utf-8-sig', newline='')
+        self.write(f'Saved {target}')
 
     @staticmethod
     def _read_password(is_new: bool) -> str:
@@ -1238,6 +1413,8 @@ class Cli:
             asyncio.run(self._reset_profiles(arguments))
         elif arguments.command == 'delete':
             asyncio.run(self._delete_profile(arguments))
+        elif arguments.command == 'trash':
+            asyncio.run(self._run_trash(arguments))
         elif arguments.command == 'cookies' and arguments.action == 'export':
             asyncio.run(self._export_cookies(arguments))
         elif arguments.command == 'cookies':
@@ -1248,6 +1425,10 @@ class Cli:
             asyncio.run(self._import_profiles(arguments))
         elif arguments.command == 'browsing-history':
             asyncio.run(self._import_history(arguments))
+        elif arguments.command == 'table' and arguments.action == 'import':
+            asyncio.run(self._import_table(arguments))
+        elif arguments.command == 'table':
+            self._export_table(arguments.file)
         elif arguments.command == 'warm-up':
             asyncio.run(self._warm_up(arguments))
         elif arguments.command == 'proxies':
@@ -1317,7 +1498,10 @@ class Cli:
             StickySessionError,
             StickyTemplateError,
             AbsInstallError,
+            CellFileError,
             CookieFormatError,
+            DamagedProfileError,
+            NotInTrashError,
             UnreadableCookiesError,
             VisitFormatError,
             *TRANSFER_ERRORS,

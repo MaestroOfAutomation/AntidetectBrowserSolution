@@ -130,7 +130,11 @@ async def test_palette_runs_commands(shell: GuiShell):
 @pytest.mark.parametrize(
     ('query', 'title'),
     [
-        ('import', 'Import an automation'),
+        ('import', 'Import profiles'),
+        ('excel', 'Import profiles'),
+        ('import automation', 'Import an automation'),
+        ('restore', 'Trash'),
+        ('undo', 'Trash'),
         ('export', 'Move settings, proxies and tasks to another computer'),
         ('backup', 'Move settings, proxies and tasks to another computer'),
         ('help', 'Help'),

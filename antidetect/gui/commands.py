@@ -330,6 +330,13 @@ class CommandBook:
                 'event_repeat',
                 page.warm_up_schedules.show,
             ),
+            (
+                'import-profiles',
+                say('Import profiles'),
+                'move_to_inbox',
+                page.import_dialog.show,
+            ),
+            ('trash', say('Trash'), 'delete', page.trash_dialog.show),
         ]
         if page.view == 'wall':
             actions[1] = (

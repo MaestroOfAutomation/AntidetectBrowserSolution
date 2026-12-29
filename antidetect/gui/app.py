@@ -73,7 +73,7 @@ from antidetect.gui.constants import (
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.guard import ChangeMarker
-from antidetect.gui.language import LANGUAGE, Language, say, say_template
+from antidetect.gui.language import LANGUAGE, say, say_template
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.live_pictures import LivePictures
 from antidetect.gui.palette import CommandPalette
@@ -556,9 +556,10 @@ class GuiShell:
         """
         self._show_theme()
         running_count: int = self._count_running()
-        self.running_label.set_text(
-            say('{count} running', count=running_count) if running_count else '',
-        )
+        running_text: str = str(running_count) if running_count else ''
+        if running_text != self.running_label.text:
+            self.running_label.props['title'] = say('{count} running', count=running_count)
+            self.running_label.set_text(running_text)
         asking_count: int = self.run_news.count()
         self.asking_label.set_text(str(asking_count) if asking_count else '')
         if asking_count != self.shown_asking_count:
@@ -637,7 +638,7 @@ class GuiShell:
                     on_click=partial(self._open_page, name),
                 )
             with self.item_by_page['profiles']:
-                self.running_label = ui.label().classes('side-count')
+                self.running_label = ui.label().classes('side-count on')
             with self.item_by_page['tasks']:
                 self.asking_label = ui.label().classes('side-count warn')
                 self.asking_label.props['title'] = say('What waits for you')
@@ -880,8 +881,8 @@ class GuiServer:
         # 'curl /' accepts no language: the open tabs go on in theirs.
         accepted: str | None = client.request.headers.get('accept-language')
         code: str = self.manager.store.settings.language
-        if not code and accepted:
-            code = Language.find_code(accepted)
+        if code not in LANGUAGE.title_by_code and accepted:
+            code = LANGUAGE.find_code(accepted)
         if code:
             LANGUAGE.choose(code)
         code = LANGUAGE.catalog.code
@@ -1115,6 +1116,7 @@ class GuiServer:
         app.on_startup(self.folder_worker)
         app.on_startup(self.dead_proxy_worker)
         app.on_startup(self.manager.throwaway_worker)
+        app.on_startup(self.manager.trash_worker)
         app.on_startup(self.state.ai.left_numbers_worker)
         app.on_startup(self.state.planner.start_worker)
         app.on_startup(self.state.warm_up_planner.start_worker)

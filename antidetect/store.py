@@ -6,7 +6,7 @@ import shutil
 import sys
 import tempfile
 import time
-from collections.abc import Iterator, Set
+from collections.abc import Iterator, Sequence, Set
 from contextlib import contextmanager
 from itertools import chain
 from pathlib import Path
@@ -54,6 +54,7 @@ from antidetect.constants import (
     SCHEDULE_LOCK_FILE,
     SETTINGS_FILE,
     SETTINGS_LOCK_FILE,
+    TRASH_DIR,
     VERSION_FILE,
     VISITS_FILE,
 )
@@ -680,7 +681,7 @@ class Store:
         except OSError:
             return
 
-        if set(folder_names) - self.profile_by_id.keys():
+        if set(folder_names) - self.profile_by_id.keys() - {TRASH_DIR}:
             self.take_outside_changes(
                 stamp_by_path=self.read_stamps(),
                 open_ids=self.profile_by_id.keys(),
@@ -993,13 +994,17 @@ class Store:
 
         return has_own_keys and not profile.last_started_at
 
-    def draw_seed(self, profile: Profile) -> int:
+    def draw_seed(
+        self,
+        profile: Profile,
+        drafts: Sequence[Profile] = (),
+    ) -> int:
         """
-        Draw a seed that shows sites a device of its own among the saved profiles.
+        Draw a seed that shows sites a device of its own among the saved profiles and the drafts.
         """
         return self.catalog.draw_seed(
             profile=profile,
-            others=self.list_profiles(),
+            others=[*self.list_profiles(), *drafts],
         )
 
     def _extract_profile_extra(self, profile: Profile) -> dict:
@@ -1042,12 +1047,17 @@ class Store:
         if namesake and namesake.profile_id != profile_id:
             raise DuplicateNameError(f'Profile {name} exists already')
 
-    def complete_fingerprint(self, profile: Profile) -> Profile:
+    def complete_fingerprint(
+        self,
+        profile: Profile,
+        drafts: Sequence[Profile] = (),
+    ) -> Profile:
         """
         Give a new profile the seed, and on Windows the PC, that it does not have yet.
         """
         if 'seed' not in profile.model_fields_set:
-            profile = profile.model_copy(update={'seed': self.draw_seed(profile)})
+            seed: int = self.draw_seed(profile=profile, drafts=drafts)
+            profile = profile.model_copy(update={'seed': seed})
         drawn_pc: str | None = None
         if 'device' not in profile.model_fields_set:
             drawn_pc = self.catalog.find_drawn_pc(profile)
@@ -1402,6 +1412,67 @@ class Store:
         self.forget_profile(profile.profile_id)
         shutil.rmtree(profile_path, ignore_errors=True)
 
+    def move_profile_out(self, profile_id: str, new_path: Path):
+        """
+        Move the folder of a profile to another place and forget the profile.
+        """
+        profile: Profile = self.get_profile(profile_id)
+        profile_path: Path = self.determine_profile_path(profile)
+        is_gone: bool = False
+        with self.lock_profiles():
+            try:
+                profile_path.rename(new_path)
+
+            except FileNotFoundError:
+                is_gone = True
+        self.stamp_by_path.pop(profile_path / PROFILE_FILE, None)
+        self.profile_by_id.pop(profile.profile_id)
+        if is_gone:
+            raise ProfileNotFoundError(f'No profile {profile.name}')
+
+    def _change_record(self, path: Path, changes: dict[str, object]):
+        """
+        Change the fields that a saved file has already, skip a missing or a broken file.
+        """
+        try:
+            raw_record: dict[str, JsonValue] = self._read_json(path)
+
+        except (OSError, ValueError):
+            return
+
+        known_changes: dict[str, object] = {
+            field_name: value
+            for field_name, value in changes.items()
+            if field_name in raw_record
+        }
+        if known_changes:
+            self.write_atomic(
+                path=path,
+                text=json.dumps(raw_record | known_changes, indent=2),
+            )
+
+    def move_profile_in(
+        self,
+        path: Path,
+        profile_id: str,
+        changes: dict[str, object],
+    ) -> Profile:
+        """
+        Take the folder of a profile back with other values of some fields.
+        """
+        profile_path: Path = self.profiles_path / profile_id
+        with self.lock_profiles():
+            # Trap: after 2.10 the port and the extensions are only in 'profile-extra.json'.
+            for record_path in (
+                path / PROFILE_FILE,
+                self._determine_extra_path(path / PROFILE_FILE),
+            ):
+                self._change_record(path=record_path, changes=changes)
+            path.rename(profile_path)
+        self._take_profile(profile_path / PROFILE_FILE)
+
+        return self.get_profile(profile_id)
+
     @contextmanager
     def _change_proxies(self) -> Iterator[None]:
         """
@@ -1412,22 +1483,30 @@ class Store:
             yield
             self._save_proxies()
 
+    def find_raw_profile(
+        self,
+        profile_path: Path,
+    ) -> dict[str, JsonValue] | None:
+        """
+        Return the fields of a profile.json, None for one that does not load.
+        """
+        try:
+            raw_profile: JsonValue = self._read_raw_profile(profile_path)
+
+        except (OSError, ValueError):
+            return None
+
+        return raw_profile if isinstance(raw_profile, dict) else None
+
     def _read_raw_profiles(self) -> list[dict[str, JsonValue]]:
         """
         Read the profile files of the data folder, those of another process too.
         """
-        raw_profiles: list[dict[str, JsonValue]] = []
-        for profile_path in self.profiles_path.glob(f'*/{PROFILE_FILE}'):
-            try:
-                raw_profile: JsonValue = self._read_raw_profile(profile_path)
-
-            except (OSError, ValueError):
-                continue
-
-            if isinstance(raw_profile, dict):
-                raw_profiles.append(raw_profile)
-
-        return raw_profiles
+        return [
+            raw_profile
+            for profile_path in self.profiles_path.glob(f'*/{PROFILE_FILE}')
+            if (raw_profile := self.find_raw_profile(profile_path))
+        ]
 
     def _read_ports(self, proxy_id: str) -> dict[str, int]:
         """

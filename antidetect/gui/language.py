@@ -7,6 +7,7 @@ from pathlib import Path
 
 from antidetect.gui.constants import (
     LANGUAGE_TITLE_BY_CODE,
+    LANGUAGES_PATH,
     LANGUAGES_WITHOUT_PLURAL,
     MESSAGE_HINT,
     SLAVIC_LANGUAGES,
@@ -24,7 +25,7 @@ class Catalog:
 
     def __init__(self, code: str):
         self.code: str = code
-        self.path: Path = Path(__file__).with_name('languages') / f'{code}.json'
+        self.path: Path = LANGUAGES_PATH / f'{code}.json'
         self.text_by_english: dict[str, str | dict[str, str]] = {}
         self.patterns: list[tuple[re.Pattern, str]] = []
         self.read()
@@ -115,6 +116,7 @@ class Language:
 
     def __init__(self):
         self.catalog: Catalog = self.load('en')
+        self.title_by_code: dict[str, str] = self._find_titles()
         self.finished_by_text: dict[str, str] = {}
         self.finished_limit: int = 5000
 
@@ -127,16 +129,28 @@ class Language:
         return Catalog(code)
 
     @staticmethod
-    def find_code(accepted: str) -> str:
+    def _find_titles() -> dict[str, str]:
+        """
+        Return the languages that have a file with texts.
+        """
+        codes: set[str] = {path.stem for path in LANGUAGES_PATH.glob('*.json')}
+
+        return {
+            code: title
+            for code, title in LANGUAGE_TITLE_BY_CODE.items()
+            if code in codes
+        }
+
+    def find_code(self, accepted: str) -> str:
         """
         Return the first language of a browser that the window speaks: 'it,pt;q=0.9' -> 'pt-BR'.
         """
         for wanted in accepted.lower().split(','):
             tag: str = wanted.partition(';')[0].strip()
-            if tag.startswith(TRADITIONAL_CHINESE_TAGS):
+            if tag.startswith(TRADITIONAL_CHINESE_TAGS) and 'zh-TW' in self.title_by_code:
                 return 'zh-TW'
 
-            for code in LANGUAGE_TITLE_BY_CODE:
+            for code in self.title_by_code:
                 if tag and tag.partition('-')[0] == code.partition('-')[0]:
                     return code
 

@@ -763,6 +763,33 @@ class Profile(StoredModel):
     old_fingerprint: OldFingerprint | None = None
 
 
+class TrashMark(StoredModel):
+    """
+    When a profile went into the trash and how much it takes there, None until that is counted.
+    """
+    deleted_at: datetime = Field(default_factory=utc_now)
+    size_bytes: int | None = None
+
+
+class TrashedProfile(NamedTuple):
+    """
+    Deleted profile that can still come back.
+    """
+    trash_id: str
+    name: str
+    deleted_at: datetime
+    expires_at: datetime
+    size_bytes: int | None
+
+
+class RestoredProfile(NamedTuple):
+    """
+    Profile that came back from the trash and what it could not keep.
+    """
+    profile: Profile
+    changes: list[str]
+
+
 class Extension(NamedTuple):
     """
     Unpacked extension of the app, 'problem' says why no browser loads it.
@@ -1579,6 +1606,67 @@ class ParsedCookies(NamedTuple):
     skipped: list[SkippedCookie]
     item_by_key: dict[tuple, int]
     storage_count: int = 0
+
+
+class TableLine(NamedTuple):
+    """
+    Cells of a profile in a table, a column without a title has one by what its cells have.
+    """
+    line: int
+    text_by_title: dict[str, str]
+    has_titles: bool = True
+    warnings: tuple[str, ...] = ()
+
+
+class PackedAccount(NamedTuple):
+    """
+    Login and proxy of a line with several values in one cell.
+    """
+    name: str
+    proxy: str
+    has_rest: bool
+
+
+class ListedProfile(NamedTuple):
+    """
+    Profile of a table or of another program that can be added, 'warnings' say what it loses.
+    """
+    line: int
+    name: str
+    fields: ProfileFields
+    proxy: str
+    cookies: ParsedCookies | None
+    warnings: list[str]
+
+
+class LeftOutProfile(NamedTuple):
+    """
+    Profile of a table that cannot be added.
+    """
+    line: int
+    name: str
+    reason: str
+    has_taken_name: bool = False
+
+
+class ProfileList(NamedTuple):
+    """
+    Profiles of a table and the columns that profiles have no place for.
+    """
+    profiles: list[ListedProfile]
+    left_out: list[LeftOutProfile]
+    unknown_columns: list[str]
+
+
+class AddedProfile(NamedTuple):
+    """
+    New profile of a table and what it lost.
+    """
+    line: int
+    profile_id: str
+    name: str
+    warnings: list[str]
+    cookie_count: int = 0
 
 
 class ProfileCookies(NamedTuple):

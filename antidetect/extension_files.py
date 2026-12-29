@@ -22,6 +22,7 @@ from pydantic import JsonValue
 from antidetect.constants import (
     BROKEN_ARCHIVE_TEXT,
     CRX_MAGIC,
+    CRX_SIGNATURE_CONTEXT,
     CRX_VERSION,
     DAMAGED_CRX_TEXT,
     JSON_PART_PATTERN,
@@ -30,7 +31,9 @@ from antidetect.constants import (
     MANIFEST_FILE,
     NO_MANIFEST_TEXT,
     PAGE_PATTERN,
+    UNSIGNED_CRX_TEXT,
 )
+from antidetect.rsa_key import RsaKey
 from antidetect.structures import Extension
 
 # A password: RuntimeError "File 'manifest.json' is encrypted, password required". The start of the
@@ -280,7 +283,9 @@ class ExtensionPackage:
     ):
         self.open_by_name: dict[str, Callable[[], IO[bytes]]] = open_by_name
         self.manifest: ExtensionManifest = ExtensionManifest(self.read_file)
-        self.key: bytes | None = self.manifest.key or key
+        # Trap: a .crx of a stranger can have the key of a wallet in its 'manifest.json'.
+        self.key: bytes | None = key or self.manifest.key
+        self.is_signed: bool = key is not None
 
     def read_file(self, name: str) -> bytes | None:
         """
@@ -397,7 +402,7 @@ class ExtensionReader:
 
         return number
 
-    def _parse_fields(self, content: bytes) -> dict[int, list[bytes]]:
+    def parse_fields(self, content: bytes) -> dict[int, list[bytes]]:
         """
         Parse the fields of a protobuf message: b'\\x0a\\x02ab' -> {1: [b'ab']}.
         """
@@ -415,38 +420,70 @@ class ExtensionReader:
 
         return contents_by_number
 
-    def _parse_crx(self, content: bytes) -> tuple[bytes, bytes | None]:
+    def parse_crx_header(self, content: bytes) -> dict[int, list[bytes]]:
         """
-        Parse b'Cr24\\x03...' into its archive and the key of its id.
+        Parse the fields between b'Cr24\\x03...' and the archive.
+        """
+        version, size = struct.unpack('<II', content[4:12])
+        if version != CRX_VERSION:
+            raise ExtensionFormatError(
+                'This .crx has an old format that browsers no longer take.',
+            )
+
+        return self.parse_fields(content[12:12 + size])
+
+    @staticmethod
+    def _is_signed(
+        proof: dict[int, list[bytes]],
+        signed_data: bytes,
+        archive: bytes,
+    ) -> bool:
+        """
+        Check the signature of a .crx, one with a key of elliptic curves counts as wrong.
+        """
+        digest: bytes = sha256(
+            CRX_SIGNATURE_CONTEXT + struct.pack('<I', len(signed_data)) + signed_data + archive,
+        ).digest()
+
+        return RsaKey(proof[1][0]).is_signed(
+            signature=proof[2][0],
+            digest=digest,
+        )
+
+    def parse_crx(self, content: bytes) -> tuple[bytes, bytes]:
+        """
+        Parse b'Cr24\\x03...' into its archive and the key of its id, refuse a file of others.
         """
         try:
-            version, size = struct.unpack('<II', content[4:12])
-            if version != CRX_VERSION:
-                raise ExtensionFormatError(
-                    'This .crx has an old format that browsers no longer take.',
-                )
-
-            header: dict[int, list[bytes]] = self._parse_fields(
-                content[12:12 + size],
-            )
+            header: dict[int, list[bytes]] = self.parse_crx_header(content)
             # The Chrome Web Store signs with its own key too: 2 and 3 are the keys with their
             # signatures, 10000 has the 16 bytes that the id comes from.
-            keys: list[bytes] = [
-                self._parse_fields(proof)[1][0]
-                for proof in [*header[2], *header[3]]
+            proofs: list[dict[int, list[bytes]]] = [
+                self.parse_fields(raw_proof)
+                for raw_proof in [*header[2], *header[3]]
             ]
-            digest: bytes = self._parse_fields(header[10000][0])[1][0]
+            signed_data: bytes = header[10000][0]
+            digest: bytes = self.parse_fields(signed_data)[1][0]
+            own_proofs: list[dict[int, list[bytes]]] = [
+                proof
+                for proof in proofs
+                if sha256(proof[1][0]).digest()[:16] == digest
+            ]
+            archive_start: int = 12 + struct.unpack('<I', content[8:12])[0]
+            archive: bytes = content[archive_start:]
+            is_signed: bool = bool(own_proofs) and self._is_signed(
+                proof=own_proofs[0],
+                signed_data=signed_data,
+                archive=archive,
+            )
 
         except (struct.error, IndexError, OverflowError):
             raise ExtensionFormatError(DAMAGED_CRX_TEXT) from None
 
-        own_keys: list[bytes] = [
-            key
-            for key in keys
-            if sha256(key).digest()[:16] == digest
-        ]
+        if not is_signed:
+            raise ExtensionFormatError(UNSIGNED_CRX_TEXT)
 
-        return content[12 + size:], own_keys[0] if own_keys else None
+        return archive, own_proofs[0][1][0]
 
     @staticmethod
     def _parse_path(raw_name: str) -> PurePosixPath:
@@ -495,7 +532,8 @@ class ExtensionReader:
         """
         key: bytes | None = None
         if content.startswith(CRX_MAGIC):
-            content, key = self._parse_crx(content)
+            # Chrome checks the signature of a .crx, but never the one of an unpacked folder.
+            content, key = self.parse_crx(content)
         try:
             archive: zipfile.ZipFile = zipfile.ZipFile(BytesIO(content))
 

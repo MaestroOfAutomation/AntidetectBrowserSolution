@@ -179,6 +179,26 @@ class StartRisk(StrEnum):
     """
     OWN_IP = 'own_ip'
     COUNTRY = 'country'
+    OLDER_BROWSER = 'older_browser'
+
+
+class BrowserRepairKind(StrEnum):
+    """
+    What a person can do in place of a start in an older browser.
+    """
+    SWITCH = 'switch'
+    DOWNLOAD = 'download'
+    UPDATE_ABS = 'update_abs'
+    GET_CHROME = 'get_chrome'
+
+
+class BrowserRepair(NamedTuple):
+    """
+    Browser that opens the data of a profile without a loss.
+    """
+    kind: BrowserRepairKind
+    browser: BrowserKind
+    major_version: int
 
 
 class StartChange(NamedTuple):
@@ -188,6 +208,7 @@ class StartChange(NamedTuple):
     risk: StartRisk
     now: str
     before: str
+    repair: BrowserRepair | None = None
 
 
 class StartWish(NamedTuple):
@@ -207,6 +228,8 @@ class StartQuestion(NamedTuple):
     text: str
     button_title: str
     on_confirm: Callable[[], object]
+    risky_title: str = ''
+    on_risk: Callable[[], object] | None = None
 
 
 class FormValues(NamedTuple):
@@ -407,6 +430,14 @@ class OpenWindow(NamedTuple):
     window_id: int
     size: tuple[int, int]
     screen: WindowPlace
+
+
+class Deletion(NamedTuple):
+    """
+    Id that a deleted profile has in the trash, or the reason why it stays.
+    """
+    trash_id: str = ''
+    refusal: str = ''
 
 
 class PagePlace(TypedDict, total=False):

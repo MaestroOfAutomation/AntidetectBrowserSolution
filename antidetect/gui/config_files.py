@@ -217,6 +217,7 @@ class ConfigSection:
             await self.profile_upload.take_file(event)
             return
 
+        self.profile_upload.hide_reading()
         if event.file.size() > CONFIG_FILE_SIZE_LIMIT:
             Toast.error(say(CONFIG_FILE_SIZE_ERROR))
             return
@@ -250,7 +251,8 @@ class ConfigSection:
             auto_upload=True,
         )
         self.upload.classes('hidden')
-        self.upload.on('uploading', ProfileUpload.show_reading, args=[])
+        self.upload.on('uploading', self.profile_upload.show_reading, args=[])
+        self.upload.on('failed', self.profile_upload.hide_reading, args=[])
         with ui.element('div').classes('settings-section') as self.box:
             PropertySheet.add_title(say('Another computer'))
             ui.label(say(CONFIG_TEXT))

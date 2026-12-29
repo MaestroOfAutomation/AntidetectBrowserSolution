@@ -63,8 +63,11 @@ class CommandSearch:
         if word in title:
             return 3.0 if TablePage.find_word(word, title) else 1.5
 
+        if word in words.split():
+            return 2.0
+
         if word in words:
-            return 2.0 if TablePage.find_word(word, words) else 1.0
+            return 1.5 if TablePage.find_word(word, words) else 1.0
 
         if len(word) not in self.fuzzy_lengths:
             return 0.0

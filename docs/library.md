@@ -203,6 +203,7 @@ asyncio.run(main())
 | `cdp` | Also open a CDP port. Its address is in `.cdp_url` (async). It has no filter: pages see a plain Playwright or Puppeteer there. The relay of the app has one, see [CDP relay](api.md#cdp-relay) |
 | `humanize` | `True`: human mouse paths, clicks, scrolling and typing, others at every start. A dict turns channels off, repeats the same ones with a `seed` or tunes myuri: `{'scroll': False, 'seed': 7, 'settings': {'typing': {'wpm': 70}, 'mouse': {'speed_factor': 1.2}}}` |
 | `real_focus` | Real focus and visibility of tabs, see [Tabs and focus](#tabs-and-focus). Default: on without a window or with a virtual one, off with a CDP port or a window on your screen. A window on your screen must stay uncovered |
+| `allow_older_browser` | `True`: open a saved profile also in a browser older than the one that has written its data. Chrome can delete its cookies and logins then, so without it the start raises `OlderBrowserError` |
 | `extension_names` | Unpacked extensions that load: names from [`add_extension`](#profiles), such as `['sample-wallet']`. `[]`: none. Default: a saved profile keeps its choice or loads the `extensions` folder of the app, a throwaway one loads none |
 | `lean` | Save memory: tabs of one site share a process, and a new profile starts without the payment app of Google. About a fifth less memory with several tabs of a site, pages see no difference |
 | `.identity` | After the start: the identity that ABS got, `{'seed': 1234, 'platform': 'windows', ...}` |
@@ -264,11 +265,15 @@ for path in Path('old-browser').glob('*.json'):
 # Add the pages that another browser remembers. The profile has to be closed.
 print(profiles.import_browsing_history('shop-1', 'places.sqlite').saved)
 
-# Load an extension in one profile only: a folder, a .zip or a .crx.
+# Load an extension in one profile only: a folder, a .zip, a .crx or its link in the Chrome Web Store.
 wallet = profiles.add_extension('wallet.crx')
 profiles.save('shop-1', extension_names=[wallet.name])
 
+# Deleted profiles wait in the trash for 30 days, forever=True deletes one at once.
 profiles.delete('shop-2')
+print([deleted.name for deleted in profiles.list_deleted()])
+restored = profiles.restore('shop-2')
+print(restored.profile.name, restored.changes)
 ```
 
 - `save` takes the fields of the local API: `proxy`, `sticky_session`, `browser`, `os`, `device`, `seed`,
@@ -283,7 +288,8 @@ profiles.delete('shop-2')
 - `import_browsing_history` takes `History` of Chrome, Edge, Brave or Opera, `places.sqlite` of Firefox, and
   the export of Google Takeout or Safari. `chrome://history` lists the pages and the address bar suggests them,
   sites cannot read them. More in [docs/api.md](api.md#import-browsing-history).
-- `add_extension` changes nothing when the app has the same files, a script can call it at each start. It
+- `add_extension` changes nothing when the app has the same files, a script can call it at each start. A link of
+  the Chrome Web Store is downloaded over your own IP each time, its signature is checked. It
   puts a new version in place of the old one: the id and the data in the profiles stay, but the profiles
   that load it have to be closed. An extension without a `key` in its manifest is a version of the one
   with the same name, an older one replaces it too. With `every_profile=True` each profile without
