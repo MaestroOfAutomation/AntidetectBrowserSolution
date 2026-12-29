@@ -19,9 +19,11 @@ from antidetect.gui.constants import (
     BROWSER_TITLE_BY_KIND,
     DELETE_MANY_OPEN_TEXT,
     DELETE_MANY_PLANNED_TEXT,
+    DELETE_ONE_TIME_TEXT,
     DELETE_OPEN_TEXT,
     DELETE_PLANNED_TEXT,
     DELETE_QUESTION_COUNT,
+    ONE_TIME_VANISH_TEXT,
     SEARCHED_CELLS,
     TRASH_MANY_TEXT,
     TRASH_ONE_TEXT,
@@ -300,10 +302,9 @@ class ProfilesPage(TablePage):
         )
         self.several_dialog: SeveralProfilesDialog = SeveralProfilesDialog(
             state=state,
-            warm_up_hint=self.warm_up_hint,
             on_created=self._show_created,
-        )
             open_proxies=self._open_proxy_dialog,
+        )
         self.one_time: OneTimeProfile = OneTimeProfile(
             state=state,
             starter=self.starter,
@@ -788,11 +789,32 @@ class ProfilesPage(TablePage):
                 else DELETE_MANY_PLANNED_TEXT
             )
             sentences.append(say(planned_text, names=Formatter.names(names)))
-        if not sentences and len(profile_ids) < DELETE_QUESTION_COUNT:
+        one_time_names: list[str] = [
+            profile.name
+            for profile in self.store.list_profiles()
+            if profile.throwaway and profile.profile_id in profile_ids
+        ]
+        is_question: bool = bool(
+            sentences
+            or one_time_names
+            or len(profile_ids) >= DELETE_QUESTION_COUNT,
+        )
+        if not is_question:
             return ''
 
-        trash_text: str = TRASH_ONE_TEXT if is_single else TRASH_MANY_TEXT
-        sentences.append(say(trash_text, days=TRASH_DAYS))
+        one_time_text: str = ONE_TIME_VANISH_TEXT
+        if len(one_time_names) < len(profile_ids):
+            one_time_text = DELETE_ONE_TIME_TEXT
+            trash_text: str = TRASH_ONE_TEXT if is_single else TRASH_MANY_TEXT
+            sentences.append(say(trash_text, days=TRASH_DAYS))
+        if one_time_names:
+            sentences.append(
+                say(
+                    one_time_text,
+                    names=Formatter.names(one_time_names),
+                    count=len(one_time_names),
+                ),
+            )
 
         return ' '.join(sentences)
 

@@ -160,6 +160,15 @@ async def test_wall_shows_running_profiles(state: GuiState, run: Callable):
         assert list(page.wall.card_by_id) == [shop.profile_id]
 
 
+async def test_one_time_card_says_that_it_vanishes(state: GuiState, run: Callable):
+    """На стене «Stop» стирает одноразовый профиль, карточка говорит об этом рядом с сайтом."""
+    profile, _ = run('One-time 1', SitePage('https://shop.example/'))
+    state.manager.store.update_profile(profile_id=profile.profile_id, changes={'throwaway': True})
+    async with open_wall(state) as (_, page):
+        [card] = page.wall.card_by_id.values()
+        assert card.site_label.text == 'Vanishes when it closes · shop.example'
+
+
 @pytest.mark.parametrize(
     ('status', 'agent_text', 'text', 'looks'),
     [

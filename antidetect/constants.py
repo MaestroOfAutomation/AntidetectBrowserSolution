@@ -522,6 +522,9 @@ MOVED_NAME_PATTERN: re.Pattern[str] = re.compile(
 )
 SHORT_ID_PATTERN: re.Pattern[str] = re.compile(r'[0-9a-f]{8}')
 OPEN_PROFILE_EXPORT_TEXT = '{profile} is open: close it before the export'
+THROWAWAY_EXPORT_TEXT = (
+    '{profile} vanishes when it closes: press Keep beside its name before the export'
+)
 # Chrome deletes visits older than 90 days a moment after its start.
 VISIT_AGE_LIMIT_US = 90 * 24 * 60 * 60 * 1_000_000  # 90 days
 VISIT_FILE_SIZE_LIMIT = 500_000_000

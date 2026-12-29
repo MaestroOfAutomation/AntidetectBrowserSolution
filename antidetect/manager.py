@@ -983,7 +983,6 @@ class ProfileManager:
         Delete a profile whose browser is closed, with its folder and the proxy of a throwaway one.
         """
         profile_path: Path = self.store.determine_profile_path(profile)
-        # Trap: the name of this folder comes from the path of the profile, gone after the move.
         await asyncio.to_thread(MetalCache(profile_path / BROWSER_DIR).delete)
         deleted_path: Path | None = await self._move_folder(
             name=profile.name,
@@ -1009,7 +1008,11 @@ class ProfileManager:
         try:
             await self._delete_files(profile=profile, is_cleanup=True)
 
-        except (OSError, ProfileNotFoundError, ProfileOpenElsewhereError) as error:
+        except (
+            OSError,
+            ProfileNotFoundError,
+            ProfileOpenElsewhereError,
+        ) as error:
             logger.warning('Throwaway profile not deleted', error=str(error))
 
     async def _track_worker(self, session: BrowserSession, restore_tabs: bool):

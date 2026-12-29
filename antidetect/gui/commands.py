@@ -169,8 +169,11 @@ class CommandBook:
             ('visits', say('Import browsing history into {name}', name=name), 'input'),
             ('export', say('Export {name} with its logins', name=name), 'ios_share'),
             ('clone', say('Clone {name}', name=name), 'content_copy'),
+            ('template', say('Save {name} as a template', name=name), 'bookmark_add'),
             ('delete', say('Delete {name}', name=name), 'delete'),
         ]
+        if profile.throwaway:
+            actions.append(('keep', say('Keep {name}', name=name), 'keep'))
         if is_running:
             actions.append(('restart', say('Restart {name}', name=name), 'restart_alt'))
         elif self.profiles_page.can_start_headless(profile):
@@ -337,6 +340,19 @@ class CommandBook:
                 page.import_dialog.show,
             ),
             ('trash', say('Trash'), 'delete', page.trash_dialog.show),
+            ('one-time', say('One-time profile'), 'hourglass_empty', page.one_time.start),
+            (
+                'several-profiles',
+                say('Several new profiles'),
+                'library_add',
+                page.several_dialog.show,
+            ),
+            (
+                'bookmarks',
+                say('Shared bookmarks'),
+                'bookmarks',
+                page.bookmarks_dialog.show,
+            ),
         ]
         if page.view == 'wall':
             actions[1] = (

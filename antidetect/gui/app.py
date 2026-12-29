@@ -60,6 +60,7 @@ from antidetect.gui.constants import (
     NATIVE_WINDOW_SIZE,
     NOTICE_SCRIPT,
     OLD_LOGS_TEXT,
+    ONE_TIME_VANISH_TEXT,
     PAGE_CLOSED_SCRIPT,
     PALETTE_SCRIPT,
     QUASAR_LANGUAGE_BY_CODE,
@@ -239,13 +240,14 @@ class GuiShell:
         names: list[str] = [
             profile.name
             for profile in self.store.list_profiles()
-            if profile.throwaway and self.state.manager.is_open(profile.profile_id)
+            if profile.throwaway
+            and self.state.manager.is_open(profile.profile_id)
         ]
         if not names:
             return ''
 
         return say(
-            '{names} vanish with everything in them.',
+            ONE_TIME_VANISH_TEXT,
             names=Formatter.names(names),
             count=len(names),
         )

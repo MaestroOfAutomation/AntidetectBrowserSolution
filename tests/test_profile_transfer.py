@@ -373,6 +373,19 @@ async def test_open_profile_stays(old: ProfileManager, monkeypatch: pytest.Monke
     assert not list(old.store.data_path.parent.glob('*absprofiles*'))
 
 
+async def test_one_time_profile_stays_here(old: ProfileManager, new: ProfileManager, monkeypatch: pytest.MonkeyPatch):
+    """Одноразовый профиль в файл не попадает, а оставленный человеком переезжает как обычный."""
+    profile = fill_profile(old, throwaway=True)
+    fake_launches(monkeypatch)
+    with pytest.raises(TransferError, match='Shop vanishes when it closes: press Keep'):
+        await export(old, profile)
+    assert not list(old.store.data_path.parent.glob('*absprofiles*'))
+    old.store.update_profile(profile_id=profile.profile_id, changes={'throwaway': False})
+    path, _ = await export(old, profile)
+    [taken] = await take(new, path)
+    assert taken.name == 'Shop'
+
+
 @pytest.mark.parametrize('password', ['', 'short', '1234567'])
 async def test_weak_password_is_refused(old: ProfileManager, password: str):
     """Пароль короче восьми знаков: файл не создаётся."""

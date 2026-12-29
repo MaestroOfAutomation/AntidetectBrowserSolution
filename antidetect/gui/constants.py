@@ -1157,6 +1157,8 @@ IMPORT_COLUMNS: tuple[dict[str, str], ...] = (
 )
 DELETE_OPEN_TEXT = 'Its open browser closes.'
 DELETE_MANY_OPEN_TEXT = 'Open browsers that close: {count}.'
+ONE_TIME_VANISH_TEXT = '{names} vanish with everything in them.'
+DELETE_ONE_TIME_TEXT = '{names} do not go there: they vanish with everything in them.'
 DELETE_PLANNED_TEXT = 'AI tasks with a schedule lose it: {names}.'
 DELETE_MANY_PLANNED_TEXT = 'AI tasks with a schedule lose them: {names}.'
 LEGACY_FOLDER_TEXT = 'The 1.x folder stays on disk, the profile gets a new empty one.'
@@ -1403,12 +1405,12 @@ WEBHOOK_TEXT_FIELD_BY_HOST: dict[str, str] = {
     'discordapp.com': 'content',
     'hooks.slack.com': 'text',
 }
-WEBHOOK_TEXT = (
-    'The app writes to this address when an AI task ends, fails, does not start or waits for you: '
 WEBHOOK_HELP_URL_BY_NAME: dict[str, str] = {
     'Slack': 'https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/',
     'Discord': 'https://support.discord.com/hc/en-us/articles/228383668-Intro-to-Webhooks',
 }
+WEBHOOK_TEXT = (
+    'The app writes to this address when an AI task ends, fails, does not start or waits for you: '
     'Slack, Discord, n8n or your own server. It sends the profile, the task and the state, '
     'nothing else.'
 )
@@ -1515,9 +1517,14 @@ PALETTE_WORDS: dict[str, str] = {
     'fingerprint': 'fingerprint device identity new change',
     'reset': 'reset clear clean wipe delete cookies cache',
     'clone': 'clone copy duplicate',
+    'template': 'save template preset settings',
+    'keep': 'keep save one time throwaway',
     'delete': 'delete remove erase',
     'cdp': 'copy cdp address port websocket',
     'new-profile': 'new create add profile account browser',
+    'one-time': 'one time temporary throwaway disposable incognito private clean profile browser',
+    'several-profiles': 'new create add several many bulk template profiles accounts',
+    'bookmarks': 'shared bookmarks links sites favorites',
     'list': 'list table all profiles',
     'wall': 'wall grid live pictures screens running',
     'warm-ups': 'warm up schedule plan calendar timer automatic traffic',
@@ -1880,6 +1887,7 @@ EXPORT_READY_TEXT = (
     'On the other computer open Settings, choose Import… under Another computer and pick this file.'
 )
 EXPORT_OPEN_TEXT = 'Close these profiles first: {names}'
+EXPORT_ONE_TIME_TEXT = '{names} vanish when they close. Press Keep beside their names first.'
 IMPORT_LOGINS_TEXT = (
     'The profiles of the file come with their logins, those that are here stay as they are. Import '
     'only a file that you trust: its extensions see every page.'
