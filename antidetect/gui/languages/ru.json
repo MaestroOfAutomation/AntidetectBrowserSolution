@@ -3418,5 +3418,6 @@
   "a period": "частота смены кодов",
   "{name}: no free login is left for a new profile, choose more of them in the task.": "{name}: для нового профиля не осталось свободного логина, выберите в задаче больше.",
   "message|2FA key": "ключ 2FA",
-  "Its proxy was deleted, so it goes without one": "Его прокси удалён, поэтому он уходит без прокси"
+  "Its proxy was deleted, so it goes without one": "Его прокси удалён, поэтому он уходит без прокси",
+  "Settings never open a profile with your own IP. Choose a proxy.": "В настройках запрещено открывать профили с вашим IP. Выберите прокси."
 }

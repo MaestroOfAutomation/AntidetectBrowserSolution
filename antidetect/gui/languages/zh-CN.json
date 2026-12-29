@@ -2733,5 +2733,6 @@
   "a period": "验证码更换周期",
   "{name}: no free login is left for a new profile, choose more of them in the task.": "{name}：没有可供新环境使用的空闲登录信息，请在任务中多选几条。",
   "message|2FA key": "2FA 密钥",
-  "Its proxy was deleted, so it goes without one": "它的代理已删除，因此导出时不带代理"
+  "Its proxy was deleted, so it goes without one": "它的代理已删除，因此导出时不带代理",
+  "Settings never open a profile with your own IP. Choose a proxy.": "设置中禁止用你自己的 IP 打开环境。请选择代理。"
 }
