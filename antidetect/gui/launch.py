@@ -37,6 +37,7 @@ from antidetect.own_ip import OwnIpGuard
 from antidetect.store import ProfileNotFoundError, Store
 from antidetect.structures import (
     BrowserKind,
+    ExitFailure,
     GeoInfo,
     HeadlessMode,
     Profile,
@@ -117,6 +118,9 @@ class ProfileStarter:
         """
         Save the failed check of a start, the proxy pages show it too.
         """
+        if error.failure is ExitFailure.NO_TUNNEL:
+            return
+
         login: StickyLogin = self.state.manager.sticky.determine_login(profile)
         # A session that ended says nothing about the proxy of the other profiles.
         if login.state in (StickyState.NO_PROXY, StickyState.ACTIVE):

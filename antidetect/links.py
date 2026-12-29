@@ -157,7 +157,8 @@ class LinkParser:
         """
         Parse the port of a server, refuse one out of its range.
         """
-        if not text.isascii() or not text.isdigit() or not 0 < int(text) < 65536:
+        is_number: bool = text.isascii() and text.isdigit()
+        if not is_number or not 0 < int(text) < 65536:
             raise self._refuse_all()
 
         return int(text)
@@ -193,7 +194,7 @@ class LinkParser:
         if security == 'none':
             return {}
 
-        server_name: str = self.query.get('sni') or self.query.get('peer') or ''
+        server_name: str = self.query.get('sni') or self.query.get('peer', '')
         name_key: str = 'sni' if self.scheme == 'trojan' else 'servername'
         options: dict[str, JsonValue] = {
             'tls': True,
@@ -270,8 +271,8 @@ class LinkParser:
         if not isinstance(extra, dict):
             raise self._refuse_part('extra')
 
-        # Trap: 'downloadSettings' of Xray is a second server for the answers of the first.
         if extra.get('downloadSettings'):
+            # Trap: it is a second server, for the answers of the first.
             raise self._refuse_value(name='extra', value='downloadSettings')
 
         for key, option_name in XHTTP_OPTION_BY_KEY.items():
@@ -400,8 +401,7 @@ class LinkParser:
             **tls,
             **self._generate_transport(),
         }
-        # 'encryption=ss;aes-256-gcm:password' of
-        # https://p4gefau1t.github.io/trojan-go/developer/url/
+        # 'encryption=ss%3Baes-256-gcm%3Apassword' adds the cipher of Trojan-Go to TLS.
         layer, _, cipher_and_password = self.query.get('encryption', '').partition(';')
         if layer not in ('', 'none', 'ss'):
             raise self._refuse_value(name='encryption', value=layer)

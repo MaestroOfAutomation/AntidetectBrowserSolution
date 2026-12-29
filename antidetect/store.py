@@ -73,6 +73,7 @@ from antidetect.structures import (
     ProxyEntry,
     Settings,
     StoredModel,
+    SubscriptionChange,
     generate_short_id,
     replace_half_emoji,
     utc_now,
@@ -1663,3 +1664,70 @@ class Store:
                 )
 
         return profiles_by_proxy
+
+    def take_subscription(
+        self,
+        url: str,
+        servers: list[PastedProxy],
+        tags: list[str],
+    ) -> SubscriptionChange:
+        """
+        Save the servers of a subscription, one with a known name takes the place of the old one.
+        """
+        added_ids: list[str] = []
+        changed_ids: list[str] = []
+        with self._change_proxies():
+            entry_by_proxy: dict[Proxy, ProxyEntry] = {
+                self.parse_proxy(entry): entry
+                for entry in self.proxy_by_id.values()
+            }
+            new_proxies: set[Proxy] = {server.proxy for server in servers}
+            gone_entries: list[ProxyEntry] = [
+                entry
+                for proxy, entry in entry_by_proxy.items()
+                if entry.subscription_url == url and proxy not in new_proxies
+            ]
+            for server in servers:
+                if server.proxy in entry_by_proxy:
+                    continue
+
+                namesake: ProxyEntry | None = next(
+                    (
+                        entry
+                        for entry in gone_entries
+                        if entry.label and entry.label == server.label
+                    ),
+                    None,
+                )
+                if namesake:
+                    gone_entries.remove(namesake)
+                    changed_ids.append(namesake.proxy_id)
+                    entry: ProxyEntry = namesake.model_copy(
+                        update={'url': server.proxy.url, 'check': None},
+                    )
+                else:
+                    entry = ProxyEntry(
+                        url=server.proxy.url,
+                        label=server.label,
+                        tags=tags,
+                        subscription_url=url,
+                    )
+                    added_ids.append(entry.proxy_id)
+                self.proxy_by_id[entry.proxy_id] = entry
+                entry_by_proxy[server.proxy] = entry
+            used_ids: set[str] = set(self.group_profiles_by_proxy())
+            left_ids: list[str] = [
+                entry.proxy_id
+                for entry in gone_entries
+                if entry.proxy_id in used_ids
+            ]
+            for entry in gone_entries:
+                if entry.proxy_id not in used_ids:
+                    del self.proxy_by_id[entry.proxy_id]
+
+        return SubscriptionChange(
+            added_ids=added_ids,
+            changed_ids=changed_ids,
+            removed_count=len(gone_entries) - len(left_ids),
+            left_ids=left_ids,
+        )

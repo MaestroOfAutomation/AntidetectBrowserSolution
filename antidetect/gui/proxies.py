@@ -12,14 +12,18 @@ from antidetect.gui.constants import (
     MIXED_SYSTEMS,
     NEW_SYSTEM_TITLE_BY_NAME,
     PROFILE_COUNT_ERROR,
+    PROXY_ADD_HINT,
     PROXY_CHILD_EVENTS,
     PROXY_LINES_PLACEHOLDER,
     PROXY_ROW_EVENTS,
+    SERVERS_LEFT_TEXT,
     SYSTEM_HINT,
+    TUNNEL_WAITS_TEXT,
 )
 from antidetect.gui.device import DeviceFields
 from antidetect.gui.editor import ProfileEditor
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say, say_finished
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.proxy_children import ChildActions
 from antidetect.gui.proxy_dialog import IpPreview, ProxyDialog
@@ -29,6 +33,7 @@ from antidetect.gui.slots import PROXY_BODY_SLOT, PROXY_COLUMNS
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import ExitNotice, PagePlace, ProxyForm
 from antidetect.gui.table_page import TablePage
+from antidetect.gui.tunnel_notice import TunnelNotice
 from antidetect.gui.warm_up_hint import WarmUpHint
 from antidetect.gui.widgets import (
     Buttons,
@@ -37,7 +42,7 @@ from antidetect.gui.widgets import (
     TagsField,
     Toast,
 )
-from antidetect.proxy import ProxyFormatError, ProxyPartError
+from antidetect.proxy import ProxyFormatError, ProxyParser, ProxyPartError
 from antidetect.proxy_family import ProxyFamilies
 from antidetect.sticky import StickySessions
 from antidetect.store import (
@@ -54,7 +59,9 @@ from antidetect.structures import (
     Profile,
     ProxyChild,
     ProxyEntry,
+    SubscriptionChange,
 )
+from antidetect.subscription import SubscriptionError, Subscriptions
 
 
 class ProxyPaste:
@@ -70,13 +77,14 @@ class ProxyPaste:
         self.exits_label: ui.label | None = None
         self.bad_label: ui.label | None = None
         self.add_button: ui.button | None = None
+        self.subscriptions: Subscriptions = Subscriptions(page.store)
 
     def _generate_exits_text(self, pasted: list[PastedProxy]) -> str:
         """
         Generate how pasted proxies give IPs: 'gate.example:7777 · Own IP for each profile'.
         """
         lines: list[str] = []
-        for proxy, rotate_url in pasted:
+        for proxy, rotate_url, _ in pasted:
             exits: ExitNotice = self.page.rows.texts.describe_row(
                 entry=ProxyEntry(url=proxy.url, rotate_url=rotate_url),
                 profiles=[],
@@ -107,14 +115,25 @@ class ProxyPaste:
         """
         Show how many proxies the text has, their IPs and the lines that are not proxies.
         """
-        lines, bad_lines = self.page.store.parser.parse_lines(self.form.text or '')
+        urls, list_text = self.page.store.parser.split_subscriptions(self.form.text or '')
+        lines, bad_lines = self.page.store.parser.parse_lines(list_text)
         pasted: list[PastedProxy] = list(
             {line.proxy: line for line in lines}.values(),
         )
         noun: str = 'proxy' if len(pasted) == 1 else 'proxies'
         self.add_button.set_text(f'Add {len(pasted)} {noun}' if pasted else 'Add proxies')
-        self.add_button.set_enabled(bool(pasted))
-        self.exits_label.set_text(self._generate_exits_text(pasted))
+        self.add_button.set_enabled(bool(pasted or urls))
+        notes: list[str] = [
+            say(
+                '{host}: the app loads all servers of this subscription.',
+                host=self.subscriptions.get_host(url),
+            )
+            for url in urls
+        ]
+        exits_text: str = self._generate_exits_text(pasted)
+        if exits_text:
+            notes.append(exits_text)
+        self.exits_label.set_text('\n'.join(notes))
         text_lines: list[str] = [line.strip() for line in (self.form.text or '').splitlines()]
         shown_lines: list[str] = [
             self._describe_bad_line(number=number, line=line)
@@ -148,13 +167,51 @@ class ProxyPaste:
             else f'All {repeat_count} proxies are saved already.',
         )
 
+    async def _load_servers(self, urls: list[str]) -> list[str] | None:
+        """
+        Save the servers of the pasted subscriptions, None when one of them does not load.
+        """
+        server_ids: list[str] = []
+        self.add_button.set_enabled(False)
+        self.add_button.set_text(say('Loading servers…'))
+        for url in urls:
+            try:
+                change: SubscriptionChange = await self.subscriptions.load(
+                    url=url,
+                    tags=self.form.tags,
+                )
+
+            except SubscriptionError as error:
+                self._show_count()
+                self.bad_label.set_text(f'{say_finished(str(error))}.')
+                return None
+
+            server_ids += change.added_ids + change.changed_ids
+            Toast.show(
+                say(
+                    '{host}: added {count} servers.',
+                    host=self.subscriptions.get_host(url),
+                    count=len(change.added_ids),
+                ),
+            )
+
+        return server_ids
+
     async def _add(self):
         """
         Save the pasted proxies and check them.
         """
         self.tags_field.take_typed()
-        pasted: list[PastedProxy] = self.page.store.parser.parse_lines(self.form.text or '')[0]
-        if not pasted:
+        parser: ProxyParser = self.page.store.parser
+        urls, list_text = parser.split_subscriptions(self.form.text or '')
+        pasted: list[PastedProxy] = parser.parse_lines(list_text)[0]
+        if not pasted and not urls:
+            return
+
+        server_ids: list[str] | None = []
+        if urls:
+            server_ids = await self._load_servers(urls)
+        if server_ids is None or self.area.is_deleted:
             return
 
         saved_ids: set[str] = set(self.page.store.proxy_by_id)
@@ -171,8 +228,7 @@ class ProxyPaste:
         self.page.finish_add()
         if is_checked:
             proxy_ids: dict[str, None] = dict.fromkeys(
-                entry.proxy_id
-                for entry in entries
+                [entry.proxy_id for entry in entries] + server_ids,
             )
             await self.page.check_proxies(list(proxy_ids))
 
@@ -224,6 +280,13 @@ class ProxiesPage(TablePage):
         self.header_tools: list[ui.element] = []
         self.check_button: ui.button | None = None
         self.stop_button: ui.button | None = None
+        self.update_button: ui.button | None = None
+        self.subscriptions: Subscriptions = Subscriptions(self.store)
+        self.tunnel_notice: TunnelNotice = TunnelNotice(
+            state=state,
+            is_needed=lambda: bool(state.tunnel.list_waiting_ids()),
+            on_done=self._check_waiting,
+        )
         self.delete_failed_button: ui.button | None = None
         self.empty_box: ui.element | None = None
         self.add_dialog: ui.dialog | None = None
@@ -360,6 +423,7 @@ class ProxiesPage(TablePage):
         self.filters.show_counts(
             {name: len(ids) for name, ids in ids_by_filter.items()},
         )
+        self.update_button.set_visibility(bool(self.subscriptions.list_urls()))
         self.empty_box.set_visibility(not entries)
         self.table.set_visibility(bool(entries))
         for tool in self.header_tools:
@@ -435,6 +499,7 @@ class ProxiesPage(TablePage):
             proxy_id
             for proxy_id in proxy_ids
             if proxy_id not in self.state.checking_proxy_ids
+            and not self.state.tunnel.is_missing(proxy_id)
         ]
         if not new_ids:
             return
@@ -466,6 +531,78 @@ class ProxiesPage(TablePage):
         )
         failed_count: int = len(entries) - working_count
         Toast.show(f'Checked {len(entries)} proxies: {working_count} work, {failed_count} failed.')
+
+    async def _check_waiting(self):
+        """
+        Check the links that have never been checked, after the download of their program.
+        """
+        await self.check_proxies([
+            entry.proxy_id
+            for entry in self.store.list_proxies()
+            if not entry.check and self.store.parse_proxy(entry).link
+        ])
+
+    async def _update_servers(self):
+        """
+        Load every subscription again and check the servers that are new.
+        """
+        self.update_button.set_enabled(False)
+        changes: list[SubscriptionChange] = []
+        try:
+            for url in self.subscriptions.list_urls():
+                try:
+                    change: SubscriptionChange = await self.subscriptions.load(
+                        url=url,
+                        tags=[],
+                    )
+                    changes.append(change)
+
+                except SubscriptionError as error:
+                    Toast.error(f'{say_finished(str(error))}.')
+
+        finally:
+            self.update_button.set_enabled(True)
+            self.state.mark_changed()
+        if not changes:
+            return
+
+        added_ids: list[str] = [
+            proxy_id
+            for change in changes
+            for proxy_id in change.added_ids
+        ]
+        changed_ids: list[str] = [
+            proxy_id
+            for change in changes
+            for proxy_id in change.changed_ids
+        ]
+        left_ids: list[str] = [
+            proxy_id
+            for change in changes
+            for proxy_id in change.left_ids
+        ]
+        text: str = say(
+            'Servers updated: {added} new, {changed} changed, {removed} removed.',
+            added=len(added_ids),
+            changed=len(changed_ids),
+            removed=sum(change.removed_count for change in changes),
+        )
+        if left_ids:
+            left_entries: list[ProxyEntry] = [
+                self.store.get_proxy(proxy_id)
+                for proxy_id in left_ids
+            ]
+            names: list[str] = [
+                entry.label or self.store.parse_proxy(entry).masked
+                for entry in left_entries
+            ]
+            left_text: str = say(
+                SERVERS_LEFT_TEXT,
+                names=self.rows.formatter.names(names),
+            )
+            text = f'{text} {left_text}'
+        Toast.show(text)
+        await self.check_proxies(added_ids + changed_ids)
 
     async def _check_all(self):
         """
@@ -499,7 +636,7 @@ class ProxiesPage(TablePage):
             with ui.element('div').classes('sheet-title w-full'):
                 ui.label('Add proxies').classes('dialog-title')
                 Buttons.icon(icon='close', label='Close', on_click=self.add_dialog.close)
-            ui.label('One per line, any format.').classes('hint')
+            ui.label(say(PROXY_ADD_HINT)).classes('hint')
             ProxyPaste(self).render()
         self.add_dialog.open()
 
@@ -863,7 +1000,9 @@ class ProxiesPage(TablePage):
             self.refresh()
             return
 
-        if event_name == 'check':
+        if event_name == 'check' and self.state.tunnel.is_missing(proxy_id):
+            Toast.show(say(TUNNEL_WAITS_TEXT))
+        elif event_name == 'check':
             await self.actions.check(proxy_id)
         elif event_name == 'rotate':
             await self.actions.rotate(proxy_id)
@@ -927,6 +1066,10 @@ class ProxiesPage(TablePage):
                 on_click=lambda: self._confirm_delete(self._list_dead_ids()),
             )
             self.delete_failed_button.classes('bad')
+            self.update_button = Buttons.quiet(
+                say('Update servers'),
+                on_click=self._update_servers,
+            )
             self.check_button = Buttons.default('Check all', on_click=self._check_all)
             self.stop_button = Buttons.default('Stop', on_click=self._stop_check)
             add_button: ui.button = Buttons.primary(
@@ -947,7 +1090,7 @@ class ProxiesPage(TablePage):
             with ui.element('div').classes('first-run'):
                 with ui.element('div'):
                     ui.label('No proxies yet').classes('page-title')
-                    ui.label('Paste a list in any format, one proxy per line.')
+                    ui.label(say(PROXY_ADD_HINT))
                 ProxyPaste(self).render()
 
     def render(self):
@@ -961,6 +1104,7 @@ class ProxiesPage(TablePage):
             ('Use for profiles…', lambda: self._open_use_dialog(self.list_selected_ids())),
             ('Delete…', lambda: self._confirm_delete(self.list_selected_ids())),
         ])
+        self.tunnel_notice.render()
         self._add_empty_state()
         self.add_table(columns=PROXY_COLUMNS, slot_by_column={})
         self.table.add_slot('body', PROXY_BODY_SLOT)

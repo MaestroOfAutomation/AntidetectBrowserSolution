@@ -95,6 +95,7 @@ class ErrorCode(StrEnum):
     PROXY_PORTS_TAKEN = 'proxy_ports_taken'
     EXIT_NOT_CHANGED = 'exit_not_changed'
     BROWSER_MISSING = 'browser_missing'
+    TUNNEL_MISSING = 'tunnel_missing'
     LAUNCH_FAILED = 'launch_failed'
     DISK_ERROR = 'disk_error'
 
@@ -621,7 +622,8 @@ class AddProxiesRequest(RequestBody):
             'Addresses in any form: socks5://user:pass@host:port, host:port:user:pass, '
             'user:pass@host:port, host:port, http://user:pass@host:10000-10099 for a range of '
             'ports. A link in square brackets after an address changes its IP: '
-            'host:port:user:pass[https://provider.example/rotate?key=1].'
+            'host:port:user:pass[https://provider.example/rotate?key=1]. A link of a VPN server '
+            'works too: vless, vmess, trojan, ss and hysteria2.'
         ),
         examples=[['socks5://user:pass@203.0.113.10:1080', '203.0.113.11:8080:user:pass']],
     )

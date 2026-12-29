@@ -496,7 +496,7 @@ class Launcher:
         except TunnelMissingError as error:
             raise GeoLookupError(
                 str(error),
-                failure=ExitFailure.DOWN,
+                failure=ExitFailure.NO_TUNNEL,
             ) from error
 
         except TunnelError as error:

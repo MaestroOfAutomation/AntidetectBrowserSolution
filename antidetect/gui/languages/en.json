@@ -2,5 +2,9 @@
   "{count} profiles": {
     "one": "{count} profile",
     "other": "{count} profiles"
+  },
+  "{host}: added {count} servers.": {
+    "one": "{host}: added {count} server.",
+    "other": "{host}: added {count} servers."
   }
 }

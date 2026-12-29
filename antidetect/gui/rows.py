@@ -17,6 +17,7 @@ from antidetect.gui.constants import (
 )
 from antidetect.gui.device import DeviceFields
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say
 from antidetect.gui.session_text import SessionText
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import ChildCounts, ExitNotice
@@ -40,6 +41,7 @@ from antidetect.structures import (
     StickyState,
     StickyStatus,
 )
+from antidetect.subscription import Subscriptions
 from antidetect.warm_up.structures import WarmUpRun, WarmUpStatus
 
 
@@ -911,6 +913,16 @@ class RowGenerator:
 
         return [{'text': text, 'tone': tone} for text, tone in reasons]
 
+    @staticmethod
+    def _generate_copy_hint(proxy: Proxy) -> str:
+        """
+        Generate the hint of the copy button that says if a secret goes along.
+        """
+        if proxy.link:
+            return say('Copy the link with its key')
+
+        return 'Copy with the password' if proxy.password else 'Copy'
+
     def generate_proxy_row(
         self,
         entry: ProxyEntry,
@@ -943,14 +955,18 @@ class RowGenerator:
             'is_expandable': bool(profiles or kind is not FamilyKind.SINGLE),
             'details': ' · '.join(
                 part
-                for part in (proxy.scheme, proxy.username)
+                for part in (
+                    proxy.scheme,
+                    proxy.username,
+                    Subscriptions.get_host(entry.subscription_url or ''),
+                )
                 if part
             ),
             'address': self.formatter.address(proxy),
             'proxy_url': proxy.url,
             'copy_note': f'Copied {proxy.masked}',
             'has_password': bool(proxy.password),
-            'copy_hint': 'Copy with the password' if proxy.password else 'Copy',
+            'copy_hint': self._generate_copy_hint(proxy),
             'label': entry.label,
             'rotate_url': entry.rotate_url or '',
             'first_user': profiles[0].name if profiles else '',

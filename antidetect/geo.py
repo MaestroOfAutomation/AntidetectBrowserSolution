@@ -45,7 +45,7 @@ from antidetect.structures import (
     ProxyCheck,
     SchemeProbe,
 )
-from antidetect.tunnel import TunnelError, TunnelPool
+from antidetect.tunnel import TunnelError, TunnelMissingError, TunnelPool
 
 
 class GeoLookupError(ConnectionError):
@@ -365,6 +365,12 @@ class GeoLocator:
             async with TunnelPool.current().reach(proxy) as local_proxy:
                 async with self._generate_session(local_proxy) as client:
                     yield client
+
+        except TunnelMissingError as error:
+            raise GeoLookupError(
+                str(error),
+                failure=ExitFailure.NO_TUNNEL,
+            ) from error
 
         except TunnelError as error:
             raise GeoLookupError(

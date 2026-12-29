@@ -5,6 +5,7 @@ from antidetect.ai.service import AiUnavailableError
 from antidetect.browser import BrowserUnavailableError, FingerprintConfigError
 from antidetect.constants import (
     AI_WORKS_THERE_TEXT,
+    ENGINE_MISSING_TEXT,
     LOST_PROXY_TEXT,
     NO_PROXY_WARM_UP_TEXT,
     NO_VISITS_TEXT,
@@ -98,6 +99,7 @@ ERROR_CODE_BY_EXIT_FAILURE: dict[ExitFailure, ErrorCode] = {
     ExitFailure.TAKEN: ErrorCode.EXIT_NOT_CHANGED,
     ExitFailure.NOT_CHANGED: ErrorCode.EXIT_NOT_CHANGED,
     ExitFailure.BUSY: ErrorCode.PROXY_BUSY,
+    ExitFailure.NO_TUNNEL: ErrorCode.TUNNEL_MISSING,
 }
 ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
     ErrorCode.BAD_PROXY: ErrorFact(
@@ -368,6 +370,11 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
         meaning='The browser of the profile is not installed.',
         example='ABS is not downloaded: get it in Settings or run antidetect abs install',
     ),
+    ErrorCode.TUNNEL_MISSING: ErrorFact(
+        status_code=500,
+        meaning='The proxy is a link of a VPN server, and the program for such links is not there.',
+        example=ENGINE_MISSING_TEXT.format(megabytes=23),
+    ),
     ErrorCode.LAUNCH_FAILED: ErrorFact(
         status_code=500,
         meaning='The browser did not start or does not answer.',
@@ -428,6 +435,7 @@ START_ERROR_CODES: tuple[ErrorCode, ...] = (
     ErrorCode.PROXY_GONE,
     ErrorCode.PROXY_PORTS_TAKEN,
     ErrorCode.BROWSER_MISSING,
+    ErrorCode.TUNNEL_MISSING,
     ErrorCode.LAUNCH_FAILED,
     ErrorCode.DISK_ERROR,
 )

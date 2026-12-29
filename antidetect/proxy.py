@@ -10,6 +10,7 @@ from antidetect.constants import (
     LINK_TYPE_TEXT,
     LOCAL_HOSTS,
     LOGIN_SIGN_CODES,
+    NEXT_LINK_PATTERN,
     NOTED_PROXY_PATTERN,
     PLAIN_LOGIN_PATTERN,
     PORT_RANGE_PATTERN,
@@ -20,7 +21,9 @@ from antidetect.constants import (
     PROXY_SCHEMES,
     QUOTED_PROXY_PATTERN,
     ROTATE_LINK_PATTERN,
-    WIREGUARD_CONFIG_PATTERN,
+    SUBSCRIPTION_ADDRESS_TEXT,
+    SUBSCRIPTION_PATTERN,
+    WIREGUARD_LINE_PATTERN,
 )
 from antidetect.links import LinkError, LinkParser
 from antidetect.structures import PastedProxy, Proxy, ServerLink
@@ -101,6 +104,13 @@ class ProxyParser:
         return PROXY_SCHEME_BY_ALIAS.get(scheme, scheme)
 
     @staticmethod
+    def is_subscription(text: str) -> bool:
+        """
+        Check if a text is the address of a list of servers: 'https://sub.example/s/4f2c1b'.
+        """
+        return bool(re.fullmatch(SUBSCRIPTION_PATTERN, text.strip()))
+
+    @staticmethod
     def mask_line(line: str) -> str:
         """
         Cut a line that is no proxy where its password can start: 'http://bob:s3[@a' -> 'http://bob***'.
@@ -108,6 +118,9 @@ class ProxyParser:
         # 'vless://<id>@…', 'ss://<all in base64>': the key of a server comes first.
         if LinkParser.find_scheme(line):
             return f'{line.partition("://")[0]}://***'
+
+        if re.fullmatch(SUBSCRIPTION_PATTERN, line.strip()):
+            return f'{"/".join(line.split("/")[:3])}/***'
 
         shown: str = re.match(PLAIN_LOGIN_PATTERN, line)[0]
 
@@ -401,6 +414,9 @@ class ProxyParser:
             if not scheme:
                 return None
 
+            if re.search(NEXT_LINK_PATTERN, address):
+                raise ProxyListError('These are several proxies, one is needed here')
+
             return LinkParser(scheme).parse(address)
 
         except LinkError as error:
@@ -416,6 +432,9 @@ class ProxyParser:
             return link.proxy
 
         address: str = self._clean(text)
+        if self.is_subscription(address):
+            raise ProxyPartError(SUBSCRIPTION_ADDRESS_TEXT)
+
         try:
             proxy: Proxy = self._parse_checked(address)
 
@@ -468,23 +487,59 @@ class ProxyParser:
 
         return PastedProxy(proxy=self.parse(found[1]), rotate_url=found[2])
 
+    @staticmethod
+    def _cut_configs(text: str) -> tuple[list[str], list[str]]:
+        """
+        Return the WireGuard files in a pasted list and the lines that belong to none of them.
+        """
+        configs: list[list[str]] = []
+        other_lines: list[str] = []
+        is_inside: bool = False
+        for line in text.splitlines():
+            if LinkParser.is_wireguard_config(line):
+                configs.append([])
+                is_inside = True
+            elif not re.fullmatch(WIREGUARD_LINE_PATTERN, line):
+                is_inside = False
+            lines: list[str] = configs[-1] if is_inside else other_lines
+            lines.append(line.strip())
+
+        return ['\n'.join(lines) for lines in configs], other_lines
+
+    def split_subscriptions(self, text: str) -> tuple[list[str], str]:
+        """
+        Return the addresses of subscriptions in a pasted list, and the text of the other lines.
+        """
+        lines: list[str] = text.splitlines()
+        urls: list[str] = [
+            self._clean(line)
+            for line in lines
+            if self.is_subscription(self._clean(line))
+        ]
+        other_lines: list[str] = [
+            line
+            for line in lines
+            if self._clean(line) not in urls
+        ]
+
+        return list(dict.fromkeys(urls)), '\n'.join(other_lines)
+
     def parse_lines(self, text: str) -> tuple[list[PastedProxy], list[str]]:
         """
         Parse a pasted list, skipping blank lines and # comments, and return proxies and bad lines.
         """
         pasted: list[PastedProxy] = []
         bad_lines: list[str] = []
-        # '[Interface]' starts each WireGuard file, a list of addresses can stand before the first.
-        list_text, *configs = re.split(f'(?={WIREGUARD_CONFIG_PATTERN})', text)
+        configs, other_lines = self._cut_configs(text)
         for config in configs:
             try:
                 pasted.append(self.parse_line(config))
 
             except ProxyFormatError:
-                bad_lines.append(config.strip().splitlines()[0])
+                bad_lines.append(config.splitlines()[0])
                 continue
 
-        for line in list_text.splitlines():
+        for line in other_lines:
             stripped: str = line.strip()
             if not stripped or stripped.startswith('#'):
                 continue

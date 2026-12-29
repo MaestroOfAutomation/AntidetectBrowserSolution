@@ -175,6 +175,12 @@ def no_installed_abs(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
 
 @pytest.fixture(autouse=True)
+def no_installed_engine(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Mihomo этого компьютера тестам не виден: ссылки серверов ждут загрузки."""
+    monkeypatch.setattr('antidetect.tunnel_engine.HOME_DATA_DIR', str(tmp_path / 'engine-home'))
+
+
+@pytest.fixture(autouse=True)
 def no_own_card(monkeypatch: pytest.MonkeyPatch):
     """Прячет видеокарту этого ПК: от неё на Windows зависят компьютеры новых профилей."""
     monkeypatch.setattr(HostDevice, 'find_main_card', lambda: None)

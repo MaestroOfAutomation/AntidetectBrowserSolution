@@ -228,7 +228,13 @@ class Tunnel:
             limit=1024 * 1024,
         )
         if sys.platform == 'win32':
-            ProcessJob.shared().add(process.pid)
+            try:
+                ProcessJob.shared().add(process.pid)
+
+            except OSError:
+                process.kill()
+                raise
+
         process.stdin.write(f'{settings}\n'.encode())
         with contextlib.suppress(ConnectionError):
             await process.stdin.drain()
@@ -380,6 +386,8 @@ class TunnelPool:
     def __init__(self):
         self.tunnel_by_link: dict[str, Tunnel] = {}
         self.closings: set[asyncio.Task[None]] = set()
+        self.check_slots: asyncio.Semaphore = asyncio.Semaphore(8)
+        self.idle_limit: int = 4
 
     @classmethod
     def current(cls) -> 'TunnelPool':
@@ -410,6 +418,18 @@ class TunnelPool:
         closing: asyncio.Task[None] = asyncio.create_task(tunnel.close())
         self.closings.add(closing)
         closing.add_done_callback(self.closings.discard)
+
+    def _drop_oldest(self):
+        """
+        End the oldest of many tunnels that nobody has at the moment.
+        """
+        idle_tunnels: list[Tunnel] = [
+            tunnel
+            for tunnel in self.tunnel_by_link.values()
+            if not tunnel.holder_count
+        ]
+        for tunnel in idle_tunnels[:-self.idle_limit]:
+            self._drop_idle(tunnel)
 
     async def take(self, proxy: Proxy) -> Tunnel:
         """
@@ -446,19 +466,25 @@ class TunnelPool:
             yield proxy
             return
 
-        tunnel: Tunnel = await self.take(proxy)
-        try:
-            yield tunnel.local
+        async with self.check_slots:
+            self._drop_oldest()
+            tunnel: Tunnel = await self.take(proxy)
+            try:
+                yield tunnel.local
 
-        finally:
-            await tunnel.release()
+            finally:
+                await tunnel.release()
 
     @classmethod
     async def close_all(cls):
         """
         End every tunnel of the running event loop.
         """
-        pool: TunnelPool = cls.current()
+        loop: asyncio.AbstractEventLoop = asyncio.get_running_loop()
+        pool: TunnelPool | None = cls.pool_by_loop.get(loop)
+        if not pool:
+            return
+
         tunnels: list[Tunnel] = list(pool.tunnel_by_link.values())
         pool.tunnel_by_link.clear()
         await asyncio.gather(

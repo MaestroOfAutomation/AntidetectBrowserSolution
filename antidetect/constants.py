@@ -477,6 +477,8 @@ LINK_SCHEME_BY_ALIAS: dict[str, str] = {
     'wireguard': 'wireguard',
     'wg': 'wireguard',
 }
+# 'trojan://…@203.0.113.7:443 trojan://…@203.0.113.8:443' would be one server with a wrong name.
+NEXT_LINK_PATTERN = rf'(?i)[\s,;|](?:{"|".join(LINK_SCHEME_BY_ALIAS)})://'
 LINK_TITLE_BY_SCHEME: dict[str, str] = {
     'vless': 'VLESS',
     'vmess': 'VMess',
@@ -491,7 +493,7 @@ LINK_ADDRESS_PATTERN = (
     r'(?:(?P<user>[^?]*)@)?(?P<host>\[[\da-fA-F:.]+\]|[^\s:/?@]+)(?::(?P<ports>[\d,-]+))?/?'
     r'(?:\?(?P<query>.*))?'
 )
-LINK_UNKNOWN_TEXT = 'This {title} link is not complete: copy it from its first to its last sign'
+LINK_UNKNOWN_TEXT = 'This {title} link is not complete: copy it again, whole'
 LINK_VALUE_TEXT = 'The app cannot use this {title} link: it does not know {name}={value}'
 LINK_DAMAGED_TEXT = 'The {name} of this {title} link is damaged: copy the link again'
 LINK_TYPE_TEXT = (
@@ -499,6 +501,25 @@ LINK_TYPE_TEXT = (
     'wireguard'
 )
 WIREGUARD_PEERS_TEXT = 'This WireGuard file has several servers, one is needed'
+# 'https://sub.example/s/4f2c1b' and 'https://sub.example/?token=4f2c1b', a proxy has no path.
+SUBSCRIPTION_PATTERN = r'(?i:https?)://[^\s/?#@]+(?:/[^\s?#]|/?\?)\S*'
+SUBSCRIPTION_SIZE_LIMIT = 8 * 1024 * 1024
+# 'proxies:\n  - name: …' of Clash, '{"outbounds": …' of sing-box, '<html>' of a page for people.
+FOREIGN_SUBSCRIPTION_PATTERN = r'(?m)\A[\[{<]|^proxies:'
+# Remnawave writes 'vless://…@0.0.0.0:1?…#Subscription expired' in place of the servers.
+SUBSCRIPTION_NOTE_HOST = '0.0.0.0'
+SUBSCRIPTION_ADDRESS_TEXT = (
+    'This is the address of a subscription with several servers: add it on the Proxies page'
+)
+SUBSCRIPTION_SILENT_TEXT = '{host} does not answer: check the address of the subscription'
+SUBSCRIPTION_REFUSED_TEXT = (
+    '{host} answered {status}: the address of the subscription is wrong or has ended'
+)
+SUBSCRIPTION_FORMAT_TEXT = (
+    '{host} has no list of servers that the app can read: ask your provider for the address for '
+    'v2rayN'
+)
+SUBSCRIPTION_EMPTY_TEXT = '{host} has no servers in this subscription{reason}'
 # Links of other VPN programs, a person gets another message for them than for a wrong proxy.
 FOREIGN_LINK_SCHEMES: frozenset[str] = frozenset({
     'anytls',
@@ -591,6 +612,8 @@ XHTTP_REUSE_OPTION_BY_KEY: dict[str, str] = {
     'maxConnections': 'max-connections',
 }
 WIREGUARD_CONFIG_PATTERN = r'(?im:^[ \t]*\[interface\][ \t]*$)'
+# '[Peer]', 'Endpoint = 203.0.113.7:51820', a comment or an empty line.
+WIREGUARD_LINE_PATTERN = r'\s*(?:#.*|\[\w+\]\s*|\w+\s*=.*)?'
 # 'wireguard://<key>@203.0.113.7:51820?publickey=…&address=10.0.0.2/32' is the link of v2rayN.
 WIREGUARD_NAME_BY_KEY: dict[str, str] = {
     'address': 'address',
@@ -849,6 +872,7 @@ EXIT_TEXT_BY_FAILURE: dict[ExitFailure, str] = {
     ExitFailure.BUSY: (
         'A new IP of {proxy} would change it in open profiles too: {users}. Close them first.'
     ),
+    ExitFailure.NO_TUNNEL: '{reason}.',
 }
 EXIT_KEPT_TEXT = ' {profile} keeps {ip}.'
 SINGLE_EXIT_TEXT = (

@@ -84,6 +84,7 @@ from antidetect.structures import (
     StickyStatus,
     utc_now,
 )
+from antidetect.tunnel import TunnelPool
 
 
 class ProfileAlreadyRunningError(RuntimeError):
@@ -437,6 +438,9 @@ class ProfileManager:
         # Workaround: an edit of the address during the check, the result is of the old proxy.
         if self.store.parse_proxy(current_entry) != proxy:
             return current_entry
+
+        if check.failure is ExitFailure.NO_TUNNEL:
+            return current_entry.model_copy(update={'check': check})
 
         return self.store.save_proxy_check(proxy_id=proxy_id, check=check)
 
@@ -1525,3 +1529,4 @@ class ProfileManager:
         )
         if jobs:
             await asyncio.wait(jobs)
+        await TunnelPool.close_all()

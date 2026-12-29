@@ -399,6 +399,8 @@ class ExitFailure(StrEnum):
     TAKEN = 'taken'
     NOT_CHANGED = 'not_changed'
     BUSY = 'busy'
+    # This computer has no program for the link of the server, nobody has asked the server.
+    NO_TUNNEL = 'no_tunnel'
 
 
 class ProxyCheck(StoredModel):
@@ -695,6 +697,7 @@ class ProxyEntry(StoredModel):
     tags: list[str] = Field(default_factory=list)
     rotate_url: str | None = None
     sticky_template: str | None = None
+    subscription_url: str | None = None
     check: ProxyCheck | None = None
     given_port: int | None = None
     throwaway: bool = False
@@ -1374,6 +1377,17 @@ class ServerLink(NamedTuple):
     proxy: Proxy
     label: str
     options: dict[str, JsonValue]
+
+
+class SubscriptionChange(NamedTuple):
+    """
+    Saved proxies that a new load of a subscription has changed.
+    """
+    added_ids: list[str]
+    changed_ids: list[str]
+    removed_count: int
+    left_ids: list[str]
+    skipped_count: int = 0
 
 
 class SchemeProbe(NamedTuple):

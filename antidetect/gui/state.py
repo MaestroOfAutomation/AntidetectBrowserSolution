@@ -26,6 +26,7 @@ from antidetect.gui.constants import (
     WINDOWLESS_PROFILES_TEXT,
 )
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.tunnel_setup import TunnelSetup
 from antidetect.install import Installation
 from antidetect.manager import ProfileEvent, ProfileManager, RuntimeState
 from antidetect.proxy_family import ProxyFamilies
@@ -98,6 +99,10 @@ class GuiState:
         self.google_parts_at: float | None = None
         self.abs_update_version: str | None = None
         self.is_abs_installing: bool = False
+        self.tunnel: TunnelSetup = TunnelSetup(
+            store=manager.store,
+            on_changed=self.mark_changed,
+        )
         self.download_by_browser: dict[BrowserKind, asyncio.Task[None]] = {}
         self.download_error_by_browser: dict[BrowserKind, str] = {}
         manager.subscribe(self.on_profile_event)

@@ -922,7 +922,7 @@ For `POST`, `PUT` and `PATCH`. All of them can be left out.
 | Field | Values | Without it |
 |---|---|---|
 | `name` | Any text that no other profile has. `POST` and `PATCH` only | `POST` needs it, unless the profile is throwaway |
-| `proxy` | `socks5://user:pass@host:port`, `http://host:port`, `host:port:user:pass`, `user:pass@host:port`, `user:pass:host:port`, a range of ports `host:10000-10099:user:pass`, or the `proxy_id` of a saved one | The IP of the computer |
+| `proxy` | `socks5://user:pass@host:port`, `http://host:port`, `host:port:user:pass`, `user:pass@host:port`, `user:pass:host:port`, a range of ports `host:10000-10099:user:pass`, a [link of a VPN server](app.md#links-of-your-own-vpn-server) such as `vless://...`, or the `proxy_id` of a saved one | The IP of the computer |
 | `sticky_session` | `true` keeps one exit IP of a rotating proxy, see [below](#sticky-session-experimental) | `false` |
 | `browser` | `abs`, `chrome`, `chromium` | `abs` when `os`, `device`, `seed` or `fingerprint_config` is given, else [`default_browser`](#choose-the-device) |
 | `os` | `windows`, `macos`, `linux`. `abs` only | The OS of the computer |
@@ -1266,6 +1266,7 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 | `proxy_ports_taken` | 500 | Every port of the proxy has another profile. |
 | `exit_not_changed` | 500 | The provider gave no other working IP. The profile keeps its old one. |
 | `browser_missing` | 500 | The browser of the profile is not on the computer: run `antidetect abs install` on a Mac with Apple silicon, Windows 11 or Linux x64, install Google Chrome, or give the profile another `browser`. |
+| `tunnel_missing` | 500 | The proxy is a link of a VPN server, and Mihomo, the program for such links, is not on the computer: run `antidetect tunnel install` once. |
 | `launch_failed` | 500 | The browser did not start. `detail` has its reason. |
 | `disk_error` | 500 | The app could not write or delete its files. |
 

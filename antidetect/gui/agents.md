@@ -114,6 +114,8 @@ curl -X PUT 127.0.0.1:8188/api/profiles/shop-1 -H 'content-type: application/jso
 - The proxy is enough. The timezone, languages and location come from its exit IP, and the app draws a
   device that no other profile has. A Mac can show from one to about ten other models, by its chip:
   further profiles repeat a model with another version of macOS.
+- `proxy` also takes a link of a VPN server, such as `vless://` or `trojan://`. The computer needs
+  `antidetect tunnel install` once for it.
 - `"os": "windows"`, `"macos"` or `"linux"` shows a computer of this kind, only on `abs`.
 - `browser` is `abs`, `chrome` or `chromium`. Without it a new profile gets the one from the settings of
   the app, else `abs` when it is installed, else Google Chrome.
@@ -289,6 +291,7 @@ whole message.
 | `own_ip_forbidden` | The settings of the app open no profile without a proxy, no parameter helps: give it a proxy |
 | `open_elsewhere` | Another program has the profile open: close it there |
 | `browser_missing` | Run `antidetect abs install` or install Google Chrome |
+| `tunnel_missing` | Run `antidetect tunnel install`: links like `vless://` need this program |
 | `token_required` | Set `ANTIDETECT_TOKEN` to the token of the app. Puppeteer shows only `401` |
 | `start_cancelled`, `wait_timeout` | Call again |
 

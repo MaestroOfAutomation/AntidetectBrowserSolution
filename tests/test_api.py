@@ -291,6 +291,18 @@ def test_sticky_renew_answers_new_exit(client, manager, monkeypatch: pytest.Monk
     assert manager.store.list_proxies()[0].url == 'http://customer-bob:pw@pr.oxylabs.io:7777'
 
 
+def test_server_link_needs_engine(client, manager):
+    """Профиль со ссылкой сервера без движка: код говорит, чего не хватает, ключа ссылки в ответах нет."""
+    created = client.post('/api/profiles', json={'name': 'shop-1', 'proxy': 'trojan://s3cret@203.0.113.7:443#Berlin'})
+    answer = client.post('/api/profiles/shop-1/start', params={'headless': True})
+    assert (answer.status_code, answer.json()['code']) == (500, 'tunnel_missing')
+    [proxy] = client.get('/api/proxies').json()
+    assert (proxy['address'], proxy['label']) == ('trojan://***@203.0.113.7:443', 'Berlin')
+    checked = client.post(f'/api/proxies/{proxy["proxy_id"]}/check')
+    assert 'Mihomo' in checked.json()['check']['error']
+    assert 's3cret' not in f'{created.text}{answer.text}{checked.text}'
+
+
 @pytest.mark.parametrize(
     ('failure', 'status', 'code'),
     [
