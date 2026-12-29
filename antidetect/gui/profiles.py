@@ -19,9 +19,11 @@ from antidetect.gui.constants import (
     BROWSER_TITLE_BY_KIND,
     DELETE_MANY_OPEN_TEXT,
     DELETE_MANY_PLANNED_TEXT,
+    DELETE_ONE_TIME_TEXT,
     DELETE_OPEN_TEXT,
     DELETE_PLANNED_TEXT,
     DELETE_QUESTION_COUNT,
+    ONE_TIME_VANISH_TEXT,
     SEARCHED_CELLS,
     TRASH_MANY_TEXT,
     TRASH_ONE_TEXT,
@@ -35,11 +37,13 @@ from antidetect.gui.history import HistoryDialog
 from antidetect.gui.language import say, say_finished
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.missed_warm_ups import MissedWarmUps
-from antidetect.gui.moved_profiles import ExportDialog, ProfileUpload
+from antidetect.gui.moved_profiles import ExportDialog
+from antidetect.gui.one_time import OneTimeProfile
 from antidetect.gui.profile_import import ProfileImportDialog
 from antidetect.gui.proxy_dialog import ProxyDialog
 from antidetect.gui.proxy_field import ProxyActions, ProxyField
 from antidetect.gui.rows import RowGenerator
+from antidetect.gui.shared_bookmarks import SharedBookmarksDialog
 from antidetect.gui.slots import (
     BROWSER_SLOT,
     LAST_STARTED_SLOT,
@@ -59,6 +63,7 @@ from antidetect.gui.sticky_field import (
 )
 from antidetect.gui.structures import Deletion, FirstWay, PagePlace, ProfileForm
 from antidetect.gui.table_page import TablePage
+from antidetect.gui.templates import SaveTemplateDialog, SeveralProfilesDialog
 from antidetect.gui.trash import TrashDialog
 from antidetect.gui.two_factor import TwoFactorDialog
 from antidetect.gui.visits import VisitsDialog
@@ -105,7 +110,9 @@ class FirstRun:
         self.ways: list[FirstWay] = [
             FirstWay(
                 title=say('Bring your profiles'),
-                text=say('From Excel, a table or AdsPower, with their proxies and cookies.'),
+                text=say(
+                    'From Dolphin, AdsPower, Octo and others, from Excel or your other computer.',
+                ),
                 icon='sym_o_move_to_inbox',
                 open_way=open_import,
             ),
@@ -250,11 +257,6 @@ class FirstRun:
             )
             self.create_button.classes('self-start')
             self._add_ways()
-            with ui.element('div').classes('sheet-line hint'):
-                ui.label(say('Profiles on another computer?'))
-                ProfileUpload(self.state).add_link(
-                    say('Import them with their logins'),
-                )
         self.refresh()
 
 
@@ -294,6 +296,23 @@ class ProfilesPage(TablePage):
         self.warm_up_hint: WarmUpHint = WarmUpHint(
             state=state,
             starter=self.starter,
+        )
+        self.several_dialog: SeveralProfilesDialog = SeveralProfilesDialog(
+            state=state,
+            on_created=self._show_created,
+            open_proxies=self._open_proxy_dialog,
+        )
+        self.one_time: OneTimeProfile = OneTimeProfile(
+            state=state,
+            starter=self.starter,
+            on_created=self._show_created,
+        )
+        self.bookmarks_dialog: SharedBookmarksDialog = SharedBookmarksDialog(
+            state,
+        )
+        self.template_dialog: SaveTemplateDialog = SaveTemplateDialog(
+            state=state,
+            open_several=self.several_dialog.show,
         )
         self.missed_warm_ups: MissedWarmUps = MissedWarmUps(state)
         self.warm_up_schedules: WarmUpSchedules = WarmUpSchedules(
@@ -495,6 +514,7 @@ class ProfilesPage(TablePage):
         self.table.set_visibility(bool(profiles))
         for tool in self.header_tools:
             tool.set_visibility(bool(profiles))
+        self.one_time.refresh()
         self._show_tags(profiles)
         if profiles and self.view == 'wall':
             self._show_wall(profiles)
@@ -669,6 +689,17 @@ class ProfilesPage(TablePage):
         )
         self.warm_up_hint.show([clone.profile_id])
 
+    def _keep_profile(self, profile_id: str):
+        """
+        Turn a one-time profile into a usual one.
+        """
+        profile: Profile = self.store.update_profile(
+            profile_id=profile_id,
+            changes={'throwaway': False},
+        )
+        self.state.mark_changed()
+        Toast.show(say('{profile} stays after you close it.', profile=profile.name))
+
     async def _delete_profile(self, profile_id: str) -> Deletion:
         """
         Stop a profile and move it into the trash.
@@ -729,7 +760,11 @@ class ProfilesPage(TablePage):
             )
         Toast.error(f'{count_text} {Formatter.sentence(reasons[0])}'.lstrip())
 
-    def _generate_delete_text(self, profile_ids: list[str]) -> str:
+    def _generate_delete_text(
+        self,
+        profile_ids: list[str],
+        is_question_due: bool,
+    ) -> str:
         """
         Generate the question before a deletion with what it closes and stops, empty for none.
         """
@@ -755,19 +790,46 @@ class ProfilesPage(TablePage):
                 else DELETE_MANY_PLANNED_TEXT
             )
             sentences.append(say(planned_text, names=Formatter.names(names)))
-        if not sentences and len(profile_ids) < DELETE_QUESTION_COUNT:
+        one_time_names: list[str] = [
+            profile.name
+            for profile in self.store.list_profiles()
+            if profile.throwaway and profile.profile_id in profile_ids
+        ]
+        is_question_due |= (
+            bool(one_time_names)
+            or len(profile_ids) >= DELETE_QUESTION_COUNT
+        )
+        if not sentences and not is_question_due:
             return ''
 
-        trash_text: str = TRASH_ONE_TEXT if is_single else TRASH_MANY_TEXT
-        sentences.append(say(trash_text, days=TRASH_DAYS))
+        one_time_text: str = ONE_TIME_VANISH_TEXT
+        if len(one_time_names) < len(profile_ids):
+            one_time_text = DELETE_ONE_TIME_TEXT
+            trash_text: str = TRASH_ONE_TEXT if is_single else TRASH_MANY_TEXT
+            sentences.append(say(trash_text, days=TRASH_DAYS))
+        if one_time_names:
+            sentences.append(
+                say(
+                    one_time_text,
+                    names=Formatter.names(one_time_names),
+                    count=len(one_time_names),
+                ),
+            )
 
         return ' '.join(sentences)
 
-    async def _confirm_delete(self, profile_ids: list[str]):
+    async def confirm_delete(
+        self,
+        profile_ids: list[str],
+        is_question_due: bool = False,
+    ):
         """
         Move profiles into the trash, ask first about many or about what goes on in them.
         """
-        text: str = self._generate_delete_text(profile_ids)
+        text: str = self._generate_delete_text(
+            profile_ids=profile_ids,
+            is_question_due=is_question_due,
+        )
         if not text:
             await self._delete_profiles(profile_ids)
             return
@@ -968,8 +1030,12 @@ class ProfilesPage(TablePage):
             self.fingerprint.show_reset([profile_id])
         elif event_name == 'clone':
             self._clone_profile(profile_id)
+        elif event_name == 'keep':
+            self._keep_profile(profile_id)
+        elif event_name == 'template':
+            self.template_dialog.show(self.store.get_profile(profile_id))
         elif event_name == 'delete':
-            await self._confirm_delete([profile_id])
+            await self.confirm_delete([profile_id])
 
     async def _handle_row_event(
         self, event_name: str, event: GenericEventArguments,
@@ -1027,6 +1093,7 @@ class ProfilesPage(TablePage):
             with ui.element('div').classes('view-tools') as view_tools:
                 self.wall.add_arrange_button()
                 self.view_switch.render(self.view)
+            self.one_time.render()
             new_button: ui.button = Buttons.primary(
                 say('New profile'),
                 on_click=lambda: self.editor.show(None),
@@ -1036,6 +1103,14 @@ class ProfilesPage(TablePage):
             new_button.props['aria-label'] = say('New profile')
             new_button.props['title'] = say('New profile, shortcut N')
             with Buttons.icon(icon='more_vert', label=say('More')), ui.menu():
+                ui.menu_item(
+                    say('Several new profiles…'),
+                    on_click=lambda: self.several_dialog.show(),
+                )
+                ui.menu_item(
+                    say('Shared bookmarks…'),
+                    on_click=self.bookmarks_dialog.show,
+                )
                 ui.menu_item(
                     say('Import profiles…'),
                     on_click=self.import_dialog.show,
@@ -1114,7 +1189,7 @@ class ProfilesPage(TablePage):
             )
             ui.menu_item(
                 say('Delete'),
-                on_click=lambda: self._confirm_delete(self.list_selected_ids()),
+                on_click=lambda: self.confirm_delete(self.list_selected_ids()),
             ).classes('bad')
 
     def _dismiss_legacy_notice(self, notice: ui.element):
@@ -1191,6 +1266,8 @@ class ProfilesPage(TablePage):
             'fingerprint',
             'reset',
             'clone',
+            'keep',
+            'template',
             'delete',
         )
         for event_name in row_events:

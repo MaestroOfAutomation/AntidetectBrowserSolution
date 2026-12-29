@@ -1,7 +1,7 @@
 """Собирает из кода все тексты окна: по ним тесты сверяют словари languages/*.json."""
 import ast
 import re
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from functools import lru_cache
 from pathlib import Path
 from types import ModuleType
@@ -11,18 +11,20 @@ import antidetect.ai.constants
 import antidetect.constants
 import antidetect.gui.constants
 import antidetect.gui.slots
+import antidetect.moving.constants
 import antidetect.warm_up.constants
 from antidetect.gui.constants import TEMPLATE_TEXT_PATTERN
+from antidetect.moving.constants import SOURCE_INFO_BY_KIND
 
 PACKAGE_PATH = Path(antidetect.__file__).parent
 GUI_PATH = PACKAGE_PATH / 'gui'
 
 # Файлы окна, чьи тексты уходят в API, журнал или файлы и остаются английскими.
 ENGLISH_FILES = frozenset({
-    '__init__.py', 'ai_routes.py', 'api.py', 'api_constants.py', 'api_errors.py',
+    '__init__.py', 'agent_gate.py', 'ai_routes.py', 'api.py', 'api_constants.py', 'api_errors.py',
     'api_structures.py', 'app_routes.py', 'cdp_relay.py', 'changelog.py', 'constants.py',
-    'guard.py', 'language.py', 'profile_routes.py', 'proxy_routes.py', 'slots.py', 'structures.py',
-    'warm_up_routes.py',
+    'guard.py', 'language.py', 'mcp_routes.py', 'page_routes.py', 'profile_routes.py',
+    'proxy_routes.py', 'slots.py', 'structures.py', 'warm_up_routes.py',
 })
 # Константы gui/constants.py, которых нет на экране, или они там как есть.
 ENGLISH_CONSTANT_PATTERN = (
@@ -32,7 +34,8 @@ ENGLISH_CONSTANT_PATTERN = (
     r'|SILENT_FAILURES|MODEL_ADVICE_STARTS|RUN_GROUP_BY_STATUS|START_NOTE_TONES'
     r'|SERVER_CLOCK_NAMES|BROWSER_ENDED_ERROR|CERTAIN_FINDINGS|RESULT_MEDIA_TYPE_BY_FORMAT'
     r'|MESSAGE_HINT|STICKY_TEMPLATE_PLACEHOLDER|PROXY_LINES_PLACEHOLDER|FINGERPRINT_CONFIG_PLACEHOLDER'
-    r'|FIX_CHANGES_BY_NAME|DOCUMENT_ELEMENTS'
+    r'|FIX_CHANGES_BY_NAME|DOCUMENT_ELEMENTS|MAC_MENU_NAME_BY_ACTION|(PLACE|SAID)_VALUES'
+    r'|EXTENSION_ICON_TYPE_BY_SUFFIX'
 )
 # Имена, которые одинаковы на всех языках.
 SAME_TEXTS = frozenset({
@@ -62,7 +65,7 @@ QUIET_KEYWORDS = frozenset({
 CORE_ERROR_FILES = (
     'abs_install.py', 'browser.py', 'browsing_history.py', 'cookie_files.py', 'cookie_jar.py',
     'exit_renewal.py', 'extension_files.py', 'launcher.py', 'manager.py', 'profile_check.py',
-    'proxy.py', 'sticky.py', 'store.py', 'structures.py', 'ai/agent.py', 'ai/catalog.py',
+    'proxy.py', 'sticky.py', 'store.py', 'structures.py', 'agents/connector.py', 'ai/agent.py', 'ai/catalog.py',
     'ai/cells.py', 'ai/config_files.py', 'ai/five_sim.py', 'ai/model.py', 'ai/profile_maker.py',
     'ai/service.py', 'ai/shared_tasks.py', 'ai/value_lists.py', 'ai/value_maker.py',
     'warm_up/structures.py',
@@ -139,6 +142,7 @@ GLUED_TEXTS: dict[str, tuple[str, ...]] = {
         'Shop shows the same device on the same IP',
         '3 other profiles show the same device on the same IP',
     ),
+    'Sites see your real {computer}': ('Sites see your real Mac', 'Sites see your real computer'),
     '{neighbours} it too, sites can link them.{cause}': (
         'Shop shows it too, sites can link them.',
         '3 other profiles show it too, sites can link them. If this account works, leave it: '
@@ -424,8 +428,17 @@ def list_constant_texts() -> list[ShownText]:
         if re.fullmatch(ENGLISH_CONSTANT_PATTERN, name):
             continue
 
-        # Пример задачи уходит модели, на экране переводится только его название.
-        parts = [example.title for example in value] if name == 'TASK_EXAMPLES' else list_values(value)
+        parts: Iterable[str] = list_values(value)
+        if name == 'TASK_EXAMPLES':
+            # Пример задачи уходит модели, на экране переводится только его название.
+            parts = [example.title for example in value]
+        elif name == 'EXTENSION_SHELF':
+            # Названия расширений одинаковы на всех языках, переводится пояснение.
+            parts = [entry.text for entry in value]
+        elif name == 'RENEWED_KEYS_BY_TITLE':
+            parts = value
+        elif name.endswith('_COLUMNS'):
+            parts = [column['label'] for column in value]
         shown += [
             ShownText(text=text, place=name)
             for text in parts
@@ -439,6 +452,12 @@ def list_constant_texts() -> list[ShownText]:
                 for column in value
                 if column.get('label')
             ]
+    for info in SOURCE_INFO_BY_KIND.values():
+        shown += [
+            ShownText(text=text, place='SOURCE_INFO_BY_KIND')
+            for text in (info.need, *info.steps, info.note)
+            if text
+        ]
 
     return shown
 
@@ -473,7 +492,11 @@ def list_core_texts() -> list[ShownText]:
         shown += CodeTexts(PACKAGE_PATH / file_name).list_function_texts(functions)
     for path in sorted((PACKAGE_PATH / 'ai').glob('*.py')):
         shown += CodeTexts(path).list_entries()
-    for module in (antidetect.constants, antidetect.ai.constants, antidetect.warm_up.constants):
+    core_modules = (
+        antidetect.constants, antidetect.ai.constants, antidetect.moving.constants,
+        antidetect.warm_up.constants,
+    )
+    for module in core_modules:
         for name, value in list_own_constants(module):
             if re.fullmatch(CORE_CONSTANT_PATTERN, name) and name not in ENGLISH_CORE_CONSTANTS:
                 shown += [ShownText(text=text, place=name) for text in list_values(value)]

@@ -44,7 +44,16 @@ class CommandSearch:
     """
 
     def __init__(self, commands: list[Command], recent_keys: list[str]):
-        self.commands: list[Command] = commands
+        self.commands: list[Command] = [
+            command
+            for command in commands
+            if not command.is_note
+        ]
+        self.notes: list[Command] = [
+            command
+            for command in commands
+            if command.is_note
+        ]
         self.recent_keys: list[str] = recent_keys
         self.fuzzy_lengths: range = range(3, 13)
 
@@ -106,6 +115,17 @@ class CommandSearch:
             for key in self.recent_keys
             if key in command_by_key
         ]
+
+    def find_note(self, query: str) -> str:
+        """
+        Return why a query finds nothing, '' when no note has one of its words.
+        """
+        query_words: set[str] = set(query.casefold().split())
+        for note in self.notes:
+            if query_words.intersection(note.words.casefold().split()):
+                return note.title
+
+        return ''
 
     def find(self, query: str) -> list[Command]:
         """

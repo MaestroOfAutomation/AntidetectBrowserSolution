@@ -160,7 +160,7 @@ class SessionRelay(CdpRelay):
 
         return clients.count if clients else 0
 
-    def _is_throwaway(self, profile_id: str) -> bool:
+    def _is_script_throwaway(self, profile_id: str) -> bool:
         """
         Check if a profile vanishes with its last client, a session of a request stays for the next.
         """
@@ -168,7 +168,7 @@ class SessionRelay(CdpRelay):
         if session and session.is_kept:
             return False
 
-        return super()._is_throwaway(profile_id)
+        return super()._is_script_throwaway(profile_id)
 
     def get_session(self, session_id: str) -> ServerSession:
         """

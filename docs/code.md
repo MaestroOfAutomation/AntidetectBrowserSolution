@@ -91,7 +91,8 @@ antidetect doctor --os windows --proxy 'socks5://user:pass@203.0.113.10:1080'
 
 `doctor` looks for ABS, starts it, opens a page of its own and compares what the page sees with the PC that it should
 show: system, graphics card, screen, time zone, languages, WebRTC. It says what to do about each problem and ends with
-code 1 when something is broken. `--json` prints the same for a program.
+code 1 when something is broken. `--json` prints the same for a program. Where the app has been open it also checks the way
+of [AI agents](api.md) to the profiles.
 
 ## Your own Playwright or Puppeteer
 

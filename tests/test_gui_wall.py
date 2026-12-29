@@ -160,6 +160,15 @@ async def test_wall_shows_running_profiles(state: GuiState, run: Callable):
         assert list(page.wall.card_by_id) == [shop.profile_id]
 
 
+async def test_one_time_card_says_that_it_vanishes(state: GuiState, run: Callable):
+    """На стене «Stop» стирает одноразовый профиль, карточка говорит об этом рядом с сайтом."""
+    profile, _ = run('One-time 1', SitePage('https://shop.example/'))
+    state.manager.store.update_profile(profile_id=profile.profile_id, changes={'throwaway': True})
+    async with open_wall(state) as (_, page):
+        [card] = page.wall.card_by_id.values()
+        assert card.site_label.text == 'Vanishes when it closes · shop.example'
+
+
 @pytest.mark.parametrize(
     ('status', 'agent_text', 'text', 'looks'),
     [
@@ -277,6 +286,47 @@ async def test_silent_pages_do_not_stop_wall(state: GuiState, run: Callable):
             answers = await asyncio.gather(*(pictures.serve(profile_id=profile_id, size='small') for profile_id in ids))
             assert [answer.status_code for answer in answers] == [204, 204, 200]
     assert [len(page.list_methods('Page.captureScreenshot')) for page in silent] == [1, 1]
+
+
+async def test_silent_pages_have_own_queue(state: GuiState, run: Callable):
+    """Прокси лежат, молчит дюжина страниц: живая карточка не ждёт ни их места, ни соединений окна."""
+    silent = [SitePage('https://shop.example/') for _ in range(12)]
+    ids = []
+    for index, page in enumerate(silent):
+        page.silent_methods = {'Page.captureScreenshot'}
+        ids.append(run(f'Shop {index}', page)[0].profile_id)
+    live = SitePage('https://mail.example/')
+    ids.append(run('Mail', live)[0].profile_id)
+    pictures = LivePictures(state)
+    pictures.slot_time_s = pictures.answer_timeout_s = 0.02
+    pictures.silent_time_s = pictures.fresh_time_s = 0.0
+    async with asyncio.timeout(3.0):
+        await asyncio.gather(*(pictures.find(profile_id) for profile_id in ids))
+        # Теперь каждая молчащая держала бы место минуту.
+        pictures.slot_time_s = pictures.request_time_s = 60.0
+        answers = await asyncio.gather(*(pictures.serve(profile_id=profile_id, size='small') for profile_id in ids))
+    assert [answer.status_code for answer in answers] == [204] * 12 + [200]
+    assert len(live.list_methods('Page.captureScreenshot')) == 2
+
+
+@pytest.mark.parametrize('is_restarted', [False, True])
+async def test_silent_page_comes_back(state: GuiState, run: Callable, is_restarted: bool):
+    """Страница снова отвечает: картинка появляется после паузы, а у запущенного заново профиля сразу."""
+    page = SitePage('https://shop.example/')
+    page.silent_methods = {'Page.captureScreenshot'}
+    profile, session = run('Shop', page)
+    pictures = LivePictures(state)
+    pictures.slot_time_s = pictures.answer_timeout_s = 0.02
+    assert not await pictures.find(profile.profile_id)
+    page.silent_methods = set()
+    assert not await pictures.find(profile.profile_id)
+    if is_restarted:
+        session.started_at += timedelta(minutes=1)
+    else:
+        pictures.silent_time_s = 0.0
+    await pictures.find(profile.profile_id)
+    await wait_until(lambda: pictures.picture_by_id, 'Картинка не вернулась')
+    assert not pictures.silent_page_by_id
 
 
 async def test_hidden_tab_is_not_drawn(state: GuiState, run: Callable):

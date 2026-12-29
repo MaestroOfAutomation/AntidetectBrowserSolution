@@ -640,7 +640,7 @@ class AiSettings:
         Ask before a key goes.
         """
         ConfirmDialog.show(
-            title=say('Delete {name}?', name=source.name),
+            title=say('AI|Delete {name}?', name=source.name),
             text=say('The app forgets its key. Tasks that use it ask for another AI.'),
             button_title=say('Delete'),
             on_confirm=partial(self._delete_source, source),

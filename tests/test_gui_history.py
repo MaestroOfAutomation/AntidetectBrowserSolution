@@ -133,7 +133,7 @@ async def test_change_is_under_its_cell(
 @pytest.mark.parametrize(('fields', 'text'), [
     ({'event': HistoryEventKind.RESET}, 'Browser data deleted: cookies, logins and tabs'),
     ({'event': HistoryEventKind.COOKIES_IMPORTED, 'cookie_count': 1}, '1 cookie imported'),
-    ({'event': HistoryEventKind.COOKIES_IMPORTED, 'cookie_count': 211}, '211 cookies imported'),
+    ({'event': HistoryEventKind.COOKIES_IMPORTED, 'cookie_count': 1240}, '1,240 cookies imported'),
     ({'event': HistoryEventKind.VISITS_IMPORTED, 'visit_count': 1}, '1 visit of another browser imported'),
     ({'event': HistoryEventKind.VISITS_IMPORTED, 'visit_count': 4120}, '4,120 visits of another browser imported'),
     (

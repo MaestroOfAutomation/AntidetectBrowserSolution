@@ -2,6 +2,7 @@ from collections.abc import Callable
 from functools import partial
 
 from antidetect.gui.constants import (
+    ASKED_EVENTS,
     CHANGELOG_TITLE,
     PALETTE_THEMES,
     PALETTE_WORDS,
@@ -18,6 +19,7 @@ from antidetect.gui.structures import (
     WindowLayout,
 )
 from antidetect.gui.tasks import TasksPage
+from antidetect.gui.widgets import ConfirmDialog
 from antidetect.launcher import BrowserSession
 from antidetect.profile_color import ProfileColors
 from antidetect.store import Store
@@ -110,6 +112,51 @@ class CommandBook:
 
         return f'{words} {say(words)} {extra}'
 
+    async def _ask_about(self, event_name: str, profile: Profile):
+        """
+        Ask before a change of a profile that the query of the palette has not named.
+        """
+        if event_name == 'delete':
+            await self.profiles_page.confirm_delete(
+                profile_ids=[profile.profile_id],
+                is_question_due=True,
+            )
+            return
+
+        name: str = profile.name
+        texts_by_event: dict[str, tuple[str, str]] = {
+            'stop': (say('Stop {name}?', name=name), say('Stop')),
+            'restart': (say('Restart {name}?', name=name), say('Restart')),
+            'renew_ip': (say('New IP for {name}?', name=name), say('New IP')),
+        }
+        title, button_title = texts_by_event[event_name]
+        ConfirmDialog.show(
+            title=title,
+            text='',
+            button_title=button_title,
+            on_confirm=partial(
+                self.profiles_page.run_action,
+                event_name=event_name,
+                profile_id=profile.profile_id,
+            ),
+            is_danger=False,
+        )
+
+    def _ask_to_stop_all(self, profiles: list[Profile]):
+        """
+        Ask before all running profiles stop.
+        """
+        ConfirmDialog.show(
+            title=say('Stop all running profiles?'),
+            text=Formatter.names([profile.name for profile in profiles]),
+            button_title=say('Stop all'),
+            on_confirm=partial(
+                self.profiles_page.starter.stop_many,
+                [profile.profile_id for profile in profiles],
+            ),
+            is_danger=False,
+        )
+
     def _list_main_commands(self, profile: Profile) -> list[Command]:
         """
         Return how to start a closed profile, or how to show and stop a running one.
@@ -146,6 +193,8 @@ class CommandBook:
                 title=say('Stop {name}', name=name),
                 icon='sym_o_stop',
                 run=partial(self.profiles_page.starter.stop, profile_id),
+                ask=partial(self._ask_about, event_name='stop', profile=profile),
+                name=name,
                 words=self._generate_words(name='stop', extra=tags),
                 color=color,
             ),
@@ -169,8 +218,11 @@ class CommandBook:
             ('visits', say('Import browsing history into {name}', name=name), 'input'),
             ('export', say('Export {name} with its logins', name=name), 'ios_share'),
             ('clone', say('Clone {name}', name=name), 'content_copy'),
+            ('template', say('Save {name} as a template', name=name), 'bookmark_add'),
             ('delete', say('Delete {name}', name=name), 'delete'),
         ]
+        if profile.throwaway:
+            actions.append(('keep', say('Keep {name}', name=name), 'keep'))
         if is_running:
             actions.append(('restart', say('Restart {name}', name=name), 'restart_alt'))
         elif self.profiles_page.can_start_headless(profile):
@@ -217,6 +269,15 @@ class CommandBook:
                         profile_id=profile_id,
                     ),
                 ),
+                ask=partial(
+                    self._run_on_profiles,
+                    partial(
+                        self._ask_about,
+                        event_name=action,
+                        profile=profile,
+                    ),
+                ) if action in ASKED_EVENTS else None,
+                name=profile.name,
                 words=self._generate_words(name=action, extra=tags),
                 color=color,
             )
@@ -274,6 +335,7 @@ class CommandBook:
         pages: list[tuple[str, str, str]] = [
             ('profiles', say('Profiles'), 'sym_o_group'),
             ('proxies', say('Proxies'), 'sym_o_dns'),
+            ('extensions', say('Extensions'), 'sym_o_extension'),
             ('tasks', say('AI automation'), 'sym_o_smart_toy'),
             ('settings', say('Settings'), 'sym_o_settings'),
             ('logs', say('Logs'), 'sym_o_article'),
@@ -337,6 +399,19 @@ class CommandBook:
                 page.import_dialog.show,
             ),
             ('trash', say('Trash'), 'delete', page.trash_dialog.show),
+            ('one-time', say('One-time profile'), 'hourglass_empty', page.one_time.start),
+            (
+                'several-profiles',
+                say('Several new profiles'),
+                'library_add',
+                page.several_dialog.show,
+            ),
+            (
+                'bookmarks',
+                say('Shared bookmarks'),
+                'bookmarks',
+                page.bookmarks_dialog.show,
+            ),
         ]
         if page.view == 'wall':
             actions[1] = (
@@ -345,16 +420,17 @@ class CommandBook:
                 'format_list_bulleted',
                 partial(page.show_view, 'list'),
             )
-        running_ids: list[str] = list(filter(
-            self.state.manager.is_running,
-            self.store.profile_by_id,
-        ))
-        if running_ids:
+        running: list[Profile] = [
+            profile
+            for profile in self.store.list_profiles()
+            if page.wall.is_on_wall(profile)
+        ]
+        if running:
             actions.append((
                 'stop-all',
                 say('Stop all running profiles'),
                 'stop_circle',
-                partial(page.starter.stop_many, running_ids),
+                partial(self._ask_to_stop_all, running),
             ))
         if len(page.wall.windows.list_sessions()) > 1:
             actions.append((
@@ -388,6 +464,12 @@ class CommandBook:
                 say('Move settings, proxies and tasks to another computer'),
                 'import_export',
                 self.menu.show_config,
+            ),
+            (
+                'agents',
+                say('Use with Claude Code, Codex or Cursor'),
+                'cable',
+                self.menu.show_agents,
             ),
             (
                 'import-task',
@@ -438,8 +520,19 @@ class CommandBook:
             *self._list_page_commands(),
             *self._list_theme_commands(),
         ]
-        for profile in self.store.list_profiles():
+        profiles: list[Profile] = self.store.list_profiles()
+        for profile in profiles:
             commands += self._list_profile_commands(profile)
+        if not any(map(self.profiles_page.wall.is_on_wall, profiles)):
+            stop_words: str = self._generate_words('stop')
+            restart_words: str = self._generate_words('restart')
+            commands.append(Command(
+                key='none-running',
+                title=say('No profile is running'),
+                icon='sym_o_stop',
+                words=f'{stop_words} {restart_words}',
+                is_note=True,
+            ))
         commands += [
             Command(
                 key=f'task:{task.task_id}',

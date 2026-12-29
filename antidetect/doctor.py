@@ -6,6 +6,8 @@ from time import monotonic
 
 from antidetect import __version__
 from antidetect.abs_install import AbsInstallation
+from antidetect.agents.connector import AgentConnector
+from antidetect.agents.doctor import AgentDoctor
 from antidetect.browser import ChromeSetup
 from antidetect.constants import (
     ABS_MISSING_HINT,
@@ -39,11 +41,14 @@ class Doctor:
         self,
         proxy: str | None,
         fingerprint_platform: FingerprintPlatform | None,
+        connector: AgentConnector | None,
     ):
         self.proxy: str | None = proxy
         self.fingerprint_platform: FingerprintPlatform | None = (
             fingerprint_platform
         )
+        # None: nobody has opened the app here, so no agent uses it.
+        self.connector: AgentConnector | None = connector
         self.facts: list[HealthFact] = []
         self.needed_bytes: int = 1_000_000_000
 
@@ -89,7 +94,7 @@ class Doctor:
             text=f'{free_bytes / 1_000_000_000:.0f} GB free in {folder}',
         )
 
-    def _check_abs(self):
+    def _check_abs(self) -> bool:
         """
         Check that abs is here and not older than the one of the package.
         """
@@ -98,8 +103,21 @@ class Doctor:
         if problem == ABS_MISSING_HINT:
             problem = f'No ABS here yet. antidetect fetch downloads it, {ABS_VERSION}'
         if problem:
-            self._add(state=HealthState.FAILED, name='browser', text=problem)
-            return
+            others: list[str] = [
+                kind.value
+                for kind in BrowserKind
+                if not setup.check_browser(kind)
+            ]
+            is_enough: bool = bool(others) and not self.fingerprint_platform
+            if is_enough:
+                problem = f'{problem}. Ready without it: {", ".join(others)}'
+            self._add(
+                state=HealthState.WARNING if is_enough else HealthState.FAILED,
+                name='browser',
+                text=problem,
+            )
+
+            return False
 
         version: str | None = setup.find_browser_version(BrowserKind.ABS)
         numbers: tuple[int, ...] | None = AbsInstallation.parse_version(
@@ -117,6 +135,8 @@ class Doctor:
             name='browser',
             text=text,
         )
+
+        return True
 
     @staticmethod
     def _describe_seen(seen: SeenDevice) -> str:
@@ -215,8 +235,9 @@ class Doctor:
         """
         self._check_package()
         self._check_disk()
-        self._check_abs()
-        if self.is_healthy:
+        if self._check_abs():
             await self._check_start()
+        if self.connector:
+            self.facts += await AgentDoctor(self.connector).examine()
 
         return self.facts

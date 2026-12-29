@@ -1,5 +1,7 @@
 import os
+import re
 import shutil
+import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import timedelta
@@ -8,13 +10,16 @@ from pathlib import Path
 from loguru import logger
 from pydantic import JsonValue
 
+from antidetect.browser import ChromeProcess
 from antidetect.constants import (
     BROWSER_CACHE_DIRS,
     BROWSER_DIR,
     COOKIES_COPY_DIR,
     DELETED_DIR_PREFIX,
+    IMPORT_MARK_FILE,
     OLD_BROWSER_DIR_PREFIX,
     PROFILE_FILE,
+    PROFILE_ID_PATTERN,
     RESTORED_EXTENSIONS_TEXT,
     RESTORED_NAME_TEXT,
     RESTORED_PORT_TEXT,
@@ -25,6 +30,7 @@ from antidetect.constants import (
     UNREADABLE_TRASH_TEXT,
 )
 from antidetect.extensions import ExtensionCatalog
+from antidetect.metal_cache import MetalCache
 from antidetect.store import Store
 from antidetect.structures import (
     Profile,
@@ -57,6 +63,7 @@ class Trash:
         self.store: Store = store
         self.path: Path = store.profiles_path / TRASH_DIR
         self.keep_time: timedelta = timedelta(days=TRASH_DAYS)
+        self.left_age_s: float = 3600.0
 
     def _write_mark(self, path: Path, mark: TrashMark):
         """
@@ -231,8 +238,9 @@ class Trash:
             if name not in known_names
         ]
         if profile.extensions and lost_names:
-            changes |= ExtensionCatalog.generate_changes(
-                [name for name in names if name in known_names],
+            changes |= ExtensionCatalog(self.store).generate_rest(
+                profile=profile,
+                lost_names=set(lost_names),
             )
             reasons.append(
                 RESTORED_EXTENSIONS_TEXT.format(names=', '.join(lost_names)),
@@ -325,22 +333,49 @@ class Trash:
 
         return RestoredProfile(profile=restored, changes=reasons)
 
+    def _generate_deleted_path(self) -> Path:
+        """
+        Generate the place of a folder that is deleted now, `clean()` ends what a kill has cut.
+        """
+        return self.path / f'{DELETED_DIR_PREFIX}{generate_short_id()}'
+
+    def take_out(self, profile: Profile) -> Path:
+        """
+        Take the folder of a profile away from the others for `remove()`.
+        """
+        self.path.mkdir(parents=True, exist_ok=True)
+        deleted_path: Path = self._generate_deleted_path()
+        self.store.move_profile_out(
+            profile_id=profile.profile_id,
+            new_path=deleted_path,
+        )
+
+        return deleted_path
+
+    @staticmethod
+    def remove(deleted_path: Path):
+        """
+        Delete a folder that nobody can take back.
+        """
+        shutil.rmtree(deleted_path, ignore_errors=True)
+        # Windows keeps a file that a virus scanner reads: 'WinError 32'.
+        if deleted_path.exists():
+            logger.warning('Deleted profile is still on the disk', path=str(deleted_path))
+
     def delete(self, trash_id: str):
         """
         Delete a profile of the trash for good.
         """
         path: Path = self.path / trash_id
         # Trap: a killed deletion leaves half of a profile, nobody may take it back.
-        deleted_path: Path = path.with_name(
-            f'{DELETED_DIR_PREFIX}{generate_short_id()}',
-        )
+        deleted_path: Path = self._generate_deleted_path()
         try:
             path.rename(deleted_path)
 
         except FileNotFoundError as error:
             raise NotInTrashError(f'No deleted profile {trash_id}') from error
 
-        shutil.rmtree(deleted_path, ignore_errors=True)
+        self.remove(deleted_path)
 
     def delete_all(self) -> int:
         """
@@ -352,12 +387,69 @@ class Trash:
 
         return len(paths)
 
+    def _is_left(self, path: Path) -> bool:
+        """
+        Check if a folder is what a cut deletion of 5.4 or a killed browser has left of a profile.
+        """
+        if not re.fullmatch(PROFILE_ID_PATTERN, path.name):
+            return False
+
+        file_names: list[str] = os.listdir(path)
+        # Trap: iCloud keeps a file that it has taken off this Mac as '.profile.json.icloud'.
+        is_profile: bool = any('profile' in name for name in file_names)
+        if is_profile or IMPORT_MARK_FILE in file_names:
+            return False
+
+        written_at: float = max(
+            folder.stat().st_mtime
+            for folder in (path, path / BROWSER_DIR)
+            if folder.exists()
+        )
+        if time.time() - written_at < self.left_age_s:
+            return False
+
+        return not any(
+            ChromeProcess(path / name).is_running()
+            for name in (BROWSER_DIR, COOKIES_COPY_DIR)
+        )
+
+    def _take_left(self, path: Path):
+        """
+        Take what is left of a profile away for `remove()`.
+        """
+        with self.store.lock_profiles():
+            if not self._is_left(path):
+                return
+
+            MetalCache(path / BROWSER_DIR).delete()
+            self.path.mkdir(exist_ok=True)
+            path.rename(self._generate_deleted_path())
+        logger.info('Rest of a deleted profile found', path=str(path))
+
+    def _take_all_left(self):
+        """
+        Take away the folders in 'profiles' that belong to no profile any more.
+        """
+        for path in self.store.profiles_path.glob('*/'):
+            try:
+                self._take_left(path)
+
+            except OSError as error:
+                # Windows does not move a folder with an open file: 'WinError 5'.
+                logger.warning(
+                    'Rest of a deleted profile is still on the disk',
+                    path=str(path),
+                    error=str(error),
+                )
+                continue
+
     def clean(self) -> int:
         """
         Delete the profiles whose days are over and finish what a killed process has begun.
         """
+        self._take_all_left()
         for path in self.path.glob(f'{DELETED_DIR_PREFIX}*'):
-            shutil.rmtree(path, ignore_errors=True)
+            self.remove(path)
         deleted_count: int = 0
         for trashed in self.list_profiles():
             if trashed.expires_at > utc_now():

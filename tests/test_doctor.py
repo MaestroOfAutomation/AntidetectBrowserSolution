@@ -6,9 +6,11 @@ import pytest
 
 from antidetect.abs_fetch import AbsFetcher
 from antidetect.abs_install import AbsInstallError
+from antidetect.agents.connector import AgentConnector
+from antidetect.agents.structures import AgentKind, AgentState
 from antidetect.browser import BrowserUnavailableError, ChromeSetup
 from antidetect.cli import Cli
-from antidetect.constants import ABS_VERSION
+from antidetect.constants import ABS_MISSING_HINT, ABS_VERSION
 from antidetect.manager import ProfileManager
 from antidetect.structures import (
     AbsBuild,
@@ -126,13 +128,49 @@ def test_old_abs_is_named(checks: list[object], browser_version: dict[str, str],
     assert 'run antidetect fetch' in capsys.readouterr().out
 
 
-def test_doctor_without_abs(monkeypatch: pytest.MonkeyPatch, home: Path, capsys: pytest.CaptureFixture):
-    """ABS ещё не скачана: код 1 и команда, а браузер не запускается."""
-    monkeypatch.setattr('antidetect.abs_install.AbsInstallation.determine_target', lambda _: 'linux-x64')
-    with pytest.raises(SystemExit) as stop:
-        Cli().run(['doctor'])
-    assert stop.value.code == 1
-    assert 'antidetect fetch' in capsys.readouterr().out
+@pytest.mark.parametrize(('has_chrome', 'options', 'exit_code'), [
+    (False, [], 1), (True, [], 0), (True, ['--os', 'windows'], 1),
+])
+def test_doctor_without_abs(
+    monkeypatch: pytest.MonkeyPatch, home: Path, capsys: pytest.CaptureFixture,
+    has_chrome: bool, options: list[str], exit_code: int,
+):
+    """ABS ещё не скачана: команда названа, браузер не запускается. Код 1, когда без неё нечем открыть профиль."""
+
+    def check_browser(_, browser: BrowserKind) -> str | None:
+        return None if has_chrome and browser is BrowserKind.CHROME else ABS_MISSING_HINT
+
+    monkeypatch.setattr(ChromeSetup, 'check_browser', check_browser)
+    code = 0
+    try:
+        Cli().run(['doctor', *options])
+
+    except SystemExit as error:
+        code = error.code
+    printed = capsys.readouterr().out
+    assert code == exit_code
+    assert 'antidetect fetch' in printed
+    assert 'start ' not in printed
+
+
+@pytest.mark.parametrize('has_agent', [True, False])
+def test_doctor_names_closed_app(
+    checks: list[object], home: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture, has_agent: bool,
+):
+    """Приложение закрыто: поломка только для подключённого агента. Без папки данных о приложении ни слова."""
+    kind = AgentState(kind=AgentKind.CODEX, title='Codex', download_url='', is_found=True, is_connected=has_agent)
+    monkeypatch.setattr(AgentConnector, 'list_shown_states', lambda _: [kind])
+    Cli().run(['doctor', '--port', '1'])
+    assert 'Codex' not in capsys.readouterr().out
+    ProfileManager(home)
+    code = 0
+    try:
+        Cli().run(['doctor', '--port', '1'])
+
+    except SystemExit as error:
+        code = error.code
+    lines = {line[9:23].strip(): line[:9].strip() for line in capsys.readouterr().out.splitlines()}
+    assert (code, lines['app'], lines['Codex']) == ((1, 'failed', 'ok') if has_agent else (0, 'warning', 'ok'))
 
 
 def test_fetch_prints_only_path(monkeypatch: pytest.MonkeyPatch, home: Path, capsys: pytest.CaptureFixture):

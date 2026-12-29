@@ -13,8 +13,10 @@ from starlette.routing import Match
 from starlette.types import Scope
 
 from antidetect import __version__
+from antidetect.agents.agent_book import AgentBook
 from antidetect.ai.service import AiService
 from antidetect.constants import APP_TITLE
+from antidetect.gui.agent_gate import AgentGate
 from antidetect.gui.ai_routes import AiRoutes
 from antidetect.gui.api_constants import (
     API_CONTACT,
@@ -32,12 +34,16 @@ from antidetect.gui.body_limit import BodyLimit
 from antidetect.gui.cdp_relay import CdpRelay
 from antidetect.gui.constants import API_GUIDE_URL
 from antidetect.gui.guard import AccessGuard
+from antidetect.gui.mcp_routes import McpRoutes
+from antidetect.gui.page_routes import PageRoutes
 from antidetect.gui.profile_list_routes import ProfileListRoutes
+from antidetect.gui.profile_move_routes import ProfileMoveRoutes
 from antidetect.gui.profile_routes import ProfileRoutes
 from antidetect.gui.proxy_routes import ProxyRoutes
 from antidetect.gui.trash_routes import TrashRoutes
 from antidetect.gui.warm_up_routes import WarmUpRoutes
 from antidetect.manager import ProfileManager
+from antidetect.store import Store
 from antidetect.warm_up.service import WarmUpService
 
 
@@ -53,6 +59,8 @@ class LocalApi:
         warm_up: WarmUpService,
     ):
         self.manager: ProfileManager = manager
+        self.store: Store = manager.store
+        self.agents: AgentBook = ai.agents
         self.relay: CdpRelay = CdpRelay(manager)
         profiles: ProfileRoutes = ProfileRoutes(
             manager=manager,
@@ -60,7 +68,13 @@ class LocalApi:
         )
         self.routers: list[APIRouter] = [
             profiles.generate_router(),
+            PageRoutes(
+                manager=manager,
+                ai=ai,
+                warm_up=warm_up,
+            ).generate_router(),
             ProfileListRoutes(manager).generate_router(),
+            ProfileMoveRoutes(manager).generate_router(),
             TrashRoutes(manager=manager, profiles=profiles).generate_router(),
             WarmUpRoutes(warm_up).generate_router(),
             ProxyRoutes(manager).generate_router(),
@@ -73,6 +87,7 @@ class LocalApi:
             for route in router.routes
         ]
         self.openapi_document: dict[str, Any] = self.generate_openapi()
+        self.index_path: Path = Path(__file__).with_name('llms.md')
         self.guide_path: Path = Path(__file__).with_name('agents.md')
 
     def generate_openapi(self) -> dict[str, Any]:
@@ -100,13 +115,26 @@ class LocalApi:
         """
         return self.openapi_document
 
+    @staticmethod
+    def _serve_text(path: Path, request: Request) -> PlainTextResponse:
+        """
+        Return a text with the address that a program has reached.
+        """
+        text: str = path.read_text(encoding='utf-8')
+
+        return PlainTextResponse(text.replace('127.0.0.1:8188', request.url.netloc))
+
+    async def serve_index(self, request: Request) -> PlainTextResponse:
+        """
+        Return the short page for programs that write scripts, with links to the rest.
+        """
+        return self._serve_text(path=self.index_path, request=request)
+
     async def serve_guide(self, request: Request) -> PlainTextResponse:
         """
-        Return the guide for programs that write scripts, with the address that they have reached.
+        Return the whole guide for programs that write scripts.
         """
-        guide: str = self.guide_path.read_text(encoding='utf-8')
-
-        return PlainTextResponse(guide.replace('127.0.0.1:8188', request.url.netloc))
+        return self._serve_text(path=self.guide_path, request=request)
 
     def _list_methods(self, scope: Scope) -> set[str]:
         """
@@ -159,6 +187,11 @@ class LocalApi:
         """
         Add the access guard, the REST routes, their OpenAPI document and the CDP relay to the app.
         """
+        app.add_middleware(
+            AgentGate,
+            agents=self.agents,
+            store=self.store,
+        )
         app.add_middleware(BodyLimit)
         app.add_middleware(AccessGuard, token=token)
         for router in self.routers:
@@ -171,10 +204,17 @@ class LocalApi:
         )
         app.add_api_route(
             '/llms.txt',
+            self.serve_index,
+            methods=['GET'],
+            include_in_schema=False,
+        )
+        app.add_api_route(
+            '/llms-full.txt',
             self.serve_guide,
             methods=['GET'],
             include_in_schema=False,
         )
+        McpRoutes().register(app)
         app.add_api_route(
             '/api/{path:path}',
             self.refuse_path,

@@ -18,11 +18,19 @@ from functools import partial
 from pathlib import Path
 
 from loguru import logger
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 
 from antidetect import __version__
 from antidetect.abs_fetch import AbsFetcher
 from antidetect.abs_install import AbsInstallation, AbsInstallError
+from antidetect.agents.app_client import AppClient
+from antidetect.agents.connector import AgentConnector, ConnectError
+from antidetect.agents.constants import NO_AGENTS_TEXT, PLACE_BY_AGENT
+from antidetect.agents.links import InstallLinks
+from antidetect.agents.protocol import McpServer
+from antidetect.agents.stdio import StdioTransport
+from antidetect.agents.structures import AgentKind, InstallKind
+from antidetect.agents.tools import AgentTools
 from antidetect.browser import BrowserUnavailableError, ChromeSetup
 from antidetect.constants import (
     ABS_MISSING_HINT,
@@ -36,6 +44,7 @@ from antidetect.constants import (
     COMMANDS_WITHOUT_DATA,
     CONTAINER_MARK_PATHS,
     GUI_LOG_FILE,
+    IMPORT_TOKEN_ENV,
     LEFT_OUT_COOKIES_TEXT,
     LIBRARY_PATH_ENV,
     LOCAL_HOSTS,
@@ -52,6 +61,7 @@ from antidetect.constants import (
     TRANSFER_PASSWORD_ENV,
     TRASH_DAYS,
     TRASHED_PROFILE_HINT,
+    VERSION_FILE,
 )
 from antidetect.cookie_files import (
     CookieFileParser,
@@ -68,6 +78,10 @@ from antidetect.gui.constants import (
 from antidetect.install import Installation, ShortcutError
 from antidetect.launcher import LAUNCH_ERRORS, BrowserSession
 from antidetect.manager import ProfileAlreadyRunningError, ProfileManager
+from antidetect.moving.constants import SOURCE_INFO_BY_KIND
+from antidetect.moving.mover import SOURCE_BY_KIND, ProfileMover
+from antidetect.moving.source import SourceError
+from antidetect.moving.structures import SourceAccess, SourceInfo, SourceKind
 from antidetect.profile_export import TRANSFER_ERRORS, ProfileExport
 from antidetect.profile_import import ProfileImport
 from antidetect.profile_list import ProfileImporter
@@ -343,6 +357,45 @@ class Cli:
         export.add_argument('file', help='profiles.csv, - for stdout')
 
     @staticmethod
+    def _add_import_command(commands: argparse._SubParsersAction):
+        """
+        Add the command that takes the profiles of another antidetect browser.
+        """
+        import_command: argparse.ArgumentParser = commands.add_parser(
+            'import',
+            help='add the profiles of another antidetect browser with their proxies and cookies',
+            description=(
+                'Add the profiles of your account in another antidetect browser. The command asks '
+                f'for the token, or takes it from stdin or from the env {IMPORT_TOKEN_ENV}. Run '
+                'it again for the rest after a break: profiles that are here stay as they are.'
+            ),
+        )
+        import_command.add_argument(
+            'source',
+            choices=[kind.value for kind in SourceKind],
+        )
+        import_command.add_argument(
+            '--dry-run',
+            action='store_true',
+            help='only show what the import would do',
+        )
+        import_command.add_argument(
+            '--port',
+            type=int,
+            help='port of the API of its app, for one that does not use the usual port',
+        )
+        import_command.add_argument(
+            '--no-cookies',
+            action='store_true',
+            help='take the profiles without their cookies',
+        )
+        import_command.add_argument(
+            '--without-proxy',
+            action='store_true',
+            help='add a profile whose proxy cannot come too, sites see your own IP in it',
+        )
+
+    @staticmethod
     def _add_warm_up_command(commands: argparse._SubParsersAction):
         """
         Add the command that lets profiles live by themselves for a time.
@@ -388,8 +441,7 @@ class Cli:
             help='go on in another country than before, or without the proxy of before',
         )
 
-    @staticmethod
-    def _add_code_commands(commands: argparse._SubParsersAction):
+    def _add_code_commands(self, commands: argparse._SubParsersAction):
         """
         Add the commands for people who drive abs from their own code.
         """
@@ -404,13 +456,18 @@ class Cli:
         )
         doctor: argparse.ArgumentParser = commands.add_parser(
             'doctor',
-            help='check that ABS starts here and what a page sees of it',
+            help='check ABS, what a page sees of it, and the way of an AI agent to the profiles',
         )
         doctor.add_argument('--proxy', help='check this proxy too')
         doctor.add_argument(
             '--os',
             choices=[platform.value for platform in FingerprintPlatform],
             help='device to check, default: the system of this computer',
+        )
+        doctor.add_argument(
+            '--port',
+            type=self._parse_port,
+            help='port of the app for AI agents, default: the one in Settings',
         )
         doctor.add_argument('--json', action='store_true', help='answer for a program')
 
@@ -475,6 +532,79 @@ class Cli:
             '--max-minutes',
             type=self._parse_count,
             help='close any browser after this time, default: never',
+        )
+
+    @staticmethod
+    def _parse_agent(text: str) -> AgentKind:
+        """
+        Parse the name of a program with an AI agent: 'codex'.
+        """
+        try:
+            return AgentKind(text.lower())
+
+        except ValueError as error:
+            names: str = ', '.join(kind.value for kind in AgentKind)
+            raise argparse.ArgumentTypeError(
+                f'the app knows {names}. For another program: antidetect connect --show',
+            ) from error
+
+    def _add_agent_commands(self, commands: argparse._SubParsersAction):
+        """
+        Add the commands that give the profiles to an AI agent.
+        """
+        connect: argparse.ArgumentParser = commands.add_parser(
+            'connect',
+            help='let Claude Code, Codex, Cursor and Gemini CLI use your profiles',
+        )
+        connect.add_argument(
+            'agents',
+            nargs='*',
+            metavar='agent',
+            type=self._parse_agent,
+            help='claude, codex, cursor or gemini, default: all on this computer',
+        )
+        connect.add_argument(
+            '--show',
+            action='store_true',
+            help='only print the settings and the links for any other program with MCP',
+        )
+        connect.add_argument(
+            '--mcpb',
+            type=Path,
+            metavar='file',
+            help='only write an extension for Claude Desktop: antidetect.mcpb',
+        )
+        connect.add_argument(
+            '--port',
+            type=self._parse_port,
+            help='port of the app, default: the one in Settings',
+        )
+        disconnect: argparse.ArgumentParser = commands.add_parser(
+            'disconnect',
+            help='refuse these programs from now on and take the app out of them',
+        )
+        disconnect.add_argument(
+            'agents',
+            nargs='*',
+            metavar='agent',
+            type=self._parse_agent,
+            help='claude, codex, cursor or gemini, default: all on this computer',
+        )
+        disconnect.set_defaults(show=False, mcpb=None, port=None)
+        mcp: argparse.ArgumentParser = commands.add_parser(
+            'mcp',
+            help='MCP server for an AI agent, which starts it by itself',
+        )
+        mcp.add_argument(
+            '--agent',
+            default='',
+            metavar='key',
+            help='key that antidetect connect has written for this program',
+        )
+        mcp.add_argument(
+            '--port',
+            type=self._parse_port,
+            help='port of the running app, default: the one in Settings',
         )
 
     def _generate_parser(self) -> argparse.ArgumentParser:
@@ -595,7 +725,9 @@ class Cli:
         self._add_transfer_commands(commands)
         self._add_history_commands(commands)
         self._add_warm_up_command(commands)
+        self._add_agent_commands(commands)
         self._add_table_commands(commands)
+        self._add_import_command(commands)
         proxies = commands.add_parser('proxies', help='list, add or check saved proxies')
         proxies.add_argument('action', choices=['list', 'add', 'check'], nargs='?', default='list')
         proxies.add_argument(
@@ -1019,6 +1151,79 @@ class Cli:
         self.write(f'Added {count}, left out {len(plan.left_out)}')
         if not count:
             raise SystemExit(1)
+
+    def _read_import_token(self, info: SourceInfo) -> str:
+        """
+        Read the token of another browser from the env, a question without an echo or stdin.
+        """
+        token: str = os.environ.get(IMPORT_TOKEN_ENV, '')
+        if token or not info.takes_token:
+            return token
+
+        for number, step in enumerate(info.steps, start=1):
+            self.write_note(f'{number}. {step}')
+        if not sys.stdin.isatty():
+            return sys.stdin.readline().strip()
+
+        ending: str = '' if info.needs_token else ', or Enter without one'
+
+        return getpass.getpass(f'Token of {info.title}{ending}: ')
+
+    def _write_move_end(self, mover: ProfileMover):
+        """
+        Write what did not come from the other browser.
+        """
+        for left_out in mover.left_out:
+            self.write_error(f'  - {left_out.name}: {left_out.reason}')
+        if mover.missing_extensions:
+            self.write('Extensions that are not here yet:')
+        for extension in sorted(mover.missing_extensions):
+            self.write(f'  {extension.url or extension.title}')
+
+    async def _move_profiles(self, arguments: argparse.Namespace):
+        """
+        Add the profiles of another antidetect browser and write which ones stay there.
+        """
+        source: SourceKind = SourceKind(arguments.source)
+        token: str = self._read_import_token(SOURCE_INFO_BY_KIND[source])
+        access: SourceAccess = SourceAccess(
+            token=SecretStr(token),
+            port=arguments.port,
+        )
+        mover: ProfileMover = ProfileMover(
+            manager=self.manager,
+            source=SOURCE_BY_KIND[source](access),
+        )
+        mover.takes_cookies = not arguments.no_cookies
+        plan: ProfileList = mover.choose(
+            plan=await mover.find_profiles(),
+            source_ids=None,
+            takes_without_proxy=arguments.without_proxy,
+        )
+        for left_out in plan.left_out:
+            self.write_error(f'  - {left_out.name}: {left_out.reason}')
+        if arguments.dry_run:
+            for listed in plan.profiles:
+                self.write(f'  + {listed.name}  {listed.proxy or "no proxy"}')
+                for warning in listed.warnings:
+                    self.write(f'      {warning}')
+            counts: str = f'{len(plan.profiles)}, leave out {len(plan.left_out)}'
+            self.write(f'Would add {counts}')
+            return
+
+        count: int = 0
+        try:
+            async for added_profiles in mover.move(plan.profiles):
+                count += len(added_profiles)
+                for added in added_profiles:
+                    self.write(f'  + {added.name}  cookies: {added.cookie_count}')
+                    for warning in added.warnings:
+                        self.write(f'      {warning}')
+
+        finally:
+            self._write_move_end(mover)
+            left_out_count: int = len(plan.left_out) + len(mover.left_out)
+            self.write(f'Added {count}, left out {left_out_count}')
 
     def _export_table(self, target: str):
         """
@@ -1462,14 +1667,24 @@ class Cli:
 
     async def _run_doctor(self, arguments: argparse.Namespace):
         """
-        Check abs on this computer and end with 1 when something has failed.
+        Check abs and the way of an AI agent to the profiles, end with 1 when something has failed.
         """
         platform: FingerprintPlatform | None = None
         if arguments.os:
             platform = FingerprintPlatform(arguments.os)
+        connector: AgentConnector | None = None
+        data_path: Path = arguments.data or Store.determine_data_path()
+        if (data_path / VERSION_FILE).exists():
+            self._open_data(arguments.data)
+            connector = AgentConnector(
+                store=self.manager.store,
+                port=arguments.port,
+                token=arguments.token,
+            )
         doctor: Doctor = Doctor(
             proxy=arguments.proxy,
             fingerprint_platform=platform,
+            connector=connector,
         )
         facts: list[HealthFact] = await doctor.examine()
         if arguments.json:
@@ -1480,7 +1695,7 @@ class Cli:
             self.write(json.dumps(raw_facts, indent=2))
         else:
             for fact in facts:
-                self.write(f'{fact.state.value:<8} {fact.name:<10} {fact.text}')
+                self.write(f'{fact.state.value:<8} {fact.name:<14} {fact.text}')
         if not doctor.is_healthy:
             self.flush_output()
             raise SystemExit(1)
@@ -1496,6 +1711,101 @@ class Cli:
             paths = installation.create_shortcuts()
         for path in paths:
             self.write(str(path))
+
+    def _write_install_ways(
+        self,
+        connector: AgentConnector,
+        bundle_path: Path | None,
+    ):
+        """
+        Write the extension for Claude Desktop, or print the settings and links for programs.
+        """
+        if bundle_path:
+            links: InstallLinks = connector.generate_links(
+                InstallKind.CLAUDE_DESKTOP,
+            )
+            bundle_path.write_bytes(links.generate_bundle())
+            self.write(f'{bundle_path}: open it with Claude Desktop')
+            return
+
+        self.write(connector.generate_example())
+        cursor_link: str | None = (
+            connector.generate_links(AgentKind.CURSOR).generate_cursor_link()
+        )
+        if cursor_link:
+            self.write(f'\nCursor: {cursor_link}')
+        vscode_link: str = (
+            connector.generate_links(InstallKind.VSCODE).generate_vscode_link()
+        )
+        self.write(f'\nVS Code: {vscode_link}')
+
+    def _connect_agents(self, arguments: argparse.Namespace):
+        """
+        Add the app to the programs with an AI agent or take it out of them.
+        """
+        is_connect: bool = arguments.command == 'connect'
+        connector: AgentConnector = AgentConnector(
+            store=self.manager.store,
+            port=arguments.port,
+            token=arguments.token,
+        )
+        if arguments.show or arguments.mcpb:
+            self._write_install_ways(
+                connector=connector,
+                bundle_path=arguments.mcpb,
+            )
+            return
+
+        kinds: list[AgentKind] = arguments.agents or [
+            state.kind
+            for state in connector.list_states()
+            if state.is_found
+        ]
+        if not kinds:
+            raise ConnectError(NO_AGENTS_TEXT)
+
+        problems: list[str] = []
+        for kind in kinds:
+            title: str = PLACE_BY_AGENT[kind].title
+            try:
+                if is_connect:
+                    connector.connect(kind)
+                    self.write(f'{title} can use your profiles. Start it again, then ask it.')
+                else:
+                    connector.disconnect(kind)
+                    self.write(f'{title} has no access any more')
+
+            except ConnectError as error:
+                problems.append(str(error))
+        if problems:
+            raise ConnectError('\n'.join(problems))
+
+    async def _serve_agent(self, arguments: argparse.Namespace):
+        """
+        Give the tools of the running app to the agent that has started this process.
+        """
+        store: Store = self.manager.store
+        connector: AgentConnector = AgentConnector(
+            store=store,
+            port=arguments.port,
+            token=arguments.token,
+        )
+        tools: AgentTools = AgentTools(
+            generate_client=partial(
+                AppClient,
+                address=f'http://127.0.0.1:{connector.port}',
+                token=arguments.token or '',
+                agent_key=arguments.agent,
+                agent_folder=str(Path.cwd()),
+            ),
+            start_command=connector.generate_start_command(),
+        )
+        try:
+            connector.refresh_skills()
+
+        except OSError as error:
+            logger.warning('The skill of an agent is not written', error=str(error))
+        await StdioTransport(McpServer(tools)).run()
 
     def _run_gui(self, arguments: argparse.Namespace):
         """
@@ -1607,6 +1917,8 @@ class Cli:
             asyncio.run(self._import_profiles(arguments))
         elif arguments.command == 'browsing-history':
             asyncio.run(self._import_history(arguments))
+        elif arguments.command == 'import':
+            asyncio.run(self._move_profiles(arguments))
         elif arguments.command == 'table' and arguments.action == 'import':
             asyncio.run(self._import_table(arguments))
         elif arguments.command == 'table':
@@ -1633,6 +1945,10 @@ class Cli:
             asyncio.run(self._run_doctor(arguments))
         elif arguments.command == 'shortcut':
             self._make_shortcuts(arguments)
+        elif arguments.command in ('connect', 'disconnect'):
+            self._connect_agents(arguments)
+        elif arguments.command == 'mcp':
+            asyncio.run(self._serve_agent(arguments))
 
     def _open_data(self, data_path: Path | None):
         """
@@ -1694,6 +2010,8 @@ class Cli:
             StickyTemplateError,
             AbsInstallError,
             CellFileError,
+            ConnectError,
+            SourceError,
             CookieFormatError,
             DamagedProfileError,
             NotInTrashError,

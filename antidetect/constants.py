@@ -102,6 +102,7 @@ VIRTUAL_SCREEN = '1920x1080x24'
 # :0, :1 and the next ones belong to the desktop and the VNC servers of the machine.
 DISPLAY_NUMBERS: range = range(100, 1000)
 TOKEN_ENV = 'ANTIDETECT_TOKEN'
+IMPORT_TOKEN_ENV = 'ANTIDETECT_IMPORT_TOKEN'
 LOGS_DIR = 'logs'
 GUI_LOG_FILE = 'app.log'
 # Version 2.10 wrote 'Proxy-Authorization: Basic ...' of proxies there.
@@ -114,9 +115,11 @@ NATIVE_WINDOW_PLATFORMS: frozenset[str] = frozenset({
 PROFILES_DIR = 'profiles'
 FOLDER_LOCK_FILE = 'folder.lock'
 APP_LOCK_FILE = 'app.lock'
+AGENT_FILES_DIR = 'files'
 SCHEDULE_LOCK_FILE = 'schedule.lock'
 WARM_UP_SCHEDULES_FILE = 'warm-up-schedules.json'
 PROFILE_FILE = 'profile.json'
+PROFILE_ID_PATTERN = r'[0-9a-f]{8}'
 HISTORY_FILE = 'history.jsonl'
 TWO_FACTOR_FILE = 'two-factor.json'
 # {"kind": "abs-profiles", "format_number": 1, "version": "6.0.0", "salt": "pB1...", ...}
@@ -137,10 +140,14 @@ IMPORT_MARK_FILE = 'importing'
 CUT_IMPORT_PREFIX = 'cut-'
 PROFILES_LOCK_FILE = 'profiles.lock'
 EXTENSIONS_LOCK_FILE = 'extensions.lock'
+EXTENSIONS_FILE = 'extensions.json'
 PROXIES_FILE = 'proxies.json'
 PROXIES_LOCK_FILE = 'proxies.lock'
 SETTINGS_LOCK_FILE = 'settings.lock'
 SETTINGS_FILE = 'settings.json'
+TEMPLATES_FILE = 'templates.json'
+TEMPLATES_LOCK_FILE = 'templates.lock'
+BOOKMARKS_FILE = 'bookmarks.json'
 EXTRA_FILE_SUFFIX = '-extra.json'
 VERSION_FILE = 'version.json'
 LOCAL_SETTINGS_FIELDS: frozenset[str] = frozenset({
@@ -149,6 +156,10 @@ LOCAL_SETTINGS_FIELDS: frozenset[str] = frozenset({
     'gui_port',
     'legacy_converted',
     'is_chromium_automatic',
+    'one_time',
+    'webhook_url',
+    'agent_folders',
+    'agents_open_network',
 })
 BACKUPS_DIR = 'backups'
 BACKUP_README_FILE = 'README.txt'
@@ -293,6 +304,7 @@ OLD_SPREADSHEET_TEXT = (
 )
 UNKNOWN_SPREADSHEET_TEXT = 'This is no table: save it as .xlsx or CSV'
 
+EXTENSION_PAGE_URL = 'https://chromewebstore.google.com/detail/{extension_id}'
 IMPORT_PROFILE_LIMIT = 2_000
 # Titles of the columns of other programs without their case and signs, 'acc_id' is of AdsPower.
 IMPORT_FIELD_BY_TITLE: dict[str, str] = {
@@ -417,6 +429,9 @@ PACKED_LINE_TEXT = (
     'It is not clear what the name is here. Put the values into columns with the titles Name and '
     'Proxy'
 )
+PACKED_WORDS_PATTERN = r'[^\W\d_]+(?: (?:[^\W\d_]+|\d+))+'
+PACKED_WORDS_TEXT = 'Are these names? Write Name in the first line'
+UNTITLED_PROXY_TEXT = 'There is a proxy in "{title}". Give this column the title Proxy'
 PACKED_REST_TEXT = 'The password and the rest of this line are not taken'
 UNREADABLE_LINE_COOKIES_TEXT = 'Its cookies cannot be read. {reason}'
 NO_PROXY_TYPES: frozenset[str] = frozenset({'noproxy', 'no', 'none', 'direct', 'local', 'off'})
@@ -425,6 +440,14 @@ LARGE_IMPORT_TEXT = (
     'These are {count} profiles, at most {limit} fit into one import: split the file'
 )
 IMPORT_TAKEN_TEXT = 'You have a profile with this name'
+SEALED_FILE_TEXT = 'It has its own password: choose this file alone'
+UNKNOWN_FILE_TEXT = (
+    'The app does not know this file: it takes Excel, CSV, the text file of AdsPower and files '
+    'with cookies'
+)
+SETTINGS_FILE_TEXT = 'This file has the settings of a computer: import it in Settings'
+BAD_COOKIES_FILE_TEXT = 'No cookie of this file is good. The first one: {reason}'
+BARE_LIST_TEXT = 'The app finds no proxies and no cookies in it: choose this file alone'
 IMPORT_SAVED_PROXY_TEXT = (
     'Its proxy is saved in the other program and the file has only its number: put the address '
     'into the column proxy'
@@ -540,6 +563,9 @@ MOVED_NAME_PATTERN: re.Pattern[str] = re.compile(
 )
 SHORT_ID_PATTERN: re.Pattern[str] = re.compile(r'[0-9a-f]{8}')
 OPEN_PROFILE_EXPORT_TEXT = '{profile} is open: close it before the export'
+THROWAWAY_EXPORT_TEXT = (
+    '{profile} vanishes when it closes: press Keep beside its name before the export'
+)
 # Chrome deletes visits older than 90 days a moment after its start.
 VISIT_AGE_LIMIT_US = 90 * 24 * 60 * 60 * 1_000_000  # 90 days
 VISIT_FILE_SIZE_LIMIT = 500_000_000
@@ -565,6 +591,22 @@ FROM moz_historyvisits JOIN moz_places ON moz_places.id = moz_historyvisits.plac
 WHERE moz_places.hidden = 0 AND moz_historyvisits.visit_type NOT IN (4, 7, 8, 9)
 """
 VISIT_BY_FIREFOX_TYPE: dict[int, int] = {2: TYPED_VISIT, 3: BOOKMARK_VISIT}
+PROFILE_BOOKMARKS_FILE = 'Default/Bookmarks'
+# Chrome writes both files, 159 reads the open one and 160 the encrypted one. Without the encrypted
+# file it takes the open one and encrypts it again.
+ENCRYPTED_BOOKMARKS_FILE = 'Default/EncryptedBookmarks2'
+BOOKMARK_ROOTS: tuple[tuple[str, str, str], ...] = (
+    ('bookmark_bar', 'Bookmarks bar', '0bc5d13f-2cba-5d74-951f-3f233fe6c908'),
+    ('other', 'Other bookmarks', '82b081ec-3dd3-529c-8475-ab6c344590dd'),
+    ('synced', 'Mobile bookmarks', '4cf2e351-0e85-532b-bb37-df045d8f8d0f'),
+)
+BOOKMARK_LIMIT = 1000
+# 'Amazon https://amazon.example/' or 'amazon.example'.
+BOOKMARK_LINE_PATTERN = r'(?:(?P<title>.*?)[\s—–|-]+)?(?P<url>(?:https?|chrome)://\S+)'
+BOOKMARK_HOST_PATTERN = (
+    r'(?:(?P<title>.*?)[\s—–|-]+)?(?P<url>(?:[\w-]+\.)+[a-z]{2,}(?:[:/?#]\S*)?)'
+)
+BOOKMARK_FOLDER_SEPARATOR = ' / '
 # 'https://shop.example/item?id=7': the scheme, the host with its port, the rest. Half of an emoji,
 # '\ud83d' in JSON, goes into no database.
 WEB_ADDRESS_PATTERN = r'(https?)://([^\s/?#\ud800-\udfff]+)([/?#][^\s\ud800-\udfff]*)?'
@@ -709,6 +751,11 @@ NEW_TAB_URL = 'chrome://newtab/'
 EXTENSIONS_DIR = 'extensions'
 PICKED_EXTENSIONS_DIR = 'picked_extensions'
 NEW_EXTENSION_PREFIX = '.new-'
+# Version 5.4 skips the folders of this prefix too: '.new-previous-sample-wallet'.
+PREVIOUS_EXTENSION_PREFIX = f'{NEW_EXTENSION_PREFIX}previous-'
+# 'background/sw.js' -> 'background/sw.1f3a9c2b.js', the usual name of a bundle.
+WORKER_LOADER_PATTERN = r'(?P<stem>.+)\.[0-9a-f]{8}(?P<suffix>\.[^./]+)'
+EXTENSION_UPDATES_DIR = 'extension_updates'
 MANIFEST_FILE = 'manifest.json'
 CRX_MAGIC = b'Cr24'
 CRX_VERSION = 3
@@ -717,6 +764,8 @@ LEFT_OUT_FILE_NAMES: frozenset[str] = frozenset({'.DS_Store', '.git', '__MACOSX'
 JSON_PART_PATTERN = r'"(?:\\.|[^"\\])*"|//[^\n]*|/\*.*?\*/'
 # '<all_urls>', '*://*/*', 'https://shop.example/*' among the permissions of Manifest V2.
 PAGE_PATTERN = r'<all_urls>|[a-z*]+://'
+# '<all_urls>', '*://*/*', 'https://*/' in the permissions of an extension.
+EVERY_PAGE_PATTERN = r'<all_urls>|(\*|https?)://\*/.*'
 NO_MANIFEST_TEXT = (
     'There is no manifest.json in it: take the folder or the archive of the extension itself.'
 )
@@ -737,6 +786,14 @@ WEB_STORE_URL = (
     'https://clients2.google.com/service/update2/crx?response=redirect&acceptformat=crx3'
     '&prodversion={version}&x=id%3D{extension_id}%26uc'
 )
+WEB_STORE_ID_PATTERN = r'[a-p]{32}'
+WEB_STORE_CHECK_URL = (
+    'https://clients2.google.com/service/update2/crx?response=updatecheck&acceptformat=crx3'
+    '&prodversion={version}'
+)
+# "update_url" of an extension that comes from the Chrome Web Store.
+WEB_STORE_PAGE_URL = 'https://chromewebstore.google.com/category/extensions'
+WEB_STORE_UPDATE_HOST = 'clients2.google.com'
 WEB_STORE_FAILED_TEXT = (
     'The Chrome Web Store does not answer: {reason}. Try again, or download the .crx yourself.'
 )
@@ -2106,6 +2163,28 @@ EXTENSION_WARNING_BY_PERMISSION: dict[str, str] = {
         'Take it out of the profile or start without extensions'
     ),
 }
+EVERY_PAGE_RIGHT_TEXT = 'Reads and changes every page'
+# Only what Chrome itself warns about: 'storage', 'alarms' or 'contextMenus' give no power.
+RIGHT_TEXT_BY_PERMISSION: dict[str, str] = {
+    EXTENSION_PROXY_PERMISSION: 'Can change the proxy',
+    EXTENSION_WEBRTC_PERMISSION: 'Can change the privacy settings',
+    'debugger': 'Controls the whole browser',
+    'cookies': 'Reads and changes cookies',
+    'history': 'Sees the browsing history',
+    'tabs': 'Sees the open tabs',
+    'webNavigation': 'Sees the open tabs',
+    'topSites': 'Sees the browsing history',
+    'clipboardRead': 'Reads what you copy',
+    'nativeMessaging': 'Talks to programs of this computer',
+    'management': 'Manages other extensions',
+    'downloads': 'Manages downloads',
+    'bookmarks': 'Reads and changes bookmarks',
+    'declarativeNetRequest': 'Blocks parts of pages',
+    'contentSettings': 'Changes what sites may do',
+    'desktopCapture': 'Can record the screen',
+    'tabCapture': 'Can record the screen',
+    'geolocation': 'Knows where you are',
+}
 EXTENSION_FAILED_WARNING = (
     'The extension {name} did not load, fix its folder or delete it. Chrome says: {reason}'
 )
@@ -2123,6 +2202,10 @@ PERSON_EXTENSION_LOCATIONS: frozenset[int] = frozenset({1, 4})
 # "creation_flags" of an extension that came with Extensions.loadUnpacked, its "location" is 4 too.
 DEVTOOLS_EXTENSION_FLAG: int = 1 << 15
 EXTENSIONS_EXCEPT_FEATURE = 'DisableDisableExtensionsExceptCommandLineSwitch'
+# {"pmpfpnafgoajehacekmnpibboiphcaml": {"version": "1.2.0", "urls": ["https://wallet.example/hi"]}}
+INSTALL_PAGES_FILE = 'install-pages.json'
+INSTALL_PAGE_PREFIXES: tuple[str, ...] = ('http://', 'https://', 'chrome-extension://')
+INSTALL_PAGE_FILE_SUFFIXES: frozenset[str] = frozenset({'.html', '.js', '.json', '.mjs'})
 # With this feature VideoFrame.timestamp of a camera or a WebRTC track is the uptime of the
 # computer, in microseconds: every profile gives a site the same time of the last boot.
 UPTIME_FEATURE = 'BreakoutBoxPreferCaptureTimestampInVideoFrames'
@@ -2351,6 +2434,11 @@ MAC_BASES: tuple[MacBase, ...] = tuple(
             DisplayShare(*share)
             for share in RAW_MAC_AXES['panels'].get(record['panel'], ())
         ),
+        first_macos=tuple(map(int, record['macos'].split('.'))),
+        unsold_memory={
+            int(cores): sizes
+            for cores, sizes in record.get('unsold', {}).items()
+        },
     )
     for record in RAW_MAC_AXES['bases']
 )
@@ -2497,6 +2585,10 @@ ABS_FONTS_VERSION: tuple[int, ...] = (159, 0, 8154, 59, 7)
 # From this build abs has the behaviour of the identity's OS by itself and shows another Mac on a
 # Mac. Without the number of the build, 159.0.8154.113-1: the Info.plist of an own abs has none.
 ABS_IDENTITY_VERSION: tuple[int, ...] = (159, 0, 8154, 113)
+ABS_FEATURES_VERSION: tuple[int, ...] = (160,)
+# Chrome installs the extensions of --load-extension again at each start, abs with this ability does
+# not: 'abs --fingerprint-capabilities --version' -> '{"features": ["extensions_stay"]}'.
+EXTENSIONS_STAY_FEATURE = 'extensions_stay'
 # Google does not release every build for every system: the stable Chrome for Linux stayed
 # 159.0.8154.112 when Windows and macOS got 159.0.8154.113.
 LINUX_VERSION_BY_ABS_VERSION: dict[tuple[int, ...], str] = {
@@ -3611,6 +3703,7 @@ CLONED_PROFILE_FIELDS: frozenset[str] = frozenset({
     'cdp',
     'extension_names',
     'extensions',
+    'extensions_left_out',
     'fingerprint_platform',
     'geolocation',
     'language',
@@ -3626,6 +3719,21 @@ CLONED_PROFILE_FIELDS: frozenset[str] = frozenset({
     'window_height',
     'window_width',
 })
+# Notes keep logins of one account, a proxy and its session belong to one profile.
+TEMPLATE_PROFILE_FIELDS: frozenset[str] = CLONED_PROFILE_FIELDS - {
+    'notes',
+    'proxy_id',
+    'replaces_session',
+    'sticky_session',
+}
+# 'https://bob:pass@shop.example/' and the parameters of 'https://shop.example/?lang=de&token=ab12'.
+ADDRESS_LOGIN_PATTERN = r'(?<=://)[^/?#@]*@'
+ADDRESS_SECRET_PATTERN = (
+    r'(?i)(?<=[?&#;])[^?&#;=]*'
+    r'(?:token|secret|passw|session|sessid|signature|jwt|credential|api[_-]?key|access[_-]?key|'
+    r'auth(?!or)|(?<![a-z_-])(?:key|pass|pwd|sid|sig|otp)(?![a-z_-]))'
+    r'[^?&#;=]*=[^&#;]*&?'
+)
 LEGACY_TAG = '1.x'
 PROFILE_COLORS: dict[ProfileColor, str] = {
     ProfileColor.TEAL: '#1d8a8a',
@@ -3668,6 +3776,7 @@ RESTART_FIELDS: tuple[str, ...] = (
     'webrtc',
     'extensions',
     'extension_names',
+    'extensions_left_out',
     'cdp',
     'lean',
 )

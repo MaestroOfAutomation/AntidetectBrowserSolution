@@ -19,13 +19,12 @@ from antidetect.gui.constants import (
     EXPORT_LOGINS_SECRET_TEXT,
     EXPORT_LOGINS_SITES_TEXT,
     EXPORT_LOGINS_TEXT,
+    EXPORT_ONE_TIME_TEXT,
     EXPORT_OPEN_TEXT,
     EXPORT_PASSWORD_HINT,
     EXPORT_READY_TEXT,
-    FILE_PICK_HANDLER,
     IMPORT_LOGINS_TEXT,
     OTHER_SYSTEM_TEXT,
-    TRANSFER_FILE_SIZE_LIMIT,
     TWO_COMPUTERS_TEXT,
     UNKNOWN_ERROR_TEXT,
 )
@@ -283,6 +282,21 @@ class ExportDialog(TransferDialog):
         """
         Ask for the password of the new file, open profiles have to be closed first.
         """
+        vanishing_names: list[str] = [
+            profile.name
+            for profile in self.profiles
+            if profile.throwaway
+        ]
+        if vanishing_names:
+            Toast.error(
+                say(
+                    EXPORT_ONE_TIME_TEXT,
+                    names=Formatter.names(vanishing_names),
+                    count=len(vanishing_names),
+                ),
+            )
+            return
+
         open_names: list[str] = [
             profile.name
             for profile in self.profiles
@@ -402,12 +416,11 @@ class ImportDialog(TransferDialog):
 
 class ProfileUpload:
     """
-    File with profiles that a person chooses, in the settings or on the page of the first profile.
+    File with profiles and their logins that a person chooses.
     """
 
     def __init__(self, state: GuiState):
         self.state: GuiState = state
-        self.upload: ui.upload | None = None
         self.notice: ui.notification | None = None
 
     def hide_reading(self):
@@ -448,27 +461,3 @@ class ProfileUpload:
             self.hide_reading()
 
         ImportDialog(state=self.state, path=path).show()
-
-    async def _take_chosen(self, event: UploadEventArguments):
-        """
-        Take the chosen file and free the field for the same one again.
-        """
-        self.upload.reset()
-        await self.take_file(event)
-
-    def add_link(self, title: str):
-        """
-        Add the button that opens the choice of a file.
-        """
-        self.upload = ui.upload(
-            max_file_size=TRANSFER_FILE_SIZE_LIMIT,
-            on_upload=self._take_chosen,
-            auto_upload=True,
-        )
-        self.upload.classes('hidden')
-        self.upload.on('uploading', self.show_reading, args=[])
-        self.upload.on('failed', self.hide_reading, args=[])
-        Buttons.link(title).on(
-            'click',
-            js_handler=FILE_PICK_HANDLER.replace('UPLOAD_ID', str(self.upload.id)),
-        )

@@ -22,10 +22,12 @@ from antidetect.gui.structures import (
     NumberRow,
     PagePlace,
     ScriptExample,
+    ShelfEntry,
     StartRisk,
     SummaryNote,
     TaskExample,
 )
+from antidetect.moving.structures import SourceKind
 from antidetect.structures import (
     BrowserKind,
     CookieFormat,
@@ -127,6 +129,7 @@ AI_STEP_TEXT = (
     'put a few dollars on the account there: the list of models shows what a task costs, often '
     'less than a cent. A model on this computer needs no key.'
 )
+OWN_AGENT_TEXT = 'Have Claude Code, Codex or Cursor? It can do this too, no key needed.'
 TASK_EXAMPLES: tuple[TaskExample, ...] = (
     TaskExample(
         title='Read a page',
@@ -499,6 +502,11 @@ NATIVE_WINDOW_SIZE: tuple[int, int] = (1280, 860)
 FOLDER_OPENER_BY_PLATFORM: dict[str, str] = {
     'darwin': 'open',
 }
+# '.toml' and a file that begins with a dot have no program of their own on macOS and Windows.
+TEXT_OPENER_BY_PLATFORM: dict[str, tuple[str, ...]] = {
+    'darwin': ('open', '-t'),
+    'win32': ('notepad',),
+}
 SYSTEM_TITLE_BY_PLATFORM: dict[str, str] = {
     'darwin': 'macOS',
     'win32': 'Windows',
@@ -593,7 +601,11 @@ WINDOW_NEEDED_TEXT = (
 WINDOWLESS_PROFILES_TEXT = (
     '{names}: sites can notice that their browser has no window. Start them with one.'
 )
-THROWAWAY_NOTE = 'Made by a script, vanishes after it closes. Give it another name to keep it.'
+THROWAWAY_NOTE = 'Vanishes when it closes'
+ONE_TIME_TEXT = 'It opens now and vanishes with everything in it when you close it.'
+ONE_TIME_PROXY_LOST_TEXT = (
+    'The proxy of the last time is deleted. Without another one sites see your own IP.'
+)
 BROWSER_PATH_FIELDS: frozenset[str] = frozenset({'chrome_path', 'abs_path'})
 TYPED_SETTINGS_FIELDS: frozenset[str] = BROWSER_PATH_FIELDS | {'start_urls'}
 TYPED_PROXY_FIELDS: frozenset[str] = frozenset({
@@ -625,6 +637,30 @@ FORM_FIELDS_BY_PROFILE_FIELD: dict[str, tuple[str, ...]] = {
 }
 
 LANGUAGES_PATH: Path = Path(__file__).with_name('languages')
+COUNTRIES_PATH: Path = LANGUAGES_PATH / 'countries.json'
+# The menu of the app window on macOS by the names of its texts in pywebview.
+MAC_MENU_TEXT_BY_NAME: dict[str, str] = {
+    'cocoa.menu.about': 'About ABS',
+    'cocoa.menu.services': 'Services',
+    'cocoa.menu.hide': 'Hide ABS',
+    'cocoa.menu.hideOthers': 'Hide Others',
+    'cocoa.menu.showAll': 'Show All',
+    'cocoa.menu.quit': 'Quit ABS',
+    'cocoa.menu.view': 'macOS|View',
+    'cocoa.menu.fullscreen': 'Enter Full Screen',
+    'cocoa.menu.edit': 'macOS|Edit',
+    'cocoa.menu.cut': 'Cut',
+    'cocoa.menu.copy': 'macOS|Copy',
+    'cocoa.menu.paste': 'Paste',
+    'cocoa.menu.selectAll': 'Select All',
+    'global.saveFile': 'Save file',
+}
+# pywebview puts the name of the program behind these: 'About Python', also in German.
+MAC_MENU_NAME_BY_ACTION: dict[str, str] = {
+    'orderFrontStandardAboutPanel:': 'cocoa.menu.about',
+    'hide:': 'cocoa.menu.hide',
+    'terminate:': 'cocoa.menu.quit',
+}
 LANGUAGE_TITLE_BY_CODE: dict[str, str] = {
     'en': 'English',
     'de': 'Deutsch',
@@ -653,6 +689,12 @@ ZERO_IS_ONE_LANGUAGES: frozenset[str] = frozenset({'fr', 'pt-BR'})
 # 'verb|Open' and 'state|Open' are two keys of one English text: 'Открыть' and 'Открыт'.
 TEXT_HINT_MARK = '|'
 MESSAGE_HINT = 'message|'
+# Values of a message that are words of the program, all others can be names of a person.
+SAID_VALUES: frozenset[str] = frozenset({
+    'change', 'error', 'lifetime', 'problem', 'reason', 'text', 'values',
+})
+# 'DE Berlin' in a message of the core.
+PLACE_VALUES: frozenset[str] = frozenset({'new_place', 'old_place', 'place'})
 # '[[Stop {name}]]' in the HTML and the JavaScript of the window, not 'items[[0]]'.
 TEMPLATE_TEXT_PATTERN = r'\[\[(?P<text>[^\[\]]*[^\W\d][^\[\]]*)\]\]'
 MONTH_TITLES: tuple[str, ...] = (
@@ -877,6 +919,34 @@ CDP_ADDRESS_HINT = (
 )
 CONNECT_STOP_TEXT = 'The profile is open without a CDP port, no script can connect to it now.'
 CONNECT_TOKEN_TEXT = 'This app has a token: set ANTIDETECT_TOKEN before you run the script.'
+AGENTS_TEXT = (
+    'These are programs where you write to an AI what you want. Connected, it opens your profiles, '
+    'reads sites, fills in forms and collects data there by itself.'
+)
+AGENTS_FOUND_TEXT = 'Press Connect, then close the program and start it again.'
+NO_AGENT_FOUND_TEXT = 'None of them is on this computer yet. Get one, it shows up here by itself.'
+AGENT_PHRASE = (
+    'Make a profile "Test", open google.com in it and find the weather in Berlin.'
+)
+AGENT_OTHER_TEXT = (
+    'Any other program with MCP: put this into its settings. To disconnect it, take these lines '
+    'out again.'
+)
+AGENT_AWAY_TEXT = (
+    'The app runs on another computer or in a container. For Claude Code run this command on the '
+    'computer with the agent:'
+)
+AGENT_ACCESS_TEXT = (
+    'A connected agent can do in your profiles what you can, also where you are logged in. It '
+    'does not see cookies and proxy passwords. Disconnect works at once.'
+)
+AGENT_FILES_TEXT = (
+    'Sites get files from an AI agent only from here, from the folder where you have started the '
+    'agent and from the downloads of the same profile. Those are deleted with the profile.'
+)
+AGENT_NETWORK_TEXT = (
+    'Such as a router or a disk at home. Without this they open only websites and localhost.'
+)
 NO_WINDOW_TEXT = (
     'In a window sites see the screen of this computer, without one a drawn screen. Use one way '
     'for one account, or ABS: it shows one screen in both.'
@@ -1042,6 +1112,26 @@ TRASH_TEXT = (
 TRASH_EMPTY_TEXT = (
     'The trash is empty. A deleted profile waits here for {days} days and can come back.'
 )
+TEMPLATE_TEXT = (
+    'New profiles can take these settings, but not the cookies, the proxy and the notes. Each one '
+    'gets a device of its own.'
+)
+BOOKMARKS_TEXT = (
+    'A new tab shows a folder with these sites on the bookmarks bar. A profile keeps its own '
+    'bookmarks. Change the shared ones only here: each start of a profile brings them back.'
+)
+BOOKMARKS_HINT = 'One link per line. A line without a link starts a folder.'
+BOOKMARKS_PLACEHOLDER = (
+    'Mail https://mail.example\n\nShops:\nAmazon https://amazon.example\n'
+    'https://ebay.example'
+)
+BOOKMARKS_LIMIT_ERROR = 'Up to 1000 bookmarks and folders.'
+BOOKMARKS_LINE_ERROR = '{count} lines are not understood: {numbers}. The first one: {line}'
+BOOKMARKS_FILE_ERROR = (
+    'No bookmarks in this file. In the browser open the bookmark manager, choose “Export '
+    'bookmarks” and take that file.'
+)
+NO_TEMPLATES_TEXT = 'To make one, open the menu of a profile and choose “Save as a template…”.'
 DELETE_QUESTION_COUNT = 5
 TRASH_COLUMNS: tuple[dict[str, str], ...] = (
     {'name': 'name', 'label': 'Name', 'field': 'name', 'align': 'left'},
@@ -1075,17 +1165,149 @@ TRASH_COLUMNS: tuple[dict[str, str], ...] = (
     },
 )
 IMPORT_FILE_SIZE_LIMIT = 50_000_000
-IMPORT_FILE_SIZE_ERROR = 'The file is over 50 MB: split it into smaller ones.'
-IMPORT_FOLDER_ERROR = 'This is a folder. Choose the file inside it.'
-IMPORT_TEXT = (
-    'Choose an Excel or CSV file or the text file that AdsPower exports, or copy the cells of a '
-    'table and paste them here.'
-)
+IMPORT_FILE_SIZE_ERROR = 'This is over 50 MB: split it into smaller parts.'
+IMPORT_TEXT = 'Copy the cells of a table and paste them here.'
 IMPORT_TITLES_TEXT = (
     'The first line has the titles: name, proxy, tags, notes, cookies, start pages. Only the name '
     'or the proxy is needed. The titles of AdsPower fit too.'
 )
 IMPORT_PLACEHOLDER = 'Paste the cells here'
+IMPORT_DROP_TEXT = 'Drop a file or a folder here, the app sees what is in it.'
+IMPORT_DROP_HINT = (
+    'Excel or CSV, the text file of AdsPower, files with cookies, profiles from your other computer'
+)
+IMPORT_EMPTY_FOLDER_TEXT = 'This folder has no tables and no files with cookies'
+IMPORT_LARGE_FOLDER_TEXT = 'This folder has too many files: choose a smaller one inside it'
+IMPORT_FILTER_SCRIPT = f"""(files) => {{
+  const size = files.reduce((sum, file) => sum + file.size, 0);
+  const isSealed = files.length === 1 && /\\.absprofiles$/i.test(files[0].name);
+  return isSealed || size <= {IMPORT_FILE_SIZE_LIMIT} ? files : [];
+}}"""
+# 'Shop 7/cookies.json' gets the name of its folder. Starlette, the server of the window, answers
+# 400 to a form with more than 1000 files.
+IMPORT_ADD_SCRIPT = """
+  const known = /\\.(xlsx|csv|tsv|txt|json|absprofiles)$/i;
+  const add = (fileByPath, isWhole) => {
+    if (!isWhole || fileByPath.size > 900) return emit(true);
+    if (!fileByPath.size) return emit(false);
+    getElement(UPLOAD_ID).$refs.qRef.addFiles([...fileByPath].map(([path, file]) => {
+      const [name, folder] = path.split('/').reverse();
+      const title = folder && name.replace(/^cookies?(?=\\.)/i, folder);
+      return new File([file], title || name);
+    }));
+  };
+"""
+IMPORT_FOLDER_HANDLER = f"""() => {{{IMPORT_ADD_SCRIPT}
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.webkitdirectory = true;
+  input.onchange = () => add(new Map(
+    [...input.files]
+      .filter((file) => known.test(file.name))
+      .map((file) => [file.webkitRelativePath, file])
+  ), true);
+  input.click();
+}}"""
+# Chrome gives the entries of a dropped folder by 100, an empty list is their end.
+IMPORT_DROP_HANDLER = f"""async (event) => {{{IMPORT_ADD_SCRIPT}
+  event.preventDefault();
+  const dropped = [...event.dataTransfer.files];
+  const entries = [...event.dataTransfer.items]
+    .map((item) => item.webkitGetAsEntry())
+    .filter(Boolean);
+  if (!entries.some((entry) => entry.isDirectory)) {{
+    if (dropped.length) getElement(UPLOAD_ID).$refs.qRef.addFiles(dropped);
+    return;
+  }}
+  const fileByPath = new Map();
+  let seen = 0;
+  while (entries.length && seen < 20000) {{
+    const entry = entries.shift();
+    seen += 1;
+    if (entry.isFile) {{
+      if (!known.test(entry.name)) continue;
+      const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
+      fileByPath.set(entry.fullPath, file);
+      continue;
+    }}
+    const reader = entry.createReader();
+    let children;
+    do {{
+      children = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+      entries.push(...children);
+    }} while (children.length);
+  }}
+  add(fileByPath, !entries.length);
+}}"""
+IMPORT_READING_HANDLER = f"""(info) => {{
+  if (info.files.some((file) => file.size > {IMPORT_FILE_SIZE_LIMIT})) emit();
+}}"""
+SOURCE_LOOK_BY_KIND: dict[SourceKind, tuple[str, str]] = {
+    SourceKind.DOLPHIN: ('D', '#0f6f8f'),
+    SourceKind.ADSPOWER: ('A', '#3a5fb8'),
+    SourceKind.OCTO: ('O', '#7a4bb0'),
+    SourceKind.GOLOGIN: ('G', '#1f7a52'),
+    SourceKind.MULTILOGIN: ('Mu', '#a04668'),
+    SourceKind.MORELOGIN: ('Mo', '#9a5a10'),
+    SourceKind.VISION: ('V', '#5b6570'),
+    SourceKind.UNDETECTABLE: ('U', '#a8432f'),
+}
+MOVE_COLUMNS: tuple[dict[str, str], ...] = (
+    {
+        'name': 'name',
+        'headerClasses': 'import-name',
+        'label': 'Name',
+        'field': 'name',
+        'align': 'left',
+        'headerStyle': 'width: 200px',
+    },
+    {
+        'name': 'tags',
+        'classes': 'import-wide',
+        'headerClasses': 'import-wide',
+        'label': 'Tags',
+        'field': 'tags',
+        'align': 'left',
+        'headerStyle': 'width: 136px',
+    },
+    {
+        'name': 'proxy',
+        'classes': 'import-middle',
+        'headerClasses': 'import-middle',
+        'label': 'Proxy',
+        'field': 'proxy',
+        'align': 'left',
+        'headerStyle': 'width: 232px',
+    },
+    {
+        'name': 'note',
+        'classes': 'import-wide',
+        'headerClasses': 'import-wide',
+        'label': 'Note',
+        'field': 'note',
+        'align': 'left',
+    },
+)
+MOVE_NOTE_COLUMNS: tuple[dict[str, str], ...] = (
+    MOVE_COLUMNS[0],
+    MOVE_COLUMNS[-1],
+)
+MOVE_FINGERPRINT_TEXT = (
+    'Each profile gets a new fingerprint here, the old one does not come. Some sites will ask you '
+    'to sign in again.'
+)
+MOVE_NOTHING_TEXT = '{title} shows no profiles to this account.'
+MOVE_CHECK_TEXT = (
+    'Open a few of them and look at your sites before you delete anything in {title}.'
+)
+LOST_PROXIES_TEXT = (
+    '{count} profiles would come without their proxy, and sites would see your own IP. They are '
+    'not ticked.'
+)
+MISSING_EXTENSIONS_TEXT = (
+    'These extensions are not here yet. To add one, copy its link and paste it into More settings '
+    '→ Extensions of a profile:'
+)
 IMPORT_COLUMNS: tuple[dict[str, str], ...] = (
     {
         'name': 'line',
@@ -1133,6 +1355,8 @@ IMPORT_COLUMNS: tuple[dict[str, str], ...] = (
 )
 DELETE_OPEN_TEXT = 'Its open browser closes.'
 DELETE_MANY_OPEN_TEXT = 'Open browsers that close: {count}.'
+ONE_TIME_VANISH_TEXT = '{names} vanish with everything in them.'
+DELETE_ONE_TIME_TEXT = '{names} do not go there: they vanish with everything in them.'
 DELETE_PLANNED_TEXT = 'AI tasks with a schedule lose it: {names}.'
 DELETE_MANY_PLANNED_TEXT = 'AI tasks with a schedule lose them: {names}.'
 LEGACY_FOLDER_TEXT = 'The 1.x folder stays on disk, the profile gets a new empty one.'
@@ -1372,6 +1596,33 @@ function offerNotices() {
 }
 </script>
 """
+# Slack reads '{"text": "…"}' and Discord '{"content": "…"}', a server of a person can use it all.
+WEBHOOK_TEXT_FIELD_BY_HOST: dict[str, str] = {
+    'chat.googleapis.com': 'text',
+    'discord.com': 'content',
+    'discordapp.com': 'content',
+    'hooks.slack.com': 'text',
+}
+WEBHOOK_HELP_URL_BY_NAME: dict[str, str] = {
+    'Slack': 'https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/',
+    'Discord': 'https://support.discord.com/hc/en-us/articles/228383668-Intro-to-Webhooks',
+}
+WEBHOOK_TEXT = (
+    'The app writes to this address when an AI task ends, fails, does not start or waits for you: '
+    'Slack, Discord, n8n or your own server. It sends the profile, the task and the state, '
+    'nothing else.'
+)
+WEBHOOK_IP_HINT = (
+    'It goes from this computer with your own IP, not through the proxy of the profile.'
+)
+WEBHOOK_ADDRESS_ERROR = 'The address starts with https:// or http://.'
+WEBHOOK_MOVED_ERROR = (
+    'Not delivered: this address only leads to another one. Often the right one is the same with '
+    'https:// at its start.'
+)
+WEBHOOK_SILENCE_ERROR = 'No answer from this address.'
+WEBHOOK_STATUS_ERROR = 'The address answered with the error {status}.'
+WEBHOOK_CHECK_TEXT = 'ABS writes here when an AI task ends or waits for you.'
 NOTICE_COMMAND_BY_PLATFORM: dict[str, tuple[str, ...]] = {
     'darwin': (
         'osascript',
@@ -1464,13 +1715,21 @@ PALETTE_WORDS: dict[str, str] = {
     'fingerprint': 'fingerprint device identity new change',
     'reset': 'reset clear clean wipe delete cookies cache',
     'clone': 'clone copy duplicate',
+    'template': 'save template preset settings',
+    'keep': 'keep save one time throwaway',
     'delete': 'delete remove erase',
     'cdp': 'copy cdp address port websocket',
     'new-profile': 'new create add profile account browser',
+    'one-time': 'one time temporary throwaway disposable incognito private clean profile browser',
+    'several-profiles': 'new create add several many bulk template profiles accounts',
+    'bookmarks': 'shared bookmarks links sites favorites',
     'list': 'list table all profiles',
     'wall': 'wall grid live pictures screens running',
     'warm-ups': 'warm up schedule plan calendar timer automatic traffic',
-    'import-profiles': 'import add bring move profiles accounts excel csv table file',
+    'import-profiles': (
+        'import add bring move profiles accounts excel csv table file folder logins computer '
+        'dolphin anty adspower octo gologin multilogin morelogin vision undetectable'
+    ),
     'trash': 'trash bin deleted removed profiles restore undo recover back',
     'stop-all': 'stop close all everything browsers',
     'add-proxies': 'add import paste new proxy list',
@@ -1481,15 +1740,19 @@ PALETTE_WORDS: dict[str, str] = {
     'arrange-windows': 'arrange order tile grid windows',
     'help': 'help support guide manual question how docs telegram contact',
     'news': 'news what is new changelog version release update',
+    'agents': 'ai agent claude code codex cursor gemini desktop vs code mcp connect automation',
     'quit': 'quit exit close app',
     'theme': 'theme dark light night black white colors look',
     'profiles': 'profiles accounts browsers',
     'proxies': 'proxies proxy ip servers',
+    'extensions': 'extensions addons plugins wallet chrome web store update',
     'tasks': 'ai automation tasks agent robot results',
     'settings': 'settings options preferences language theme browser folder api token update',
     'logs': 'logs errors problems debug',
     'task': 'task ai automation',
 }
+# 'delete' and Enter in the palette hit the first profile of the alphabet.
+ASKED_EVENTS: frozenset[str] = frozenset({'restart', 'renew_ip', 'delete'})
 PALETTE_THEMES: dict[GuiTheme, str] = {
     GuiTheme.DARK: 'Dark theme',
     GuiTheme.LIGHT: 'Light theme',
@@ -1583,6 +1846,10 @@ START_FIRST_TEXT = 'This is the first start of this profile.'
 START_OWN_NOTE = SummaryNote(
     title='Ready to use, without a proxy',
     text='Sites see your real IP and place, as in your usual browser.',
+)
+START_VANISH_NOTE = SummaryNote(
+    title='This profile vanishes when you close it',
+    text='To keep it, press Keep beside its name in the ABS app.',
 )
 START_DEAD_NOTE = SummaryNote(
     title='The proxy does not work',
@@ -1825,6 +2092,7 @@ EXPORT_READY_TEXT = (
     'On the other computer open Settings, choose Import… under Another computer and pick this file.'
 )
 EXPORT_OPEN_TEXT = 'Close these profiles first: {names}'
+EXPORT_ONE_TIME_TEXT = '{names} vanish when they close. Press Keep beside their names first.'
 IMPORT_LOGINS_TEXT = (
     'The profiles of the file come with their logins, those that are here stay as they are. Import '
     'only a file that you trust: its extensions see every page.'
@@ -1897,11 +2165,101 @@ EXTENSION_FOLDER_ERROR = 'A folder cannot be dropped here: write its path or dro
 EXTENSION_PLACE_TEXT = (
     'Or paste its link in the Chrome Web Store, or the path of its folder on this computer.'
 )
+EXTENSION_ICON_SIZE_LIMIT = 200_000
+EXTENSION_ICON_TYPE_BY_SUFFIX: dict[str, str] = {
+    '.png': 'image/png',
+    '.svg': 'image/svg+xml',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.webp': 'image/webp',
+    '.gif': 'image/gif',
+}
+EXTENSIONS_PAGE_HINT = (
+    'Each extension is here once. Every profile keeps its own data in it, such as a wallet or a '
+    'login.'
+)
+EXTENSION_DROP_HINT = 'A .zip or .crx file can be dropped anywhere on this page.'
+EXTENSION_PLACE_TITLES: dict[str, str] = {
+    'all': 'Every profile',
+    'tags': 'By tag',
+    'profiles': 'Chosen profiles',
+    'none': 'No profile',
+}
+VISIBLE_EXTENSION_HINT = (
+    'Any site can find out that it is installed. The same rare extension in many profiles can link '
+    'them.'
+)
+STORE_WINDOW_TEXT = (
+    'Find an extension in the window that opens and press “Add to Chrome” there. The window closes '
+    'by itself, then you choose where the extension loads.'
+)
+STORE_WINDOW_HINT = 'The window works without your profiles and without a proxy.'
+# Each id is from the site of its author: a fake wallet in the store takes the money.
+EXTENSION_SHELF: tuple[ShelfEntry, ...] = (
+    ShelfEntry(
+        extension_id='ddkjiahejlhfcafbddmgiahcphecmpfh',
+        title='uBlock Origin Lite',
+        text='Blocks ads',
+        icon='sym_o_block',
+    ),
+    ShelfEntry(
+        extension_id='nngceckbapebfimnlniiiahkandclblb',
+        title='Bitwarden',
+        text='Keeps passwords',
+        icon='sym_o_key',
+    ),
+    ShelfEntry(
+        extension_id='aeblfdkhhhdcdjpifhhbdiojplfjncoa',
+        title='1Password',
+        text='Keeps passwords',
+        icon='sym_o_key',
+    ),
+    ShelfEntry(
+        extension_id='ghmbeldphafepmbegfdlkpapadhbakde',
+        title='Proton Pass',
+        text='Keeps passwords',
+        icon='sym_o_key',
+    ),
+    ShelfEntry(
+        extension_id='bhghoamapcdpbohphigoooaddinpkbai',
+        title='Authenticator',
+        text='Codes of two-step login',
+        icon='sym_o_pin',
+    ),
+    ShelfEntry(
+        extension_id='nkbihfbeogaeaoehlefnkodbefgpgknn',
+        title='MetaMask',
+        text='Crypto wallet',
+        icon='sym_o_account_balance_wallet',
+    ),
+    ShelfEntry(
+        extension_id='bfnaelmomeimhlpmgjnjophhpkkoljpa',
+        title='Phantom',
+        text='Crypto wallet',
+        icon='sym_o_account_balance_wallet',
+    ),
+    ShelfEntry(
+        extension_id='hlkenndednhfkekhgcdicdfddnkalmdm',
+        title='Cookie-Editor',
+        text='Shows and changes cookies',
+        icon='sym_o_cookie',
+    ),
+    ShelfEntry(
+        extension_id='cofdbpoegempjloogbagkncekinflcnj',
+        title='DeepL',
+        text='Translates pages',
+        icon='sym_o_translate',
+    ),
+    ShelfEntry(
+        extension_id='eimadpbcbfnmbkopoojfekhnkhdbieeh',
+        title='Dark Reader',
+        text='Dark theme for every site',
+        icon='sym_o_dark_mode',
+    ),
+)
 EXTENSION_LINK_TEXT = 'Or paste its link in the Chrome Web Store.'
 EXTENSION_LINK_ERROR = 'This is not a link of an extension in the Chrome Web Store.'
 REMOTE_EXTENSION_FOLDER_ERROR = 'A folder cannot be dropped here: drop a .zip of it.'
-# '<all_urls>', '*://*/*', 'https://*/' in the permissions of an extension.
-EVERY_PAGE_PATTERN = r'<all_urls>|(\*|https?)://\*/.*'
 EXTENSIONS_HINT = (
     'Checked ones load in this profile. A site can notice an extension that changes its pages.'
 )
@@ -1940,10 +2298,7 @@ DELETE_EXTENSION_TEXT = (
     'It {users}.\nThe app deletes its folder {path}. What it saved in the profiles, such as a '
     'wallet or a login, can be lost.'
 )
-SHARED_EXTENSION_HINT = (
-    'Each profile without a choice of its own loads it. A site that sees the same extension in two '
-    'profiles can link them.'
-)
+SHARED_EXTENSION_HINT = 'New profiles load it too.'
 EXAMPLE_TASK_ID = 'c81e728d'
 EXAMPLE_TASK_TITLE = 'Check the balance'
 TASK_SCRIPT_HINT = (

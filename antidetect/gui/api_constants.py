@@ -30,6 +30,8 @@ from antidetect.manager import (
     ProfileOpenError,
     ProfileStartCancelledError,
 )
+from antidetect.moving.constants import APP_CLOSED_TEXT, TOKEN_REFUSED_TEXT
+from antidetect.moving.source import SourceAccessError, SourceError
 from antidetect.profile_writer import IdentityConflictError
 from antidetect.proxy import ProxyFormatError
 from antidetect.relay import RelayError
@@ -54,8 +56,11 @@ NOT_LOCAL_TEXT = 'Without --token only http://127.0.0.1 and http://localhost are
 FOREIGN_LINK_TEXT = (
     'A link of another site cannot open the API. Paste the address into the address bar.'
 )
+FRAME_TEXT = 'The app does not open inside another page. Open its address in a tab of its own.'
+FRAME_DESTINATIONS: frozenset[str] = frozenset({'iframe', 'frame', 'embed', 'object'})
 API_PATH = '/api/'
-PROGRAM_PATHS: tuple[str, ...] = (API_PATH, '/cdp')
+MCP_PATH = '/mcp'
+PROGRAM_PATHS: tuple[str, ...] = (API_PATH, '/cdp', MCP_PATH)
 BODY_SIZE_LIMIT = 50_000_000
 HISTORY_BODY_SIZE_LIMIT = 500_000_000
 HISTORY_PATH_END = '/browsing-history'
@@ -84,6 +89,8 @@ ERROR_CODE_BY_TYPE: tuple[tuple[type[Exception], ErrorCode], ...] = (
     (CookieFormatError, ErrorCode.BAD_COOKIES),
     (VisitFormatError, ErrorCode.BAD_HISTORY),
     (CellFileError, ErrorCode.BAD_LIST),
+    (SourceAccessError, ErrorCode.SOURCE_REFUSED),
+    (SourceError, ErrorCode.SOURCE_FAILED),
     (UnreadableCookiesError, ErrorCode.COOKIES_UNREADABLE),
     (ExtensionNotFoundError, ErrorCode.BAD_EXTENSION),
     (AiUnavailableError, ErrorCode.TASK_NOT_READY),
@@ -148,6 +155,16 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
         status_code=400,
         meaning='The file has no table of profiles.',
         example=EMPTY_IMPORT_TEXT,
+    ),
+    ErrorCode.SOURCE_REFUSED: ErrorFact(
+        status_code=400,
+        meaning='The other browser does not take the token, or your plan there has no API.',
+        example=TOKEN_REFUSED_TEXT.format(title='AdsPower'),
+    ),
+    ErrorCode.SOURCE_FAILED: ErrorFact(
+        status_code=502,
+        meaning='The other browser does not answer or gives no profiles.',
+        example=APP_CLOSED_TEXT.format(title='AdsPower', port=50325),
     ),
     ErrorCode.TOO_LARGE: ErrorFact(
         status_code=413,
@@ -228,6 +245,11 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
         meaning='The run has not downloaded a file with this name.',
         example='The run 1f3c9a7e has no file report.pdf. It has: invoice.pdf',
     ),
+    ErrorCode.ELEMENT_NOT_FOUND: ErrorFact(
+        status_code=404,
+        meaning='The page that was read last has no such element or no screenshot.',
+        example='the page has no [42]',
+    ),
     ErrorCode.PATH_NOT_FOUND: ErrorFact(
         status_code=404,
         meaning='The API has no such path.',
@@ -272,10 +294,23 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
     ErrorCode.PROFILE_BUSY: ErrorFact(
         status_code=409,
         meaning=(
-            'The profile warms up already, takes a file, or has a task of AI automation. The text '
-            'says which.'
+            'The profile warms up, takes a file, or has a task of AI automation. The text says '
+            'which.'
         ),
         example=AI_WORKS_THERE_TEXT.format(profile='shop-1'),
+    ),
+    ErrorCode.PERSON_HAS_PAGE: ErrorFact(
+        status_code=409,
+        meaning='A step ask_person gave the page to the person, who has not pressed Done yet.',
+        example=(
+            'The person has shop-1 now: "Solve the captcha". They press Done in the window of the '
+            'app, until then ask again'
+        ),
+    ),
+    ErrorCode.AGENT_DISCONNECTED: ErrorFact(
+        status_code=403,
+        meaning='The person has disconnected the program with this X-Agent key.',
+        example='The person has disconnected this program in the app',
     ),
     ErrorCode.OLDER_BROWSER: ErrorFact(
         status_code=409,
@@ -478,6 +513,11 @@ LIST_ERROR_CODES: tuple[ErrorCode, ...] = (
     ErrorCode.NAME_TAKEN,
     ErrorCode.DISK_ERROR,
 )
+MOVE_ERROR_CODES: tuple[ErrorCode, ...] = (
+    ErrorCode.SOURCE_REFUSED,
+    ErrorCode.SOURCE_FAILED,
+    ErrorCode.DISK_ERROR,
+)
 COOKIE_ERROR_CODES: tuple[ErrorCode, ...] = (
     ErrorCode.PROFILE_NOT_FOUND,
     ErrorCode.OPEN_ELSEWHERE,
@@ -523,6 +563,9 @@ API_DESCRIPTION = (
     'error of this API.\n\n'
     '**AI automation** does a task in plain words: `POST /api/runs` starts it, `GET '
     '/api/runs/{run_id}/wait` answers when it has ended or asks something.\n\n'
+    '**The page of a running profile** comes as text with numbered elements: `GET '
+    '/api/profiles/{reference}/page` reads it, `POST /api/profiles/{reference}/page/steps` clicks '
+    'and types there. `/mcp` gives the same to an AI agent such as Claude Code.\n\n'
     '**A warm-up** searches, reads sites and watches videos in a profile, no AI is needed: `POST '
     '/api/profiles/{reference}/warm-up`.\n\n'
     'An error answer is `{"detail": "<text for a person>", "code": "<stable name>"}`. A 422 '
@@ -545,6 +588,10 @@ API_TAGS: list[dict[str, str]] = [
     {
         'name': 'ai',
         'description': 'Give a task in plain words to an AI and read what it has found.',
+    },
+    {
+        'name': 'page',
+        'description': 'Read the page of a running profile as text and use it by short steps.',
     },
     {
         'name': 'warm-up',
@@ -602,6 +649,14 @@ RUNS_DESCRIPTION = (
     'the way of the last good one for less money. So put what changes into values, not into the '
     'text. Lists, passwords that the app makes and phone numbers come from a task of the window: '
     'start it by its name.'
+)
+STEPS_DESCRIPTION = (
+    'Do up to 20 steps on the page of a running profile and get the page after them. The mouse '
+    'and the keyboard are those of a person, so a long text takes its time: give the request 2 '
+    'minutes. The steps stop at the first one that does not work, and before a number of a page '
+    'that has changed. An element can be named by its number in brackets or by its whole name.\n\n'
+    'A step that did not work is no error of the request: read `outcome`. The window of this app '
+    'is not open to steps.'
 )
 WARM_UP_DESCRIPTION = (
     'The browser of a closed profile searches, reads sites and watches videos in the language of '

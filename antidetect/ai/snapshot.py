@@ -391,6 +391,7 @@ class SnapshotParser:
                 ),
                 box=node.box,
                 placeholder=self.placeholder_by_index.get(index, '')[:PLACEHOLDER_LENGTH],
+                url=self.url_by_index.get(index, ''),
             )
 
         return control_by_index

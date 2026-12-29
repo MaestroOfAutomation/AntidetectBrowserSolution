@@ -84,6 +84,7 @@ def test_import_bad_body(client, body, detail):
     ('POST', '/api/profiles/import', 413),
     ('PUT', '/api/profiles/shop-1/cookies', 413),
     ('PUT', '/api/profiles/shop-1/browsing-history', 400),
+    ('POST', '/mcp', 413),
 ])
 def test_body_limit(client, monkeypatch, method, path, status_code, is_streamed):
     """Слишком длинное тело не читается целиком, у истории браузера предел больше."""

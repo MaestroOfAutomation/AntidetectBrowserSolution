@@ -153,6 +153,8 @@ On the OS of your computer:
   pixels, and the name of the GPU has to match them. Its canvas and WebGL have no noise: real Macs with one chip draw the same
   pictures, and a hash that nobody else has would mark the profile. This
   needs ABS 159.0.8154.113-1 or later, and profiles from before keep your real Mac.
+- A new profile never shows a Mac that is newer than your macOS: the first M4 came with macOS 15, so on macOS 14 an M3
+  shows only an M3. After an update of macOS a profile keeps its Mac.
 - A new profile takes a Mac that your other profiles do not show yet, and among the profiles on one IP
   another number of cores first. After the last free one a Mac comes again with another version of macOS or
   another Dock. How many there are depends on your Mac, see [Links between profiles](#links-between-profiles).
@@ -231,6 +233,7 @@ number first, and your Mac decides how many there are:
 | MacBook Pro 14 or Mac mini, M4 | 9 | 3 |
 | MacBook Air, M3 or M4 | 3 | 2 |
 | MacBook Air, M1, M2 or M5 | 1 | 1 |
+| MacBook Air, iMac or MacBook Pro 14, M3 with macOS 14 | 1 | 1 |
 
 - On a Mac, for more profiles on one IP take Windows and Linux devices. They have 4 to 32 threads, and their other
   parts differ too.

@@ -12,6 +12,8 @@ from antidetect.constants import LOCAL_HOSTS, TOKEN_COOKIE
 from antidetect.gui.api_constants import (
     API_PATH,
     FOREIGN_LINK_TEXT,
+    FRAME_DESTINATIONS,
+    FRAME_TEXT,
     NOT_LOCAL_TEXT,
     PROGRAM_PATHS,
     TOKEN_REQUIRED_TEXT,
@@ -121,6 +123,11 @@ class AccessGuard:
         """
         Check the token, or the host and the page of a request when there is no token.
         """
+        # Chrome sends 'Sec-Fetch-Dest: iframe' with the cookie of the token when a page of
+        # http://127.0.0.1:3000 has the app in a frame.
+        if headers.get('sec-fetch-dest') in FRAME_DESTINATIONS:
+            return ApiError(code=ErrorCode.NOT_LOCAL, detail=FRAME_TEXT)
+
         if self.token:
             token: str = self.extract_token(
                 headers=headers,

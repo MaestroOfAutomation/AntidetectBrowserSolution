@@ -128,7 +128,7 @@ class PageReader:
         for page in self.list_pages():
             page.remove_listener('filechooser', self._receive_chooser)
 
-    def _take(self, page: Page):
+    def take(self, page: Page):
         """
         Go on in a tab, it is one of the task from now on.
         """
@@ -151,7 +151,7 @@ class PageReader:
             and not page.url.startswith('chrome')
         )
         if is_left_alone or self._is_own(page):
-            self._take(page)
+            self.take(page)
             self.opened_page = page
 
     def _receive_dialog(self, dialog: Dialog):
@@ -191,7 +191,7 @@ class PageReader:
         address: str = crashed_page.url
         page: Page = await self.context.new_page()
         await crashed_page.close()
-        self._take(page)
+        self.take(page)
         if len(self.crashed_pages) >= self.max_crashes:
             raise PlaywrightError(
                 f'The tab has crashed {len(self.crashed_pages)} times, the computer may have too '
@@ -210,7 +210,7 @@ class PageReader:
             await self._open_again()
         if self.page.is_closed():
             pages: list[Page] = self.list_pages()
-            self._take(pages[-1] if pages else await self.context.new_page())
+            self.take(pages[-1] if pages else await self.context.new_page())
 
         return self.page
 

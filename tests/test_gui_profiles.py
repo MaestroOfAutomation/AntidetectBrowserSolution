@@ -194,18 +194,37 @@ async def test_delete_names_what_it_breaks(
     async with user_simulation(page.render) as user:
         await user.open('/')
         with user:
-            await page._confirm_delete([state.manager.store.find_profile(name).profile_id for name in names])
+            await page.confirm_delete([state.manager.store.find_profile(name).profile_id for name in names])
         if not is_shown:
             assert not state.manager.store.find_profile('Shop 1')
             assert [trashed.name for trashed in state.manager.trash.list_profiles()] == ['Shop 1']
             return
 
-        text = page._generate_delete_text([state.manager.store.find_profile(name).profile_id for name in names])
+        text = page._generate_delete_text(profile_ids=[state.manager.store.find_profile(name).profile_id for name in names], is_question_due=False)
         await user.should_see(text)
     assert ' close' in text
     assert '“Daily check”' in text
     assert 'can come back from there for 30 days' in text
     assert 'By hand' not in text
+
+
+@pytest.mark.parametrize(('names', 'text'), [
+    (['One-time 1'], 'One-time 1 vanishes with everything in it.'),
+    (
+        ['One-time 1', 'Shop'],
+        'The profiles go to the trash. They can come back from there for 30 days, with their cookies and '
+        'logins. One-time 1 does not go there: it vanishes with everything in it.',
+    ),
+    (['Shop'], ''),
+])
+async def test_delete_warns_about_one_time(tmp_path: Path, names: list[str], text: str):
+    """Одноразовый профиль в корзину не попадает: вопрос говорит это и не обещает вернуть."""
+    state = GuiState(ProfileManager(tmp_path))
+    state.manager.store.save_profile(Profile(name='One-time 1', throwaway=True))
+    state.manager.store.save_profile(Profile(name='Shop'))
+    page = ProfilesPage(state=state, open_proxies=print, connect_script=print, open_run=print)
+    profile_ids = [state.manager.store.get_profile(name).profile_id for name in names]
+    assert page._generate_delete_text(profile_ids=profile_ids, is_question_due=False) == text
 
 
 async def test_delete_many_asks_and_comes_back(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -218,7 +237,7 @@ async def test_delete_many_asks_and_comes_back(tmp_path: Path, monkeypatch: pyte
     async with user_simulation(page.render) as user:
         await user.open('/')
         with user:
-            await page._confirm_delete([profile.profile_id for profile in profiles])
+            await page.confirm_delete([profile.profile_id for profile in profiles])
         await user.should_see('Delete 5 profiles?')
         assert len(manager.store.profile_by_id) == 5
         user.find(kind=ui.button, content='Delete').click()

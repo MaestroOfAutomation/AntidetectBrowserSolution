@@ -55,6 +55,17 @@ def test_guard_without_token_serves_only_localhost():
     assert make_client(None, base_url='http://evil.example:8188').get('/api/ping').status_code == 403
 
 
+@pytest.mark.parametrize('token', [None, 's3cret'])
+@pytest.mark.parametrize('place', ['iframe', 'embed'])
+def test_guard_refuses_frames(token: str | None, place: str):
+    """Страница с другого порта этого компьютера показывает окно в рамке, и кука токена приходит с ней: ни окна, ни API там нет."""
+    client = make_client(token)
+    headers = {'Sec-Fetch-Dest': place, 'Sec-Fetch-Site': 'same-site', 'Cookie': 'antidetect_token=s3cret'}
+    for path in ('/', '/api/ping'):
+        assert client.get(path, headers=headers).status_code == 403
+        assert client.get(path, headers=headers | {'Sec-Fetch-Dest': 'document'}).status_code == 200
+
+
 def test_guard_with_token_checks_header_query_cookie():
     """С токеном доступ даёт заголовок X-Token, ?token= один раз и потом кука."""
     client = make_client('s3cret', base_url='http://192.168.1.10:8188')
