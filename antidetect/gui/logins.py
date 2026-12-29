@@ -31,6 +31,7 @@ from antidetect.gui.login_texts import (
     LOGINS_CLOCK_TEXT,
     LOGINS_EMPTY_HINT,
     LOGINS_EMPTY_TEXT,
+    LOGINS_FILE_KEY_TEXT,
     LOGINS_NO_MATCH_TEXT,
     LOGINS_NO_PASSWORD_TEXT,
     PASSKEYS_CHROME_OFF_TEXT,
@@ -50,7 +51,13 @@ from antidetect.gui.widgets import Buttons, ConfirmDialog, Toast
 from antidetect.login_vault import VAULT_ERRORS
 from antidetect.logins import LoginBook
 from antidetect.manager import ProfileManager
-from antidetect.structures import BrowserKind, Profile, SiteLogin, VaultState
+from antidetect.structures import (
+    BrowserKind,
+    KeyPlace,
+    Profile,
+    SiteLogin,
+    VaultState,
+)
 
 
 class PasskeySwitch:
@@ -297,6 +304,7 @@ class LoginsPage:
         self.dialog_place: ui.element | None = None
         self.no_match_label: ui.label | None = None
         self.password_line: ui.element | None = None
+        self.password_label: ui.label | None = None
         self.clock_line: ui.element | None = None
         self.clock_label: ui.label | None = None
 
@@ -422,6 +430,11 @@ class LoginsPage:
         self.list_box.set_visibility(has_logins)
         self.password_line.set_visibility(
             has_logins and not self.vault_state.has_password,
+        )
+        self.password_label.set_text(
+            say(LOGINS_FILE_KEY_TEXT)
+            if self.vault_state.place is KeyPlace.FILE
+            else say(LOGINS_NO_PASSWORD_TEXT),
         )
         self.no_match_label.set_visibility(has_logins and not logins)
         self.no_match_label.set_text(
@@ -565,7 +578,7 @@ class LoginsPage:
         with ui.element('div').classes('page-notice urgent') as self.clock_line:
             self.clock_label = ui.label().classes('notice-text')
         with ui.element('div').classes('page-notice') as self.password_line:
-            ui.label(say(LOGINS_NO_PASSWORD_TEXT)).classes('notice-text hint')
+            self.password_label = ui.label().classes('notice-text hint')
             ui.element('div').classes('space')
             Buttons.link(say('Set a recovery password…'), on_click=self.open_recovery)
 

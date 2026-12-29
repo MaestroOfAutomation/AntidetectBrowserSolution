@@ -20,6 +20,7 @@ from antidetect.gui.login_import import LoginImport
 from antidetect.gui.login_sign_in import SignInDialog
 from antidetect.gui.login_texts import (
     LINK_WARNING_TEXT,
+    LOGINS_FILE_KEY_TEXT,
     LOGINS_NO_PASSWORD_TEXT,
     PASSKEYS_CHROME_OFF_TEXT,
     PASSKEYS_CHROME_ON_TEXT,
@@ -33,6 +34,7 @@ from antidetect.gui.widgets import Toast
 from antidetect.manager import ProfileManager
 from antidetect.structures import BrowserKind, Passkey, Profile, SignInEnd, SiteLogin, TypedPart
 from antidetect.two_factor import TwoFactorMaker
+from antidetect.vault_keys import ComputerKeys, KeyFile
 from tests.test_gui_cookies import make_patient, press_button, wait_for
 from tests.test_two_factor import make_export
 
@@ -355,6 +357,26 @@ async def test_keys_of_google_authenticator(state: GuiState, toasts: list[str]):
             site_inputs['Site of My shop'].set_value('shop.example')
         press_button(user, 'Import')
     assert {(login.site, login.login) for login in list_logins(state)} == {('github.com', 'ann'), ('shop.example', 'bob')}
+
+
+@pytest.mark.parametrize(('has_keychain', 'text', 'untruth'), [
+    (True, LOGINS_NO_PASSWORD_TEXT, LOGINS_FILE_KEY_TEXT),
+    (False, LOGINS_FILE_KEY_TEXT, LOGINS_NO_PASSWORD_TEXT),
+])
+async def test_page_says_where_key_lies(
+    state: GuiState,
+    monkeypatch: pytest.MonkeyPatch,
+    has_keychain: bool,
+    text: str,
+    untruth: str,
+):
+    """Связки ключей нет, как в Docker: страница не обещает, что логины открываются только здесь."""
+    if not has_keychain:
+        monkeypatch.setattr(ComputerKeys, '_list_holders', lambda keys: [KeyFile(keys.folder)])
+    save(state)
+    async with open_page(LoginsPage(state).render) as user:
+        await user.should_see(text)
+        await user.should_not_see(untruth)
 
 
 async def test_closed_logins_open_with_password(state: GuiState, keychain):

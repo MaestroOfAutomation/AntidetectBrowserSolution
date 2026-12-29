@@ -70,11 +70,15 @@ class AgentConnector:
         self.skill_path: Path = Path(__file__).with_name('skill')
         self.program_timeout_s: float = 30.0
 
-    def _generate_command(self, *words: str) -> list[str]:
+    def _generate_command(
+        self,
+        program: list[str],
+        words: list[str],
+    ) -> list[str]:
         """
         Generate a command of this app for its data folder and its port.
         """
-        command: list[str] = Installation().determine_command()
+        command: list[str] = [*program]
         if self.store.data_path != Store.determine_usual_path():
             command += ['--data', str(self.store.data_path)]
         command += words
@@ -88,10 +92,14 @@ class AgentConnector:
         Generate the command that opens the app without its window, as it stands in a terminal.
         """
         try:
-            command: list[str] = self._generate_command('gui', '--no-show')
+            program: list[str] = Installation().determine_command()
 
         except ShortcutError:
-            command = [PACKAGE_NAME, 'gui', '--no-show']
+            program = [PACKAGE_NAME]
+        command: list[str] = self._generate_command(
+            program=program,
+            words=['gui', '--no-show'],
+        )
 
         return subprocess.list2cmdline(command) if sys.platform == 'win32' else shlex.join(command)
 
@@ -103,11 +111,15 @@ class AgentConnector:
         if agent_key:
             words += ['--agent', agent_key]
         try:
-            command: list[str] = self._generate_command(*words)
+            program: list[str] = Installation().determine_command()
 
         except ShortcutError as error:
             raise ConnectError(str(error)) from error
 
+        command: list[str] = self._generate_command(
+            program=program,
+            words=words,
+        )
         entry: Config = {'command': command[0], 'args': command[1:]}
         if self.token:
             entry['env'] = {TOKEN_ENV: self.token}
