@@ -231,8 +231,9 @@ class Trash:
             if name not in known_names
         ]
         if profile.extensions and lost_names:
-            changes |= ExtensionCatalog.generate_changes(
-                [name for name in names if name in known_names],
+            changes |= ExtensionCatalog(self.store).generate_rest(
+                profile=profile,
+                lost_names=set(lost_names),
             )
             reasons.append(
                 RESTORED_EXTENSIONS_TEXT.format(names=', '.join(lost_names)),

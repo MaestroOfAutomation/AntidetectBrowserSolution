@@ -239,20 +239,31 @@ class ProfileImport:
                         package=package,
                         is_shared=False,
                     )
+                    self.catalog.change_record(
+                        name=extension.name,
+                        changes={'updates_itself': extension.is_from_store},
+                    )
                 names.append(extension.name)
 
             except EXTENSION_ERRORS as error:
                 problems.append(f'The extension {title} is left out: {error}')
-        shared_names: list[str] = [
-            extension.name
-            for extension in self.catalog.list_extensions()
-            if extension.is_shared
-        ]
-        is_shared_alone: bool = set(names) == set(shared_names)
-        if profile.extension_names is None and is_shared_alone:
+        if not profile.extensions:
             return {}, problems
 
-        return self.catalog.generate_changes(names), problems
+        is_exact: bool = (
+            profile.extension_names is not None
+            and profile.extensions_left_out is None
+        )
+        if is_exact:
+            return self.catalog.generate_changes(names), problems
+
+        changes: dict[str, object] = self.catalog.generate_choice(
+            names=set(names),
+            profile=profile,
+            extensions=self.catalog.list_extensions(),
+        )
+
+        return changes, problems
 
     async def _take_cookies(
         self,

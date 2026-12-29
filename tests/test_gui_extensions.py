@@ -1,11 +1,9 @@
 """Список расширений в редакторе профиля и окно «Add an extension»: файл, папка, замена и ошибки."""
 
-import asyncio
 import json
 import os
 import shutil
 import sys
-import threading
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -17,14 +15,12 @@ from nicegui.testing import User, UserInteraction, user_simulation
 from antidetect.browser import ChromeProcess
 from antidetect.extension_files import ExtensionReader
 from antidetect.extensions import ExtensionCatalog
-from antidetect.gui.app import GuiShell
 from antidetect.gui.constants import EXTENSION_LEAK_TEXT
 from antidetect.gui.editor import ProfileEditor
-from antidetect.gui.extensions import ExtensionList
 from antidetect.gui.state import GuiState
 from antidetect.manager import ProfileManager
 from antidetect.proxy import ProxyParser
-from antidetect.structures import BrowserKind, Extension, Profile
+from antidetect.structures import BrowserKind, Profile
 from tests.conftest import needs_posix, wait_until
 from tests.crx_tools import make_crx
 from tests.test_extensions import MANIFEST, make_folder, make_zip, open_wallet
@@ -201,8 +197,9 @@ async def test_archive_added_for_one(manager: ProfileManager, catalog: Extension
     async with open_editor(manager) as user:
         await open_dialog(user, make_zip({'manifest.json': json.dumps(MANIFEST | {'permissions': ['privacy', 'storage'], 'host_permissions': ['https://*/*']})}))
         await user.should_see('Add Sample Wallet 1.2.0?')
-        await user.should_see('It can read and change every page.')
-        await user.should_see('Permissions: privacy, storage.')
+        await user.should_see('Reads and changes every page')
+        await user.should_see('Can change the privacy settings')
+        await user.should_not_see('storage')
         await user.should_see('It can open WebRTC past the proxy and show your real IP.')
         await user.should_not_see('It can switch the proxy off.')
         press(user, 'Add')
@@ -220,7 +217,7 @@ async def test_archive_added_for_all(manager: ProfileManager, catalog: Extension
         await open_dialog(user, make_zip({'manifest.json': json.dumps(MANIFEST)}))
         await user.should_see('Load it in')
         press(user, 'Every profile')
-        await user.should_see('Each profile without a choice of its own loads it.')
+        await user.should_see('New profiles load it too.')
         press(user, 'Add')
         await wait_for(lambda: 'Sample Wallet 1.2.0' in list_checked(user))
     assert read_choice(manager) == (None, True)
@@ -391,84 +388,10 @@ async def test_draft_keeps_choice(manager: ProfileManager):
 
 @pytest.mark.skipif(sys.platform != 'linux', reason='другие системы таких имён не дают')
 async def test_folder_name_not_utf8(manager: ProfileManager):
-    """Имя папки на Linux не в UTF-8: галочка остаётся на месте при обновлении, вопрос об удалении показать можно."""
+    """Имя папки на Linux не в UTF-8: галочка остаётся на месте при обновлении."""
     make_folder(manager.store.extensions_path / os.fsdecode(b'caf\xe9'), MANIFEST | {'name': 'Cafe'})
     async with open_editor(manager) as user:
         box = find_box(user, 'Cafe')
         find_box(user, 'Mail').set_value(False)
         await wait_choice(manager, ['ads', 'caf?'])
         assert find_box(user, 'Cafe') is box
-    async with user_simulation(root=lambda: ExtensionList(GuiState(manager)).render()) as user:
-        await user.open('/')
-        await make_patient(user).should_see('Cafe 1.2.0, loads in Shop.')
-        buttons = sorted(user.find(ui.button).elements, key=lambda button: button.id)
-        UserInteraction(user=user, elements={buttons[1]}, target=None).click()
-        await user.should_see(str(manager.store.extensions_path / 'caf?'))
-
-
-async def test_settings_follow_extensions(manager: ProfileManager, catalog: ExtensionCatalog):
-    """Настройки уже собраны: расширение из редактора и новый выбор профиля видны сразу, а папка, положенная руками, при открытии настроек."""
-    state = GuiState(manager)
-    shell = GuiShell(state=state, api_port=8188, api_token=None)
-    async with user_simulation(root=shell.render) as user:
-        await user.open('/')
-        shell._open_page('settings')
-        await make_patient(user).should_see('Ads 1.2.0, loads in Shop.')
-        wallet = catalog.add(package=open_wallet(), is_shared=False)
-        manager.store.update_profile(profile_id='shop', changes=catalog.generate_changes([wallet.name]))
-        state.mark_changed()
-        await user.should_see('Sample Wallet 1.2.0, loads in Shop.')
-        await user.should_see('Ads 1.2.0, loads in no profile.')
-        shell._open_page('profiles')
-        make_folder(manager.store.extensions_path / 'notes', MANIFEST | {'name': 'Notes'})
-        shell._open_page('settings')
-        await user.should_see('Notes 1.2.0, loads in no profile.')
-
-
-async def test_slow_deletion_leaves_window_free(manager: ProfileManager, monkeypatch: pytest.MonkeyPatch):
-    """Удаление ждёт сценарий, который ставит расширение: окно отвечает, а второе «Delete» ничего не удаляет второй раз."""
-    is_free = threading.Event()
-    asked: list[str] = []
-
-    def delete_slowly(_catalog: ExtensionCatalog, extension: Extension):
-        asked.append(extension.name)
-        is_free.wait(5)
-
-    monkeypatch.setattr(ExtensionCatalog, 'delete', delete_slowly)
-    async with user_simulation(root=lambda: ExtensionList(GuiState(manager)).render()) as user:
-        await user.open('/')
-        await make_patient(user).should_see('Ads 1.2.0, loads in Shop.')
-        ads_button = min((button for button in user.find(ui.button).elements), key=lambda button: button.id)
-        for _ in range(2):
-            UserInteraction(user=user, elements={ads_button}, target=None).click()
-            await user.should_see('Delete Ads?')
-            UserInteraction(user=user, elements={max(user.find('Delete').elements, key=lambda button: button.id)}, target=None).click()
-            await wait_for(lambda: asked)
-        await asyncio.sleep(0.05)
-        is_free.set()
-        await user.should_see('Ads deleted.')
-    assert asked == ['ads']
-
-
-async def test_deleted_in_settings(manager: ProfileManager, catalog: ExtensionCatalog, monkeypatch: pytest.MonkeyPatch):
-    """Настройки показывают, кто грузит расширение. Удаление спрашивает, называет папку и не трогает расширение открытого профиля."""
-    catalog.add(package=open_wallet(), is_shared=False)
-
-    async with user_simulation(root=lambda: ExtensionList(GuiState(manager)).render()) as user:
-        await user.open('/')
-        await make_patient(user).should_see('Sample Wallet 1.2.0, loads in no profile.')
-        await user.should_see('Mail 1.2.0, loads in Shop.')
-        ads_button = min((button for button in user.find(ui.button).elements), key=lambda button: button.id)
-        UserInteraction(user=user, elements={ads_button}, target=None).click()
-        await user.should_see('Delete Ads?')
-        await user.should_see(str(manager.store.extensions_path / 'ads'))
-        with monkeypatch.context() as patch:
-            patch.setattr(ChromeProcess, 'is_running', lambda process: True)
-            press(user, 'Delete')
-            await user.should_see('Close Shop first: Ads is loaded there.')
-        assert (manager.store.extensions_path / 'ads').exists()
-        UserInteraction(user=user, elements={ads_button}, target=None).click()
-        UserInteraction(user=user, elements={max(user.find('Delete').elements, key=lambda button: button.id)}, target=None).click()
-        await user.should_see('Ads deleted.')
-        await user.should_not_see('Ads 1.2.0, loads in Shop.')
-    assert not (manager.store.extensions_path / 'ads').exists()

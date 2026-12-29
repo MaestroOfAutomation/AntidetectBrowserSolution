@@ -9,6 +9,8 @@ from antidetect.constants import DEVICE_TABLE
 from antidetect.launcher import BrowserSession
 from antidetect.structures import (
     BrowserKind,
+    Extension,
+    ExtensionRecord,
     GuiTheme,
     StartPageKind,
     WebRtcPolicy,
@@ -70,6 +72,27 @@ class TaskExample(NamedTuple):
     needs_own_profiles: bool = False
 
 
+class ShelfEntry(NamedTuple):
+    """
+    Known extension of the Chrome Web Store, its icon says what it is for.
+    """
+    extension_id: str
+    title: str
+    text: str
+    icon: str
+
+
+class ExtensionRow(NamedTuple):
+    """
+    Extension on its page with what the app keeps about it.
+    """
+    extension: Extension
+    record: ExtensionRecord
+    place_text: str
+    user_names: tuple[str, ...]
+    waiting_names: tuple[str, ...]
+
+
 class RunNotice(NamedTuple):
     """
     Message about a run, one with the tag of an earlier message replaces it.
@@ -122,6 +145,7 @@ class ProfileForm:
     window_height: int = 900
     extensions: bool = True
     extension_names: list[str] | None = None
+    extensions_left_out: list[str] | None = None
     lean: bool = False
     cdp: bool = False
     problem_by_field: dict[str, str] = field(default_factory=dict)
