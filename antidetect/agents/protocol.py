@@ -371,7 +371,10 @@ class McpServer:
         parameters: Message = message['params']
         method: JsonValue = message['method']
         is_stateless: bool = self.is_stateless(message)
-        self.tools.agent_name = self.find_client_name(message) or self.tools.agent_name
+        self.tools.agent_name = (
+            self.find_client_name(message)
+            or self.tools.agent_name
+        )
         if is_stateless:
             self._check_stateless(message)
         if method not in self.handler_by_method:

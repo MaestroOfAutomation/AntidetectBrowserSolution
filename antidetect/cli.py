@@ -21,6 +21,7 @@ from antidetect.abs_install import AbsInstallation, AbsInstallError
 from antidetect.agents.app_client import AppClient
 from antidetect.agents.connector import AgentConnector, ConnectError
 from antidetect.agents.constants import NO_AGENTS_TEXT, PLACE_BY_AGENT
+from antidetect.agents.doctor import AgentDoctor, Finding
 from antidetect.agents.links import InstallLinks
 from antidetect.agents.protocol import McpServer
 from antidetect.agents.stdio import StdioTransport
@@ -361,6 +362,15 @@ class Cli:
             help='claude, codex, cursor or gemini, default: all on this computer',
         )
         disconnect.set_defaults(show=False, mcpb=None, port=None)
+        doctor: argparse.ArgumentParser = commands.add_parser(
+            'doctor',
+            help='check the browsers, the app and the programs with an AI agent, change nothing',
+        )
+        doctor.add_argument(
+            '--port',
+            type=self._parse_port,
+            help='port of the app, default: the one in Settings',
+        )
         mcp: argparse.ArgumentParser = commands.add_parser(
             'mcp',
             help='MCP server for an AI agent, which starts it by itself',
@@ -1167,7 +1177,9 @@ class Cli:
         Write the extension for Claude Desktop, or print the settings and links for programs.
         """
         if bundle_path:
-            links: InstallLinks = connector.generate_links(InstallKind.CLAUDE_DESKTOP)
+            links: InstallLinks = connector.generate_links(
+                InstallKind.CLAUDE_DESKTOP,
+            )
             bundle_path.write_bytes(links.generate_bundle())
             self.write(f'{bundle_path}: open it with Claude Desktop')
             return
@@ -1223,6 +1235,22 @@ class Cli:
                 problems.append(str(error))
         if problems:
             raise ConnectError('\n'.join(problems))
+
+    async def _examine_install(self, arguments: argparse.Namespace):
+        """
+        Write what works between an AI agent and the profiles and what to repair.
+        """
+        doctor: AgentDoctor = AgentDoctor(AgentConnector(
+            store=self.manager.store,
+            port=arguments.port,
+            token=arguments.token,
+        ))
+        findings: list[Finding] = await doctor.examine()
+        for finding in findings:
+            mark: str = 'ok ' if finding.is_good else 'FIX'
+            self.write(f'{mark} {finding.title:<15} {finding.text}')
+        if not all(finding.is_good for finding in findings):
+            raise SystemExit(1)
 
     async def _serve_agent(self, arguments: argparse.Namespace):
         """
@@ -1322,6 +1350,8 @@ class Cli:
             self._make_shortcuts(arguments)
         elif arguments.command in ('connect', 'disconnect'):
             self._connect_agents(arguments)
+        elif arguments.command == 'doctor':
+            asyncio.run(self._examine_install(arguments))
         elif arguments.command == 'mcp':
             asyncio.run(self._serve_agent(arguments))
 

@@ -19,7 +19,9 @@ class AgentAccess(BaseModel):
     is_used: bool = False
 
 
-ACCESSES: TypeAdapter[dict[str, AgentAccess]] = TypeAdapter(dict[str, AgentAccess])
+ACCESSES: TypeAdapter[dict[str, AgentAccess]] = TypeAdapter(
+    dict[str, AgentAccess],
+)
 
 
 class AgentBook:
@@ -110,7 +112,11 @@ class AgentBook:
         """
         self.work_by_profile[profile_id] = AgentWork(title=title, at=utc_now())
 
-    def find_work(self, profile_id: str, started_at: datetime) -> AgentWork | None:
+    def find_work(
+        self,
+        profile_id: str,
+        started_at: datetime,
+    ) -> AgentWork | None:
         """
         Return the program that works in an open profile, None after some quiet time.
         """

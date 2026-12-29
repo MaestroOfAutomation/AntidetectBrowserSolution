@@ -13,7 +13,7 @@ from antidetect.store import Store
 
 class AgentSettings:
     """
-    What AI agents may do with the files and the network of this computer.
+    Section of the files and the network that AI agents may use.
     """
 
     def __init__(self, state: GuiState):

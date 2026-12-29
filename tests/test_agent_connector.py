@@ -6,12 +6,17 @@ import tomllib
 import zipfile
 from collections.abc import Callable
 from pathlib import Path
+from unittest.mock import AsyncMock
 
 import pytest
 
+from antidetect import __version__
+from antidetect.agents.app_client import AppClient
 from antidetect.agents.connector import AgentConnector, ConnectError
 from antidetect.agents.constants import COPY_SUFFIX
+from antidetect.agents.doctor import AgentDoctor, Finding
 from antidetect.agents.structures import AgentKind, InstallKind
+from antidetect.ai.client import AiTaskError
 from antidetect.cli import Cli
 from antidetect.install import Installation, ShortcutError
 from antidetect.store import Store
@@ -224,6 +229,31 @@ def test_change_in_between_is_kept(make_connector: Make, home: Path, monkeypatch
     assert json.loads(path.read_text(encoding='utf-8')) == {'history': ['new']}
 
 
+@pytest.mark.parametrize(('version', 'code', 'text'), [
+    (__version__, '', 'answers on http://127.0.0.1:8188'),
+    ('4.0.0', '', '4.0.0 is open'),
+    (__version__, 'wrong_token', 'Wrong token'),
+])
+async def test_doctor_asks_app(make_connector: Make, monkeypatch: pytest.MonkeyPatch, version: str, code: str, text: str):
+    """Приложение отвечает той же версией, осталось открытым от прежней или просит токен: совет для каждого случая свой."""
+    refusal = AiTaskError('Wrong token', code=code) if code else None
+    monkeypatch.setattr(AppClient, 'call', AsyncMock(return_value={'version': version}, side_effect=refusal))
+    findings = {finding.title: finding for finding in await AgentDoctor(make_connector()).examine()}
+    assert text in findings['App'].text
+    assert findings['App'].is_good is (version == __version__ and not code)
+
+
+async def test_doctor_sees_old_key(make_connector: Make):
+    """Доступ сняли или приложение переехало, а запись в программе прежняя: проверка просит подключить снова."""
+    connector = make_connector()
+    connector.connect(AgentKind.CURSOR)
+    connector.connect(AgentKind.CODEX)
+    connector.book.take_key('cursor')
+    findings = {finding.title: finding for finding in await AgentDoctor(connector).examine()}
+    assert findings['Cursor'] == Finding('Cursor', 'its key or its command is an old one: antidetect connect cursor', is_good=False)
+    assert findings['Codex'].is_good
+
+
 def test_old_skill_is_renewed(make_connector: Make, home: Path):
     """Приложение обновилось: умение в подключённых программах становится новым, у остальных не появляется."""
     connector = make_connector()
@@ -382,6 +412,12 @@ def test_commands_for_agents(home: Path, tmp_path: Path, capsys: pytest.CaptureF
     bundle_path = tmp_path / 'antidetect.mcpb'
     assert run_cli(capsys, *data, 'connect', '--mcpb', str(bundle_path))[0] == 0
     assert zipfile.is_zipfile(bundle_path)
+    code, output, _ = run_cli(capsys, *data, 'doctor', '--port', '1')
+    marks = {line[4:19].strip(): line[:3].strip() for line in output.splitlines()}
+    assert code == 1
+    assert (marks['App'], marks['Codex'], marks['Cursor']) == ('FIX', 'FIX', 'ok')
+    assert 'no answer on http://127.0.0.1:1. Start it: ' in output
+    assert 'not connected: antidetect connect cursor' in output
     code, _, errors = run_cli(capsys, *data, 'connect', 'emacs')
     assert code == 2
     assert 'claude, codex, cursor' in errors

@@ -308,7 +308,7 @@ class AgentTools:
                 )
 
         except TimeoutError:
-            # Some clients end a call after 60 s, the app goes on with the start.
+            # Codex ends a call after 60 seconds, the app goes on with the start.
             return STARTS_LONG_TEXT.format(profile=arguments.profile)
 
         output: ProfileOutput = ProfileOutput.parse(

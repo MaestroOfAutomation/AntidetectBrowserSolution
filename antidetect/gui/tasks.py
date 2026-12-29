@@ -36,7 +36,11 @@ class TasksPage:
     AI automation: tasks with their runs, results, lists of values and experience.
     """
 
-    def __init__(self, state: GuiState, on_connect_agent: Callable[[], object]):
+    def __init__(
+        self,
+        state: GuiState,
+        on_connect_agent: Callable[[], object] | None = None,
+    ):
         self.state: GuiState = state
         self.service: AiService = state.ai
         self.words: RunWords = RunWords(state.ai)

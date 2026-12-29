@@ -250,7 +250,11 @@ class McpRoutes:
         if message['method'] == 'initialize':
             headers = self._open_session(server)
 
-        return MessageResponse(content=answer, status_code=status, headers=headers)
+        return MessageResponse(
+            content=answer,
+            status_code=status,
+            headers=headers,
+        )
 
     async def serve(self, request: Request) -> Response:
         """

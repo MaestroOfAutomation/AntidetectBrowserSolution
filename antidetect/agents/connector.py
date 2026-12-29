@@ -533,7 +533,10 @@ class AgentConnector:
             and all(entry.get(key) == value for key, value in wanted.items())
         )
 
-        return state._replace(is_connected=is_connected)
+        return state._replace(
+            is_connected=is_connected,
+            is_outdated=entry is not None and not is_connected,
+        )
 
     def list_states(self) -> list[AgentState]:
         """
@@ -551,7 +554,10 @@ class AgentConnector:
             kind=place.kind,
             title=place.title,
             download_url=place.download_url,
-            is_found=any((self.home_path / folder).is_dir() for folder in place.folders),
+            is_found=any(
+                (self.home_path / folder).is_dir()
+                for folder in place.folders
+            ),
             is_connected=access is not None and access.is_used,
         )
 
@@ -615,7 +621,7 @@ class AgentConnector:
         """
         Refuse a program from now on and take the app out of its settings, with its skill.
         """
-        # A program that is open goes on with the tools that it has started.
+        # Trap: Claude Code goes on with the server that it has started until it is closed.
         self.book.take_key(kind.value)
         if isinstance(kind, InstallKind):
             return

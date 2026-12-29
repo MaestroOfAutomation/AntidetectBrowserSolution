@@ -56,7 +56,10 @@ class SiteFiles:
         attributes: int = getattr(state, 'st_file_attributes', 0)
         flags: int = getattr(state, 'st_flags', 0)
 
-        return bool(attributes & stat.FILE_ATTRIBUTE_HIDDEN or flags & stat.UF_HIDDEN)
+        return bool(
+            attributes & stat.FILE_ATTRIBUTE_HIDDEN
+            or flags & stat.UF_HIDDEN,
+        )
 
     def _is_whole_home(self, folder: Path) -> bool:
         """
@@ -64,7 +67,10 @@ class SiteFiles:
         """
         home_path: Path = Path.home().resolve()
 
-        return any(folder.samefile(place) for place in (home_path, *home_path.parents))
+        return any(
+            folder.samefile(place)
+            for place in (home_path, *home_path.parents)
+        )
 
     def _list_folders(self) -> Iterator[Path]:
         """
@@ -109,19 +115,20 @@ class SiteFiles:
         """
         Return a file for a site, or refuse one that the person has not opened to agents.
         """
-        self.store.agent_files_path.mkdir(mode=0o700, parents=True, exist_ok=True)
+        own_path: Path = self.store.agent_files_path
+        own_path.mkdir(mode=0o700, parents=True, exist_ok=True)
         path: Path = Path(text.strip())
         # Trap: Windows logs in with the password of the person at '\\evil.example\a'.
         is_share: bool = path.drive.startswith('\\\\')
         try:
             if not is_share:
-                path = (self.client_path or self.store.agent_files_path) / path.expanduser()
+                path = (self.client_path or own_path) / path.expanduser()
                 path = path.resolve(strict=True)
                 if path.is_file() and self._is_open(path):
                     return path
 
         except (OSError, RuntimeError, ValueError):
-            # A closed file and a missing one get one answer, a page does not learn what exists.
+            # Trap: another answer for a missing file tells a page which files exist.
             pass
 
         folders: str = ', '.join(map(str, self._list_folders()))

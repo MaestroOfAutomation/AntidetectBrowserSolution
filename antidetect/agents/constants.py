@@ -161,7 +161,6 @@ AGENT_FOLDER_HEADER = 'X-Agent-Folder'
 BUNDLE_SCHEMA_VERSION = '0.3'
 TOKEN_INPUT_ID = 'antidetect-token'
 TOKEN_TEXT = 'Token of the app, the one after --token or in ANTIDETECT_TOKEN'
-# A line of the skill of the app, a skill of the person with the same name has none.
 SKILL_MARK = 'installed-by: antidetect connect'
 # Codex ends a tool after 60 seconds, the check of a slow proxy at a start takes 45 alone.
 CODEX_TOOL_TIMEOUT_S = 180
@@ -325,7 +324,7 @@ STARTS_LONG_TEXT = (
     '{profile} still starts, its proxy is slow. Look with list_profiles in half a minute: it runs, '
     'or the line says why it did not start. start_profile then shows its page.'
 )
-# A connection can break after the click: the same call again would be a second order.
+# Trap: a connection can break after the click, the same call again is a second order.
 LOOK_BY_TOOL: dict[str, str] = {
     'do_steps': 'read_page',
     'start_task': 'check_task',

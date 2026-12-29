@@ -2,7 +2,7 @@
 
 > An app with browser profiles. Every profile has its own cookies, proxy, location and device, and sites see it as a separate person. This copy of the app runs at http://127.0.0.1:8188.
 
-- An AI agent uses the tools of the MCP server at `http://127.0.0.1:8188/mcp`. The person connects it with the command `antidetect connect` or the button «Use with Claude Code…» in the app.
+- An AI agent uses the tools of the MCP server at `http://127.0.0.1:8188/mcp`. The person connects it with the command `antidetect connect` or the button «For Claude Code…» in the app.
 - A script connects Playwright or Puppeteer to `ws://127.0.0.1:8188/cdp/<profile>?start=true&stop=true`, and does everything else with `http://127.0.0.1:8188/api`.
 - With a token of the app every request needs the header `X-Token`.
 - Never write a proxy password, a cookie or a token of the person into a file or a log.

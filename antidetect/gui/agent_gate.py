@@ -32,7 +32,10 @@ class AgentGate:
         path: str = scope.get('raw_path', b'').decode('latin-1')
         place: re.Match[str] | None = WORK_PATH_PATTERN.match(path)
 
-        return self.store.find_profile(unquote(place.group(1))) if place else None
+        if not place:
+            return None
+
+        return self.store.find_profile(unquote(place.group(1)))
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send):
         """

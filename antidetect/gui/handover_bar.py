@@ -30,7 +30,9 @@ class HandoverBar:
         """
         Bring the page of a profile to the front.
         """
-        session: BrowserSession | None = self.state.manager.get_session(profile_id)
+        session: BrowserSession | None = (
+            self.state.manager.get_session(profile_id)
+        )
         pages: list[Page] = session.context.pages if session else []
         if not pages:
             Toast.error(say('The browser of this profile is closed'))
@@ -51,7 +53,7 @@ class HandoverBar:
 
     def _notify(self, handover: Handover):
         """
-        Tell the person by the system unless they look at the page.
+        Show a notice of the system unless the person looks at the page.
         """
         notice: RunNotice = RunNotice(
             title=say('{profile} needs you', profile=handover.profile_name),
@@ -86,7 +88,9 @@ class HandoverBar:
         """
         Show the requests as they are now.
         """
-        handovers: dict[str, Handover] = dict(self.handovers.handover_by_profile)
+        handovers: dict[str, Handover] = dict(
+            self.handovers.handover_by_profile,
+        )
         if handovers == self.shown_handovers:
             return
 

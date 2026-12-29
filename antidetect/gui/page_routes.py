@@ -149,7 +149,7 @@ class PageRoutes:
         Return the folder that an agent of this computer was started in.
         """
         folder: str = unquote(request.headers.get(AGENT_FOLDER_HEADER, ''))
-        # The folder of another computer or a container says nothing about the files here.
+        # Trap: a container sends its own folder, such as "/app", which is another one here.
         if not folder or not ip_address(request.client.host).is_loopback:
             return None
 

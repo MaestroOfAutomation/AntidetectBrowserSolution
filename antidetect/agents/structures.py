@@ -296,6 +296,7 @@ class AgentState(NamedTuple):
     download_url: str
     is_found: bool
     is_connected: bool
+    is_outdated: bool = False
     problem: str = ''
     broken_path: Path | None = None
     broken_line: int | None = None

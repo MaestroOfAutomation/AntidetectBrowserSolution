@@ -33,11 +33,18 @@ class HandoverBook:
         """
         Let the programs go on with a profile.
         """
-        handover: Handover | None = self.handover_by_profile.pop(profile_id, None)
+        handover: Handover | None = self.handover_by_profile.pop(
+            profile_id,
+            None,
+        )
         if handover:
             handover.is_back.set()
 
-    async def wait_back(self, profile_id: str, timeout_s: float) -> Handover | None:
+    async def wait_back(
+        self,
+        profile_id: str,
+        timeout_s: float,
+    ) -> Handover | None:
         """
         Wait for the person and return what they still do when the time is over.
         """

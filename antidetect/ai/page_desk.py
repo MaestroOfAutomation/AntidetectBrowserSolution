@@ -80,7 +80,6 @@ PRESSING_STEPS: frozenset[StepKind] = frozenset({
     StepKind.CLICK,
     StepKind.PRESS,
 })
-# Steps that the hands of AI automation do not know.
 OWN_STEPS: frozenset[StepKind] = frozenset({
     StepKind.NEW_TAB,
     StepKind.CLOSE_TAB,
@@ -268,7 +267,7 @@ class StableReader(PageReader):
         )
         deadline: float = monotonic() + wait_s
         try:
-            while not question.done() and not self.dialog and monotonic() < deadline:
+            while not (question.done() or self.dialog) and monotonic() < deadline:
                 await asyncio.wait({question}, timeout=self.dialog_interval_s)
 
             return question.done() or self.dialog is not None
@@ -283,7 +282,11 @@ class StableReader(PageReader):
         Wait for the site that a step leads to, after some time the page of before comes back.
         """
         page: Page = await self.get_page()
-        if self.dialog or await self._is_answering(page=page, wait_s=self.site_wait_s):
+        is_answering: bool = await self._is_answering(
+            page=page,
+            wait_s=self.site_wait_s,
+        )
+        if is_answering:
             return
 
         await self.stop_loading(page)
@@ -441,8 +444,8 @@ class PageDesk:
         """
         url: str = self.view.url
         if detail is PageDetail.NONE:
+            # Trap: '[7]' of the page before would press the seventh thing of this one.
             if url != self.known_url:
-                # Trap: '[7]' of the page before would press the seventh thing of this one.
                 self.view = self.view._replace(elements=[])
 
             return OpenPage(url=url, text='', is_changes_only=False)
@@ -452,8 +455,8 @@ class PageDesk:
         if detail is PageDetail.CHANGES:
             changes = digest.find_changes(self.shown_text)
         self.known_url = url
+        # A window of the browser stands before the page: 'The page shows a confirm window'.
         if digest.address in digest.lines:
-            # A window of the browser stands before the page: 'The page shows a confirm window'.
             self.shown_text = digest.text
         text: str = digest.text
         if detail is PageDetail.WHOLE:
@@ -944,8 +947,9 @@ class PageDesk:
                 page=self._generate_page(detail),
                 files=await self.files.take_new(),
             )
-            if self.session.profile.profile_id in self.handovers.handover_by_profile:
-                # Trap: after the person '[7]' of the page before can be another thing.
+            # Trap: after the person '[7]' of the page before can be another thing.
+            profile_id: str = self.session.profile.profile_id
+            if profile_id in self.handovers.handover_by_profile:
                 self.view = self.view._replace(elements=[])
 
             return done

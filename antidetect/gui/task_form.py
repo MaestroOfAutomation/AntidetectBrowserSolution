@@ -897,10 +897,10 @@ class TaskForm:
         self,
         state: GuiState,
         on_new_list: Callable[[], object],
-        on_connect_agent: Callable[[], object],
+        on_connect_agent: Callable[[], object] | None = None,
     ):
         self.state: GuiState = state
-        self.on_connect_agent: Callable[[], object] = on_connect_agent
+        self.on_connect_agent: Callable[[], object] | None = on_connect_agent
         self.service: AiService = state.ai
         self.store: Store = state.manager.store
         self.source_field: SourceField = SourceField(
@@ -1331,9 +1331,10 @@ class TaskForm:
         with ui.element('div'):
             PropertySheet.add_title('1. Connect an AI')
             ui.label(AI_STEP_TEXT).classes('hint')
-            with ui.element('div').classes('hint-line'):
-                ui.label(say(OWN_AGENT_TEXT)).classes('hint')
-                Buttons.link(say('Connect it instead'), on_click=self.on_connect_agent)
+            if self.on_connect_agent:
+                with ui.element('div').classes('hint-line'):
+                    ui.label(say(OWN_AGENT_TEXT)).classes('hint')
+                    Buttons.link(say('Connect it instead'), on_click=self.on_connect_agent)
         with ui.element('div').classes('sheet'):
             self.source_field.render()
 

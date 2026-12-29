@@ -616,7 +616,7 @@ class GuiShell:
             )
             self.update_item.classes('side-update')
             SideItem(
-                title=say('Use with Claude Code…'),
+                title=say('For Claude Code…'),
                 icon='cable',
                 on_click=self.agents_dialog.show,
             )

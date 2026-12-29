@@ -76,7 +76,10 @@ class AgentsDialog:
 
         title: str = say('Disconnect') if agent.is_connected else say('Connect')
         add_button = Buttons.link if agent.is_connected else Buttons.default
-        button: ui.button = add_button(title, on_click=partial(self._change, agent))
+        button: ui.button = add_button(
+            title,
+            on_click=partial(self._change, agent),
+        )
         button.set_enabled(not self.busy_kind)
         if agent.kind is self.busy_kind:
             button.props('loading')
@@ -118,7 +121,7 @@ class AgentsDialog:
 
         is_any_found: bool = any(agent.is_found for agent in self.shown_agents)
         self.hint_label.set_text(
-            say(AGENTS_FOUND_TEXT) if is_any_found else say(NO_AGENT_FOUND_TEXT),
+            say(AGENTS_FOUND_TEXT if is_any_found else NO_AGENT_FOUND_TEXT),
         )
         self.phrase_box.set_visibility(
             any(agent.is_connected for agent in self.shown_agents),
@@ -134,7 +137,9 @@ class AgentsDialog:
         """
         connector: AgentConnector = self._generate_connector()
         # '~/.claude.json' keeps the history of every project, some megabytes.
-        agents: list[AgentState] = await asyncio.to_thread(connector.list_shown_states)
+        agents: list[AgentState] = await asyncio.to_thread(
+            connector.list_shown_states,
+        )
         if agents == self.shown_agents or self.busy_kind:
             return
 
@@ -145,7 +150,8 @@ class AgentsDialog:
         """
         Open a program with its question whether to add the app.
         """
-        links: InstallLinks = self._generate_connector().generate_links(agent.kind)
+        connector: AgentConnector = self._generate_connector()
+        links: InstallLinks = connector.generate_links(agent.kind)
         item: str = links.generate_vscode_link()
         if agent.kind is InstallKind.CLAUDE_DESKTOP:
             folder: str = tempfile.mkdtemp(prefix='antidetect-')
@@ -185,7 +191,9 @@ class AgentsDialog:
 
             finally:
                 self.busy_kind = None
-                self.shown_agents = await asyncio.to_thread(connector.list_shown_states)
+                self.shown_agents = await asyncio.to_thread(
+                    connector.list_shown_states,
+                )
                 self._show_agents()
 
     @staticmethod
