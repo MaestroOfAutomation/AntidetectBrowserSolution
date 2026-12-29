@@ -1,9 +1,9 @@
 import asyncio
 import json
-import shutil
 from contextlib import closing
 from pathlib import Path
 from time import time
+from typing import BinaryIO
 
 from loguru import logger
 from pydantic import JsonValue
@@ -12,7 +12,6 @@ from antidetect.browser import ChromeSetup, FingerprintConfigError
 from antidetect.constants import (
     BROWSER_DIR,
     BROWSER_SHORT_TITLE_BY_KIND,
-    IMPORT_MARK_FILE,
     NEWER_BROWSER_TEXT,
     NEWER_FILE_TEXT,
     SHORT_ID_PATTERN,
@@ -23,6 +22,7 @@ from antidetect.extension_files import (
     ExtensionReader,
 )
 from antidetect.extensions import ExtensionCatalog, ExtensionInUseError
+from antidetect.import_folders import ImportFolders
 from antidetect.launcher import LAUNCH_ERRORS
 from antidetect.leftovers import finish
 from antidetect.manager import ProfileManager
@@ -69,6 +69,7 @@ class ProfileImport:
         self.manager: ProfileManager = manager
         self.store: Store = manager.store
         self.catalog: ExtensionCatalog = ExtensionCatalog(self.store)
+        self.folders: ImportFolders = ImportFolders(self.store)
         self.two_factor: TwoFactorBook = TwoFactorBook(self.store)
 
     def _check_version(self, sealed: SealedReader):
@@ -358,10 +359,8 @@ class ProfileImport:
         else:
             notes.append('The profile shows sites this computer itself')
         folder: Path = self.store.determine_profile_path(profile)
-        mark_path: Path = folder / IMPORT_MARK_FILE
-        folder.mkdir(mode=0o700, parents=True)
+        mark_file: BinaryIO = self.folders.create(folder)
         try:
-            mark_path.touch()
             archives, next_head = await progress.finish(
                 asyncio.to_thread(
                     self._take_files,
@@ -385,17 +384,21 @@ class ProfileImport:
             notes += problems
             if packed.proxy:
                 changes['proxy_id'] = self._take_proxy(packed.proxy)
-            mark_path.unlink()
             profile = self.store.save_profile(
                 profile.model_copy(update=changes),
             )
 
         except BaseException:
             await finish(
-                asyncio.to_thread(shutil.rmtree, folder, ignore_errors=True),
+                asyncio.to_thread(
+                    self.folders.drop,
+                    folder=folder,
+                    mark_file=mark_file,
+                ),
             )
             raise
 
+        self.folders.release(folder=folder, mark_file=mark_file)
         transferred: TransferredProfile = TransferredProfile(
             name=profile.name,
             notes=notes,
@@ -415,6 +418,7 @@ class ProfileImport:
         """
         transferred: list[TransferredProfile] = []
         with self.manager.hold_job(), closing(SealedReader(path)) as sealed:
+            await finish(asyncio.to_thread(self.folders.delete_cut))
             self._check_version(sealed)
             await finish(asyncio.to_thread(sealed.unlock, password))
             reader: PartReader = PartReader(sealed)

@@ -2,7 +2,6 @@
 import asyncio
 import base64
 import json
-import os
 import sqlite3
 import sys
 import time
@@ -17,6 +16,7 @@ from antidetect.browser import ChromeProcess, ChromeSetup
 from antidetect.constants import SCREEN_KEYS
 from antidetect.extension_files import ExtensionReader
 from antidetect.extensions import ExtensionCatalog
+from antidetect.import_folders import ImportFolders
 from antidetect.launcher import BrowserUnavailableError
 from antidetect.manager import (
     ProfileManager,
@@ -50,7 +50,6 @@ from antidetect.structures import (
     TransferredProfile,
 )
 from antidetect.two_factor import TwoFactorBook, TwoFactorMaker
-from tests.conftest import add_browser_data
 from tests.cookie_browser import (
     NEW_FILE,
     OLD_FILE,
@@ -592,24 +591,19 @@ async def test_failure_midway_keeps_whole_profiles(old: ProfileManager, new: Pro
     assert len(list(new.store.profiles_path.iterdir())) == 1
 
 
-async def test_cut_import_is_cleaned(new: ProfileManager, tmp_path: Path):
-    """Процесс убит посреди импорта: папка с отметкой уходит через час, профиль без отметки остаётся."""
-    whole = new.store.save_profile(Profile(name='Whole'))
-    add_browser_data(new.store, whole)
-    cut_path = new.store.profiles_path / 'ab12cd34'
-    (cut_path / 'browser').mkdir(parents=True)
-    (cut_path / 'importing').touch()
-    given_path = new.store.data_path / 'transfers' / 'a1'
-    given_path.mkdir(parents=True)
-    (given_path / 'moved.absprofiles').touch()
-    new.leftovers.delete_all()
-    assert cut_path.exists()
-    for path in (cut_path, given_path, new.store.determine_profile_path(whole)):
-        os.utime(path, (time.time() - 7200,) * 2)
-    new.leftovers.delete_all()
-    assert not cut_path.exists()
-    assert not given_path.exists()
-    assert new.store.determine_profile_path(whole).exists()
+@pytest.mark.parametrize('step', ['export', 'import'])
+async def test_cut_import_goes_without_window(
+        old: ProfileManager, new: ProfileManager, monkeypatch: pytest.MonkeyPatch, step: str,
+):
+    """Импорт убит, а дальше работают только команды и скрипты: чужие входы стирает следующий импорт или экспорт."""
+    fake_launches(monkeypatch)
+    path, _ = await export(old, fill_profile(old))
+    folder = new.store.profiles_path / 'ab12cd34'
+    ImportFolders(new.store).create(folder).close()
+    (folder / 'two-factor.json').write_text(TWO_FACTOR_KEY)
+    await (take(new, path) if step == 'import' else export(new, fill_profile(new)))
+    assert not folder.exists()
+    assert not list((new.store.data_path / 'transfers').iterdir())
 
 
 @pytest.mark.skipif(sys.platform == 'win32', reason='Windows makes links only for an administrator')
