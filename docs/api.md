@@ -748,12 +748,13 @@ for line in answer['left_out']:
 ```
 
 - The first line has the titles: `name`, `proxy`, `tags`, `notes`, `cookies`, `start pages`. The proxy can
-  also be in the columns `proxy type`, `proxy host`, `proxy port`, `proxy user` and `proxy password`. The
+  also be in the columns `proxy type`, `proxy host`, `proxy port`, `proxy user` and `proxy password`, or `type`,
+  `ip`, `port`, `login` and `password` side by side: a `login` and `password` before the `ip` are of the account. The
   titles of AdsPower fit: `acc_id`, `remark`, `tab`, `group`, `cookie`, `proxytype`, `proxy`, `proxyurl`.
 - `?dry_run=true` only shows what would happen. Without it the profiles are made one after another, and
   cookies take a few seconds for each.
-- A line whose proxy cannot be read, or is in a column without a title, is left out: its profile would show your
-  own IP. Cookies that cannot be read are in `warnings`, the profile is made without them. In a table without
+- A line whose proxy cannot be read, has no address, or is in a column whose title says nothing about a proxy, is left
+  out: its profile would show your own IP. Cookies that cannot be read are in `warnings`, the profile is made without them. In a table without
   titles such a line is left out.
 - In a table without titles a name is one word. A line where it is not clear what the name is has an empty `name` in
   `left_out`, as its text can have a password in it.

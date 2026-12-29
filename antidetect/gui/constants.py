@@ -1341,10 +1341,6 @@ WEBRTC_TITLE_BY_POLICY: dict[WebRtcPolicy, str] = {
     WebRtcPolicy.DISABLED: 'Off',
 }
 PROXY_PASTE_PLACEHOLDER = 'Paste a new proxy, any format'
-PROXY_FORMAT_ERROR = (
-    'This is not a proxy address. Use host:port, host:port:user:pass or '
-    'socks5://user:pass@host:port.'
-)
 PROXY_LIST_ERROR = 'These are several proxies. Paste one here, or add the list on the Proxies page.'
 PROXY_DELETED_TEXT = (
     'This proxy was deleted. Pick another one, the profile does not start without it.'

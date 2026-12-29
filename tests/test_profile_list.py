@@ -15,6 +15,7 @@ from antidetect.constants import (
     PACKED_LINE_TEXT,
     PACKED_REST_TEXT,
     PACKED_WORDS_TEXT,
+    PROXY_FORMAT_ERROR,
     UNTITLED_PROXY_TEXT,
 )
 from antidetect.manager import ProfileManager
@@ -279,6 +280,92 @@ def test_parse_proxy_without_title(parser, titles, column):
     assert profile_list.left_out == [(2, 'Shop', UNTITLED_PROXY_TEXT.format(title=column), False)]
     assert profile_list.unknown_columns == [column]
     assert 'secret' not in str(profile_list)
+
+
+@pytest.mark.parametrize('cell', [
+    'gateway:8000:bob:secret',
+    'gateway:8000',
+    'bob:secret@gateway:8000',
+    '203.0.113.5:108000:bob:secret',
+    'gw.example:10000-10099:bob:secret',
+    '[2001:db8::1]:99999',
+    'vless://secret@gw.example:443?type=ws',
+    '203.0.113.5,8000',
+    'gw.example,8000,bob,secret',
+])
+@pytest.mark.parametrize('titles', ['Name,Exit,A,B,C,Proxy type', 'Name,Exit'])
+def test_parse_odd_proxy_without_title(parser, titles, cell):
+    """Прокси, который приложение не прочитает, в незнакомом столбце тоже не теряется молча."""
+    cells = f'{cell},,,'.split(',')[:4]
+    profile_list = parser.parse_text(f'{titles}\nShop,{",".join(cells)},socks5\n')
+
+    assert profile_list.profiles == []
+    assert profile_list.left_out == [(2, 'Shop', UNTITLED_PROXY_TEXT.format(title='Exit'), False)]
+
+
+@pytest.mark.parametrize('cell', [
+    'https://shop.example:8443/login',
+    'ann@mail.example:12345',
+    'otpauth://totp/Shop?secret=JBSWY3DPEHPK3PXP',
+    'Mozilla/5.0 (X11; Linux x86_64; rv:109.0) Gecko/20100101',
+    'a4:83:e7:11:22:33',
+    '2026-12-29T10:30:00',
+    '203.0.113.5,DE',
+    '120.0.6099.109,1920',
+    'Europe,80',
+])
+def test_parse_other_columns(parser, cell):
+    """Почта, адрес страницы, IP выхода и версия в чужих столбцах не похожи на прокси."""
+    profile_list = parser.parse_text(f'Name,Exit,More\nShop,{cell}\n')
+
+    assert [listed.proxy for listed in profile_list.profiles] == ['']
+
+
+@pytest.mark.parametrize(('titles', 'cells', 'proxy'), [
+    ('IP,Port', '203.0.113.5,8000', 'http://203.0.113.5:8000'),
+    ('Host,Port', 'gw.example,8000', 'http://gw.example:8000'),
+    ('Port,IP', '8000,203.0.113.5', 'http://203.0.113.5:8000'),
+    ('IP,Country,Port', '203.0.113.5,DE,8000', 'http://203.0.113.5:8000'),
+    ('Server IP,Server port,Login,Pass', '203.0.113.5,8000,bob,p@w', 'http://bob:p%40w@203.0.113.5:8000'),
+    ('Proxy type,Server,Port', 'socks5,203.0.113.5,1080', 'socks5://203.0.113.5:1080'),
+    ('Type,Host,Port,User,Password', 'SOCKS5,gw.example,1080,bob,pw', 'socks5://bob:pw@gw.example:1080'),
+    ('IP,Port,Login,Password,Protocol', '203.0.113.5,1080,bob,pw,socks5', 'socks5://bob:pw@203.0.113.5:1080'),
+    ('Хост,Порт,Логин,Пароль', 'gw.example,8000,bob,pw', 'http://bob:pw@gw.example:8000'),
+    ('Proxy type', 'socks5://bob:pw@203.0.113.5:1080', 'socks5://bob:pw@203.0.113.5:1080'),
+    ('Proxy,Port,Login,Password', '203.0.113.5,8000,bob,pw', 'http://bob:pw@203.0.113.5:8000'),
+    ('Proxy,IP,Port', 'US 1,203.0.113.5,8000', 'http://203.0.113.5:8000'),
+    ('Proxy,Proxy login,Proxy password', '203.0.113.5:80,bob,pw', 'http://bob:pw@203.0.113.5:80'),
+    ('IP,Proxy host,Proxy port', '198.51.100.7,203.0.113.5,8000', 'http://203.0.113.5:8000'),
+    ('Login,Password,IP,Port', 'ann,secret,203.0.113.5,8000', 'http://203.0.113.5:8000'),
+    ('Login,Password,IP,Port,Login,Password', 'ann,secret,203.0.113.5,8000,bob,pw', 'http://bob:pw@203.0.113.5:8000'),
+    ('IP,Port,Password', '203.0.113.5,8000,secret', 'http://203.0.113.5:8000'),
+    ('IP,Port,Login,Password,Proxy login,Proxy password', '203.0.113.5,8000,ann,secret,bob,pw', 'http://bob:pw@203.0.113.5:8000'),
+    ('Proxy IP,Proxy port,Proxy login,Password', '203.0.113.5,8000,bob,pw', 'http://bob:pw@203.0.113.5:8000'),
+])
+def test_parse_proxy_in_columns(parser, titles, cells, proxy):
+    """Прокси собирается из столбцов, логин и пароль аккаунта в него не попадают."""
+    profile_list = parser.parse_text(f'Name,{titles}\nShop,{cells}\n')
+
+    assert [listed.fields.proxy for listed in profile_list.profiles] == [proxy]
+    assert 'secret' not in str(profile_list)
+
+
+@pytest.mark.parametrize('text', [
+    'Name,Proxy type\nShop,luminati\nMail,noproxy',
+    'Name,Proxy type,Server,Port\nShop,socks5,,\nMail,,,',
+    'Name,IP,Port,Login,Password\nShop,,8000,bob,secret\nMail,,,,',
+    'Name,IP,Port,Login,Password\nShop,,,bob,secret\nMail,,,,',
+    'acc_id=1\nname=Shop\nproxytype=luminati\nproxy=\n\n*****\nacc_id=2\nname=Mail\nproxytype=noproxy\nproxy=',
+])
+def test_parse_proxy_without_address(parser, text):
+    """Строка с типом, портом или логином прокси, но без адреса остаётся за бортом с причиной."""
+    profile_list = parser.parse_text(text)
+
+    assert [(listed.name, listed.proxy) for listed in profile_list.profiles] == [('Mail', '')]
+    assert [
+        (left_out.name, left_out.reason)
+        for left_out in profile_list.left_out
+    ] == [('Shop', PROXY_FORMAT_ERROR)]
 
 
 def test_parse_account_in_proxy_column(parser):

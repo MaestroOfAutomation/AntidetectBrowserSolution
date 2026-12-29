@@ -1,6 +1,7 @@
 import asyncio
 import re
 from collections.abc import AsyncIterator
+from itertools import pairwise
 from pathlib import Path
 from typing import BinaryIO
 
@@ -31,6 +32,9 @@ from antidetect.constants import (
     PACKED_REST_TEXT,
     PACKED_WORDS_PATTERN,
     PACKED_WORDS_TEXT,
+    PROXY_FORMAT_ERROR,
+    PROXY_PART_BY_TITLE,
+    PROXY_PART_FIELDS,
     UNREADABLE_LINE_COOKIES_TEXT,
     UNTITLED_PROXY_TEXT,
 )
@@ -166,6 +170,48 @@ class ProfileListParser:
 
         return titles
 
+    def _name_proxy_parts(self, titles: list[str]) -> list[str]:
+        """
+        Name the columns that are a proxy together: 'IP', 'Port', 'Login', 'Password'.
+        """
+        fields: list[str] = [
+            IMPORT_FIELD_BY_TITLE.get(self._fold(title), '')
+            for title in titles
+        ]
+        parts: list[str] = [
+            field_name or PROXY_PART_BY_TITLE.get(self._fold(title), '')
+            for field_name, title in zip(fields, titles, strict=True)
+        ]
+        if 'proxy_port' not in fields:
+            return titles
+
+        port: int = fields.index('proxy_port')
+        named: dict[int, str] = {port: 'proxy_port'}
+        if 'proxy_host' in parts:
+            host: int = parts.index('proxy_host')
+            if port and parts[port - 1] == 'proxy_host':
+                host = port - 1
+            named[host] = 'proxy_host'
+
+        before: int = min(named) - 1
+        if before >= 0 and parts[before] == 'proxy_type':
+            named[before] = 'proxy_type'
+        for index in range(port + 1, len(titles)):
+            if parts[index] not in PROXY_PART_FIELDS or parts[index] in named.values():
+                break
+
+            named[index] = parts[index]
+        # 'Password' alone behind 'Port' is of the account, 'Login' beside 'Proxy login' is too.
+        taken: set[str] = set(fields)
+        login: set[str] = {'proxy_username', 'proxy_password'}
+        if not login <= set(named.values()):
+            taken |= login
+        for index, part in named.items():
+            if not fields[index] and part not in taken:
+                titles = [*titles[:index], part, *titles[index + 1:]]
+
+        return titles
+
     def _parse_table(self, lines: list[list[str]]) -> list[TableLine]:
         """
         Parse the lines of a table into the number of each line and its cells by their titles.
@@ -178,7 +224,7 @@ class ProfileListParser:
         if not rows:
             return []
 
-        titles: list[str] = rows[0][1]
+        titles: list[str] = self._name_proxy_parts(rows[0][1])
         has_titles: bool = any(
             self._fold(title) in IMPORT_FIELD_BY_TITLE
             for title in titles
@@ -250,18 +296,22 @@ class ProfileListParser:
         Generate the address of a proxy from one column or from several.
         """
         address: str = text_by_field.get('proxy', '')
-        if not address and 'proxy_host' in text_by_field:
-            parts: list[str] = [
-                text_by_field.get(field_name, '')
-                for field_name in (
-                    'proxy_host',
-                    'proxy_port',
-                    'proxy_username',
-                    'proxy_password',
-                )
-            ]
-            address = ':'.join(parts).rstrip(':')
+        parts: list[str] = [
+            text_by_field.get(field_name, '')
+            for field_name in ('proxy_port', 'proxy_username', 'proxy_password')
+        ]
+        # '1.2.3.4' in the column 'Proxy' and '8000' in the column 'Port'.
+        is_split: bool = bool(parts[0]) and ':' not in address
+        host: str = text_by_field.get('proxy_host', address)
+        if host and (is_split or not address):
+            address = ':'.join([host, *parts]).rstrip(':')
+        elif re.fullmatch(r'(?:\w+://)?[\w.-]+:[\d-]+', address):
+            address = ':'.join([address, *parts[1:]]).rstrip(':')
         proxy_type: str = text_by_field.get('proxy_type', '').casefold()
+        # 'socks5://bob:pw@1.2.3.4:1080' in the column 'Proxy type'.
+        if not address and ':' in proxy_type:
+            return text_by_field['proxy_type']
+
         # The type can be a seller too: 'oxylabs'.
         is_scheme: bool = bool(re.fullmatch(r'https?|socks[45]?h?|ssh', proxy_type))
         if address and is_scheme and '://' not in address:
@@ -292,6 +342,10 @@ class ProfileListParser:
         if not proxy_text and not link:
             if text_by_field.get('saved_proxy', '0') != '0':
                 raise ProxyFormatError(IMPORT_SAVED_PROXY_TEXT)
+
+            # AdsPower: 'proxytype=luminati' with an empty 'proxy=' has its proxy in the account.
+            if text_by_field.keys() & PROXY_PART_FIELDS:
+                raise ProxyFormatError(PROXY_FORMAT_ERROR)
 
             return '', ''
 
@@ -447,19 +501,29 @@ class ProfileListParser:
         text_by_field: dict[str, str] = self._extract_fields(
             record.text_by_title,
         )
-        if text_by_field.keys() & {'proxy', 'proxy_host', 'proxy_type'}:
+        proxy_type: str = self._fold(text_by_field.get('proxy_type', ''))
+        if text_by_field.keys() & {'proxy', 'proxy_host'} or proxy_type in NO_PROXY_TYPES:
             return None
 
-        return next(
-            (
-                title
-                for title, text in record.text_by_title.items()
-                if self._fold(title) not in IMPORT_FIELD_BY_TITLE
-                and len(text) <= self.max_cell_length
-                and self.accounts.is_proxy(text)
-            ),
-            None,
-        )
+        cells: list[tuple[str, str]] = [
+            (title, text.strip())
+            for title, text in record.text_by_title.items()
+            if len(text) <= self.max_cell_length
+        ]
+        for (title, text), (_, next_text) in pairwise([*cells, ('', '')]):
+            if self._fold(title) in IMPORT_FIELD_BY_TITLE:
+                continue
+
+            if (
+                self.accounts.is_proxy_like(text)
+                or self.accounts.is_split_proxy(
+                    cell=text,
+                    next_cell=next_text,
+                )
+            ):
+                return title
+
+        return None
 
     def _parse_record(
         self,

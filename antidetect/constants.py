@@ -318,7 +318,16 @@ IMPORT_FIELD_BY_TITLE: dict[str, str] = {
         'proxy': ('proxy', 'proxies', 'proxyaddress', 'proxystring', 'прокси', '代理'),
         'proxy_type': ('proxytype', 'proxyprotocol', 'типпрокси', '代理类型'),
         'proxy_host': ('proxyhost', 'proxyip', 'proxyserver', '代理主机'),
-        'proxy_port': ('proxyport', 'портпрокси', '代理端口'),
+        # 'Port' is of a proxy in every table, 'IP' and 'Login' are so only beside it.
+        'proxy_port': (
+            'proxyport',
+            'port',
+            'serverport',
+            'портпрокси',
+            'порт',
+            '代理端口',
+            '端口',
+        ),
         'proxy_username': ('proxyuser', 'proxyusername', 'proxylogin', '代理账号'),
         'proxy_password': ('proxypass', 'proxypassword', '代理密码'),
         'proxy_link': ('proxyurl', 'proxychangeurl', 'changeipurl', 'changeiplink'),
@@ -355,6 +364,32 @@ IMPORT_FIELD_BY_TITLE: dict[str, str] = {
             '网址',
         ),
         'site': ('platform', 'site', 'платформа', 'сайт', '平台'),
+    }.items()
+    for title in titles
+}
+# 'IP', 'Port', 'Login', 'Password' in this order are a proxy, 'Login' and 'Password' elsewhere are
+# of the account, 'IP' without 'Port' is the exit.
+PROXY_PART_BY_TITLE: dict[str, str] = {
+    title: part
+    for part, titles in {
+        'proxy_type': ('type', 'protocol', 'scheme', 'тип', 'протокол', '类型', '协议'),
+        'proxy_host': (
+            'host',
+            'hostname',
+            'ip',
+            'ipaddress',
+            'server',
+            'serverip',
+            'serverhost',
+            'serveraddress',
+            'хост',
+            'сервер',
+            'ipадрес',
+            '主机',
+            '服务器',
+        ),
+        'proxy_username': ('login', 'user', 'username', 'логин', 'пользователь', '账号', '用户名'),
+        'proxy_password': ('pass', 'password', 'пароль', '密码'),
     }.items()
     for title in titles
 }
@@ -415,6 +450,20 @@ PACKED_COOKIES_PATTERN = (
     r'|=[^;|]*[;|]\s*[\w.-]+='
     r'|\|(?:TRUE|FALSE)\|/'
 )
+# '1.2.3.4:108000:bob:pw', 'gateway:8000', 'gateway:80:bob:pw', 'bob:pw@gateway:8000',
+# '[2001:db8::1]:99999' and 'vless://'. '2026-12-29T10:30:00' and 'a4:83:e7:11:22:33' are none.
+PROXY_LIKE_PATTERN = (
+    r'(?:(?:[\w-]+\.)+[\w-]+|\[[0-9a-f:.]+\]):\d{2,6}(?:-\d+)?(?::\S+)?'
+    r'|[a-z][\w-]*:(?:\d{4,5}(?:-\d+)?|(?:80|\d{3,5}(?:-\d+)?):[^\s:]+:[^\s:]+)'
+    r'|[^\s:@]+:[^\s:@]+@[\w.-]+:\d{2,6}'
+    r'|(?:socks\w*|ssh|ssr?|vless|vmess|trojan|hysteria2?|hy2|tuic|wireguard|wg)://\S+'
+)
+# 'https://shop.example:8443/login', the password of 'http://bob:p/w@1.2.3.4:80' can have a '/' too.
+SITE_PAGE_PATTERN = r'https?://[^/@]+/[^@]+'
+# '1.2.3.4' or 'gw.example' in a cell and its port in the next one. '120.0.6099.109' and '1920' are
+# a version and a width.
+PROXY_HOST_CELL_PATTERN = r'\d{1,3}(?:\.\d{1,3}){3}|(?:[\w-]+\.)+[a-z]{2,}'
+PROXY_PORT_CELL_PATTERN = r'80|\d{3,6}(?:-\d{3,5})?'
 PROXY_SCHEME_PATTERN = r'(.*)[:|;,\s]+((?:https?|socks[45]h?)://.+)'
 PACKED_LINE_TEXT = (
     'It is not clear what the name is here. Put the values into columns with the titles Name and '
@@ -422,10 +471,20 @@ PACKED_LINE_TEXT = (
 )
 PACKED_WORDS_PATTERN = r'[^\W\d_]+(?: (?:[^\W\d_]+|\d+))+'
 PACKED_WORDS_TEXT = 'Are these names? Write Name in the first line'
+PROXY_FORMAT_ERROR = (
+    'This is not a proxy address. Use host:port, host:port:user:pass or '
+    'socks5://user:pass@host:port.'
+)
 UNTITLED_PROXY_TEXT = 'There is a proxy in "{title}". Give this column the title Proxy'
 PACKED_REST_TEXT = 'The password and the rest of this line are not taken'
 UNREADABLE_LINE_COOKIES_TEXT = 'Its cookies cannot be read. {reason}'
 NO_PROXY_TYPES: frozenset[str] = frozenset({'noproxy', 'no', 'none', 'direct', 'local', 'off'})
+PROXY_PART_FIELDS: frozenset[str] = frozenset({
+    'proxy_type',
+    'proxy_port',
+    'proxy_username',
+    'proxy_password',
+})
 EMPTY_IMPORT_TEXT = 'There are no profiles here'
 LARGE_IMPORT_TEXT = (
     'These are {count} profiles, at most {limit} fit into one import: split the file'
