@@ -71,6 +71,9 @@ from antidetect.gui.formatter import Formatter
 from antidetect.gui.guard import ChangeMarker
 from antidetect.gui.language import LANGUAGE, Language
 from antidetect.gui.launch import ProfileStarter
+from antidetect.gui.login_codes import CodeDesk
+from antidetect.gui.login_texts import CODE_SCRIPT
+from antidetect.gui.logins import LoginsPage
 from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.proxies import ProxiesPage
 from antidetect.gui.run_news import RunNews, SystemNotice, WarmUpNews
@@ -171,6 +174,7 @@ class GuiShell:
         )
         self.panels: ui.tab_panels | None = None
         self.proxies_page: ProxiesPage | None = None
+        self.logins_page: LoginsPage = LoginsPage(state)
         self.tasks_page: TasksPage = TasksPage(state)
         self.settings_page: SettingsPage = SettingsPage(
             state=state,
@@ -179,8 +183,9 @@ class GuiShell:
         )
         self.logs_page: LogsPage = LogsPage(state)
         self.changelog_dialog: ChangelogDialog = ChangelogDialog(state)
+        self.code_desk: CodeDesk = CodeDesk(state.manager.logins)
         self.item_by_page: dict[str, SideItem] = {}
-        self.view_by_page: dict[str, TablePage | TasksPage] = {}
+        self.view_by_page: dict[str, LoginsPage | TablePage | TasksPage] = {}
         self.seen_address: str = ''
         self.shown_address: str = ''
         self.address_limit: int = 8000
@@ -541,6 +546,8 @@ class GuiShell:
         if page == 'settings':
             self.settings_page.extension_list.show_rows()
             self.settings_page.ai_settings.show_sources()
+        if page == 'logins':
+            background_tasks.create(self.logins_page.show_opened())
         if page == 'tasks':
             background_tasks.create(self.tasks_page.show_opened())
         for name, item in self.item_by_page.items():
@@ -575,6 +582,7 @@ class GuiShell:
         pages: list[tuple[str, str, str]] = [
             ('profiles', 'Profiles', 'group'),
             ('proxies', 'Proxies', 'dns'),
+            ('logins', 'Logins', 'key'),
             ('tasks', 'AI automation', 'smart_toy'),
             ('settings', 'Settings', 'settings'),
             ('logs', 'Logs', 'article'),
@@ -636,6 +644,13 @@ class GuiShell:
         self._open_page('tasks')
         self.tasks_page.show_run(run)
 
+    def _open_logins(self, profile_id: str):
+        """
+        Show the accounts that a profile may use.
+        """
+        self._open_page('logins')
+        self.logins_page.open_for(profile_id)
+
     def _add_pages(self):
         """
         Add the pages, one shown at a time.
@@ -645,6 +660,7 @@ class GuiShell:
             open_proxies=self._open_proxy_list,
             connect_script=self.connect_dialog.show,
             open_run=self._open_run,
+            open_logins=self._open_logins,
         )
         self.proxies_page = ProxiesPage(
             state=self.state,
@@ -653,6 +669,7 @@ class GuiShell:
         self.view_by_page = {
             'profiles': profiles_page,
             'proxies': self.proxies_page,
+            'logins': self.logins_page,
             'tasks': self.tasks_page,
         }
         with ui.element('main').classes('main'):
@@ -662,6 +679,8 @@ class GuiShell:
                 profiles_page.render()
             with ui.tab_panel('proxies').props('tabindex=-1'):
                 self.proxies_page.render()
+            with ui.tab_panel('logins').props('tabindex=-1'):
+                self.logins_page.render()
             with ui.tab_panel('tasks').props('tabindex=-1'):
                 self.tasks_page.render()
             with ui.tab_panel('settings').props('tabindex=-1'):
@@ -744,6 +763,7 @@ class GuiShell:
         ui.page_title(BRAND_NAME)
         ui.on_exception(self._show_error)
         ui.on('clipboard', self._report_copy)
+        ui.on('copy_code', self.code_desk.copy)
         ui.on('open_notice', self._open_notice)
         ui.on('system_notice', self._show_system_notice)
         ui.on('page_closed', self._forget_page)
@@ -1026,6 +1046,7 @@ class GuiServer:
         ui.add_body_html(SHORTCUTS_SCRIPT, shared=True)
         ui.add_body_html(DOUBLE_CLICK_SCRIPT, shared=True)
         ui.add_body_html(COPY_SCRIPT, shared=True)
+        ui.add_body_html(CODE_SCRIPT, shared=True)
         ui.add_body_html(NOTICE_SCRIPT, shared=True)
         ui.add_body_html(PAGE_CLOSED_SCRIPT, shared=True)
         ui.add_body_html(CONNECTION_LOST_SCRIPT, shared=True)

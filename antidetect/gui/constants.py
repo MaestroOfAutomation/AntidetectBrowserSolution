@@ -217,6 +217,7 @@ VALUE_KIND_TITLES: dict[str, str] = {
     ValueKind.NUMBER.value: '5sim number',
     ValueKind.CODE.value: '5sim code',
     ValueKind.TWO_FACTOR.value: '2FA code',
+    ValueKind.LOGIN.value: 'From Logins',
 }
 CELLS_HINT = 'Paste cells from Excel or Google Sheets into any cell, or'
 ONE_RUN_CELLS_HINT = 'Several runs? Paste rows of a spreadsheet into a field, or'
@@ -454,10 +455,6 @@ FIVE_SIM_TEXT = (
     '{code} there and choose “5sim number” and “5sim code” for them. The money is yours.'
 )
 CODE_HINT = 'The code that the site sends to {{{number}}}.'
-TWO_FACTOR_HINT = (
-    'The app makes the code when it is typed. The AI sees neither the code nor the key.'
-)
-TWO_FACTOR_NEW_HINT = 'New profiles have no 2FA keys: take the keys from a list.'
 NUMBER_RUNS_HINT = 'Several profiles: each run asks you before it rents a number.'
 PASSWORD_HINT = (
     'Letters, digits and these symbols. A new one for each run, you find it in the results.'
@@ -1445,20 +1442,6 @@ WARM_UP_BLOCKED_TEXT = 'Warm-up waits: close the browser first'
 WARM_UP_STARTS_TEXT = 'Warm-up starts'
 WARM_UPS_STOP_TEXT = 'Quitting ends the warm-up of {names}.'
 
-TWO_FACTOR_TEXT = (
-    'Add the key that a site shows next to its QR code when you turn on 2FA. The codes for this '
-    'account are here then, and an AI task can type them for you.'
-)
-TWO_FACTOR_CLOCK_TEXT = 'A site refuses the codes when the clock of this computer is wrong.'
-TWO_FACTOR_FILE_TEXT = (
-    'The keys are in the folder of the profile on this computer, readable for your user only. The '
-    'AI never gets them. Only Export with logins… takes them along.'
-)
-TWO_FACTOR_SITE_ERROR = 'Write the site of this key, such as github.com.'
-TWO_FACTOR_DELETE_TEXT = (
-    'If you have no other copy of this key, you can lose the way into the account. Turn 2FA off on '
-    'the site first, or keep its backup codes.'
-)
 CONFIG_TEXT = (
     'Export the settings, AIs, proxies, AI tasks, lists and extensions into one file and import it '
     'in the app on another computer. The profiles and the runs of the tasks stay here.'

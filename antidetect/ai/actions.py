@@ -67,7 +67,6 @@ from antidetect.ai.typing_check import TypingCheck
 from antidetect.ai.value_book import ValueBook
 from antidetect.constants import DIALOG_ANSWER_MAX_S, DIALOG_ANSWER_MIN_S
 from antidetect.network import NetworkCatalog
-from antidetect.two_factor import TwoFactorError
 
 
 class ActionError(RuntimeError):
@@ -81,7 +80,6 @@ ACTION_ERRORS: tuple[type[Exception], ...] = (
     FiveSimError,
     PhoneLineError,
     PlaywrightError,
-    TwoFactorError,
 )
 
 
@@ -547,12 +545,18 @@ class ActionRunner:
         """
         Ask the person before a site that the task does not name gets a secret value.
         """
-        secrets: list[str] = self.guard.list_secrets(text)
-        if not secrets or self.guard.is_trusted(host=host, task_text=self.task_text):
+        foreign: list[str] = self.guard.list_foreign(
+            text=text,
+            host=host,
+            task_text=self.task_text,
+        )
+        if not foreign:
             return
 
-        names: str = ', '.join(f'{{{name}}}' for name in secrets)
-        question: str = f'{host} asks for {names}. The task does not name this site. Type it there?'
+        names: str = ', '.join(f'{{{name}}}' for name in foreign)
+        site: str | None = self.guard.site_by_name.get(foreign[0])
+        reason: str = f'It belongs to {site}.' if site else 'The task does not name this site.'
+        question: str = f'{host} asks for {names}. {reason} Type it there?'
         await self._ask_leave(
             place=f'secrets of {host}',
             question=question,
@@ -570,7 +574,7 @@ class ActionRunner:
             return
 
         with self._leave_page():
-            await self.two_factor.prepare(text=text, host=host)
+            await self.two_factor.prepare(text)
 
     def _doubt(self, action: AgentAction, view: PageView, question: str):
         """

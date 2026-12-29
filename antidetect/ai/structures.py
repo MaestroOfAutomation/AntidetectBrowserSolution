@@ -26,6 +26,7 @@ from antidetect.structures import (
     ProxyEntry,
     Settings,
     StoredModel,
+    TypedPart,
     generate_short_id,
     utc_now,
 )
@@ -74,6 +75,7 @@ class ValueKind(StrEnum):
     NUMBER = 'number'
     CODE = 'code'
     TWO_FACTOR = 'two_factor'
+    LOGIN = 'login'
 
 
 class TroubleKind(StrEnum):
@@ -455,7 +457,7 @@ class LineFormat(NamedTuple):
 
 class ValueSource(StoredModel):
     """
-    Source of a value: typed per profile, a line of a list, made by the model or a password.
+    Source of a value: typed per profile, a line of a list, made by the model or an account.
     """
     kind: ValueKind = ValueKind.OWN
     list_name: str = ''
@@ -464,6 +466,9 @@ class ValueSource(StoredModel):
     # The last line of a list does not show how many parts the others had.
     line_format: LineFormat = LineFormat(separator='', part_count=1)
     wish: str = ''
+    # Accounts of the page Logins that the person has given to the task.
+    login_ids: list[str] = Field(default_factory=list)
+    login_part: TypedPart = TypedPart.LOGIN
     length: int = 12
     max_length: int = 16
     symbols: str = '!#%*-_.'
@@ -471,12 +476,32 @@ class ValueSource(StoredModel):
     @property
     def has_list(self) -> bool:
         """
-        Check if the value is a part of a line, a 2FA key without a list is in the profile.
+        Check if the value is a part of a line, a 2FA key without a list is in an account.
         """
         return self.kind is ValueKind.LIST or (
             self.kind is ValueKind.TWO_FACTOR
             and bool(self.list_name)
         )
+
+    @property
+    def has_logins(self) -> bool:
+        """
+        Check if the value is a part of an account.
+        """
+        return self.kind is ValueKind.LOGIN or (
+            self.kind is ValueKind.TWO_FACTOR
+            and not self.list_name
+        )
+
+    @property
+    def is_hidden(self) -> bool:
+        """
+        Check if the value is a password or a code, whatever its name says.
+        """
+        if self.kind is ValueKind.LOGIN:
+            return self.login_part is not TypedPart.LOGIN
+
+        return self.kind in (ValueKind.PASSWORD, ValueKind.CODE, ValueKind.TWO_FACTOR)
 
     @model_validator(mode='before')
     @classmethod
@@ -711,6 +736,7 @@ class AiRun(StoredModel):
     # Passwords that the app has made, '{pw}' too.
     secret_names: list[str] = Field(default_factory=list)
     line_by_list: dict[str, str] = Field(default_factory=dict)
+    login_id_by_name: dict[str, str] = Field(default_factory=dict)
     exit_ip: str = ''
     exit_place: str = ''
     browser: str = ''

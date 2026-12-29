@@ -92,7 +92,7 @@ class TransferDialog:
         self.dialog.delete()
 
     @staticmethod
-    def _add_password(title: str, on_enter: Callable[[], object]) -> ui.input:
+    def add_password(title: str, on_enter: Callable[[], object]) -> ui.input:
         """
         Add a field for the password of the file.
         """
@@ -300,11 +300,11 @@ class ExportDialog(TransferDialog):
             ui.label(say(EXPORT_LOGINS_TEXT))
             ui.label(say(EXPORT_LOGINS_SITES_TEXT))
             with ui.element('div').classes('sheet'):
-                self.password_input = self._add_password(
+                self.password_input = self.add_password(
                     title=say('New password'),
                     on_enter=self._export,
                 )
-                self.repeat_input = self._add_password(
+                self.repeat_input = self.add_password(
                     title=say('Repeat it'),
                     on_enter=self._export,
                 )
@@ -355,7 +355,7 @@ class ImportDialog(TransferDialog):
             ui.label(say('Import profiles with logins')).classes('dialog-title')
             ui.label(say(IMPORT_LOGINS_TEXT))
             with ui.element('div').classes('sheet'):
-                self.password_input = self._add_password(
+                self.password_input = self.add_password(
                     title=say('Password'),
                     on_enter=self._import,
                 )

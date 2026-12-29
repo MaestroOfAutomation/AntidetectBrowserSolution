@@ -54,7 +54,6 @@ from antidetect.gui.sticky_field import (
 )
 from antidetect.gui.structures import PagePlace, ProfileForm
 from antidetect.gui.table_page import TablePage
-from antidetect.gui.two_factor import TwoFactorDialog
 from antidetect.gui.visits import VisitsDialog
 from antidetect.gui.warm_up_bar import WarmUpBar
 from antidetect.gui.warm_up_dialog import WarmUpDialog
@@ -66,6 +65,7 @@ from antidetect.gui.widgets import (
     PropertySheet,
     Toast,
 )
+from antidetect.login_vault import VAULT_ERRORS
 from antidetect.manager import ProfileAlreadyRunningError
 from antidetect.store import ProfileNotFoundError, Store
 from antidetect.structures import (
@@ -217,10 +217,12 @@ class ProfilesPage(TablePage):
         open_proxies: Callable[[], None],
         connect_script: Callable[[str], None],
         open_run: Callable[[AiRun], None],
+        open_logins: Callable[[str], None],
     ):
         super().__init__(state=state, row_key='profile_id', noun='profile')
         self.connect_script: Callable[[str], None] = connect_script
         self.open_run: Callable[[AiRun], None] = open_run
+        self.open_logins: Callable[[str], None] = open_logins
         self.starter: ProfileStarter = ProfileStarter(state)
         self.rows: RowGenerator = RowGenerator(state)
         self.fingerprint: FingerprintActions = FingerprintActions(state)
@@ -256,6 +258,7 @@ class ProfilesPage(TablePage):
         self.tag_filter: list[str] = []
         self.alike_by_id: dict[str, AlikeProfiles] = {}
         self.run_by_profile_id: dict[str, AiRun] = {}
+        self.code_owner_ids: set[str] = set()
         self.windowless_browsers: frozenset[BrowserKind] = frozenset()
         self.new_profile_id: str | None = None
         self.seen_download: str = ''
@@ -340,6 +343,7 @@ class ProfilesPage(TablePage):
             else None,
             run=self.run_by_profile_id.get(profile.profile_id),
         )
+        row['has_code'] = profile.profile_id in self.code_owner_ids
         row['can_start_headless'] = (
             self._can_start_headless(profile)
             and not row['is_busy']
@@ -385,6 +389,16 @@ class ProfilesPage(TablePage):
         )
         self.devices_button.set_visibility(not is_chrome)
 
+    def _list_code_owners(self) -> set[str]:
+        """
+        Return the profiles that get a key in their row, none while the logins are closed.
+        """
+        try:
+            return self.state.manager.logins.list_code_owners()
+
+        except VAULT_ERRORS:
+            return set()
+
     def refresh(self):
         """
         Redraw the table, the counts and the tag filter, or the form of the first profile.
@@ -395,6 +409,7 @@ class ProfilesPage(TablePage):
             run.profile_id: run
             for run in self.state.ai.list_working_runs()
         }
+        self.code_owner_ids = self._list_code_owners()
         self._show_alike()
         self.first_run_box.set_visibility(not profiles)
         self.table.set_visibility(bool(profiles))
@@ -790,11 +805,8 @@ class ProfilesPage(TablePage):
                 starter=self.starter,
                 profile=self.store.get_profile(profile_id),
             ).show()
-        elif event_name == 'two_factor':
-            TwoFactorDialog(
-                state=self.state,
-                profile=self.store.get_profile(profile_id),
-            ).show()
+        elif event_name == 'logins':
+            self.open_logins(profile_id)
         elif event_name == 'visits':
             VisitsDialog(
                 state=self.state,
@@ -977,7 +989,7 @@ class ProfilesPage(TablePage):
             'proxy',
             'connect',
             'cookies',
-            'two_factor',
+            'logins',
             'visits',
             'export',
             'warm_up',

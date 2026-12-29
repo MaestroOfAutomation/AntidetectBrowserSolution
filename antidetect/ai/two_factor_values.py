@@ -1,6 +1,5 @@
 import asyncio
 import time
-from collections.abc import Callable
 
 from antidetect.ai.value_book import ValueBook
 from antidetect.structures import TwoFactorCode, TwoFactorKey
@@ -16,11 +15,9 @@ class TwoFactorValues:
         self,
         book: ValueBook,
         key_by_name: dict[str, TwoFactorKey],
-        get_key: Callable[[str], TwoFactorKey],
     ):
         self.book: ValueBook = book
         self.key_by_name: dict[str, TwoFactorKey] = key_by_name
-        self.get_key: Callable[[str], TwoFactorKey] = get_key
         self.maker: TwoFactorMaker = TwoFactorMaker()
         self.used_codes: set[tuple[str, int]] = set()
         self.min_left_s: float = 10.0
@@ -63,14 +60,12 @@ class TwoFactorValues:
         self.book.text_by_name[name] = code.text
         self.book.keep_secret(name=name, text=code.text)
 
-    async def prepare(self, text: str, host: str):
+    async def prepare(self, text: str):
         """
-        Make the codes that a text for a site has.
+        Make the codes that a text has.
         """
         for name in ValueBook.list_names(text):
             if name not in self.book.two_factor_names:
                 continue
 
-            key: TwoFactorKey = self.key_by_name.get(name) or self.get_key(host)
-            self._hide_key(name=name, key=key)
-            await self._make(name=name, key=key)
+            await self._make(name=name, key=self.key_by_name[name])

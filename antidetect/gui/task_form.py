@@ -52,20 +52,18 @@ from antidetect.gui.constants import (
     TASK_VALUES_HINT,
     TASKS_TEXT,
     TRIAL_HINT,
-    TWO_FACTOR_HINT,
-    TWO_FACTOR_NEW_HINT,
     VALUE_KIND_TITLES,
 )
 from antidetect.gui.device import DeviceFields
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say
+from antidetect.gui.login_value import LoginValueFields
 from antidetect.gui.number_panel import NumberPanel
 from antidetect.gui.plan_fields import PlanFields
 from antidetect.gui.proxy_field import ProxyActions
 from antidetect.gui.slots import PROXY_OPTION_LABEL, PROXY_OPTION_SLOT
 from antidetect.gui.state import DOWNLOAD_ERRORS, GuiState
 from antidetect.gui.structures import TaskExample
-from antidetect.gui.two_factor import TwoFactorDialog
 from antidetect.gui.value_table import ValueTable
 from antidetect.gui.widgets import Buttons, PropertySheet, Segments, Toast
 from antidetect.store import Store
@@ -99,6 +97,11 @@ class ValueFields:
             list_names=partial(self.list_kind_names, ValueKind.OWN),
             list_row_ids=list_row_ids,
             on_change=on_cells,
+        )
+        self.login_fields: LoginValueFields = LoginValueFields(
+            state=state,
+            list_row_ids=list_row_ids,
+            on_change=self.refresh,
         )
         self.task: AiTask = AiTask()
         self.shown_state: tuple[object, ...] = ()
@@ -161,6 +164,9 @@ class ValueFields:
             self._pair_value(kind=ValueKind.CODE, name_pattern=CODE_NAME_PATTERN)
         elif kind is ValueKind.CODE:
             self._pair_value(kind=ValueKind.NUMBER, name_pattern=PHONE_NAME_PATTERN)
+        elif self._get_source(name).has_logins:
+            self.login_fields.fit(name)
+        self.login_fields.offered_names.add(name)
         self.refresh()
         self.on_kind()
         if kind is ValueKind.NUMBER and not self.task.number.is_complete:
@@ -331,6 +337,7 @@ class ValueFields:
         """
         Choose a list for the values that have none, and a part once their lines have parts.
         """
+        self.login_fields.offer_codes()
         list_names: list[str] = self.service.lists.list_names()
         for name in self.list_kind_names(ValueKind.TWO_FACTOR):
             if self._get_source(name).list_name not in ('', *list_names):
@@ -504,57 +511,12 @@ class ValueFields:
         else:
             ui.label('Choose “5sim number” for the phone number too.').classes('hint bad line')
 
-    def _list_keyless_profiles(self) -> list[Profile]:
-        """
-        Return the chosen profiles without a 2FA key.
-        """
-        store: Store = self.state.manager.store
-
-        return [
-            store.get_profile(row_id)
-            for row_id in self.list_row_ids()
-            if row_id in store.profile_by_id
-            and not self.service.two_factor.has_keys(row_id)
-        ]
-
-    def _open_keys(self, profile: Profile):
-        """
-        Show the 2FA keys of a profile.
-        """
-        with self.box.parent_slot:
-            TwoFactorDialog(
-                state=self.state,
-                profile=profile,
-                on_change=self.show,
-            ).show()
-
-    def _add_profile_keys(self):
-        """
-        Add which profiles have no 2FA key yet and the button that adds one.
-        """
-        if self.task.uses_new_profiles:
-            ui.label(say(TWO_FACTOR_NEW_HINT)).classes('hint bad')
-            return
-
-        profiles: list[Profile] = self._list_keyless_profiles()
-        if not profiles:
-            ui.label(say(TWO_FACTOR_HINT)).classes('hint')
-            return
-
-        names: str = Formatter.names([profile.name for profile in profiles])
-        with ui.element('div').classes('sheet-line'):
-            ui.label(say('No 2FA key yet: {names}', names=names)).classes('hint bad')
-            Buttons.link(
-                say('Add a key…'),
-                on_click=partial(self._open_keys, profiles[0]),
-            )
-
     def _add_two_factor(self, name: str):
         """
-        Add the choice where the 2FA key of a code is, in the profile or in a list.
+        Add the choice where the 2FA key of a code is, in Logins or in a list.
         """
         source: ValueSource = self._get_source(name)
-        titles: dict[str, str] = {'': say('Key of the profile')}
+        titles: dict[str, str] = {'': say('From Logins')}
         for list_name in self.service.lists.list_names():
             titles[list_name] = say('List {name}', name=list_name)
         with ui.element('div').classes('typed-line'):
@@ -573,7 +535,7 @@ class ValueFields:
         if source.list_name:
             self.lines_label_by_name[name] = ui.label()
         else:
-            self._add_profile_keys()
+            self.login_fields.add(name)
 
     def _generate_state(self) -> tuple[object, ...]:
         """
@@ -595,9 +557,7 @@ class ValueFields:
             ],
             self.task.number,
             self.service.lists.list_names(),
-            self._list_keyless_profiles()
-            if self.list_kind_names(ValueKind.TWO_FACTOR)
-            else [],
+            self.login_fields.generate_state(),
         )
 
     def show(self):
@@ -615,6 +575,7 @@ class ValueFields:
             ValueKind.NUMBER: self._add_number,
             ValueKind.CODE: self._add_code,
             ValueKind.TWO_FACTOR: self._add_two_factor,
+            ValueKind.LOGIN: self.login_fields.add,
         }
         with self.box:
             for name in ValueBook.list_names(self.task.prompt):
@@ -652,7 +613,9 @@ class ValueFields:
         Add the values of a task to the current container.
         """
         self.task = task
+        self.login_fields.task = task
         self.box = ui.element('div').classes('sheet')
+        self.login_fields.box = self.box
         self.show()
 
 

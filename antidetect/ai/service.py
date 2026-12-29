@@ -5,7 +5,7 @@ import random
 import re
 import shutil
 from collections import Counter, defaultdict
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from datetime import datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -50,6 +50,7 @@ from antidetect.ai.five_sim import (
     FiveSimError,
     FiveSimSilentError,
 )
+from antidetect.ai.login_values import LoginValues
 from antidetect.ai.model import ModelClient, ModelError, ProviderError
 from antidetect.ai.page_reader import PageReader
 from antidetect.ai.pause_book import PauseBook, SourcePause
@@ -90,6 +91,7 @@ from antidetect.browser import ChromeSetup
 from antidetect.geo import GeoLookupError
 from antidetect.humanize import attach_humanize
 from antidetect.launcher import LAUNCH_ERRORS, BrowserSession, ExitMovedError
+from antidetect.login_vault import VAULT_ERRORS, LoginVaultError
 from antidetect.manager import (
     ProfileAlreadyRunningError,
     ProfileEvent,
@@ -105,15 +107,13 @@ from antidetect.structures import (
     GeoInfo,
     Profile,
     Settings,
+    SiteLogin,
     TwoFactorKey,
+    TypedPart,
     generate_short_id,
     utc_now,
 )
-from antidetect.two_factor import (
-    TwoFactorBook,
-    TwoFactorError,
-    TwoFactorMaker,
-)
+from antidetect.two_factor import TwoFactorError, TwoFactorMaker
 
 
 class AiUnavailableError(RuntimeError):
@@ -157,7 +157,7 @@ class AiService:
         self.models_by_access: dict[tuple[str, str], list[ModelInfo]] = {}
         self.lists: ValueLists = ValueLists(self.folder / AI_LISTS_DIR)
         self.sites: SiteBook = SiteBook(self.folder / SITES_FILE)
-        self.two_factor: TwoFactorBook = TwoFactorBook(manager.store)
+        self.logins: LoginValues = LoginValues(manager.logins)
         self.version: int = 0
         self.max_start_delay_s: float = 4.0
         self.max_left_windows: int = 20
@@ -460,6 +460,7 @@ class AiService:
         self,
         run: AiRun,
         book: ValueBook,
+        login_by_name: dict[str, SiteLogin],
     ) -> TwoFactorValues | None:
         """
         Generate the 2FA codes of a run, None when its task has none.
@@ -467,7 +468,11 @@ class AiService:
         if not book.two_factor_names:
             return None
 
-        key_by_name: dict[str, TwoFactorKey] = {}
+        key_by_name: dict[str, TwoFactorKey] = {
+            name: login.two_factor
+            for name, login in login_by_name.items()
+            if name in book.two_factor_names
+        }
         for name in book.two_factor_names:
             source: ValueSource = run.source_by_name[name]
             if not source.has_list:
@@ -492,15 +497,7 @@ class AiService:
                     f'{{{name}}} from the list {source.list_name}: {error}',
                 ) from error
 
-        return TwoFactorValues(
-            book=book,
-            key_by_name=key_by_name,
-            get_key=lambda host: self.two_factor.get_key(
-                profile_id=run.profile_id,
-                host=host,
-                known_texts=run.text_by_name.values(),
-            ),
-        )
+        return TwoFactorValues(book=book, key_by_name=key_by_name)
 
     def count_asking(self) -> int:
         """
@@ -1078,6 +1075,36 @@ class AiService:
             if name in run.text_by_name
         ]
 
+    def _pick_logins(self, run: AiRun):
+        """
+        Give a run the accounts of its profile, or free ones that no run of its start has.
+        """
+        sources: dict[str, ValueSource] = self.logins.list_sources(
+            prompt=run.entries[0].text,
+            source_by_name=run.source_by_name,
+        )
+        if not sources:
+            return
+
+        taken_ids: set[str] = {
+            login_id
+            for other in self.list_batch(run)
+            if other is not run
+            for login_id in other.login_id_by_name.values()
+        }
+        login_by_name: dict[str, SiteLogin] = self.logins.pick(
+            sources=sources,
+            profile=self.manager.store.get_profile(run.profile_id),
+            taken_ids=taken_ids,
+        )
+        for name, login in login_by_name.items():
+            run.login_id_by_name[name] = login.login_id
+            part: TypedPart = self.logins.determine_part(sources[name])
+            if part is TypedPart.LOGIN:
+                run.text_by_name[name] = login.login
+            elif name not in run.secret_names:
+                run.secret_names.append(name)
+
     async def _prepare_values(self, run: AiRun, model: ModelClient):
         """
         Add the values from the lists, the generator and the model to the typed ones.
@@ -1093,6 +1120,7 @@ class AiService:
                 run.text_by_name[name] = PasswordMaker.make(source)
             elif source.kind is ValueKind.MADE:
                 wish_by_name[name] = source.wish or name
+        self._pick_logins(run)
         run.text_by_name |= self._take_lines(run)
         self._save_run(run)
         if not wish_by_name:
@@ -1380,6 +1408,39 @@ class AiService:
 
             return result_names
 
+    def _list_passkey_sites(
+        self,
+        session: BrowserSession,
+        logins: Iterable[SiteLogin],
+    ) -> list[str]:
+        """
+        Return the sites where a run signs in with the passkey of its account.
+        """
+        if not self.manager.passkeys.is_attached(session):
+            return []
+
+        return sorted({login.site for login in logins if login.passkeys})
+
+    def _mark_logins(self, run: AiRun, used_names: set[str]):
+        """
+        Remember that the profile of a run has used the accounts whose secrets it has typed.
+        """
+        login_ids: set[str] = {
+            login_id
+            for name, login_id in run.login_id_by_name.items()
+            if name in used_names
+        }
+        for login_id in login_ids:
+            try:
+                self.manager.logins.mark_used(
+                    login_id=login_id,
+                    profile_id=run.profile_id,
+                )
+
+            except VAULT_ERRORS as error:
+                logger.warning('Use of a login not saved', error=str(error))
+                continue
+
     async def _work(self, run: AiRun, slot: RunSlot, is_continued: bool):
         """
         Run a task in the browser of its profile and keep what it has learned.
@@ -1402,9 +1463,20 @@ class AiService:
             self._describe_browser(run=run, session=session)
             if session.proxy_check and not session.proxy_check.is_ok:
                 await self._check_proxy(run=run, session=session)
+            login_by_name: dict[str, SiteLogin] = {
+                name: self.manager.logins.get_login(login_id)
+                for name, login_id in run.login_id_by_name.items()
+            }
+            # A file of a run never has the password of an account, only its login.
+            password_by_name: dict[str, str] = {
+                name: login.password
+                for name, login in login_by_name.items()
+                if self.logins.determine_part(run.source_by_name[name]) is TypedPart.PASSWORD
+            }
             book: ValueBook = ValueBook(
-                run.text_by_name,
+                run.text_by_name | password_by_name,
                 secret_names=run.secret_names,
+                vault_names=password_by_name,
                 open_names=[
                     *self._list_kind_names(run=run, kind=ValueKind.NUMBER),
                     *self._list_kind_names(run=run, kind=ValueKind.CODE),
@@ -1417,6 +1489,7 @@ class AiService:
             two_factor: TwoFactorValues | None = self._generate_two_factor(
                 run=run,
                 book=book,
+                login_by_name=login_by_name,
             )
             reader: PageReader = await self._open_reader(
                 run=run,
@@ -1427,6 +1500,10 @@ class AiService:
                 book=book,
                 find_trusted_hosts=lambda: self.task_by_id[run.task_id].trusted_hosts,
                 on_trust=partial(self._trust_host, run.task_id),
+                site_by_name={
+                    name: login.site
+                    for name, login in login_by_name.items()
+                },
             )
             phone: PhoneLine | None = self._generate_phone_line(run=run, sms=sms, book=book)
             agent: Agent = Agent(
@@ -1446,6 +1523,10 @@ class AiService:
                 wait_proxy=partial(self._wait_proxy, run=run, session=session),
                 on_change=partial(self._save_run, run),
                 two_factor=two_factor,
+                passkey_sites=self._list_passkey_sites(
+                    session=session,
+                    logins=login_by_name.values(),
+                ),
             )
             self.agent_by_run_id[run.run_id] = agent
             files: RunFiles = RunFiles(
@@ -1456,6 +1537,7 @@ class AiService:
             )
             files.attach()
             reader.attach()
+            session.login_ids_by_run_id[run.run_id] = set(run.login_id_by_name.values())
             model.paused_s = 0.0
             started_at: float = monotonic()
             try:
@@ -1475,6 +1557,8 @@ class AiService:
                 files.detach()
                 reader.detach()
                 del self.agent_by_run_id[run.run_id]
+                session.login_ids_by_run_id.pop(run.run_id, None)
+                self._mark_logins(run=run, used_names=agent.actions.used_secrets)
                 if phone:
                     await phone.give_back()
                 await reader.mouse.leave()
@@ -1490,6 +1574,7 @@ class AiService:
             for name, text in run.text_by_name.items()
             if run.source_by_name.get(name, ValueSource()).kind is ValueKind.OWN
         }
+        run.login_id_by_name = {}
 
     def _give_back_values(self, run: AiRun):
         """
@@ -1654,6 +1739,7 @@ class AiService:
         except (
             ActionError,
             AiUnavailableError,
+            LoginVaultError,
             ModelError,
             ProfileAlreadyRunningError,
             ProfileNotFoundError,
@@ -1724,28 +1810,30 @@ class AiService:
         if not self.manager.store.settings.five_sim_key:
             raise AiUnavailableError(f'{{{name}}}: add the key of your 5sim account first')
 
-    def _raise_if_no_key(self, task: AiTask, name: str, row_ids: list[str]):
+    def _raise_if_no_login(self, task: AiTask, row_ids: list[str]):
         """
-        Check that every profile has a 2FA key.
+        Check that every row of a task gets the accounts that its values need.
         """
-        if task.uses_new_profiles:
-            raise AiUnavailableError(
-                f'{{{name}}}: new profiles have no 2FA keys, take the keys from a list',
-            )
+        sources: dict[str, ValueSource] = self.logins.list_sources(
+            prompt=task.prompt,
+            source_by_name=task.source_by_name,
+        )
+        if not sources:
+            return
 
-        for profile_id in row_ids:
+        taken_ids: set[str] = set()
+        for row_id in row_ids:
             try:
-                keys: list[TwoFactorKey] = self.two_factor.list_keys(profile_id)
+                login_by_name: dict[str, SiteLogin] = self.logins.pick(
+                    sources=sources,
+                    profile=self.manager.store.profile_by_id.get(row_id),
+                    taken_ids=taken_ids,
+                )
 
-            except TwoFactorError as error:
+            except VAULT_ERRORS as error:
                 raise AiUnavailableError(str(error)) from error
 
-            if not keys:
-                profile: Profile = self.manager.store.get_profile(profile_id)
-                raise AiUnavailableError(
-                    f'{{{name}}}: {profile.name} has no 2FA key, add it with 2FA codes… in the '
-                    'menu of the profile',
-                )
+            taken_ids |= {login.login_id for login in login_by_name.values()}
 
     def _raise_if_empty(self, task: AiTask, name: str, row_ids: list[str]):
         """
@@ -1769,8 +1857,6 @@ class AiService:
 
             return
 
-        if source.kind is ValueKind.TWO_FACTOR:
-            self._raise_if_no_key(task=task, name=name, row_ids=row_ids)
         if source.kind in (ValueKind.NUMBER, ValueKind.CODE):
             self._raise_if_no_number(task=task, name=name)
         if source.kind is not ValueKind.OWN:
@@ -1816,6 +1902,7 @@ class AiService:
 
         for name in ValueBook.list_names(task.prompt):
             self._raise_if_empty(task=task, name=name, row_ids=row_ids)
+        self._raise_if_no_login(task=task, row_ids=row_ids)
 
     def list_browsers(self, task: AiTask, row_ids: list[str]) -> list[BrowserKind]:
         """

@@ -23,6 +23,7 @@ from antidetect.structures import (
     HandPause,
     HandTrait,
     InstallKind,
+    LoginColumn,
     MacBase,
     MediaNames,
     ModifierKey,
@@ -107,6 +108,9 @@ SIGN_IN_FIELDS: dict[TypedPart, str] = {
     )),
 }
 PASSKEY_WORKER_NAME = '/passkeys.js'
+# This abs answers sites about passkeys in the login field as a browser without the vault.
+PASSKEY_FEATURE = 'passkey_store'
+ABS_FEATURES_VERSION: tuple[int, ...] = (160,)
 PASSKEY_CREATE_TITLE = 'Create a passkey for {site}?'
 PASSKEY_CREATE_TEXT = (
     'Account: {login}. The app keeps the passkey on its page Logins, and all your profiles can '
@@ -115,11 +119,19 @@ PASSKEY_CREATE_TEXT = (
 PASSKEY_KNOWN_TEXT = 'Logins already has a passkey for this account.'
 PASSKEY_KNOWN_CONFIRM = 'OK'
 PASSKEY_CREATE = 'Create'
+# Sites ask for a new passkey by themselves too, right after a sign-in with a password.
+PASSKEY_CREATE_NOTE = 'You did not ask for it? Not now changes nothing: you sign in as before.'
+PASSKEY_REFUSE = 'Not now'
 PASSKEY_SIGN_IN_TITLE = 'Sign in to {site}'
 PASSKEY_PICK_TEXT = 'Pick an account.'
 PASSKEY_NONE_TEXT = 'Logins has no passkey that this site takes.'
 PASSKEY_OTHER_TEXT = 'This site takes only a phone or a security key.'
 PASSKEY_OTHER = 'Use a phone or a security key'
+# Chromium turns Bluetooth off when the app that starts it has no text about it for macOS.
+PASSKEY_KEY_TEXT = 'Here this site takes only a security key.'
+PASSKEY_KEY = 'Use a security key'
+PASSKEY_AGAIN_TEXT = 'Press the button on the site once more: now the browser itself asks for it.'
+PASSKEY_AGAIN_CONFIRM = 'OK'
 PASSKEY_CANCEL = 'Cancel'
 PASSKEY_USED_IN = 'Used in: {names}'
 PASSKEY_UNUSED = 'Not used yet'
@@ -189,6 +201,48 @@ LOGINS_COPIES_DIR = 'copies'
 LOGINS_LOCK_FILE = 'logins.lock'
 LOGINS_PASSWORD_ENV = 'ANTIDETECT_LOGINS_PASSWORD'
 LOGINS_KEY_SERVICE = 'AntidetectBrowserSolution logins'
+LOGIN_SEPARATORS: tuple[str, ...] = ('\t', ';', '|', ':', ',')
+# Headers of Chrome, Firefox, Safari, Bitwarden, 1Password, KeePass, Proton Pass and AdsPower.
+LOGIN_COLUMN_NAMES: dict[LoginColumn, tuple[str, ...]] = {
+    LoginColumn.SITE: (
+        'url',
+        'login uri',
+        'website',
+        'web site',
+        'site',
+        'domain name',
+        'domain',
+        'platform',
+        'address',
+        'сайт',
+    ),
+    LoginColumn.LOGIN: (
+        'username',
+        'login username',
+        'user name',
+        'login name',
+        'login',
+        'user',
+        'email',
+        'e-mail',
+        'логин',
+        'почта',
+    ),
+    LoginColumn.PASSWORD: ('password', 'login password', 'pass', 'пароль'),
+    LoginColumn.TWO_FACTOR: (
+        'totp',
+        'login totp',
+        'otpauth',
+        'otp',
+        '2fa',
+        '2fa key',
+        'fakey',
+        'ключ 2fa',
+    ),
+    LoginColumn.BACKUP_CODES: ('backup codes', 'recovery codes', 'запасные коды'),
+    LoginColumn.NOTE: ('note', 'notes', 'comments', 'remark', 'заметка'),
+}
+CLOSED_LOGINS_TEXT = 'The file has logins. Open the page Logins first: {problem}'
 # Numbers of an export of Google Authenticator, it knows MD5 too.
 MIGRATION_ALGORITHMS: dict[int, str] = {0: 'SHA1', 1: 'SHA1', 2: 'SHA256', 3: 'SHA512'}
 MIGRATION_DIGIT_COUNTS: dict[int, int] = {1: 6, 2: 8}

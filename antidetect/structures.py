@@ -893,6 +893,18 @@ class SiteLogin(StoredModel):
         """
         return f'{self.login} at {self.site}' if self.login else self.site
 
+    def has_part(self, part: TypedPart) -> bool:
+        """
+        Check if the account has something for a field of a form.
+        """
+        text_by_part: dict[TypedPart, object] = {
+            TypedPart.LOGIN: self.login,
+            TypedPart.PASSWORD: self.password,
+            TypedPart.CODE: self.two_factor,
+        }
+
+        return bool(text_by_part[part])
+
     @property
     def is_limited(self) -> bool:
         """
@@ -907,6 +919,36 @@ class LoginRecords(StoredModel):
     """
     logins: list[SiteLogin] = Field(default_factory=list, repr=False)
     is_link_told: bool = False
+
+
+class LoginColumn(StrEnum):
+    """
+    Column of a table with accounts.
+    """
+    SITE = 'site'
+    LOGIN = 'login'
+    PASSWORD = 'password'
+    TWO_FACTOR = 'two_factor'
+    BACKUP_CODES = 'backup_codes'
+    NOTE = 'note'
+
+
+class ParsedLogin(NamedTuple):
+    """
+    Line of a table with its account, or why there is none.
+    """
+    number: int
+    login: SiteLogin | None = None
+    problem: str = ''
+
+
+class LoginChange(StrEnum):
+    """
+    What an account of a table changes on the page Logins.
+    """
+    NEW = 'new'
+    CHANGED = 'changed'
+    SAME = 'same'
 
 
 class ComputerSlot(StoredModel):
@@ -1477,7 +1519,8 @@ class Settings(StoredModel):
     ai_rules: str = ''
     ai_max_cost_usd: float = 0.5
     five_sim_key: str = Field(default='', repr=False)
-    has_passkeys: bool = False
+    # None is on where no site notices it: in an abs that hides the vault.
+    has_passkeys: bool | None = None
 
 
 class Proxy(NamedTuple):
@@ -1768,7 +1811,6 @@ class PackedProfile(BaseModel):
     proxy: ProxyEntry | None = None
     # Without 'repr=False' logins go into every traceback with the model.
     cookies: list[SiteCookie] = Field(default_factory=list, repr=False)
-    login_ids: list[str] = Field(default_factory=list)
     preferences: dict[str, JsonValue] = Field(default_factory=dict, repr=False)
 
 
@@ -1788,6 +1830,8 @@ class PackedContents(BaseModel):
     titles: list[PackedTitle]
     # System of the other computer as Python calls it: 'darwin', 'win32', 'linux'.
     system: str = ''
+    # Accounts of the page Logins, without 'repr=False' they go into every traceback.
+    logins: list[SiteLogin] = Field(default_factory=list, repr=False)
 
 
 class PartKind(StrEnum):

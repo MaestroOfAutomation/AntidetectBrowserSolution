@@ -8,6 +8,7 @@ from loguru import logger
 from antidetect.login_vault import LoginVault, LoginVaultError
 from antidetect.store import Store
 from antidetect.structures import (
+    LoginChange,
     LoginRecords,
     Passkey,
     Profile,
@@ -43,6 +44,9 @@ class LoginBook:
         address: str = site if '://' in site else f'https://{site}'
         try:
             host: str = urlsplit(address).hostname or ''
+            # Chrome exports passwords of apps too: 'android://Kq7@com.shop.app/'.
+            if urlsplit(address).scheme not in ('http', 'https'):
+                host = ''
 
         except ValueError:
             host = ''
@@ -106,6 +110,30 @@ class LoginBook:
             allowed,
             key=lambda login: profile.profile_id not in login.used_at_by_profile,
         )
+
+    def search(self, text: str) -> list[SiteLogin]:
+        """
+        Return the accounts with all words of a search: 'github ann'.
+        """
+        words: list[str] = text.casefold().split()
+        found: list[SiteLogin] = []
+        for login in self.list_logins():
+            names: list[str] = [
+                self.store.profile_by_id[profile_id].name
+                for profile_id in {*login.profile_ids, *login.used_at_by_profile}
+                if profile_id in self.store.profile_by_id
+            ]
+            known: str = '\n'.join([
+                login.site,
+                login.login,
+                login.note,
+                *login.tags,
+                *names,
+            ]).casefold()
+            if all(word in known for word in words):
+                found.append(login)
+
+        return found
 
     def find_login(self, login_id: str) -> SiteLogin | None:
         """
@@ -208,13 +236,23 @@ class LoginBook:
         """
         Check if an account is the one that a site has made a passkey for.
         """
-        return any(
+        is_known: bool = any(
             (known.rp_id, known.user_id) == (passkey.rp_id, passkey.user_id)
             for known in login.passkeys
-        ) or self._is_same_account(
-            login=login,
-            site=passkey.rp_id.removeprefix('www.'),
-            name=passkey.user_name,
+        )
+        # Google asks at 'accounts.google.com' for a passkey of 'google.com'.
+        is_near: bool = (
+            self.is_for_host(site=login.site, host=passkey.rp_id)
+            or self.is_for_host(site=passkey.rp_id, host=login.site)
+        )
+
+        return is_known or (
+            is_near
+            and self._is_same_account(
+                login=login,
+                site=login.site,
+                name=passkey.user_name,
+            )
         )
 
     def add_passkey(
@@ -390,6 +428,81 @@ class LoginBook:
 
         return TakenLogins(added_count=added_count, united_count=united_count)
 
+    @staticmethod
+    def _find_row(logins: list[SiteLogin], row: SiteLogin) -> SiteLogin | None:
+        """
+        Return the account that a row of a table is about.
+        """
+        for known in logins:
+            is_same: bool = (
+                known.site == row.site
+                and known.login.casefold() == row.login.casefold()
+            )
+            # A password without a login is an account of its own.
+            if is_same and (row.login or known.password == row.password):
+                return known
+
+        return None
+
+    @staticmethod
+    def _list_changes(known: SiteLogin, row: SiteLogin) -> dict[str, object]:
+        """
+        Return the fields that a row of a table changes in an account, its empty cells do not.
+        """
+        value_by_name: dict[str, object] = {
+            'password': row.password,
+            'two_factor': row.two_factor,
+            'backup_codes': row.backup_codes,
+            'note': row.note,
+            'address': row.address,
+        }
+        if known.address:
+            del value_by_name['address']
+
+        return {
+            name: value
+            for name, value in value_by_name.items()
+            if value and value != getattr(known, name)
+        }
+
+    def compare(self, rows: list[SiteLogin]) -> list[LoginChange]:
+        """
+        Return what each account of a table changes here.
+        """
+        logins: list[SiteLogin] = [*self.vault.read().logins]
+        changes: list[LoginChange] = []
+        for row in rows:
+            known: SiteLogin | None = self._find_row(logins=logins, row=row)
+            if not known:
+                logins.append(row)
+                changes.append(LoginChange.NEW)
+            elif self._list_changes(known=known, row=row):
+                changes.append(LoginChange.CHANGED)
+            else:
+                changes.append(LoginChange.SAME)
+
+        return changes
+
+    def take_table(self, rows: Iterable[SiteLogin]):
+        """
+        Add the accounts of a table, a second import of it changes nothing.
+        """
+        with self.vault.change() as records:
+            for row in rows:
+                known: SiteLogin | None = self._find_row(
+                    logins=records.logins,
+                    row=row,
+                )
+                if not known:
+                    records.logins.append(row)
+                    continue
+
+                changes: dict[str, object] = self._list_changes(known=known, row=row)
+                if changes:
+                    records.logins[records.logins.index(known)] = known.model_copy(
+                        update=changes | {'changed_at': utc_now()},
+                    )
+
     def import_file(self, path: Path, password: str) -> TakenLogins:
         """
         Add the accounts of an exported file.
@@ -426,6 +539,27 @@ class LoginBook:
             if not login.used_at_by_profile.keys().isdisjoint(profile_ids)
             or not set(login.profile_ids).isdisjoint(profile_ids)
         ]
+
+    def list_with_codes(self, profile_id: str) -> list[SiteLogin]:
+        """
+        Return the accounts of a profile that have a 2FA key.
+        """
+        return [
+            login
+            for login in self.list_used([profile_id])
+            if login.two_factor
+        ]
+
+    def list_code_owners(self) -> set[str]:
+        """
+        Return the ids of the profiles that have an account with a 2FA key.
+        """
+        return {
+            profile_id
+            for login in self.vault.read().logins
+            if login.two_factor
+            for profile_id in (*login.used_at_by_profile, *login.profile_ids)
+        }
 
     def find_two_factor(
         self,

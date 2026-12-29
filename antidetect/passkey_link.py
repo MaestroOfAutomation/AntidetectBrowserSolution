@@ -1,4 +1,5 @@
 import asyncio
+import sys
 from collections.abc import Callable
 from urllib.parse import urlsplit
 
@@ -11,13 +12,20 @@ from patchright.async_api import (
 )
 from pydantic import JsonValue
 
+from antidetect.abs_features import AbsFeatures
 from antidetect.constants import (
+    PASSKEY_AGAIN_CONFIRM,
+    PASSKEY_AGAIN_TEXT,
     PASSKEY_ALGORITHM_ERROR,
     PASSKEY_CANCEL,
     PASSKEY_CREATE,
+    PASSKEY_CREATE_NOTE,
     PASSKEY_CREATE_TEXT,
     PASSKEY_CREATE_TITLE,
     PASSKEY_EXTENSION_PATH,
+    PASSKEY_FEATURE,
+    PASSKEY_KEY,
+    PASSKEY_KEY_TEXT,
     PASSKEY_KNOWN_CONFIRM,
     PASSKEY_KNOWN_ERROR,
     PASSKEY_KNOWN_TEXT,
@@ -26,6 +34,7 @@ from antidetect.constants import (
     PASSKEY_OTHER,
     PASSKEY_OTHER_TEXT,
     PASSKEY_PICK_TEXT,
+    PASSKEY_REFUSE,
     PASSKEY_REFUSED_ERROR,
     PASSKEY_SIGN_IN_TITLE,
     PASSKEY_UNUSED,
@@ -33,20 +42,20 @@ from antidetect.constants import (
     PASSKEY_WORKER_NAME,
 )
 from antidetect.launcher import BrowserSession
-from antidetect.login_vault import LoginVaultError
+from antidetect.login_vault import VAULT_ERRORS
 from antidetect.logins import LoginBook
 from antidetect.passkeys import PasskeyMaker, PasskeyRequestError
 from antidetect.structures import (
+    BrowserKind,
     NewPasskey,
     Passkey,
     PasskeyAction,
     PasskeyEvent,
     PasskeyRequest,
     Profile,
+    Settings,
     SiteLogin,
 )
-
-VAULT_ERRORS: tuple[type[Exception], ...] = (LoginVaultError, OSError)
 
 
 class PasskeyLink:
@@ -72,6 +81,7 @@ class PasskeyLink:
         self.worker_wait_ms: float = 10000.0
         self.pause_s: float = 120.0
         self.window_size: tuple[int, int] = (440, 420)
+        self.is_mac: bool = sys.platform == 'darwin'
 
     def _get_profile(self) -> Profile:
         """
@@ -146,13 +156,17 @@ class PasskeyLink:
             'note': '',
             'accounts': [],
             'confirm': '',
-            'cancel': self.translate(PASSKEY_CANCEL),
-            'other': self.translate(PASSKEY_OTHER),
+            'cancel': self.translate(PASSKEY_REFUSE if is_new else PASSKEY_CANCEL),
+            'other': self.translate(PASSKEY_KEY if self.is_mac else PASSKEY_OTHER),
+            'again': self.translate(PASSKEY_AGAIN_TEXT),
+            'againConfirm': self.translate(PASSKEY_AGAIN_CONFIRM),
             'theme': self.book.store.settings.theme.value,
         }
         try:
             if request.needs_other_device:
-                view['text'] = self.translate(PASSKEY_OTHER_TEXT)
+                view['text'] = self.translate(
+                    PASSKEY_KEY_TEXT if self.is_mac else PASSKEY_OTHER_TEXT,
+                )
             elif is_new and self._is_known(request):
                 view['text'] = self.translate(PASSKEY_KNOWN_TEXT)
                 view['confirm'] = self.translate(PASSKEY_KNOWN_CONFIRM)
@@ -162,6 +176,7 @@ class PasskeyLink:
                     login=request.user_name or request.display_name or request.rp_id,
                 )
                 view['confirm'] = self.translate(PASSKEY_CREATE)
+                view['note'] = self.translate(PASSKEY_CREATE_NOTE)
             else:
                 choices: list[tuple[SiteLogin, Passkey]] = self._list_choices(request)
                 view['text'] = self.translate(
@@ -479,11 +494,33 @@ class PasskeyDesk:
         """
         return text.format(**values) if values else text
 
+    def is_attached(self, session: BrowserSession) -> bool:
+        """
+        Check if sites in a browser get the passkeys of the vault.
+        """
+        return session in self.link_by_session
+
+    def is_on(self, browser: BrowserKind) -> bool:
+        """
+        Check if the vault answers in a browser: as the person says, else where no site notices it.
+        """
+        settings: Settings = self.book.store.settings
+        if settings.has_passkeys is not None:
+            return settings.has_passkeys
+
+        return (
+            browser is BrowserKind.ABS
+            and PASSKEY_FEATURE in AbsFeatures(settings).list_names()
+        )
+
     async def attach(self, session: BrowserSession):
         """
-        Give the passkeys of the vault to a browser when the person has turned them on.
+        Give the passkeys of the vault to a browser.
         """
-        if not self.book.store.settings.has_passkeys or session in self.link_by_session:
+        if session in self.link_by_session:
+            return
+
+        if not await asyncio.to_thread(self.is_on, session.profile.browser):
             return
 
         # The keychain can ask for its password here, not in front of a site that waits.

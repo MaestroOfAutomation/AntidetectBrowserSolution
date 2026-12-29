@@ -7,7 +7,10 @@ import shlex
 import shutil
 import subprocess
 import sys
+import time
 import tomllib
+from datetime import datetime
+from email.utils import parsedate_to_datetime
 from pathlib import Path
 
 import aiohttp
@@ -62,6 +65,8 @@ class Installation:
         self.pinned_package: str | None = None
         self.timeout_s: float = 10.0
         self.update_process: subprocess.Popen | None = None
+        # Over zero when the clock of this computer is fast.
+        self.clock_shift_s: float = 0.0
         if self.kind is InstallKind.UV_TOOL:
             self._read_receipt()
 
@@ -159,6 +164,19 @@ class Installation:
 
         return latest is not None and current is not None and latest > current
 
+    def _measure_clock(self, date_text: str):
+        """
+        Remember how far the clock of this computer is from the one of a server.
+        """
+        try:
+            # 'Tue, 29 Dec 2026 03:39:12 GMT'
+            server_at: datetime = parsedate_to_datetime(date_text)
+
+        except ValueError:
+            return
+
+        self.clock_shift_s = time.time() - server_at.timestamp()
+
     async def fetch_latest_version(self) -> str:
         """
         Fetch the newest version that uv, pipx and pip can install now.
@@ -171,6 +189,7 @@ class Installation:
             session.get(PYPI_INDEX_URL, headers={'Accept': PYPI_INDEX_TYPE}) as response,
         ):
             response.raise_for_status()
+            self._measure_clock(response.headers.get('Date', ''))
             payload: dict = await response.json()
 
         # 'antidetect-3.1.0-py3-none-any.whl' -> '3.1.0'

@@ -70,6 +70,7 @@ class TaskSharing:
             name: source.model_copy(update={
                 'list_name': source.list_name if source.kind is ValueKind.LIST else '',
                 'wish': source.wish if source.kind is ValueKind.MADE else '',
+                'login_ids': [],
             })
             for name, source in task.source_by_name.items()
             if name in names
@@ -267,6 +268,7 @@ class TaskSharing:
                 ValueKind.MADE: f'made up by the AI, {source.wish}',
                 ValueKind.NUMBER: f'{number.service_title}, {number.country_title}, at 5sim',
                 ValueKind.TWO_FACTOR: 'a 2FA code',
+                ValueKind.LOGIN: f'the {source.login_part.value} of an account',
             }
             if source.kind in text_by_kind:
                 lines.append(f'{name}: {text_by_kind[source.kind].strip(", ")}')
@@ -324,6 +326,9 @@ class TaskSharing:
 
         if source.kind is ValueKind.TWO_FACTOR:
             return f'the 2FA key for {{{name}}}'
+
+        if source.kind is ValueKind.LOGIN:
+            return f'the account for {{{name}}}'
 
         has_list: bool = source.list_name in shared.lines_by_list
         if source.kind is ValueKind.LIST and not has_list:

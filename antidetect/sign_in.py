@@ -86,16 +86,10 @@ class SignIn:
         """
         Return what the account has and the site has not asked for yet.
         """
-        text_by_part: dict[TypedPart, object] = {
-            TypedPart.LOGIN: self.login.login,
-            TypedPart.PASSWORD: self.login.password,
-            TypedPart.CODE: self.login.two_factor,
-        }
-
         return [
             part
-            for part, text in text_by_part.items()
-            if text and part not in self.typed
+            for part in TypedPart
+            if self.login.has_part(part) and part not in self.typed
         ]
 
     async def _find_field(self, page: Page, part: TypedPart) -> Locator | None:
@@ -247,7 +241,7 @@ class SignIn:
         self._attach_hand()
         page: Page = await self._find_open_page() or await self._open_page()
         await page.bring_to_front()
-        while field_by_part := await self._wait_fields(page):
+        while self._list_wanted() and (field_by_part := await self._wait_fields(page)):
             for part, field in field_by_part.items():
                 await self._type(page=page, part=part, field=field)
             await self._send(page=page, field=field)
@@ -255,8 +249,6 @@ class SignIn:
                 login_id=self.login.login_id,
                 profile_id=self.session.profile.profile_id,
             )
-            if not self._list_wanted():
-                break
 
         logger.info(
             'Login typed',

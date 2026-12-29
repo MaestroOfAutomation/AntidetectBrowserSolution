@@ -2,7 +2,7 @@ import asyncio
 import json
 import re
 from collections import Counter, defaultdict
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Sequence
 from itertools import pairwise
 from pathlib import Path
 from time import monotonic
@@ -36,6 +36,7 @@ from antidetect.ai.constants import (
     NOTES_LANGUAGE,
     NOTES_PROMPT,
     NUMBER_PROMPT,
+    PASSKEY_VALUE_TEXT,
     PHOTO_PROMPT,
     PLANNED_START_TEXT,
     SITE_PATTERN,
@@ -112,6 +113,7 @@ class Agent:
         wait_proxy: Callable[[], Awaitable[None]],
         on_change: Callable[[], None],
         two_factor: TwoFactorValues | None = None,
+        passkey_sites: Sequence[str] = (),
     ):
         self.run: AiRun = run
         self.notes: str = task.notes
@@ -149,6 +151,7 @@ class Agent:
         self.rules: str = rules
         self.sites: SiteBook = sites
         self.find_result_names: Callable[[], list[str]] = find_result_names
+        self.passkey_sites: Sequence[str] = passkey_sites
         self.asked_names: list[str] = []
         self.looks: list[str] = []
         self.run_folder: Path = run_folder
@@ -295,6 +298,7 @@ class Agent:
             )
             for name, text in self.book.text_by_name.items()
         ]
+        lines.extend(PASSKEY_VALUE_TEXT.format(site=site) for site in self.passkey_sites)
         if self.actions.phone:
             lines.extend(self.actions.phone.generate_values())
 

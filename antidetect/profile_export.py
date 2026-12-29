@@ -4,6 +4,7 @@ import os
 import secrets
 import sqlite3
 import sys
+from collections.abc import Collection
 from contextlib import closing
 from io import BytesIO
 from pathlib import Path
@@ -32,6 +33,7 @@ from antidetect.extensions import ExtensionCatalog
 from antidetect.import_folders import ImportFolders
 from antidetect.launcher import LAUNCH_ERRORS
 from antidetect.leftovers import finish
+from antidetect.login_vault import LoginVaultError
 from antidetect.manager import (
     ProfileAlreadyRunningError,
     ProfileManager,
@@ -56,17 +58,17 @@ from antidetect.structures import (
     Profile,
     ProfileCookies,
     ProxyEntry,
+    SiteLogin,
     TransferredProfile,
 )
-from antidetect.two_factor import TwoFactorBook, TwoFactorError
 
 TRANSFER_ERRORS: tuple[type[Exception], ...] = (
     *LAUNCH_ERRORS,
     ProfileAlreadyRunningError,
     ProfileNotFoundError,
     SealedFileError,
+    LoginVaultError,
     TransferError,
-    TwoFactorError,
     UnreadableCookiesError,
 )
 
@@ -80,7 +82,6 @@ class ProfileExport:
         self.manager: ProfileManager = manager
         self.store: Store = manager.store
         self.catalog: ExtensionCatalog = ExtensionCatalog(self.store)
-        self.two_factor: TwoFactorBook = TwoFactorBook(self.store)
         self.files: MovedFiles = MovedFiles()
         self.password_length: int = 8
 
@@ -194,7 +195,7 @@ class ProfileExport:
         cookies: ProfileCookies,
     ) -> PackedProfile:
         """
-        Gather the fields, cookies and keys of a profile.
+        Gather the fields and cookies of a profile.
         """
         browser_path: Path = self.store.determine_browser_path(profile)
         proxy: ProxyEntry | None = None
@@ -210,7 +211,6 @@ class ProfileExport:
             identity=moved_identity.find_identity(profile),
             proxy=proxy,
             cookies=cookies.cookies,
-            two_factor_keys=self.two_factor.list_keys(profile.profile_id),
             preferences=self.files.narrow_preferences(
                 self._read_preferences(
                     browser_path=browser_path,
@@ -353,7 +353,24 @@ class ProfileExport:
             ).values()
         )
 
-    def _generate_contents(self, profiles: list[Profile]) -> PackedContents:
+    def list_logins(
+        self,
+        profile_ids: Collection[str],
+        takes_all: bool,
+    ) -> list[SiteLogin]:
+        """
+        Return the accounts of the page Logins that go with profiles: their own ones or all.
+        """
+        if takes_all:
+            return self.manager.logins.list_logins()
+
+        return self.manager.logins.list_used(profile_ids)
+
+    def _generate_contents(
+        self,
+        profiles: list[Profile],
+        logins: list[SiteLogin],
+    ) -> PackedContents:
         """
         Generate the first record of a file, an import checks it before it writes anything.
         """
@@ -372,7 +389,7 @@ class ProfileExport:
                 ),
             )
 
-        return PackedContents(titles=titles, system=sys.platform)
+        return PackedContents(titles=titles, system=sys.platform, logins=logins)
 
     async def export(
         self,
@@ -380,6 +397,7 @@ class ProfileExport:
         path: Path,
         password: str,
         progress: TransferProgress,
+        takes_all_logins: bool = False,
     ) -> list[TransferredProfile]:
         """
         Write closed profiles with their logins into a new file.
@@ -395,6 +413,10 @@ class ProfileExport:
                     OPEN_PROFILE_EXPORT_TEXT.format(profile=profile.name),
                 )
 
+        logins: list[SiteLogin] = self.list_logins(
+            profile_ids=profile_ids,
+            takes_all=takes_all_logins,
+        )
         await finish(asyncio.to_thread(ImportFolders(self.store).delete_cut))
         total_size: int = await asyncio.to_thread(self._measure, profiles)
         PartReader.check_space(folder=path.parent, size=total_size)
@@ -415,7 +437,10 @@ class ProfileExport:
             writer: PartWriter = PartWriter(sealed)
             writer.write_model(
                 kind=PartKind.CONTENTS,
-                model=self._generate_contents(profiles),
+                model=self._generate_contents(
+                    profiles=profiles,
+                    logins=logins,
+                ),
             )
             for profile_id in profile_ids:
                 transferred.append(

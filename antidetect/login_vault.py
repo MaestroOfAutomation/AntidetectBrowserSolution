@@ -51,6 +51,9 @@ class DamagedVaultError(LoginVaultError):
     """
 
 
+VAULT_ERRORS: tuple[type[Exception], ...] = (LoginVaultError, OSError)
+
+
 class VaultCipher:
     """
     Encryption of the vault: accounts under a random key, this key under a password.
@@ -172,6 +175,8 @@ class LoginVault:
         self.key: bytes = b''
         self.records: LoginRecords = LoginRecords()
         self.stamp: tuple[int, int, int] | None = None
+        self.refusal: LoginVaultError | None = None
+        self.refused_stamp: tuple[int, int, int] | None = None
         self.password_length: int = 8
         self.copy_count: int = 14
 
@@ -268,10 +273,27 @@ class LoginVault:
             self.stamp = None
             return
 
-        vault: VaultFile = self.read_file(self.path)
-        self.key, self.records = self._open(vault)
+        # The keychain can ask the person each time: one answer is enough for one file.
+        if stamp == self.refused_stamp:
+            raise self.refusal
+
+        try:
+            vault: VaultFile = self.read_file(self.path)
+            self.key, self.records = self._open(vault)
+
+        except LoginVaultError as error:
+            self.refusal = error
+            self.refused_stamp = stamp
+            raise
+
         self.vault = vault
         self.stamp = stamp
+
+    def try_again(self):
+        """
+        Look for the key once more, the keychain can be open now.
+        """
+        self.refused_stamp = None
 
     def read(self) -> LoginRecords:
         """

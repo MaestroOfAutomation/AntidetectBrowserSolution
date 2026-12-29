@@ -42,7 +42,7 @@ class PathBook:
         self.prompt: str = prompt
         self.rules_hash: str = self._generate_hash(rules) if rules else ''
         self.hash_by_name: dict[str, str] = {
-            name: self._generate_hash(text)
+            name: '' if name in book.vault_names else self._generate_hash(text)
             for name, text in book.text_by_name.items()
         }
         self.has_new_values: bool = path.hash_by_name != self.hash_by_name

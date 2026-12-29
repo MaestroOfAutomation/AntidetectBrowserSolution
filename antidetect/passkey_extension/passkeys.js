@@ -52,7 +52,12 @@ chrome.runtime.onMessage.addListener(({requestId, choice}, sender, reply) => {
     reply(viewByRequest.get(requestId));
     return;
   }
-  closeWindow(requestId);
+  if (choice === 'other') {
+    windowByRequest.delete(requestId);
+    viewByRequest.delete(requestId);
+  } else {
+    closeWindow(requestId);
+  }
   push({kind: 'choice', requestId, text: choice});
 });
 

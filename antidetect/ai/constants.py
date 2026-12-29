@@ -682,6 +682,10 @@ VALUES_RULE = (
     'number copied by hand loses a digit. A field for a part of it, such as the first name or the '
     'day of birth, gets only that part in plain words. There are no other names in braces.'
 )
+PASSKEY_VALUE_TEXT = (
+    'A passkey for {site} is there: a click on the button of the site for a passkey signs in '
+    'without a password.'
+)
 NUMBER_PROMPT = (
     '{"do": "new_number"} gives the rented phone number back when the site refuses it or says that '
     'it is in use, the next one that you type is another. Not for a late message: the browser '
