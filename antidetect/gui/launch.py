@@ -686,7 +686,7 @@ class ProfileStarter:
 
     async def start_with_tunnel(self, profile_id: str):
         """
-        Download Mihomo and start a profile, one that only failed to warm up without it stays closed.
+        Download Mihomo and start a profile, one that only failed to warm up stays closed.
         """
         is_start_wanted: bool = bool(self.state.find_problem(profile_id))
         self.state.tunnel.begin()
