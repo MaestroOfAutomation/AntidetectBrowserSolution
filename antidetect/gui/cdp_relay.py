@@ -2,6 +2,7 @@ import asyncio
 import json
 from collections.abc import Awaitable, Callable, Coroutine
 from dataclasses import dataclass
+from functools import partial
 
 from aiohttp import (
     ClientError,
@@ -47,6 +48,7 @@ class CdpRelay:
     """
     Websockets that pass CDP between clients and browsers, starting and closing the browsers.
     """
+    options_class: type[RelayOptions] = RelayOptions
 
     def __init__(self, manager: ProfileManager):
         self.manager: ProfileManager = manager
@@ -67,23 +69,29 @@ class CdpRelay:
 
         return parameters
 
-    @staticmethod
-    def _parse_options(parameters: dict[str, str | list[str]]) -> RelayOptions:
+    @classmethod
+    def _parse_options(
+        cls,
+        parameters: dict[str, str | list[str]],
+    ) -> RelayOptions:
         """
         Parse the parameters of a relay: {'start': 'true'} -> RelayOptions(start=True).
         """
         try:
-            return RelayOptions.model_validate(parameters)
+            return cls.options_class.model_validate(parameters)
 
         except ValidationError as error:
             raise ErrorTranslator.translate_validation(
                 error=error,
-                known_names=sorted(RelayOptions.model_fields),
+                known_names=sorted(cls.options_class.model_fields),
                 section='query',
             ) from error
 
-    @staticmethod
-    def _parse_fields(parameters: dict[str, str | list[str]]) -> ProfileFields:
+    @classmethod
+    def _parse_fields(
+        cls,
+        parameters: dict[str, str | list[str]],
+    ) -> ProfileFields:
         """
         Parse the fields of a throwaway profile from an address.
         """
@@ -93,14 +101,32 @@ class CdpRelay:
         except ValidationError as error:
             raise ErrorTranslator.translate_validation(
                 error=error,
-                known_names=sorted({'headless', 'raw', *ProfileFields.model_fields}),
+                known_names=sorted({
+                    *cls.options_class.model_fields,
+                    *ProfileFields.model_fields,
+                }),
                 section='query',
             ) from error
+
+    async def _send_command(
+        self,
+        text: str | bytes,
+        websocket: WebSocket,
+        upstream: ClientWebSocketResponse,
+        session: BrowserSession,
+    ):
+        """
+        Send a CDP message of a client to Chrome.
+        """
+        if isinstance(text, str):
+            await upstream.send_str(text)
+        else:
+            await upstream.send_bytes(text)
 
     @staticmethod
     async def _pipe_to_browser(
         websocket: WebSocket,
-        upstream: ClientWebSocketResponse,
+        send: Callable[[str | bytes], Awaitable[None]],
     ):
         """
         Copy CDP messages from the client to Chrome.
@@ -110,10 +136,8 @@ class CdpRelay:
             if message['type'] == 'websocket.disconnect':
                 return
 
-            if message.get('text') is not None:
-                await upstream.send_str(message['text'])
-            else:
-                await upstream.send_bytes(message['bytes'])
+            text: str | None = message.get('text')
+            await send(message['bytes'] if text is None else text)
 
     @staticmethod
     async def _pipe_to_client(
@@ -205,12 +229,13 @@ class CdpRelay:
         self,
         websocket: WebSocket,
         upstream: ClientWebSocketResponse,
+        send_to_browser: Callable[[str | bytes], Awaitable[None]],
     ):
         """
         Copy CDP messages both ways until one side closes.
         """
         await self._run_pipes([
-            self._pipe_to_browser(websocket=websocket, upstream=upstream),
+            self._pipe_to_browser(websocket=websocket, send=send_to_browser),
             self._pipe_to_client(websocket=websocket, upstream=upstream),
         ])
 
@@ -218,6 +243,7 @@ class CdpRelay:
         self,
         websocket: WebSocket,
         upstream: ClientWebSocketResponse,
+        send_to_browser: Callable[[str | bytes], Awaitable[None]],
     ):
         """
         Pass CDP messages both ways through the filter until one side closes.
@@ -240,7 +266,7 @@ class CdpRelay:
                 client_queue=client_queue,
             ),
             self._write_worker(queue=client_queue, send=websocket.send_text),
-            self._write_worker(queue=browser_queue, send=upstream.send_str),
+            self._write_worker(queue=browser_queue, send=send_to_browser),
         ])
 
     async def _refuse_command(self, websocket: WebSocket, refusal: ApiError):
@@ -342,6 +368,13 @@ class CdpRelay:
 
         return session
 
+    @staticmethod
+    def _describe_stop(profile: Profile) -> str:
+        """
+        Return the request that closes the browser of a profile.
+        """
+        return f'POST /api/profiles/{profile.profile_id}/stop'
+
     async def _open(
         self,
         websocket: WebSocket,
@@ -384,7 +417,7 @@ class CdpRelay:
                 code=ErrorCode.NEEDS_RESTART,
                 detail=(
                     f'{profile.name} is open with its old proxy: '
-                    f'POST /api/profiles/{profile.profile_id}/stop first'
+                    f'{self._describe_stop(profile)} first'
                 ),
             )
 
@@ -426,7 +459,16 @@ class CdpRelay:
             async with upstream:
                 await websocket.accept()
                 relay = self._relay_raw if is_raw else self._relay_filtered
-                await relay(websocket=websocket, upstream=upstream)
+                await relay(
+                    websocket=websocket,
+                    upstream=upstream,
+                    send_to_browser=partial(
+                        self._send_command,
+                        websocket=websocket,
+                        upstream=upstream,
+                        session=session,
+                    ),
+                )
         try:
             await websocket.close()
 
@@ -510,23 +552,47 @@ class CdpRelay:
 
         await self._serve(websocket=websocket, profile=profile, options=options)
 
-    async def serve_throwaway(self, websocket: WebSocket):
+    def _parse_address(
+        self,
+        websocket: WebSocket,
+    ) -> tuple[RelayOptions, ProfileFields]:
         """
-        Relay the CDP websocket of a new profile that vanishes with its last client.
+        Parse the parameters of a new profile: '?os=windows&headless=true' has both kinds.
         """
         parameters: dict[str, str | list[str]] = self._parse_parameters(
             websocket,
         )
         option_parameters: dict[str, str | list[str]] = {
             name: parameters.pop(name)
-            for name in RelayOptions.model_fields
+            for name in self.options_class.model_fields
             if name in parameters
         }
+
+        return (
+            self._parse_options(option_parameters),
+            self._parse_fields(parameters),
+        )
+
+    async def _delete_unused(self, profile: Profile):
+        """
+        Delete a throwaway profile that no client has any more.
+        """
+        is_used: bool = profile.profile_id in self.clients_by_profile
+        if self._is_script_throwaway(profile.profile_id) and not is_used:
+            await self.manager.delete_profile(
+                profile_id=profile.profile_id,
+                is_cleanup=True,
+            )
+
+    async def serve_throwaway(self, websocket: WebSocket):
+        """
+        Relay the CDP websocket of a new profile that vanishes with its last client.
+        """
         try:
-            options: RelayOptions = self._parse_options(option_parameters)
+            options, fields = self._parse_address(websocket)
             profile: Profile = self.manager.writer.create_profile(
                 name=None,
-                fields=self._parse_fields(parameters),
+                fields=fields,
                 is_throwaway=True,
             )
 
@@ -543,10 +609,4 @@ class CdpRelay:
             )
 
         finally:
-            is_used: bool = profile.profile_id in self.clients_by_profile
-            is_leftover: bool = self._is_script_throwaway(profile.profile_id)
-            if is_leftover and not is_used:
-                await self.manager.delete_profile(
-                    profile_id=profile.profile_id,
-                    is_cleanup=True,
-                )
+            await self._delete_unused(profile)

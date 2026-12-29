@@ -1160,6 +1160,7 @@ folder first, Docker would make it for root: `mkdir docker-data && sudo chown 10
 
 Each profile has a window on a virtual display of its own, as large as the screen that its sites see. The image
 has ABS, Google Chrome and Chromium. The published image is for amd64: on arm64 build it in a checkout, without ABS.
+For scripts without the window there is [a smaller image](code.md#docker) with ABS alone.
 
 Without a GPU Google Chrome and Chromium have no WebGL. ABS has the WebGL of its device and draws it on the
 processor, slower than a graphics card. A site that compares the picture or measures the speed can tell that no

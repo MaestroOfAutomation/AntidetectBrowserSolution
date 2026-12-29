@@ -8,6 +8,7 @@ import aiohttp
 from aiohttp_socks import ProxyConnectionError, ProxyError, ProxyTimeoutError
 
 from antidetect.structures import (
+    AbsArchive,
     BrowserKind,
     CpuShare,
     DeviceBase,
@@ -87,6 +88,8 @@ ROOT_PATH: Path = Path(__file__).resolve().parent.parent
 CHECKOUT_DATA_PATH: Path = ROOT_PATH / 'user_data'
 CHECKOUT_EXTENSIONS_PATH: Path = ROOT_PATH / 'extensions'
 HOME_DATA_DIR = '.antidetect-browser-solution'
+COMMANDS_WITHOUT_DATA: frozenset[str] = frozenset({'fetch', 'doctor'})
+SERVER_PORT = 9222
 DATA_PATH_ENV = 'ANTIDETECT_HOME'
 # Docker on Linux makes the missing './docker-data' of compose.yaml for root.
 CLOSED_DATA_TEXT = (
@@ -429,6 +432,26 @@ IMPORT_LONG_COOKIES_TEXT = (
 )
 CHECK_COPY_PREFIX = 'antidetect-check-'
 SCRIPT_BROWSER_PREFIX = 'antidetect-script-'
+# chrome://downloads opens a file with the program of the computer, chrome://policy/test takes the
+# blocklist away, and the scripts of devtools:// can ask the browser for any file. Chrome lets a
+# page of 'http://127.0.0.1:52114/json/version' connect to the CDP port there, those of other hosts
+# not.
+FILE_PAGE_PATTERNS: tuple[str, ...] = (
+    'file://*',
+    'chrome://*',
+    'chrome-untrusted://*',
+    'devtools://*',
+    '127.0.0.1',
+    'localhost',
+    '[::1]',
+)
+# Chrome shows the list of its address bar with 'chrome://omnibox-popup.top-chrome/'. Blocked, it is
+# one more tab for a client, in front of the first one.
+SAFE_PAGE_PATTERNS: tuple[str, ...] = (
+    'chrome://newtab',
+    'chrome://new-tab-page',
+    'chrome://top-chrome',
+)
 # Chrome on macOS and Linux links it to 'host-pid' while it runs in the folder.
 CHROME_LOCK_FILE = 'SingletonLock'
 # Docker names a container by its id. Chrome takes the lock of another container,
@@ -1932,6 +1955,14 @@ ABS_NO_BUILD_HINT = (
     'ABS has no build for this computer yet, and os, device and seed need it: give the profile '
     'the browser chrome or chromium'
 )
+ABS_OFFLINE_HINT = (
+    'Behind a company proxy set HTTPS_PROXY. Without internet take the archive from another '
+    'computer: antidetect abs install <archive>'
+)
+ABS_FOLDER_HINT = (
+    'ABS cannot go to {path}: {error}. Free the disk or name another folder in '
+    'ANTIDETECT_ABS_HOME'
+)
 ABS_INSTALL_PATH: Path = Path.home() / HOME_DATA_DIR / 'abs'
 # The copy of the driver of patchright without the traces of automation, see antidetect/driver.py.
 DRIVER_DIR: Path = Path.home() / HOME_DATA_DIR / 'driver'
@@ -1969,6 +2000,28 @@ ABS_RELEASES_URL = (
 )
 ABS_TAG_PREFIX = 'abs-'
 ABS_ARCHIVE_SUFFIX = '.tar.xz'
+ABS_VERSION = '159.0.8154.113-6'
+ABS_VERSION_HINT = f'"{{version}}" is no version of ABS, write one like {ABS_VERSION}'
+ABS_ARCHIVE_BY_TARGET: dict[str, AbsArchive] = {
+    'macos-arm64': AbsArchive(
+        size_bytes=115_652_108,
+        sha256='4d5c723978ae63a82a9d873406ddfaf64d3d9bb3e0852d77b3113d53e09f454b',
+    ),
+    'windows-x64': AbsArchive(
+        size_bytes=149_011_920,
+        sha256='e72dbfd5f0999d6404be6985b5344c5db30879fcfc97e7728d74cf3845ce0154',
+    ),
+    'linux-x64': AbsArchive(
+        size_bytes=138_595_272,
+        sha256='6d662fd6bcd50ce5554940c5fa32959ce11f0446d2a5b4aa6c3adcde1ec9902e',
+    ),
+}
+ABS_SUMS_FILE = 'SHA256SUMS'
+ABS_HOME_ENV = 'ANTIDETECT_ABS_HOME'
+ABS_DOWNLOADS_ENV = 'ANTIDETECT_ABS_DOWNLOADS'
+ABS_DOWNLOADS_URL = (
+    'https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/releases/download'
+)
 ABS_TARGET_BY_SYSTEM: dict[tuple[str, str], str] = {
     ('darwin', 'arm64'): 'macos-arm64',
     ('win32', 'AMD64'): 'windows-x64',
@@ -2703,6 +2756,36 @@ HUMANIZE_PICKER_TYPES: frozenset[str] = frozenset({
 # patchright starts an error with the call: 'Locator.evaluate: Timeout 1000ms exceeded.' A call from
 # inside of it has no name: ': Timeout 1000ms exceeded.'
 API_NAME_PATTERN: re.Pattern[str] = re.compile(r'^(?:[A-Z][A-Za-z]+\.[a-z_]+)?: ')
+COMES_FROM_EXIT_HINT = 'leave it out, behind a proxy it comes from the exit IP'
+COMES_FROM_PC_HINT = 'leave it out, it belongs to the PC that sites see'
+RARE_PC_HINT = 'leave it out, it makes a PC that nobody has'
+SAVED_PROFILE_HINT = "take profile='shop-1', it keeps cookies, logins and the PC between runs"
+# Arguments of Camoufox and of the launch and the contexts of Playwright.
+HINT_BY_FOREIGN_ARGUMENT: dict[str, str] = {
+    'addons': "take extension_names=['sample-wallet'], extensions of Chrome that the app has",
+    'args': RARE_PC_HINT,
+    'block_images': RARE_PC_HINT,
+    'block_webrtc': "take webrtc='disabled', the default already sends no address past the proxy",
+    'channel': "take browser='chrome' for Google Chrome",
+    'config': 'take fingerprint_config={...}, it has other keys',
+    'custom_fonts_only': RARE_PC_HINT,
+    'executable_path': f"take abs_version='{ABS_VERSION}' for a build of ABS",
+    'extra_http_headers': COMES_FROM_PC_HINT,
+    'fingerprint': "take device='windows-rtx-3060' or seed=1234, a whole PC",
+    'firefox_user_prefs': RARE_PC_HINT,
+    'fonts': RARE_PC_HINT,
+    'geoip': 'leave it out, behind a proxy it is always on',
+    'geolocation': COMES_FROM_EXIT_HINT,
+    'i_know_what_im_doing': 'leave it out, os shows every system without it',
+    'locale': "take language='de-DE', without it the language comes from the exit IP",
+    'persistent_context': SAVED_PROFILE_HINT,
+    'screen': COMES_FROM_PC_HINT,
+    'storage_state': SAVED_PROFILE_HINT,
+    'timezone_id': "take timezone='Europe/Berlin', without it the time zone comes from the exit IP",
+    'user_agent': COMES_FROM_PC_HINT,
+    'viewport': COMES_FROM_PC_HINT,
+    'webgl_config': "take device='windows-rtx-3060' or seed=1234, a whole PC",
+}
 HUMANIZE_MISSING_HINT = 'humanize needs myuri: pip install "antidetect[humanize]"'
 HUMANIZE_SCREEN_JS = '() => [innerWidth, innerHeight, devicePixelRatio]'
 # The client origin of an element in its frame, null in the top window, whose viewport is the page.

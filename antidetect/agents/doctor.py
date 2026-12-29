@@ -1,5 +1,3 @@
-from typing import NamedTuple
-
 from pydantic import JsonValue
 
 from antidetect import __version__
@@ -7,17 +5,7 @@ from antidetect.agents.app_client import AppClient
 from antidetect.agents.connector import AgentConnector
 from antidetect.agents.structures import AgentKind, AgentState
 from antidetect.ai.client import AiTaskError
-from antidetect.browser import ChromeSetup
-from antidetect.structures import BrowserKind
-
-
-class Finding(NamedTuple):
-    """
-    Part of the install that works or has to be repaired, with what to do.
-    """
-    title: str
-    text: str
-    is_good: bool = True
+from antidetect.structures import HealthFact, HealthState
 
 
 class AgentDoctor:
@@ -28,30 +16,7 @@ class AgentDoctor:
     def __init__(self, connector: AgentConnector):
         self.connector: AgentConnector = connector
 
-    def _examine_browsers(self) -> Finding:
-        """
-        Find a browser that a profile can start with.
-        """
-        setup: ChromeSetup = ChromeSetup(self.connector.store.settings)
-        problem_by_kind: dict[BrowserKind, str | None] = {
-            kind: setup.check_browser(kind)
-            for kind in BrowserKind
-        }
-        ready: list[str] = [
-            kind.value
-            for kind, problem in problem_by_kind.items()
-            if not problem
-        ]
-        if ready:
-            return Finding(title='Browser', text=f'ready: {", ".join(ready)}')
-
-        return Finding(
-            title='Browser',
-            text=str(problem_by_kind[BrowserKind.CHROME]),
-            is_good=False,
-        )
-
-    async def _examine_app(self) -> Finding:
+    async def _examine_app(self, is_needed: bool) -> HealthFact:
         """
         Ask the app for its version, as an agent reaches it.
         """
@@ -70,63 +35,75 @@ class AgentDoctor:
                 start_command: str = self.connector.generate_start_command()
                 text = f'no answer on {address}. Start it: {start_command}'
 
-            return Finding(title='App', text=text, is_good=False)
+            return HealthFact(
+                state=HealthState.FAILED if is_needed else HealthState.WARNING,
+                name='app',
+                text=text,
+            )
 
         if info['version'] != __version__:
-            return Finding(
-                title='App',
+            return HealthFact(
+                state=HealthState.FAILED,
+                name='app',
                 text=(
                     f'{info["version"]} is open, {__version__} is installed: close the app '
                     'and start it again'
                 ),
-                is_good=False,
             )
 
-        return Finding(title='App', text=f'{__version__} answers on {address}')
+        return HealthFact(
+            state=HealthState.OK,
+            name='app',
+            text=f'{__version__} answers on {address}',
+        )
 
     @staticmethod
-    def _examine_program(state: AgentState) -> Finding:
+    def _examine_program(state: AgentState) -> HealthFact:
         """
         Check if a program on this computer can use the profiles.
         """
         if state.problem:
-            return Finding(title=state.title, text=state.problem, is_good=False)
+            return HealthFact(
+                state=HealthState.FAILED,
+                name=state.title,
+                text=state.problem,
+            )
 
+        text: str = 'not connected: press Connect in the window of the app'
         if state.is_connected:
-            return Finding(
-                title=state.title,
-                text='can use the profiles. No tools in it: close it and start it again',
-            )
+            text = 'can use the profiles. No tools in it: close it and start it again'
+        elif isinstance(state.kind, AgentKind):
+            command: str = f'antidetect connect {state.kind.value}'
+            text = f'not connected: {command}'
+            if state.is_outdated:
+                text = f'its key or its command is an old one: {command}'
 
-        if not isinstance(state.kind, AgentKind):
-            return Finding(
-                title=state.title,
-                text='not connected: press Connect in the window of the app',
-            )
+        return HealthFact(
+            state=HealthState.FAILED if state.is_outdated else HealthState.OK,
+            name=state.title,
+            text=text,
+        )
 
-        command: str = f'antidetect connect {state.kind.value}'
-        if state.is_outdated:
-            return Finding(
-                title=state.title,
-                text=f'its key or its command is an old one: {command}',
-                is_good=False,
-            )
-
-        return Finding(title=state.title, text=f'not connected: {command}')
-
-    async def examine(self) -> list[Finding]:
+    async def examine(self) -> list[HealthFact]:
         """
-        Check the browsers, the app and every program with an AI agent on this computer.
+        Check the app and every program with an AI agent on this computer.
         """
-        programs: list[Finding] = [
-            self._examine_program(state)
+        states: list[AgentState] = [
+            state
             for state in self.connector.list_shown_states()
             if state.is_found
         ]
+        is_used: bool = any(
+            state.is_connected or state.is_outdated
+            for state in states
+        )
 
         return [
-            Finding(title='Data', text=str(self.connector.store.data_path)),
-            self._examine_browsers(),
-            await self._examine_app(),
-            *programs,
+            HealthFact(
+                state=HealthState.OK,
+                name='data',
+                text=str(self.connector.store.data_path),
+            ),
+            await self._examine_app(is_needed=is_used),
+            *map(self._examine_program, states),
         ]
