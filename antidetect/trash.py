@@ -88,10 +88,7 @@ class Trash:
             )
 
         except (OSError, ValueError):
-            mark: TrashMark = TrashMark()
-            self._write_mark(path=path, mark=mark)
-
-            return mark
+            return TrashMark()
 
     def _list_folders(self) -> list[Path]:
         """

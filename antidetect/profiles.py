@@ -19,9 +19,11 @@ from antidetect.structures import (
     Profile,
     ProfileCookies,
     ProfileFields,
+    RestoredProfile,
     SavedCookies,
     SavedVisits,
     StorageState,
+    TrashedProfile,
 )
 from antidetect.visit_files import VisitFileParser
 from antidetect.warm_up.service import WarmUpService
@@ -216,8 +218,22 @@ class Profiles:
             is_shared=every_profile,
         )
 
-    def delete(self, reference: str):
+    def delete(self, reference: str, forever: bool = False):
         """
-        Delete a profile with its cookies and logins.
+        Move a profile into the trash, or delete it at once with its cookies and logins.
         """
-        self._run(self.manager.delete_profile(reference))
+        self._run(
+            self.manager.delete_profile(profile_id=reference, is_forever=forever),
+        )
+
+    def list_deleted(self) -> list[TrashedProfile]:
+        """
+        Return the profiles of the trash, the last deleted one first.
+        """
+        return self.manager.trash.list_profiles()
+
+    def restore(self, reference: str) -> RestoredProfile:
+        """
+        Take a deleted profile back, the answer tells what it could not keep.
+        """
+        return self._run(self.manager.restore_profile(reference))

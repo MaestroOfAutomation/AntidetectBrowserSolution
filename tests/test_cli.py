@@ -678,3 +678,31 @@ def test_app_control_is_named_before_install(
     before, after = run_cli(monkeypatch, tmp_path, 'abs', 'install', str(archive_path)).split('unpacks')
     assert (APP_CONTROL_WARNING in before) is (app_control == 1)
     assert APP_CONTROL_WARNING not in after
+
+
+def test_deleted_profile_comes_back_by_command(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+):
+    """delete пишет, как вернуть профиль, эта команда работает; empty и --forever стирают навсегда."""
+    created = run_cli(monkeypatch, tmp_path, 'create', 'shop-1')
+    profile_id = created.partition('(')[2].partition(')')[0]
+    assert run_cli(monkeypatch, tmp_path, 'delete', 'shop-1') == 'Deleted shop-1\n'
+    assert f'antidetect trash restore {profile_id}' in capsys.readouterr().err
+    assert f'{profile_id}  shop-1 ' in run_cli(monkeypatch, tmp_path, 'trash')
+    run_cli(monkeypatch, tmp_path, 'create', 'shop-1')
+    assert run_cli(monkeypatch, tmp_path, 'trash', 'restore', profile_id) == 'Restored shop-1 2\n'
+    assert 'Another profile is called shop-1 now' in capsys.readouterr().err
+    run_cli(monkeypatch, tmp_path, 'delete', 'shop-1')
+    assert run_cli(monkeypatch, tmp_path, 'trash', 'empty') == 'Deleted for good: 1\n'
+    run_cli(monkeypatch, tmp_path, 'delete', 'shop-1 2', '--forever')
+    assert run_cli(monkeypatch, tmp_path, 'trash') == 'The trash is empty\n'
+
+
+@pytest.mark.parametrize(('argv', 'code'), [(['restore'], 2), (['restore', 'shop-9'], 1)])
+def test_restore_of_unknown_profile(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, argv: list[str], code: int):
+    """Вернуть нечего: код ошибки, а не след в консоли."""
+    with pytest.raises(SystemExit) as stopped:
+        run_cli(monkeypatch, tmp_path, 'trash', *argv)
+    assert stopped.value.code == code

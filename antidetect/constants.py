@@ -234,6 +234,9 @@ BROWSER_CACHE_DIRS: tuple[str, ...] = (
     'component_crx_cache',
     'extensions_crx_cache',
 )
+TRASHED_PROFILE_HINT = (
+    'It stays in the trash for {days} days. Take it back: antidetect trash restore {trash_id}'
+)
 RESTORED_NAME_TEXT = 'Another profile is called {name} now, so this one is {new_name}.'
 RESTORED_PORT_TEXT = (
     'Another profile has taken its port of the proxy, so its IP changes at the next start.'

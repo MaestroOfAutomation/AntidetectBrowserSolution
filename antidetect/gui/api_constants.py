@@ -10,6 +10,7 @@ from antidetect.constants import (
     OPEN_PROFILE_VISITS_TEXT,
     TOKEN_COOKIE,
     TOKEN_ENV,
+    UNREADABLE_TRASH_TEXT,
 )
 from antidetect.cookie_files import CookieFormatError
 from antidetect.cookie_jar import UnreadableCookiesError
@@ -35,6 +36,7 @@ from antidetect.store import (
     ProxyPortsTakenError,
 )
 from antidetect.structures import CookieFormat, ExitFailure
+from antidetect.trash import DamagedProfileError, NotInTrashError
 from antidetect.visit_files import VisitFormatError
 from antidetect.warm_up.service import NewExitError, ProfileBusyError
 
@@ -47,6 +49,7 @@ FOREIGN_LINK_TEXT = (
 )
 API_PATH = '/api/'
 PROGRAM_PATHS: tuple[str, ...] = (API_PATH, '/cdp')
+MISSING_TRASH_HINT = 'GET /api/trash lists all'
 MISSING_PROFILE_HINT = 'GET /api/profiles lists all, PUT /api/profiles/<name> makes one'
 JSON_BODY_TEXT = 'Send a JSON object with the header Content-Type: application/json'
 TAKEN_NAME_HINT = 'choose another name, PUT /api/profiles/<name> changes the saved one'
@@ -57,6 +60,8 @@ NAMELESS_ADDRESS_TEXT = (
 # The first type that fits names the error: a failed proxy lookup is an OSError too.
 ERROR_CODE_BY_TYPE: tuple[tuple[type[Exception], ErrorCode], ...] = (
     (ProfileNotFoundError, ErrorCode.PROFILE_NOT_FOUND),
+    (NotInTrashError, ErrorCode.TRASH_NOT_FOUND),
+    (DamagedProfileError, ErrorCode.PROFILE_DAMAGED),
     (ProxyNotFoundError, ErrorCode.PROXY_GONE),
     (ProxyPortsTakenError, ErrorCode.PROXY_PORTS_TAKEN),
     (DuplicateNameError, ErrorCode.NAME_TAKEN),
@@ -167,6 +172,11 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
         meaning='No profile has this id or name.',
         example=f'No profile shop-9: {MISSING_PROFILE_HINT}',
     ),
+    ErrorCode.TRASH_NOT_FOUND: ErrorFact(
+        status_code=404,
+        meaning='The trash has no profile with this id or name.',
+        example='No deleted profile shop-9: GET /api/trash lists all',
+    ),
     ErrorCode.PROXY_NOT_FOUND: ErrorFact(
         status_code=404,
         meaning='No saved proxy has this id.',
@@ -243,6 +253,11 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
             'says which.'
         ),
         example=AI_WORKS_THERE_TEXT.format(profile='shop-1'),
+    ),
+    ErrorCode.PROFILE_DAMAGED: ErrorFact(
+        status_code=409,
+        meaning='The file of the deleted profile does not load, so it cannot come back.',
+        example=UNREADABLE_TRASH_TEXT.format(name='shop-1'),
     ),
     ErrorCode.OPEN_ELSEWHERE: ErrorFact(
         status_code=409,

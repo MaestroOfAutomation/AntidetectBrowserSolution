@@ -10,6 +10,7 @@ import signal
 import stat
 import sys
 from collections import Counter
+from datetime import datetime
 from functools import partial
 from pathlib import Path
 
@@ -38,6 +39,8 @@ from antidetect.constants import (
     PROXY_FORMATS_TEXT,
     STORAGE_LEFT_OUT_TEXT,
     TOKEN_ENV,
+    TRASH_DAYS,
+    TRASHED_PROFILE_HINT,
 )
 from antidetect.cookie_files import (
     CookieFileParser,
@@ -69,10 +72,13 @@ from antidetect.structures import (
     ProfileCookies,
     ProfileFields,
     ProxyEntry,
+    RestoredProfile,
     SavedCookies,
     SavedVisits,
     StickyStatus,
+    TrashedProfile,
 )
+from antidetect.trash import DamagedProfileError, NotInTrashError
 from antidetect.visit_files import VisitFileParser, VisitFormatError
 from antidetect.warm_up.service import (
     NewExitError,
@@ -379,8 +385,27 @@ class Cli:
         )
         reset.add_argument('names', nargs='+', metavar='name')
         reset.add_argument('--keep-ip', action='store_true', help='keep the exit IP')
-        delete = commands.add_parser('delete', help='delete a profile with its browser data')
+        delete = commands.add_parser(
+            'delete',
+            help=f'move a profile into the trash, it can come back for {TRASH_DAYS} days',
+        )
         delete.add_argument('name')
+        delete.add_argument(
+            '--forever',
+            action='store_true',
+            help='delete it at once with its cookies and logins',
+        )
+        trash = commands.add_parser(
+            'trash',
+            help='list deleted profiles, take one back or empty the trash',
+        )
+        trash.add_argument(
+            'action',
+            choices=['list', 'restore', 'empty'],
+            nargs='?',
+            default='list',
+        )
+        trash.add_argument('name', nargs='?', help='restore: id or name of the profile')
         self._add_cookie_commands(commands)
         self._add_history_commands(commands)
         self._add_warm_up_command(commands)
@@ -571,8 +596,56 @@ class Cli:
         Delete a profile.
         """
         profile: Profile = self.manager.store.get_profile(arguments.name)
-        await self.manager.delete_profile(profile.profile_id)
+        trash_id: str | None = await self.manager.delete_profile(
+            profile_id=profile.profile_id,
+            is_forever=arguments.forever,
+        )
         self.write(f'Deleted {profile.name}')
+        if trash_id:
+            self.write_note(
+                TRASHED_PROFILE_HINT.format(days=TRASH_DAYS, trash_id=trash_id),
+            )
+
+    def _list_trash(self):
+        """
+        Write the table of the deleted profiles.
+        """
+        trashed_profiles: list[TrashedProfile] = self.manager.trash.list_profiles()
+        if not trashed_profiles:
+            self.write('The trash is empty')
+            return
+
+        for trashed in trashed_profiles:
+            deleted_at: datetime = trashed.deleted_at.astimezone()
+            expires_at: datetime = trashed.expires_at.astimezone()
+            self.write(
+                f'{trashed.trash_id}  {trashed.name:<24} deleted {deleted_at:%Y-%m-%d}, '
+                f'gone for good {expires_at:%Y-%m-%d}',
+            )
+
+    async def _run_trash(self, arguments: argparse.Namespace):
+        """
+        List deleted profiles, take one back or empty the trash.
+        """
+        if arguments.action == 'list':
+            self._list_trash()
+            return
+
+        if arguments.action == 'empty':
+            count: int = self.manager.trash.delete_all()
+            self.write(f'Deleted for good: {count}')
+            return
+
+        if not arguments.name:
+            self.write_error('Name the profile: antidetect trash restore shop-1')
+            raise SystemExit(2)
+
+        restored: RestoredProfile = await self.manager.restore_profile(
+            arguments.name,
+        )
+        self.write(f'Restored {restored.profile.name}')
+        for change in restored.changes:
+            self.write_note(change)
 
     def _write_export_notes(
         self,
@@ -1123,6 +1196,8 @@ class Cli:
             asyncio.run(self._reset_profiles(arguments))
         elif arguments.command == 'delete':
             asyncio.run(self._delete_profile(arguments))
+        elif arguments.command == 'trash':
+            asyncio.run(self._run_trash(arguments))
         elif arguments.command == 'cookies' and arguments.action == 'export':
             asyncio.run(self._export_cookies(arguments))
         elif arguments.command == 'cookies':
@@ -1199,6 +1274,8 @@ class Cli:
             StickyTemplateError,
             AbsInstallError,
             CookieFormatError,
+            DamagedProfileError,
+            NotInTrashError,
             UnreadableCookiesError,
             VisitFormatError,
             *LAUNCH_ERRORS,

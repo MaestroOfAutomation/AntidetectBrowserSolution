@@ -15,6 +15,7 @@ from pydantic import (
 )
 from pydantic_core import PydanticCustomError
 
+from antidetect.constants import RESTORED_NAME_TEXT
 from antidetect.cookie_files import CookieFileParser
 from antidetect.structures import (
     BrowserKind,
@@ -32,6 +33,10 @@ from antidetect.structures import (
 ProfileReference = Annotated[
     str,
     Path(description='Id or name of the profile.', examples=['shop-1']),
+]
+TrashReference = Annotated[
+    str,
+    Path(description='Id or name of the deleted profile.', examples=['shop-1']),
 ]
 ProxyReference = Annotated[
     str,
@@ -64,6 +69,7 @@ class ErrorCode(StrEnum):
     TOKEN_REQUIRED = 'token_required'
     NOT_LOCAL = 'not_local'
     PROFILE_NOT_FOUND = 'profile_not_found'
+    TRASH_NOT_FOUND = 'trash_not_found'
     PROXY_NOT_FOUND = 'proxy_not_found'
     TASK_NOT_FOUND = 'task_not_found'
     RUN_NOT_FOUND = 'run_not_found'
@@ -76,6 +82,7 @@ class ErrorCode(StrEnum):
     NEEDS_RESTART = 'needs_restart'
     PROFILE_OPEN = 'profile_open'
     PROFILE_BUSY = 'profile_busy'
+    PROFILE_DAMAGED = 'profile_damaged'
     OPEN_ELSEWHERE = 'open_elsewhere'
     START_CANCELLED = 'start_cancelled'
     NEW_EXIT = 'new_exit'
@@ -408,6 +415,41 @@ class DeletedProfile(BaseModel):
     Answer of DELETE /api/profiles/{reference}.
     """
     deleted: str = Field(description='Id of the deleted profile.', examples=['3f9a1c2e'])
+
+
+class TrashedSummary(BaseModel):
+    """
+    Deleted profile that can still come back.
+    """
+    trash_id: str = Field(
+        description='The profile_id that it had.',
+        examples=['3f9a1c2e'],
+    )
+    name: str = Field(examples=['shop-1'])
+    deleted_at: datetime
+    expires_at: datetime = Field(description='When the app deletes it for good.')
+    size_bytes: int | None = Field(
+        description='What it takes on the disk. Null: not counted yet.',
+        examples=[18_400_000],
+    )
+
+
+class RestoredSummary(BaseModel):
+    """
+    Answer of POST /api/trash/{reference}/restore.
+    """
+    profile: ProfileSummary
+    changes: list[str] = Field(
+        description='What the profile could not keep, for a person. Empty: it is as it was.',
+        examples=[[RESTORED_NAME_TEXT.format(name='shop-1', new_name='shop-1 2')]],
+    )
+
+
+class EmptiedTrash(BaseModel):
+    """
+    Answer of POST /api/trash/empty.
+    """
+    deleted: int = Field(description='How many profiles are gone.', examples=[3])
 
 
 class IdentityLine(BaseModel):

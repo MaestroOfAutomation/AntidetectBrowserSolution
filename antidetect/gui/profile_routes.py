@@ -462,12 +462,19 @@ class ProfileRoutes:
     async def delete_profile(
         self,
         reference: ProfileReference,
+        forever: Annotated[
+            bool,
+            Query(description='Delete it at once with its data, past the trash.'),
+        ] = False,
     ) -> DeletedProfile:
         """
-        Close the browser of a profile and delete the profile with its cookies and settings.
+        Close the browser of a profile and move the profile into the trash.
         """
         profile: Profile = self.store.get_profile(reference)
-        await self.manager.delete_profile(profile.profile_id)
+        await self.manager.delete_profile(
+            profile_id=profile.profile_id,
+            is_forever=forever,
+        )
 
         return DeletedProfile(deleted=profile.profile_id)
 
@@ -680,8 +687,9 @@ class ProfileRoutes:
             methods=['DELETE'],
             summary='Delete a profile',
             description=(
-                'Close the browser of a profile and delete the profile with its cookies, logins '
-                'and settings. This cannot be undone.'
+                'Close the browser of a profile and move the profile into the trash. POST '
+                '/api/trash/{reference}/restore takes it back with its cookies, logins and '
+                'settings, 30 days later it is gone for good.'
             ),
             response_description='Id of the deleted profile.',
             operation_id='deleteProfile',

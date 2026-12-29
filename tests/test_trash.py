@@ -232,7 +232,7 @@ async def test_damaged_profile_in_trash(tmp_path: Path):
     assert manager.trash.list_profiles() == []
 
 
-KILLED_DELETION = '''
+KILLED_DELETION = """
 import asyncio, os, sys
 from pathlib import Path
 
@@ -248,7 +248,7 @@ elif step == 'after the move':
 else:
     antidetect.trash.shutil.rmtree = lambda *_, **__: os._exit(9)
 asyncio.run(manager.delete_profile('Shop'))
-'''
+"""
 
 
 @pytest.mark.parametrize(

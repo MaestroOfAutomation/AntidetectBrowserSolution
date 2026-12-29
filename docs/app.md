@@ -865,7 +865,9 @@ antidetect browsing-history import shop-2 places.sqlite   # pages of Firefox, or
 antidetect warm-up shop-1 shop-2 --headless  # search, read, watch YouTube for 10 minutes
 antidetect start shop-1 --cdp                # print the CDP address of the browser, no filter
 antidetect list
-antidetect delete shop-1
+antidetect delete shop-1                     # into the trash for 30 days, --forever: at once
+antidetect trash                             # deleted profiles, also: trash empty
+antidetect trash restore shop-1              # take it back with its cookies and logins
 antidetect shortcut --remove                 # delete the shortcuts
 ```
 

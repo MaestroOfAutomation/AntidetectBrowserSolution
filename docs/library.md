@@ -268,7 +268,11 @@ print(profiles.import_browsing_history('shop-1', 'places.sqlite').saved)
 wallet = profiles.add_extension('wallet.crx')
 profiles.save('shop-1', extension_names=[wallet.name])
 
+# Deleted profiles wait in the trash for 30 days, forever=True deletes one at once.
 profiles.delete('shop-2')
+print([deleted.name for deleted in profiles.list_deleted()])
+restored = profiles.restore('shop-2')
+print(restored.profile.name, restored.changes)
 ```
 
 - `save` takes the fields of the local API: `proxy`, `sticky_session`, `browser`, `os`, `device`, `seed`,
