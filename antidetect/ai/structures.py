@@ -73,6 +73,7 @@ class ValueKind(StrEnum):
     PASSWORD = 'password'
     NUMBER = 'number'
     CODE = 'code'
+    TWO_FACTOR = 'two_factor'
 
 
 class TroubleKind(StrEnum):
@@ -466,6 +467,16 @@ class ValueSource(StoredModel):
     length: int = 12
     max_length: int = 16
     symbols: str = '!#%*-_.'
+
+    @property
+    def has_list(self) -> bool:
+        """
+        Check if the value is a part of a line, a 2FA key without a list is in the profile.
+        """
+        return self.kind is ValueKind.LIST or (
+            self.kind is ValueKind.TWO_FACTOR
+            and bool(self.list_name)
+        )
 
     @model_validator(mode='before')
     @classmethod
@@ -983,6 +994,17 @@ class AiTask(StoredModel):
             return self.profile_ids
 
         return [f'{NEW_PROFILE_ID}-{index + 1}' for index in range(self.new_profiles.count)]
+
+    @property
+    def two_factor_lists(self) -> set[str]:
+        """
+        Return the lists with 2FA keys in their lines, no file of the app takes them out.
+        """
+        return {
+            source.list_name
+            for source in self.source_by_name.values()
+            if source.kind is ValueKind.TWO_FACTOR and source.list_name
+        }
 
     def get_typed_text(self, row_id: str, name: str) -> str:
         """

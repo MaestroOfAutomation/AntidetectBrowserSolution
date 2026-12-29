@@ -8,6 +8,7 @@ from aiohttp import web
 from antidetect.store import Store
 from antidetect.structures import Profile
 from antidetect.subscription import SubscriptionError, Subscriptions
+from tests.test_links import WIREGUARD_FILE
 
 BERLIN = 'trojan://a@203.0.113.7:443?security=tls&sni=a.example#Berlin'
 PARIS = 'trojan://a@203.0.113.8:443?security=tls&sni=a.example#Paris'
@@ -171,3 +172,13 @@ def test_subscription_is_told_from_proxy(store: Store, line: str, is_subscriptio
     urls, other_text = store.parser.split_subscriptions(f'{line}\n203.0.113.9:80')
     assert urls == ([line] if is_subscription else [])
     assert len(store.parser.parse_lines(other_text)[0]) == 2 - is_subscription
+
+
+def test_copied_command_is_not_subscription(store: Store):
+    """Адрес страницы из команды curl это не подписка, файл WireGuard рядом с ней остаётся целым."""
+    command = "curl -x 203.0.113.7:80 \\\n  -U 'bob:pw' \\\n  https://ip.example/json"
+    urls, other_text = store.parser.split_subscriptions(f'{command}\n{WIREGUARD_FILE}\nhttps://sub.example/s/k3y')
+    assert urls == ['https://sub.example/s/k3y']
+    pasted, bad_lines = store.parser.parse_lines(other_text)
+    assert [line.proxy.scheme for line in pasted] == ['wireguard', 'http']
+    assert not bad_lines

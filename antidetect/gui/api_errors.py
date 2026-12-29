@@ -16,6 +16,7 @@ from antidetect.gui.api_constants import (
     ERROR_FACT_BY_CODE,
     JSON_BODY_TEXT,
     MISSING_PROFILE_HINT,
+    MISSING_TRASH_HINT,
     TAKEN_NAME_HINT,
 )
 from antidetect.gui.api_structures import (
@@ -28,6 +29,7 @@ from antidetect.gui.api_structures import (
 from antidetect.sticky import ExitUnavailableError
 from antidetect.store import DuplicateNameError, ProfileNotFoundError
 from antidetect.structures import ExitFailure
+from antidetect.trash import NotInTrashError
 
 
 class ApiError(Exception):
@@ -139,6 +141,8 @@ class ErrorTranslator:
         text: str = str(error) or type(error).__name__
         if isinstance(error, ProfileNotFoundError):
             text = f'{text}: {MISSING_PROFILE_HINT}'
+        if isinstance(error, NotInTrashError):
+            text = f'{text}: {MISSING_TRASH_HINT}'
         if isinstance(error, DuplicateNameError):
             text = f'{text}: {TAKEN_NAME_HINT}'
         if isinstance(error, ExitUnavailableError):

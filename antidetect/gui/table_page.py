@@ -5,7 +5,12 @@ from math import ceil
 from nicegui import ui
 from nicegui.events import ValueChangeEventArguments
 
-from antidetect.gui.constants import REFRESH_INTERVAL_S
+from antidetect.gui.constants import (
+    NO_ROW_FILTERED_TEXT_BY_NOUN,
+    NO_ROW_FOUND_TEXT_BY_NOUN,
+    REFRESH_INTERVAL_S,
+)
+from antidetect.gui.language import say, say_columns, say_template
 from antidetect.gui.slots import SELECTION_SLOT, TABLE_PAGE_SIZE, TABLE_PROPS
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import PagePlace
@@ -62,9 +67,9 @@ class TablePage:
         Show the bulk actions in place of the header while rows are selected.
         """
         selected_count: int = len(self.table.selected)
-        self.count_label.set_text(f'{selected_count} selected')
+        self.count_label.set_text(say('{count} selected', count=selected_count))
         row_count: int = len(self.table.rows)
-        self.all_button.set_text(f'Select all {row_count}')
+        self.all_button.set_text(say('Select all {count}', count=row_count))
         self.all_button.set_visibility(
             TABLE_PAGE_SIZE < row_count > selected_count,
         )
@@ -111,8 +116,11 @@ class TablePage:
         ]
         self.table.rows = rows
         self.show_page_buttons(self.table)
-        reason: str = f'"{self.search.strip()}"' if self.search.strip() else 'these filters'
-        self.no_match_label.set_text(f'No {self.noun} matches {reason}.')
+        search: str = self.search.strip()
+        text: str = NO_ROW_FOUND_TEXT_BY_NOUN[self.noun]
+        if not search:
+            text = NO_ROW_FILTERED_TEXT_BY_NOUN[self.noun]
+        self.no_match_label.set_text(say(text, search=search))
         self.show_bulk_bar()
 
     def refresh(self):
@@ -214,7 +222,7 @@ class TablePage:
         self.filters = Segments(
             titles=titles,
             on_pick=self._set_filter,
-            label='Filter',
+            label=say('Filter'),
             is_plain=True,
         )
         self.filters.render('all')
@@ -229,7 +237,7 @@ class TablePage:
         )
         self.search_input.props('clearable clear-icon=sym_o_close').classes('search')
         self.search_input.props['aria-label'] = placeholder
-        self.search_input.props['title'] = 'Shortcut: /'
+        self.search_input.props['title'] = say('Shortcut: /')
         self.search_input.add_slot('prepend', '<q-icon name="sym_o_search"></q-icon>')
 
     def add_bulk_bar(
@@ -241,13 +249,13 @@ class TablePage:
         """
         with ui.element('div').classes('page-header bulk') as self.bulk_bar:
             self.count_label = ui.label().classes('section-title mr-2')
-            self.all_button = Buttons.link('Select all', on_click=self.select_all)
+            self.all_button = Buttons.link(say('Select all'), on_click=self.select_all)
             self.all_button.classes('mr-2')
             for title, handler in actions:
                 Buttons.quiet(title, on_click=handler)
             more_place: ui.element = ui.element('div')
             ui.element('div').classes('space')
-            Buttons.quiet('Clear', on_click=self.clear_selection).classes('bulk-clear')
+            Buttons.quiet(say('Clear'), on_click=self.clear_selection).classes('bulk-clear')
 
         return more_place
 
@@ -256,7 +264,7 @@ class TablePage:
         Add the table with the templates of its cells.
         """
         self.table = ui.table(
-            columns=columns,
+            columns=say_columns(columns),
             rows=[],
             row_key=self.row_key,
             selection='multiple',
@@ -264,12 +272,12 @@ class TablePage:
             on_select=self.show_bulk_bar,
         )
         self.table.props(TABLE_PROPS).classes('ledger')
-        self.table.add_slot('body-selection', SELECTION_SLOT)
+        self.table.add_slot('body-selection', say_template(SELECTION_SLOT))
         for column_name, template in slot_by_column.items():
-            self.table.add_slot(f'body-cell-{column_name}', template)
+            self.table.add_slot(f'body-cell-{column_name}', say_template(template))
         with self.table.add_slot('no-data'), ui.element('div').classes('empty'):
             self.no_match_label = ui.label()
-            Buttons.default('Clear search and filters', on_click=self.clear_filters)
+            Buttons.default(say('Clear search and filters'), on_click=self.clear_filters)
 
     def start_refresh(self):
         """

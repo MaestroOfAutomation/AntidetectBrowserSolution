@@ -16,6 +16,7 @@ from antidetect.constants import (
     PORT_RANGE_PATTERN,
     PROXY_CELL_PATTERN,
     PROXY_HOST_PATTERN,
+    PROXY_LINE_LIMIT,
     PROXY_NOTE_PATTERN,
     PROXY_SCHEME_BY_ALIAS,
     PROXY_SCHEMES,
@@ -25,6 +26,7 @@ from antidetect.constants import (
     SUBSCRIPTION_PATTERN,
     WIREGUARD_LINE_PATTERN,
 )
+from antidetect.copied_proxy import CopiedProxy
 from antidetect.links import LinkError, LinkParser
 from antidetect.structures import PastedProxy, Proxy, ServerLink
 
@@ -394,7 +396,7 @@ class ProxyParser:
         """
         Take invisible signs and the quotes of a list away: '"http://1.2.3.4:80",' -> its address.
         """
-        address: str = text.translate(INVISIBLE_SIGNS).strip()
+        address: str = CopiedProxy.fold(text.translate(INVISIBLE_SIGNS)).strip()
         quoted: re.Match[str] | None = re.fullmatch(
             QUOTED_PROXY_PATTERN,
             address,
@@ -406,10 +408,12 @@ class ProxyParser:
         """
         Parse the link or the WireGuard file of a server, None for the address of a proxy.
         """
-        address: str = self._clean(text)
+        address: str = text.translate(INVISIBLE_SIGNS).strip()
         try:
             if LinkParser.is_wireguard_config(address):
                 address = LinkParser.generate_wireguard_link(address)
+            else:
+                address = self._clean(address)
             scheme: str | None = LinkParser.find_scheme(address)
             if not scheme:
                 return None
@@ -478,12 +482,19 @@ class ProxyParser:
         if server:
             return PastedProxy(proxy=server.proxy, label=server.label)
 
+        # Python refuses `int()` of over 4300 digits, and 16 000 colons take 2 s here.
+        if len(line) > PROXY_LINE_LIMIT:
+            raise ProxyFormatError(
+                f'Unknown proxy format: {self.mask_line(line[:80])}',
+            )
+
+        address: str = CopiedProxy.fold(line).strip()
         found: re.Match[str] | None = re.fullmatch(
             ROTATE_LINK_PATTERN,
-            line.strip(),
+            address,
         )
         if not found:
-            return PastedProxy(proxy=self.parse(line))
+            return PastedProxy(proxy=self.parse(address))
 
         return PastedProxy(proxy=self.parse(found[1]), rotate_url=found[2])
 
@@ -510,7 +521,9 @@ class ProxyParser:
         """
         Return the addresses of subscriptions in a pasted list, and the text of the other lines.
         """
-        lines: list[str] = text.splitlines()
+        configs, plain_lines = self._cut_configs(text)
+        # The page behind a copied 'curl -x 1.2.3.4:80 https://a.example/ip' is no subscription.
+        lines: list[str] = CopiedProxy.fold('\n'.join(plain_lines)).splitlines()
         urls: list[str] = [
             self._clean(line)
             for line in lines
@@ -522,7 +535,7 @@ class ProxyParser:
             if self._clean(line) not in urls
         ]
 
-        return list(dict.fromkeys(urls)), '\n'.join(other_lines)
+        return list(dict.fromkeys(urls)), '\n'.join([*other_lines, *configs])
 
     def parse_lines(self, text: str) -> tuple[list[PastedProxy], list[str]]:
         """
@@ -539,7 +552,8 @@ class ProxyParser:
                 bad_lines.append(config.splitlines()[0])
                 continue
 
-        for line in other_lines:
+        list_text: str = CopiedProxy.fold('\n'.join(other_lines))
+        for line in list_text.splitlines():
             stripped: str = line.strip()
             if not stripped or stripped.startswith('#'):
                 continue

@@ -2,17 +2,24 @@ from patchright.async_api import Error as PlaywrightError
 from pydantic import JsonValue
 
 from antidetect.ai.service import AiUnavailableError
-from antidetect.browser import BrowserUnavailableError, FingerprintConfigError
+from antidetect.browser import (
+    BrowserUnavailableError,
+    FingerprintConfigError,
+    OlderBrowserError,
+)
 from antidetect.constants import (
     AI_WORKS_THERE_TEXT,
+    EMPTY_IMPORT_TEXT,
     ENGINE_MISSING_TEXT,
     LOST_PROXY_TEXT,
     NO_PROXY_WARM_UP_TEXT,
     NO_VISITS_TEXT,
+    OLDER_BROWSER_TEXT,
     OPEN_PROFILE_VISITS_TEXT,
     OWN_IP_FORBIDDEN_TEXT,
     TOKEN_COOKIE,
     TOKEN_ENV,
+    UNREADABLE_TRASH_TEXT,
 )
 from antidetect.cookie_files import CookieFormatError
 from antidetect.cookie_jar import UnreadableCookiesError
@@ -26,10 +33,13 @@ from antidetect.manager import (
     ProfileOpenError,
     ProfileStartCancelledError,
 )
+from antidetect.moving.constants import APP_CLOSED_TEXT, TOKEN_REFUSED_TEXT
+from antidetect.moving.source import SourceAccessError, SourceError
 from antidetect.own_ip import LostProxyError, OwnIpForbiddenError
 from antidetect.profile_writer import IdentityConflictError
 from antidetect.proxy import ProxyFormatError
 from antidetect.relay import RelayError
+from antidetect.spreadsheet import CellFileError
 from antidetect.sticky import StickySessionError, StickyTemplateError
 from antidetect.store import (
     DuplicateNameError,
@@ -39,6 +49,7 @@ from antidetect.store import (
     ProxyPortsTakenError,
 )
 from antidetect.structures import CookieFormat, ExitFailure
+from antidetect.trash import DamagedProfileError, NotInTrashError
 from antidetect.visit_files import VisitFormatError
 from antidetect.warm_up.service import NewExitError, ProfileBusyError
 
@@ -51,6 +62,11 @@ FOREIGN_LINK_TEXT = (
 )
 API_PATH = '/api/'
 PROGRAM_PATHS: tuple[str, ...] = (API_PATH, '/cdp')
+BODY_SIZE_LIMIT = 50_000_000
+HISTORY_BODY_SIZE_LIMIT = 500_000_000
+HISTORY_PATH_END = '/browsing-history'
+LARGE_BODY_TEXT = 'The body of the request is over {limit} MB'
+MISSING_TRASH_HINT = 'GET /api/trash lists all'
 MISSING_PROFILE_HINT = 'GET /api/profiles lists all, PUT /api/profiles/<name> makes one'
 JSON_BODY_TEXT = 'Send a JSON object with the header Content-Type: application/json'
 TAKEN_NAME_HINT = 'choose another name, PUT /api/profiles/<name> changes the saved one'
@@ -61,6 +77,8 @@ NAMELESS_ADDRESS_TEXT = (
 # The first type that fits names the error: a failed proxy lookup is an OSError too.
 ERROR_CODE_BY_TYPE: tuple[tuple[type[Exception], ErrorCode], ...] = (
     (ProfileNotFoundError, ErrorCode.PROFILE_NOT_FOUND),
+    (NotInTrashError, ErrorCode.TRASH_NOT_FOUND),
+    (DamagedProfileError, ErrorCode.PROFILE_DAMAGED),
     (ProxyNotFoundError, ErrorCode.PROXY_GONE),
     (ProxyPortsTakenError, ErrorCode.PROXY_PORTS_TAKEN),
     (DuplicateNameError, ErrorCode.NAME_TAKEN),
@@ -71,6 +89,9 @@ ERROR_CODE_BY_TYPE: tuple[tuple[type[Exception], ErrorCode], ...] = (
     (StickyTemplateError, ErrorCode.BAD_TEMPLATE),
     (CookieFormatError, ErrorCode.BAD_COOKIES),
     (VisitFormatError, ErrorCode.BAD_HISTORY),
+    (CellFileError, ErrorCode.BAD_LIST),
+    (SourceAccessError, ErrorCode.SOURCE_REFUSED),
+    (SourceError, ErrorCode.SOURCE_FAILED),
     (UnreadableCookiesError, ErrorCode.COOKIES_UNREADABLE),
     (ExtensionNotFoundError, ErrorCode.BAD_EXTENSION),
     (AiUnavailableError, ErrorCode.TASK_NOT_READY),
@@ -82,6 +103,7 @@ ERROR_CODE_BY_TYPE: tuple[tuple[type[Exception], ErrorCode], ...] = (
     (LostProxyError, ErrorCode.LOST_PROXY),
     (OwnIpForbiddenError, ErrorCode.OWN_IP_FORBIDDEN),
     (ProfileAlreadyRunningError, ErrorCode.OPEN_ELSEWHERE),
+    (OlderBrowserError, ErrorCode.OLDER_BROWSER),
     (BrowserUnavailableError, ErrorCode.BROWSER_MISSING),
     (GeoLookupError, ErrorCode.PROXY_FAILED),
     (RelayError, ErrorCode.PROXY_FAILED),
@@ -133,6 +155,26 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
         meaning='The file has no browsing history in a known format.',
         example=NO_VISITS_TEXT,
     ),
+    ErrorCode.BAD_LIST: ErrorFact(
+        status_code=400,
+        meaning='The file has no table of profiles.',
+        example=EMPTY_IMPORT_TEXT,
+    ),
+    ErrorCode.SOURCE_REFUSED: ErrorFact(
+        status_code=400,
+        meaning='The other browser does not take the token, or your plan there has no API.',
+        example=TOKEN_REFUSED_TEXT.format(title='AdsPower'),
+    ),
+    ErrorCode.SOURCE_FAILED: ErrorFact(
+        status_code=502,
+        meaning='The other browser does not answer or gives no profiles.',
+        example=APP_CLOSED_TEXT.format(title='AdsPower', port=50325),
+    ),
+    ErrorCode.TOO_LARGE: ErrorFact(
+        status_code=413,
+        meaning='The body is over 50 MB, or over 500 MB for a browsing history.',
+        example=LARGE_BODY_TEXT.format(limit=50),
+    ),
     ErrorCode.BAD_EXTENSION: ErrorFact(
         status_code=400,
         meaning='The app has no extension with this name.',
@@ -173,6 +215,11 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
         status_code=404,
         meaning='No profile has this id or name.',
         example=f'No profile shop-9: {MISSING_PROFILE_HINT}',
+    ),
+    ErrorCode.TRASH_NOT_FOUND: ErrorFact(
+        status_code=404,
+        meaning='The trash has no profile with this id or name.',
+        example='No deleted profile shop-9: GET /api/trash lists all',
     ),
     ErrorCode.PROXY_NOT_FOUND: ErrorFact(
         status_code=404,
@@ -250,6 +297,21 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
             'says which.'
         ),
         example=AI_WORKS_THERE_TEXT.format(profile='shop-1'),
+    ),
+    ErrorCode.OLDER_BROWSER: ErrorFact(
+        status_code=409,
+        meaning='A newer browser has written the data of the profile, this one can delete them.',
+        example=OLDER_BROWSER_TEXT.format(
+            profile='shop-1',
+            data_version='160.0.8195.85',
+            browser='ABS',
+            version='159.0.8154.113',
+        ),
+    ),
+    ErrorCode.PROFILE_DAMAGED: ErrorFact(
+        status_code=409,
+        meaning='The file of the deleted profile does not load, so it cannot come back.',
+        example=UNREADABLE_TRASH_TEXT.format(name='shop-1'),
     ),
     ErrorCode.OPEN_ELSEWHERE: ErrorFact(
         status_code=409,
@@ -408,6 +470,21 @@ HISTORY_FORM_TEXT = (
     'The body of the request is a form. Send the file itself: requests.put(url, data=file) or '
     'curl -T places.sqlite'
 )
+LIST_FILE_BODY: dict[str, JsonValue] = {
+    'requestBody': {
+        'required': True,
+        'description': 'The .xlsx, CSV or text file as it is.',
+        'content': {
+            'application/octet-stream': {
+                'schema': {'type': 'string', 'format': 'binary'},
+            },
+        },
+    },
+}
+LIST_FORM_TEXT = (
+    'The body of the request is a form. Send the file itself: requests.post(url, data=file) or '
+    'curl --data-binary @profiles.csv'
+)
 FONT_TABLE_KEYS: frozenset[str] = frozenset({'font_aliases', 'fonts'})
 API_METHODS: tuple[str, ...] = (
     'GET',
@@ -431,12 +508,24 @@ START_ERROR_CODES: tuple[ErrorCode, ...] = (
     ErrorCode.START_CANCELLED,
     ErrorCode.LOST_PROXY,
     ErrorCode.OWN_IP_FORBIDDEN,
+    ErrorCode.OLDER_BROWSER,
     ErrorCode.PROXY_FAILED,
     ErrorCode.PROXY_GONE,
     ErrorCode.PROXY_PORTS_TAKEN,
     ErrorCode.BROWSER_MISSING,
     ErrorCode.TUNNEL_MISSING,
     ErrorCode.LAUNCH_FAILED,
+    ErrorCode.DISK_ERROR,
+)
+LIST_ERROR_CODES: tuple[ErrorCode, ...] = (
+    ErrorCode.BAD_LIST,
+    ErrorCode.TOO_LARGE,
+    ErrorCode.NAME_TAKEN,
+    ErrorCode.DISK_ERROR,
+)
+MOVE_ERROR_CODES: tuple[ErrorCode, ...] = (
+    ErrorCode.SOURCE_REFUSED,
+    ErrorCode.SOURCE_FAILED,
     ErrorCode.DISK_ERROR,
 )
 COOKIE_ERROR_CODES: tuple[ErrorCode, ...] = (
@@ -449,6 +538,7 @@ COOKIE_ERROR_CODES: tuple[ErrorCode, ...] = (
 )
 HISTORY_ERROR_CODES: tuple[ErrorCode, ...] = (
     ErrorCode.BAD_HISTORY,
+    ErrorCode.TOO_LARGE,
     ErrorCode.PROFILE_NOT_FOUND,
     ErrorCode.PROFILE_OPEN,
     ErrorCode.OPEN_ELSEWHERE,

@@ -28,11 +28,15 @@ from antidetect.gui.api_constants import (
 from antidetect.gui.api_errors import ApiError, ApiRoute
 from antidetect.gui.api_structures import ErrorCode
 from antidetect.gui.app_routes import AppRoutes
+from antidetect.gui.body_limit import BodyLimit
 from antidetect.gui.cdp_relay import CdpRelay
 from antidetect.gui.constants import API_GUIDE_URL
 from antidetect.gui.guard import AccessGuard
+from antidetect.gui.profile_list_routes import ProfileListRoutes
+from antidetect.gui.profile_move_routes import ProfileMoveRoutes
 from antidetect.gui.profile_routes import ProfileRoutes
 from antidetect.gui.proxy_routes import ProxyRoutes
+from antidetect.gui.trash_routes import TrashRoutes
 from antidetect.gui.warm_up_routes import WarmUpRoutes
 from antidetect.manager import ProfileManager
 from antidetect.warm_up.service import WarmUpService
@@ -51,8 +55,15 @@ class LocalApi:
     ):
         self.manager: ProfileManager = manager
         self.relay: CdpRelay = CdpRelay(manager)
+        profiles: ProfileRoutes = ProfileRoutes(
+            manager=manager,
+            warm_up=warm_up,
+        )
         self.routers: list[APIRouter] = [
-            ProfileRoutes(manager=manager, warm_up=warm_up).generate_router(),
+            profiles.generate_router(),
+            ProfileListRoutes(manager).generate_router(),
+            ProfileMoveRoutes(manager).generate_router(),
+            TrashRoutes(manager=manager, profiles=profiles).generate_router(),
             WarmUpRoutes(warm_up).generate_router(),
             ProxyRoutes(manager).generate_router(),
             AiRoutes(ai).generate_router(),
@@ -150,6 +161,7 @@ class LocalApi:
         """
         Add the access guard, the REST routes, their OpenAPI document and the CDP relay to the app.
         """
+        app.add_middleware(BodyLimit)
         app.add_middleware(AccessGuard, token=token)
         for router in self.routers:
             app.include_router(router)

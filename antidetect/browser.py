@@ -42,6 +42,7 @@ from antidetect.constants import (
     AI_MODEL_CLASS_ARG,
     AI_MODEL_CPU_AUDIO_FEATURE,
     AXES_TABLE,
+    BROWSER_SHORT_TITLE_BY_KIND,
     BROWSERS_DIR,
     BROWSERS_PATH_ENV,
     CHROME_EPOCH_OFFSET_US,
@@ -95,6 +96,7 @@ from antidetect.constants import (
     NETWORK_SANDBOX_FEATURE,
     NETWORK_TIME_FEATURE,
     NO_SANDBOX_ENV,
+    OLDER_BROWSER_TEXT,
     OPEN_ELSEWHERE_TEXT,
     OPEN_IN_CONTAINER_TEXT,
     OPEN_ON_COMPUTER_TEXT,
@@ -106,6 +108,7 @@ from antidetect.constants import (
     PERSON_EXTENSION_LOCATIONS,
     PLATFORM_TITLE_BY_NAME,
     PLAYREADY_FEATURE,
+    PROFILE_COLORS,
     PROXY_PORTS_REFUSED_BY_CHROME,
     REMOVED_DEFAULT_ARGS,
     RESOLVER_RULES_ARG,
@@ -140,6 +143,7 @@ from antidetect.extension_files import (
     ExtensionReader,
 )
 from antidetect.geo import GeoLocator
+from antidetect.profile_color import ProfileColors
 from antidetect.store import Store
 from antidetect.structures import (
     AbsBuild,
@@ -169,6 +173,17 @@ class BrowserUnavailableError(RuntimeError):
     """
     Browser of the profile is not installed.
     """
+
+
+class OlderBrowserError(BrowserUnavailableError):
+    """
+    Installed browser is older than the one that has written the data of a profile.
+    """
+
+    def __init__(self, text: str, version: str, data_version: str):
+        super().__init__(text)
+        self.version: str = version
+        self.data_version: str = data_version
 
 
 class FingerprintConfigError(ValueError):
@@ -1016,6 +1031,37 @@ class ChromeSetup:
             return ABS_NO_BUILD_HINT
 
         return ABS_MISSING_HINT
+
+    def check_data_version(self, profile: Profile, user_data_dir: Path):
+        """
+        Raise when a newer browser has written the data of a profile.
+        """
+        try:
+            data_version: str = (user_data_dir / 'Last Version').read_text(encoding='utf-8').strip()
+
+        except (OSError, UnicodeDecodeError):
+            return
+
+        version: str | None = self.find_browser_version(profile.browser)
+        if not version or not re.match(r'\d+\.', data_version):
+            return
+
+        # Trap: Chrome asks nothing. A version of 'Default/Cookies' that it does not know makes it
+        # delete the file, passwords and history of a newer Chrome do not open.
+        major_version: int = int(version.partition('.')[0])
+        if int(data_version.partition('.')[0]) <= major_version:
+            return
+
+        raise OlderBrowserError(
+            OLDER_BROWSER_TEXT.format(
+                profile=profile.name,
+                data_version=data_version,
+                browser=BROWSER_SHORT_TITLE_BY_KIND[profile.browser],
+                version=version,
+            ),
+            version=version,
+            data_version=data_version,
+        )
 
     @staticmethod
     def is_browser_missing(error: Exception) -> bool:
@@ -2276,6 +2322,32 @@ class ChromeSetup:
         state.setdefault('profile', {}).update(OTHER_PROFILES_OFF)
         Store.write_atomic(path=state_path, text=json.dumps(state))
 
+    @staticmethod
+    def _write_look(preferences: dict, profile: Profile):
+        """
+        Write the name and the color of a profile into the frame of the browser, a theme that a
+        person chose there stays.
+        """
+        profile_preferences: dict = preferences.setdefault('profile', {})
+        profile_preferences['name'] = profile.name
+        profile_preferences['using_default_name'] = False
+        browser_preferences: dict = preferences.setdefault('browser', {})
+        theme_preferences: dict = browser_preferences.setdefault('theme', {})
+        own_colors: set[int] = {
+            ProfileColors.parse_chrome_color(color)
+            for color in PROFILE_COLORS.values()
+        }
+        chosen_color: int | None = theme_preferences.get('user_color2')
+        store_theme: dict = preferences.get('extensions', {}).get('theme', {})
+        # A theme of the Web Store has its id here: 'aghfnjkcakhmadgdomlmlhhaocbkloab'.
+        if store_theme.get('id') or chosen_color not in {None, *own_colors}:
+            return
+
+        theme_preferences.pop('user_color2', None)
+        color: str = ProfileColors().determine_hex(profile)
+        if color:
+            theme_preferences['user_color2'] = ProfileColors.parse_chrome_color(color)
+
     def write_preferences(self, plan: LaunchPlan):
         """
         Write languages and the WebRTC policy into Default/Preferences the way Chrome keeps them.
@@ -2342,6 +2414,7 @@ class ChromeSetup:
         profile_preferences: dict = preferences.setdefault('profile', {})
         profile_preferences['exit_type'] = 'Normal'
         profile_preferences['exited_cleanly'] = True
+        self._write_look(preferences=preferences, profile=plan.profile)
         Store.write_atomic(path=preferences_path, text=json.dumps(preferences))
         self._write_local_state(plan.user_data_dir)
 

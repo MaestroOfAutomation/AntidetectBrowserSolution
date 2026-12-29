@@ -31,10 +31,10 @@ def add_cookies(profiles: Profiles, profile: Profile) -> Path:
 
 def test_save_creates_then_changes_given_fields(profiles, tmp_path):
     """Повторный вызов меняет только названные поля, новый скрипт видит тот же профиль."""
-    created = profiles.save('shop-1', os='windows', proxy=PROXY, tags=['shop'])
+    created = profiles.save('shop-1', os='windows', proxy=PROXY, tags=['shop'], color='red')
     changed = profiles.save('shop-1', timezone='Europe/Paris')
 
-    assert created.fingerprint_platform is FingerprintPlatform.WINDOWS
+    assert (created.fingerprint_platform, created.color) == (FingerprintPlatform.WINDOWS, 'red')
     assert changed == created.model_copy(update={'timezone': 'Europe/Paris'})
     assert list(Profiles(data_path=tmp_path)) == [changed]
 
@@ -116,6 +116,18 @@ def test_delete_removes_folder(profiles, tmp_path):
     assert not profile_path.exists()
     with pytest.raises(ProfileNotFoundError):
         profiles.delete('shop-1')
+
+
+def test_deleted_profile_restored_by_script(profiles):
+    """Скрипт видит удалённый профиль, возвращает его, а удаление навсегда следа не оставляет."""
+    profile = profiles.save('shop-1', tags=['shop'])
+    profiles.delete('shop-1')
+    assert [deleted.name for deleted in profiles.list_deleted()] == ['shop-1']
+
+    restored = profiles.restore('shop-1')
+    assert (restored.profile, restored.changes) == (profile, [])
+    profiles.delete('shop-1', forever=True)
+    assert profiles.list_deleted() == list(profiles) == []
 
 
 def test_cookies_from_any_source(profiles, tmp_path, monkeypatch: pytest.MonkeyPatch):

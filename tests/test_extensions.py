@@ -32,9 +32,9 @@ from antidetect.profiles import Profiles
 from antidetect.store import Store
 from antidetect.structures import BrowserKind, Profile, ProfileFields
 from tests.conftest import rewrite_as_2_10
+from tests.crx_tools import KEY, make_crx, make_public_key
 
 MANIFEST = {'manifest_version': 3, 'name': 'Sample Wallet', 'version': '1.2.0'}
-KEY = b'public key of an author'
 
 
 def make_zip(files: dict[str, str], folder: str = '') -> bytes:
@@ -45,27 +45,6 @@ def make_zip(files: dict[str, str], folder: str = '') -> bytes:
             archive.writestr(f'{folder}{name}', text)
 
     return content.getvalue()
-
-
-def make_field(number: int, content: bytes) -> bytes:
-    """Поле protobuf из байтов."""
-    encoded = b''
-    for value in ((number << 3) | 2, len(content)):
-        while value > 0x7F:
-            encoded += bytes([value & 0x7F | 0x80])
-            value >>= 7
-        encoded += bytes([value])
-
-    return encoded + content
-
-
-def make_crx(archive: bytes, version: int = 3) -> bytes:
-    """Файл магазина: подпись самого магазина, подпись автора и отпечаток ключа автора, от которого id."""
-    header = make_field(2, make_field(1, b'key of the store') + make_field(2, b'signature'))
-    header += make_field(3, make_field(1, KEY) + make_field(2, b'signature'))
-    header += make_field(10000, make_field(1, sha256(KEY).digest()[:16]))
-
-    return b'Cr24' + struct.pack('<II', version, len(header)) + header + archive
 
 
 def make_folder(path: Path, manifest: dict | None = None) -> Path:
@@ -100,6 +79,30 @@ def test_crx_keeps_id_of_store(catalog: ExtensionCatalog):
     assert extension.extension_id == ExtensionManifest.generate_id(KEY)
     manifest = json.loads((extension.path / 'manifest.json').read_text(encoding='utf-8'))
     assert manifest == {**MANIFEST, 'key': base64.b64encode(KEY).decode()}
+
+
+@pytest.mark.parametrize(
+    'content',
+    [
+        make_crx(b'PK', signature=b'\x00' * 96),
+        make_crx(b'PK', signature=b'') + b'x',
+        make_crx(b'PK') + b'x',
+        make_crx(b'PK', key=make_public_key(modulus=(1 << 100_000) - 1), signature=b'\x01' * 12_500),
+        make_crx(b'PK', key=b'\x04\x82'),
+    ],
+    ids=['zeros', 'no signature', 'changed files', 'huge key', 'no RSA key'],
+)
+def test_wrong_signature_is_refused(content: bytes):
+    """Чужой код с ключом автора в заголовке не встаёт на место его расширения."""
+    with pytest.raises(ExtensionFormatError, match='does not match its files|is damaged'):
+        ExtensionReader().read_archive(content)
+
+
+def test_signature_wins_over_manifest():
+    """Чужой .crx с верной подписью вписал в manifest.json ключ кошелька: id остаётся у подписи."""
+    wallet_key = base64.b64encode(make_public_key(modulus=12345678901)).decode()
+    package = ExtensionReader().read_archive(make_crx(make_zip({'manifest.json': json.dumps(MANIFEST | {'key': wallet_key})})))
+    assert (package.key, package.is_signed) == (KEY, True)
 
 
 def test_zip_gets_id_that_stays(catalog: ExtensionCatalog, tmp_path: Path):

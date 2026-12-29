@@ -157,7 +157,8 @@ class LinkParser:
         """
         Parse the port of a server, refuse one out of its range.
         """
-        is_number: bool = text.isascii() and text.isdigit()
+        # Python refuses `int()` of over 4300 digits.
+        is_number: bool = text.isascii() and text.isdigit() and len(text) < 6
         if not is_number or not 0 < int(text) < 65536:
             raise self._refuse_all()
 

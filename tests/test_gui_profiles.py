@@ -5,6 +5,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from nicegui import ui
 from nicegui.testing import user_simulation
 
 from antidetect.ai.structures import AiTask, StartPlan
@@ -21,7 +22,7 @@ from antidetect.structures import (
     HeadlessMode,
     Profile,
 )
-from tests.conftest import needs_posix
+from tests.conftest import needs_posix, wait_until
 from tests.family_tools import (
     add_children,
     add_parent,
@@ -54,20 +55,24 @@ async def test_refused_delete_does_not_stop_others(
     profiles = [manager.store.save_profile(Profile(name=f'Shop {index}')) for index in range(3)]
     delete_profile = manager.delete_profile
     toasts: list[str] = []
+    undos: list[str] = []
 
     async def delete(profile_id: str):
         name = manager.store.get_profile(profile_id).name
         if name in refused_names:
             raise ProfileAlreadyRunningError(f'{name} runs in another program: close it there first')
 
-        await delete_profile(profile_id)
+        return await delete_profile(profile_id)
 
     monkeypatch.setattr(manager, 'delete_profile', delete)
     monkeypatch.setattr(Toast, 'error', toasts.append)
+    monkeypatch.setattr(Toast, 'show_undo', lambda text, on_undo: undos.append(text))
     page = ProfilesPage(state=GuiState(manager), open_proxies=lambda: None, connect_script=lambda profile_id: None, open_run=print)
     await page._delete_profiles([profile.profile_id for profile in profiles] + ['gone1234'])
     assert [profile.name for profile in manager.store.list_profiles()] == refused_names
     assert toasts == texts
+    deleted_count = 3 - len(refused_names)
+    assert undos == [f'{deleted_count} profile{"s" * (deleted_count > 1)} {"are" if deleted_count > 1 else "is"} in the trash.']
 
 
 async def test_new_profile_is_on_its_page(tmp_path: Path):
@@ -163,18 +168,21 @@ async def test_rows_of_all_pages_are_selected(tmp_path: Path, monkeypatch: pytes
 @pytest.mark.parametrize(
     ('names', 'is_shown'),
     [
-        (['Shop 0'], [True, True]),
-        (['Shop 1'], [False, False]),
-        (['Shop 0', 'Shop 1'], [True, True]),
+        (['Shop 0'], True),
+        (['Shop 1'], False),
+        (['Shop 0', 'Shop 1'], True),
     ],
 )
 async def test_delete_names_what_it_breaks(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     names: list[str],
-    is_shown: list[bool],
+    is_shown: bool,
 ):
-    """Перед удалением видно, что закроется открытый браузер и что профиль занят в задаче по расписанию."""
+    """
+    Вопрос перед удалением называет открытый браузер и задачу по расписанию. Ломать нечего — профиль
+    сразу в корзине, без вопроса.
+    """
     state = GuiState(ProfileManager(tmp_path))
     for index in range(2):
         state.manager.store.save_profile(Profile(profile_id=f'p{index}', name=f'Shop {index}'))
@@ -186,11 +194,39 @@ async def test_delete_names_what_it_breaks(
     async with user_simulation(page.render) as user:
         await user.open('/')
         with user:
-            page._confirm_delete([state.manager.store.find_profile(name).profile_id for name in names])
+            await page._confirm_delete([state.manager.store.find_profile(name).profile_id for name in names])
+        if not is_shown:
+            assert not state.manager.store.find_profile('Shop 1')
+            assert [trashed.name for trashed in state.manager.trash.list_profiles()] == ['Shop 1']
+            return
+
         text = page._generate_delete_text([state.manager.store.find_profile(name).profile_id for name in names])
         await user.should_see(text)
-    assert [' close' in text, '“Daily check”' in text] == is_shown
+    assert ' close' in text
+    assert '“Daily check”' in text
+    assert 'can come back from there for 30 days' in text
     assert 'By hand' not in text
+
+
+async def test_delete_many_asks_and_comes_back(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Пять профилей удаляются после вопроса с числом, Undo возвращает их все."""
+    undos: list[Callable] = []
+    monkeypatch.setattr(Toast, 'show_undo', lambda text, on_undo: undos.append(on_undo))
+    manager = ProfileManager(tmp_path)
+    profiles = [manager.store.save_profile(Profile(name=f'Shop {index}')) for index in range(5)]
+    page = ProfilesPage(state=GuiState(manager), open_proxies=print, connect_script=print, open_run=print)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            await page._confirm_delete([profile.profile_id for profile in profiles])
+        await user.should_see('Delete 5 profiles?')
+        assert len(manager.store.profile_by_id) == 5
+        user.find(kind=ui.button, content='Delete').click()
+        await wait_until(lambda: undos, 'Профили не удалены')
+        assert manager.store.profile_by_id == {}
+        with user:
+            await undos[0]()
+    assert {profile.name for profile in manager.store.list_profiles()} == {profile.name for profile in profiles}
 
 
 async def test_clone_tries_own_session(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

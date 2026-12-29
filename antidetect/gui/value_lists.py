@@ -5,6 +5,7 @@ from nicegui import ui
 from antidetect.ai.service import AiService
 from antidetect.ai.value_lists import ValueListError, ValueLists
 from antidetect.gui.constants import LIST_FILE_HINT, LIST_PLACEHOLDER, LIST_TEXT, SHOWN_LINE_COUNT
+from antidetect.gui.language import say, say_finished
 from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import Buttons, ConfirmDialog, FolderOpener, PropertySheet, Toast
 
@@ -50,8 +51,14 @@ class ValueListsView:
 
         self.service.mark_changed()
         text_input.set_value('')
-        repeated: str = f', {len(pasted) - len(fresh)} repeated' if len(pasted) > len(fresh) else ''
-        Toast.show(f'{len(fresh)} added{repeated}.')
+        text: str = say('{count} added.', count=len(fresh))
+        if len(pasted) > len(fresh):
+            text = say(
+                '{count} added, {repeat_count} repeated.',
+                count=len(fresh),
+                repeat_count=len(pasted) - len(fresh),
+            )
+        Toast.show(text)
         self.refresh()
 
     def _delete_line(self, line: str):
@@ -79,9 +86,12 @@ class ValueListsView:
         Ask before a list goes.
         """
         ConfirmDialog.show(
-            title=f'Delete the list {self.list_name}?',
-            text=f'{len(self.lists.read(self.list_name))} lines go with it.',
-            button_title='Delete',
+            title=say('Delete the list {name}?', name=self.list_name),
+            text=say(
+                '{count} lines go with it.',
+                count=len(self.lists.read(self.list_name)),
+            ),
+            button_title=say('Delete'),
             on_confirm=partial(self._delete, self.list_name),
         )
 
@@ -108,15 +118,15 @@ class ValueListsView:
         Ask for the name of a new list.
         """
         with ui.dialog() as dialog, ui.card().props('flat').classes('dialog'):
-            ui.label('New list').classes('dialog-title')
+            ui.label(say('New list')).classes('dialog-title')
             name_input: ui.input = ui.input(placeholder='emails')
             name_input.props('outlined dense autofocus').classes('w-full')
-            PropertySheet.name_control(name_input, 'Name of the list')
+            PropertySheet.name_control(name_input, say('Name of the list'))
             create: partial = partial(self._create, name_input=name_input, dialog=dialog)
             name_input.on('keydown.enter', lambda: create())
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.quiet('Cancel', on_click=dialog.close)
-                Buttons.primary('Create', on_click=create)
+                Buttons.quiet(say('Cancel'), on_click=dialog.close)
+                Buttons.primary(say('Create'), on_click=create)
         dialog.on('hide', dialog.delete)
         dialog.open()
 
@@ -133,16 +143,19 @@ class ValueListsView:
                     item.classes('active')
                 with item:
                     ui.label(list_name).classes('cut')
-                    noun: str = 'line' if count == 1 else 'lines'
-                    ui.label(f'{count} {noun}').classes('hint' if count else 'hint bad')
+                    count_label: ui.label = ui.label(say('{count} lines', count=count))
+                    count_label.classes('hint' if count else 'hint bad')
             if count_by_name:
-                Buttons.quiet('New list…', on_click=self.show_new, icon='add')
+                Buttons.quiet(say('New list…'), on_click=self.show_new, icon='add')
 
     def _show_lines(self, lines: list[str], problem: str | None):
         """
         Show the lines in the order in which runs take them, or why there are none.
         """
-        self.count_label.set_text(problem or f'{len(lines)} left, the top one goes first')
+        self.count_label.set_text(
+            say_finished(problem or '')
+            or say('{count} left, the top one goes first', count=len(lines)),
+        )
         self.count_label.classes(replace='hint bad' if problem else 'hint')
         self.lines_box.clear()
         with self.lines_box:
@@ -151,11 +164,13 @@ class ValueListsView:
                     ui.label(line).classes('mono cut')
                     Buttons.icon(
                         icon='close',
-                        label=f'Delete {line}',
+                        label=say('Delete {line}', line=line),
                         on_click=partial(self._delete_line, line),
                     )
             if len(lines) > SHOWN_LINE_COUNT:
-                ui.label(f'and {len(lines) - SHOWN_LINE_COUNT} more').classes('hint')
+                ui.label(
+                    say('and {count} more', count=len(lines) - SHOWN_LINE_COUNT),
+                ).classes('hint')
 
     def refresh(self):
         """
@@ -197,24 +212,33 @@ class ValueListsView:
         self.view_box.clear()
         with self.view_box, ui.element('div').classes('task-form'):
             if not list_name:
-                ui.label(LIST_TEXT)
+                ui.label(say(LIST_TEXT))
                 with ui.element('div').classes('sheet-line'):
-                    Buttons.primary('New list…', on_click=self.show_new, icon='add')
+                    Buttons.primary(say('New list…'), on_click=self.show_new, icon='add')
                     self._add_folder_button()
                 if self.state.is_local:
-                    ui.label(LIST_FILE_HINT).classes('hint')
+                    ui.label(say(LIST_FILE_HINT)).classes('hint')
             else:
                 with ui.element('div').classes('sheet-line'):
                     PropertySheet.add_title(list_name)
                     ui.element('div').classes('space')
                     self._add_folder_button()
-                    Buttons.icon(icon='delete', label='Delete the list', on_click=self._ask_delete)
-                text_input: ui.textarea = ui.textarea(placeholder=LIST_PLACEHOLDER)
+                    Buttons.icon(
+                        icon='delete',
+                        label=say('Delete the list'),
+                        on_click=self._ask_delete,
+                    )
+                text_input: ui.textarea = ui.textarea(
+                    placeholder=say(LIST_PLACEHOLDER),
+                )
                 text_input.props('outlined dense input-style="min-height: 72px; max-height: 200px"')
                 text_input.classes('w-full mono')
-                PropertySheet.name_control(text_input, 'Lines to add')
+                PropertySheet.name_control(text_input, say('Lines to add'))
                 with ui.element('div').classes('sheet-line'):
-                    Buttons.primary('Add', on_click=partial(self._add_lines, text_input))
+                    Buttons.primary(
+                        say('Add'),
+                        on_click=partial(self._add_lines, text_input),
+                    )
                     self.count_label = ui.label().classes('hint')
                 self.lines_box = ui.element('div').classes('list-lines')
         self.refresh()
@@ -225,7 +249,7 @@ class ValueListsView:
         """
         if self.state.is_local:
             Buttons.default(
-                'Open the folder',
+                say('Open the folder'),
                 on_click=partial(FolderOpener.open_folder, self.lists.folder),
             )
 

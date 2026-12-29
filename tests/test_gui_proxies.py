@@ -463,6 +463,19 @@ async def test_use_parent_for_ten(state: GuiState, line: str, text: str, is_swit
     assert store.get_profile(busy.profile_id).proxy_id == other.proxy_id
 
 
+async def test_two_proxies_for_ten(state: GuiState):
+    """Прокси меньше, чем профилей: сказано, что сайты могут связать тех, кому достался один IP."""
+    entries = [add_proxy(state, f'203.0.113.{index}:8080:bob:secret') for index in (7, 8)]
+    for index in range(10):
+        state.manager.store.save_profile(Profile(name=f'New {index}'))
+    dialog = ProxyDialog(state=state, proxy_ids=[entry.proxy_id for entry in entries])
+    async with user_simulation(dialog.show) as user:
+        await user.open('/')
+        assert dialog.preview.label.text == (
+            '10 profiles on 2 proxies: several of them get the same IP, and sites can link them.'
+        )
+
+
 async def test_too_few_ports_give_nobody(state: GuiState):
     """Портов меньше, чем профилей: кнопка выключена и сказано почему, а тег с меньшим числом профилей её включает."""
     store = state.manager.store

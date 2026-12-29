@@ -64,7 +64,8 @@ An agent writes the script for you? Give it `http://127.0.0.1:8188/llms.txt`: th
 [give a task to an AI](#let-an-ai-do-a-task) ·
 [proxies](#add-and-check-proxies) · [what sites see](#see-what-sites-see) ·
 [what sites saw](#see-what-sites-saw) · [cookies](#move-cookies) ·
-[browsing history](#import-browsing-history) · [warm up](#warm-up-a-profile) ·
+[browsing history](#import-browsing-history) ·
+[profiles from a table](#import-profiles-from-a-table) · [warm up](#warm-up-a-profile) ·
 [read a page as text](#read-a-page-as-text) · [try again](#try-again-after-an-error) ·
 [token](#use-a-token-or-another-computer)
 
@@ -270,7 +271,17 @@ for profile in call('GET', '/profiles', params={'tag': 'old'}):
 - `PATCH` changes the given fields of a profile that exists. `null` takes `proxy`, `os`, `device`,
   `timezone`, `language` and `window` back to automatic.
 - A copy has the settings and the proxy, another device, no cookies.
-- `DELETE` closes the browser and deletes the cookies and logins too. Nothing brings them back.
+- `DELETE` closes the browser and moves the profile into the trash. There it waits for 30 days with
+  its cookies and logins, its name and its port of the proxy are free at once. `DELETE …?forever=true`
+  deletes it at once, nothing brings it back then.
+
+```python
+call('POST', '/trash/shop-1-copy/restore')   # take it back, by its name or old profile_id
+call('POST', '/trash/empty')                 # delete all of the trash for good
+```
+
+- The answer of `restore` has the `profile`, and in `changes` what it could not keep: another name when
+  a new profile has the old one, another port of the proxy, a deleted proxy or extension.
 
 ### Visit once as a new computer
 
@@ -698,6 +709,59 @@ with open('places.sqlite', 'rb') as file:
   opened often or in the last days. Sites cannot read any of it, they know a visitor by the
   [cookies](#move-cookies).
 
+### Import profiles from another antidetect browser
+
+The profiles of your account in Dolphin{anty}, AdsPower, Octo Browser, GoLogin, Multilogin, MoreLogin, Vision or
+Undetectable come with their proxies and cookies. The [guide of the app](app.md#import-profiles) says what each of them
+needs:
+
+```python
+options = {'token': os.environ['DOLPHIN_TOKEN'], 'dry_run': True}
+found = call('POST', '/profiles/move/dolphin', json=options)
+shops = [line['source_id'] for line in found['profiles'] if line['name'].startswith('shop')]
+
+options = {'token': os.environ['DOLPHIN_TOKEN'], 'source_ids': shops}
+answer = call('POST', '/profiles/move/dolphin', json=options)
+for line in answer['left_out']:
+    print(line['name'], line['reason'])  # shop-7 It is here already: shop-7
+```
+
+- The address ends with `dolphin`, `adspower`, `octo`, `gologin`, `multilogin`, `morelogin`, `vision` or
+  `undetectable`. The token is used for this request and saved nowhere.
+- Cookies take a few seconds for each profile, and each browser has a limit of requests a minute. Move hundreds in
+  parts with `source_ids`. `"cookies": false` takes the profiles alone.
+- A profile that is here already is in `left_out`, also when you have renamed it. The same request can be sent again.
+- A profile whose proxy cannot come is in `left_out` too: it would show your own IP. `"without_proxy": true` adds it.
+- `problem` says why the other browser gave no more in the middle. The profiles that came before stay.
+- `port` is for an app that does not use the usual port of its API: AdsPower 50325, Octo Browser 58888, MoreLogin 40000,
+  Undetectable 25325.
+
+### Import profiles from a table
+
+An Excel or CSV file, or the text file that AdsPower exports, becomes profiles with one call. The body is the
+file itself:
+
+```python
+with open('profiles.xlsx', 'rb') as file:
+    answer = call('POST', '/profiles/import?dry_run=true', data=file)
+for line in answer['left_out']:
+    print(line['line'], line['name'], line['reason'])  # 7 shop-7 Unknown proxy format: 203.0.113.5***
+```
+
+- The first line has the titles: `name`, `proxy`, `tags`, `notes`, `cookies`, `start pages`. The proxy can
+  also be in the columns `proxy type`, `proxy host`, `proxy port`, `proxy user` and `proxy password`. The
+  titles of AdsPower fit: `acc_id`, `remark`, `tab`, `group`, `cookie`, `proxytype`, `proxy`, `proxyurl`.
+- `?dry_run=true` only shows what would happen. Without it the profiles are made one after another, and
+  cookies take a few seconds for each.
+- A line whose proxy cannot be read is left out: its profile would show your own IP. Cookies that cannot be
+  read are in `warnings`, the profile is made without them. In a table without titles such a line is left out.
+- In a table without titles a name is one word. A line where it is not clear what the name is has an empty `name` in
+  `left_out`, as its text can have a password in it.
+- A line whose name is taken is left out too, so the same file can be sent again after a stop.
+  `?rename_taken=true` adds it as `shop-1 2`.
+- `unknown_columns` are those that a profile has no place for, such as `username` and `password`.
+- At most 2,000 profiles and 50 MB at a time.
+
 ### Warm up a profile
 
 A new profile has no cookies and no history. A [warm-up](app.md#warm-up-a-profile) gives it both: its browser searches
@@ -860,7 +924,7 @@ without a body of its own can come as JSON too: `{"headless": true}`.
 | `PUT /api/profiles/{name}` | Make a profile (`201`) or change its given fields (`200`). |
 | `GET /api/profiles/{reference}` | Show a profile. |
 | `PATCH /api/profiles/{reference}` | Change its given fields, `name` too. |
-| `DELETE /api/profiles/{reference}` | Close its browser, delete it with its data. |
+| `DELETE /api/profiles/{reference}` | Close its browser, move it into the trash. `?forever=true` deletes it at once with its data. |
 | `POST /api/profiles/{reference}/start` | Open its browser. `?headless=true`, `false` or `virtual`. `?allow_own_ip=true` opens one that has lost its proxy. An open one is returned as it is. |
 | `POST /api/profiles/{reference}/stop` | Close its browser, cancel its start or end its warm-up. A closed profile is no error. |
 | `GET /api/profiles/{reference}/wait` | Wait for a state. `?status=stopped&timeout_s=60`. |
@@ -880,6 +944,12 @@ without a body of its own can come as JSON too: `{"headless": true}`.
 | `GET /api/profiles/{reference}/sticky` | Show the [sticky session](#sticky-session-experimental). |
 | `PATCH /api/profiles/{reference}/sticky` | Switch it: `{"enabled": true}`. |
 | `POST /api/profiles/{reference}/sticky/renew` | Take a new exit IP. |
+| `POST /api/profiles/move/{source}` | [Add the profiles of another antidetect browser](#import-profiles-from-another-antidetect-browser). |
+| `POST /api/profiles/import` | [Add the profiles of a table](#import-profiles-from-a-table), the body is its file. |
+| `GET /api/trash` | List the deleted profiles: `trash_id`, `name`, `deleted_at`, `expires_at`, `size_bytes`. |
+| `POST /api/trash/{reference}/restore` | Take a deleted profile back, by its old `profile_id` or name. |
+| `DELETE /api/trash/{reference}` | Delete one profile of the trash for good. |
+| `POST /api/trash/empty` | Delete all of them for good. |
 | `GET /api/proxies` | List proxies. `?tag=` can repeat. |
 | `POST /api/proxies` | Add proxies: `{"proxies": ["…"], "tags": ["…"]}`. |
 | `GET /api/proxies/{proxy_id}` | Show a proxy. |
@@ -939,6 +1009,7 @@ For `POST`, `PUT` and `PATCH`. All of them can be left out.
 | `extensions` | `false` leaves out the extensions of the app | `true` |
 | `extension_names` | Only these extensions: `["sample-wallet"]`, names from `GET /api/extensions`. `[]` is none | Each one of the `extensions` folder |
 | `tags` | `["shop"]` | `[]` |
+| `color` | `teal`, `orange`, `violet`, `green`, `pink`, `blue`, `yellow`, `red`, `brown`, `gray` or `none`: the mark of the profile in the app and the frame of its browser, which gets it at the next start | One that few other profiles have |
 | `notes` | Any text | Empty |
 | `throwaway` | `true`: the profile vanishes with its browser, or after 10 minutes without one. `POST` only, a new name or a `PUT` keeps the profile | `false` |
 
@@ -950,6 +1021,7 @@ For `POST`, `PUT` and `PATCH`. All of them can be left out.
   "name": "shop-1",
   "browser": "abs",
   "tags": ["shop"],
+  "color": "teal",
   "os": "windows",
   "device": null,
   "seed": 1470165497,
@@ -1229,6 +1301,9 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 | `bad_template` | 400 | The session template needs `{session}` and knows no other names than `{user}` and `{password}`. |
 | `bad_cookies` | 400 | The text has no cookies in a known format. `detail` says what is wrong with it. |
 | `bad_history` | 400 | The file has no browsing history in a known format. `detail` says what is wrong with it. |
+| `source_refused` | 400 | The other antidetect browser does not take the token, or your plan there has no API. |
+| `source_failed` | 502 | The other antidetect browser does not answer or gives no profiles. `detail` says what to do. |
+| `bad_list` | 400 | The file has no table of profiles, or it is damaged. `detail` says what to do. |
 | `bad_extension` | 400 | The app has no extension with this name. `detail` lists those that it has. |
 | `name_taken` | 400 | Another profile has this name. `PUT` takes it over. |
 | `proxy_taken` | 400 | Another saved proxy has this address already. |
@@ -1236,6 +1311,7 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 | `token_required` | 401 | The app has a token: send it as `X-Token`. |
 | `not_local` | 403 | Without a token only programs of the same computer get in, no web page and no link of one. |
 | `profile_not_found` | 404 | No profile with this id or name: make it with `PUT`. |
+| `trash_not_found` | 404 | The trash has no profile with this id or name: `GET /api/trash` lists them. |
 | `proxy_not_found` | 404 | No saved proxy with this id. |
 | `task_not_found` | 404 | No task with this id or name: `GET /api/tasks` lists them. |
 | `run_not_found` | 404 | No run with this id, or it is deleted. |
@@ -1250,6 +1326,8 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 | `profile_open` | 409 | The browser of the profile is open, and this needs it closed: stop the profile first. |
 | `profile_busy` | 409 | The profile warms up already, takes a file or has a task of AI automation. `detail` says which: wait for its end. |
 | `new_exit` | 409 | Sites know the profile by the exit of a proxy that it does not have any more. Give it a proxy, or send `"allow_new_exit": true`. |
+| `older_browser` | 409 | A newer browser has written the data of the profile, and this one can delete its cookies and logins. Update the browser, or start with `?allow_older_browser=true`. |
+| `profile_damaged` | 409 | The file of the deleted profile does not load, so it cannot come back. |
 | `open_elsewhere` | 409 | Another program has this profile open, such as the library or a second app. Close it there. |
 | `lost_proxy` | 409 | The profile had a proxy at its last start and has none now: sites would see the IP of the computer. Give it a proxy, or start with `?allow_own_ip=true`. |
 | `own_ip_forbidden` | 409 | The profile has no proxy, and **Settings → Never open a profile with my own IP** is on. `allow_own_ip` does not help: give it a proxy, or a person turns on **Can use my own IP** in the profile. |
@@ -1260,6 +1338,7 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 | `cookies_unreadable` | 409 | The browser cannot read the cookies that the profile has, an import would delete them. Start the profile once, then import again. |
 | `proxy_busy` | 409 | Other profiles are open through this mobile proxy. Stop those that `detail` names. |
 | `proxy_in_use` | 409 | Profiles have this proxy. Give them another one before you delete it. |
+| `too_large` | 413 | The body is over 50 MB, or over 500 MB for a browsing history. Split it. |
 | `websocket_only` | 426 | `/cdp` takes a websocket: give the address to Playwright or Puppeteer. |
 | `proxy_failed` | 500 | The proxy does not answer or refuses the login. Try again later or take another one. |
 | `proxy_gone` | 500 | The saved proxy of the profile was deleted. Give it another one. |

@@ -13,6 +13,7 @@ from patchright.async_api import (
     BrowserContext,
     CDPSession,
     Error as PlaywrightError,
+    Frame,
     Page,
     Playwright,
     async_playwright,
@@ -137,6 +138,10 @@ class BrowserSession:
         self.run_id: str | None = None
         self.pages_by_run_id: dict[str, list[Page]] = {}
         self.left_tabs: list[str] | None = None
+        self.last_page: Page | None = None
+        for page in context.pages:
+            self._watch_page(page)
+        context.on('page', self._watch_page)
         context.on('close', lambda _: self.closed.set())
         transport: Any = playwright._impl_obj._connection._transport
         transport.on_error_future.add_done_callback(self._on_driver_death)
@@ -154,6 +159,20 @@ class BrowserSession:
         Check whether a browser with windows has none of them open.
         """
         return not self.plan.headless and not self.context.pages
+
+    def _take_navigation(self, frame: Frame):
+        """
+        Remember the tab that has opened another page.
+        """
+        if not frame.parent_frame:
+            self.last_page = frame.page
+
+    def _watch_page(self, page: Page):
+        """
+        Remember a new tab and the pages that it opens, Chrome calls every tab 'visible'.
+        """
+        self.last_page = page
+        page.on('framenavigated', self._take_navigation)
 
     def _on_driver_death(self, failure: asyncio.Future[None]):
         """
@@ -952,6 +971,7 @@ class Launcher:
         known_geo: GeoInfo | None = None,
         keeps_ip: bool = False,
         muted: bool = False,
+        allow_older_browser: bool = False,
     ) -> BrowserSession:
         """
         Start Chrome for a profile and return its session.
@@ -960,6 +980,12 @@ class Launcher:
         if missing:
             raise BrowserUnavailableError(missing)
 
+        if not allow_older_browser:
+            await asyncio.to_thread(
+                self.setup.check_data_version,
+                profile=profile,
+                user_data_dir=user_data_dir,
+            )
         self.setup.check_identity(profile)
         await asyncio.to_thread(
             ChromeProcess(user_data_dir).take_over_lock,
