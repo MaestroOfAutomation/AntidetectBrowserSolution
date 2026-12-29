@@ -78,7 +78,7 @@ class SharedBookmarksDialog:
             text = say(
                 '{count} bookmarks, folders: {names}',
                 count=len(links),
-                names=', '.join(folders),
+                names=Formatter.join(folders),
             )
         elif links:
             text = say('{count} bookmarks', count=len(links))

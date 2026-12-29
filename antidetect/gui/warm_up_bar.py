@@ -3,6 +3,7 @@ from collections.abc import Callable
 from nicegui import ui
 
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say
 from antidetect.gui.state import GuiState
 from antidetect.gui.warm_up_words import WarmUpWords
 from antidetect.gui.widgets import Buttons
@@ -36,7 +37,12 @@ class WarmUpBar:
 
         left: str = self.formatter.about(self.service.calculate_left_s())
 
-        return f'Warming up: {len(runs) - busy_count} of {len(runs)} done, {left} left'
+        return say(
+            'Warming up: {count} of {run_count} done, {left} left',
+            count=len(runs) - busy_count,
+            run_count=len(runs),
+            left=left,
+        )
 
     def refresh(self):
         """
@@ -75,8 +81,8 @@ class WarmUpBar:
         """
         with ui.element('div').classes('page-notice') as self.box:
             self.label = ui.label().props('role=status')
-            self.stop_button = Buttons.link('Stop all', on_click=self.service.stop_all)
-            self.problems_button = Buttons.link('Show', on_click=self.show_problems)
-            self.close_button = Buttons.link('Close', on_click=self._close)
+            self.stop_button = Buttons.link(say('Stop all'), on_click=self.service.stop_all)
+            self.problems_button = Buttons.link(say('Show'), on_click=self.show_problems)
+            self.close_button = Buttons.link(say('Close'), on_click=self._close)
         self.refresh()
         ui.timer(0.5, self.refresh)

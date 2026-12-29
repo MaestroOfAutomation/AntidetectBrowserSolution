@@ -26,6 +26,7 @@ from antidetect.manager import ProfileManager
 from antidetect.proxy import ProxyParser
 from antidetect.structures import BrowserKind, Extension, Profile
 from tests.conftest import needs_posix, wait_until
+from tests.crx_tools import make_crx
 from tests.test_extensions import MANIFEST, make_folder, make_zip, open_wallet
 from tests.test_gui_cookies import find_button, make_patient, wait_for
 
@@ -305,6 +306,18 @@ async def test_older_file_is_named(manager: ProfileManager, catalog: ExtensionCa
         assert looks == {title: title == main_title for title in looks}
         press(user, 'Replace')
         await user.should_see(f'Sample Wallet {version} added.')
+
+
+@pytest.mark.parametrize('is_crx', [True, False])
+async def test_unsigned_version_warns(manager: ProfileManager, catalog: ExtensionCatalog, is_crx: bool):
+    """Новая версия из .zip получит данные расширения во всех профилях, а подписи у неё нет: окно предупреждает."""
+    catalog.add(package=ExtensionReader().read_archive(make_crx(make_zip({'manifest.json': json.dumps(MANIFEST)}))), is_shared=False)
+    archive = make_zip({'manifest.json': json.dumps(MANIFEST | {'version': '1.3.0'})})
+    async with open_editor(manager) as user:
+        await open_dialog(user, make_crx(archive) if is_crx else archive, page='Sample Wallet 1.2.0 is in the app already')
+        await user.should_see('Replace it with 1.3.0?')
+        warning = 'A .zip or a folder has no signature'
+        await (user.should_not_see(warning) if is_crx else user.should_see(warning))
 
 
 async def test_same_file_changes_nothing(manager: ProfileManager, catalog: ExtensionCatalog, monkeypatch: pytest.MonkeyPatch):

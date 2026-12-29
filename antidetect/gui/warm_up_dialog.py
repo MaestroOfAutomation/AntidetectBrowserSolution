@@ -1,7 +1,5 @@
 import asyncio
-import math
 from collections import Counter
-from datetime import timedelta
 
 from nicegui import Client, background_tasks, ui
 from nicegui.elements.mixins.validation_element import ValidationElement
@@ -17,8 +15,6 @@ from antidetect.gui.constants import (
     WARM_UP_LOGIN_TEXT,
     WARM_UP_LOGINS_TEXT,
     WARM_UP_LONG_ERROR,
-    WARM_UP_MB_PER_MINUTE,
-    WARM_UP_MB_WITHOUT_VIDEOS,
     WARM_UP_NEW_EXIT_TEXT,
     WARM_UP_NO_PROXIES_TEXT,
     WARM_UP_NO_PROXY_TEXT,
@@ -27,11 +23,14 @@ from antidetect.gui.constants import (
     WARM_UP_WISHES_HINT,
 )
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say, say_finished
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import StartChange, WarmUpForm
+from antidetect.gui.warm_up_costs import WarmUpCosts
 from antidetect.gui.warm_up_starter import WarmUpStarter
-from antidetect.gui.widgets import Buttons, PropertySheet
+from antidetect.gui.warm_up_times import WarmUpTimes
+from antidetect.gui.widgets import Buttons, PropertySheet, Toast
 from antidetect.manager import ProfileManager
 from antidetect.store import ProxyNotFoundError
 from antidetect.structures import GeoInfo, Profile
@@ -40,6 +39,7 @@ from antidetect.warm_up.structures import (
     WarmUpPlan,
     WarmUpRequest,
     WarmUpRun,
+    WarmUpSchedule,
 )
 
 
@@ -65,6 +65,10 @@ class WarmUpDialog:
         self.client: Client = ui.context.client
         self.formatter: Formatter = Formatter()
         self.form: WarmUpForm = self._generate_form()
+        self.costs: WarmUpCosts = WarmUpCosts(
+            wishes=self.form,
+            profile_count=len(profiles),
+        )
         self.control_by_field: dict[str, ValidationElement] = {}
         self.dialog: ui.dialog | None = None
         self.card: ui.card | None = None
@@ -74,6 +78,25 @@ class WarmUpDialog:
         self.progress_label: ui.label | None = None
         self.wishes_toggle: ui.button | None = None
         self.wishes_sheet: ui.element | None = None
+        self.start_button: ui.button | None = None
+        self.times: WarmUpTimes = WarmUpTimes(
+            schedule=self._find_schedule(),
+            costs=self.costs,
+            on_change=self._show_start,
+        )
+
+    def _find_schedule(self) -> WarmUpSchedule | None:
+        """
+        Return the schedule that all the profiles share, None when one of them has another.
+        """
+        schedules: list[WarmUpSchedule | None] = [
+            self.state.warm_up_planner.find(profile.profile_id)
+            for profile in self.profiles
+        ]
+
+        is_shared: bool = schedules.count(schedules[0]) == len(schedules)
+
+        return schedules[0] if is_shared else None
 
     def _generate_form(self) -> WarmUpForm:
         """
@@ -85,7 +108,18 @@ class WarmUpDialog:
         run: WarmUpRun | None = self.state.warm_up.run_by_profile.get(
             self.profiles[0].profile_id,
         )
-        if len(self.profiles) == 1 and run:
+        schedule: WarmUpSchedule | None = self._find_schedule()
+        if schedule:
+            request: WarmUpRequest = schedule.request
+            form = WarmUpForm(
+                minutes=request.minutes,
+                videos=request.videos,
+                shows_browser=not request.headless,
+                parallel=request.parallel,
+                searches='\n'.join(request.searches),
+                sites='\n'.join(request.sites),
+            )
+        elif len(self.profiles) == 1 and run:
             form.minutes = run.plan.minutes
             form.videos = run.plan.videos
             form.shows_browser = not run.headless
@@ -123,11 +157,11 @@ class WarmUpDialog:
         """
         profile: Profile = self.profiles[0]
         if not profile.proxy_id:
-            return WARM_UP_NO_PROXY_TEXT
+            return say(WARM_UP_NO_PROXY_TEXT)
 
         geo: GeoInfo | None = self._find_geo(profile)
         if not geo:
-            return WARM_UP_NEW_EXIT_TEXT
+            return say(WARM_UP_NEW_EXIT_TEXT)
 
         languages: list[str] = GeoLocator.determine_languages(
             profile=profile,
@@ -145,7 +179,7 @@ class WarmUpDialog:
         ]
         place: str = f'{self.formatter.place(geo)}, {languages[0]}'
 
-        return f'{place}: {", ".join(names)} and others'
+        return say('{place}: {sites} and others', place=place, sites=Formatter.join(names))
 
     def _describe_countries(self) -> str:
         """
@@ -156,7 +190,7 @@ class WarmUpDialog:
             for profile in self.profiles
         )
         if own_count == len(self.profiles):
-            return WARM_UP_NO_PROXIES_TEXT
+            return say(WARM_UP_NO_PROXIES_TEXT)
 
         geos: list[GeoInfo | None] = list(
             map(self._find_geo, self.profiles),
@@ -171,27 +205,12 @@ class WarmUpDialog:
             for country_code, count in count_by_country.most_common()
         ]
         if own_count:
-            parts.append(f'yours {own_count}')
+            parts.append(say('yours {count}', count=own_count))
         unknown_count: int = geos.count(None) - own_count
         if unknown_count:
-            parts.append(f'not known {unknown_count}')
+            parts.append(say('not known {count}', count=unknown_count))
 
-        return WARM_UP_EXITS_TEXT.format(counts=', '.join(parts))
-
-    def _describe_traffic(self) -> str:
-        """
-        Describe what all profiles load: '250 MB', '1.2 GB'.
-        """
-        mb_per_minute: int = WARM_UP_MB_PER_MINUTE
-        if not self.form.videos:
-            mb_per_minute = WARM_UP_MB_WITHOUT_VIDEOS
-        size_mb: float = (
-            len(self.profiles) * self.form.minutes * mb_per_minute
-        )
-        if size_mb < 1000.0:
-            return f'{size_mb:.0f} MB'
-
-        return f'{round(size_mb / 1000.0, 1):g} GB'
+        return say(WARM_UP_EXITS_TEXT, counts=Formatter.join(parts))
 
     def _describe_costs(self) -> str:
         """
@@ -200,23 +219,39 @@ class WarmUpDialog:
         if not self.form.minutes or not self.form.parallel:
             return ''
 
-        traffic: str = self._describe_traffic()
+        traffic: str = self.costs.describe_size(self.costs.size_mb)
+        if self.times.is_planned:
+            return say('About {traffic} of traffic each time', traffic=traffic)
+
         count: int = len(self.profiles)
         if count == 1:
-            return f'About {traffic} of traffic'
+            return say('About {traffic} of traffic', traffic=traffic)
 
-        group_count: int = math.ceil(count / self.form.parallel)
-        length: str = self.formatter.duration(
-            timedelta(minutes=group_count * self.form.minutes),
+        length: str = self.formatter.duration(self.costs.length)
+
+        return say(
+            'About {length} and {traffic} of traffic for all',
+            length=length,
+            traffic=traffic,
         )
 
-        return f'About {length} and {traffic} of traffic for all'
+    def _show_start(self):
+        """
+        Show whether the main button warms up now or saves the schedule.
+        """
+        self.start_button.set_text(
+            say('Save the schedule') if self.times.is_planned else say('Warm up'),
+        )
+        has_days: bool = bool(self.times.plan.week_days)
+        self.start_button.set_enabled(not self.times.is_planned or has_days)
+        self.cost_label.set_text(self._describe_costs())
 
     def _show_notes(self):
         """
         Show what the time, the videos and a browser without a window lead to.
         """
         self.cost_label.set_text(self._describe_costs())
+        self.times.show()
         window_text: str = ''
         if not self.form.shows_browser:
             window_text = self.state.describe_windowless(self.profiles)
@@ -241,9 +276,9 @@ class WarmUpDialog:
         if not names or self.login_label.is_deleted:
             return
 
-        text: str = WARM_UP_LOGIN_TEXT
+        text: str = say(WARM_UP_LOGIN_TEXT)
         if len(self.profiles) > 1:
-            text = WARM_UP_LOGINS_TEXT.format(names=self.formatter.names(names))
+            text = say(WARM_UP_LOGINS_TEXT, names=self.formatter.names(names))
         self.login_label.set_text(text)
         self.login_label.set_visibility(True)
 
@@ -253,17 +288,17 @@ class WarmUpDialog:
         Describe a refused field: {'type': 'too_long', …} -> 'At most 50 lines.'.
         """
         if problem['type'] == 'value_error':
-            return str(problem['ctx']['error'])
+            return say_finished(str(problem['ctx']['error']))
 
         if problem['type'] == 'string_too_long':
-            return WARM_UP_LONG_ERROR
+            return say(WARM_UP_LONG_ERROR)
 
         if problem['type'] == 'too_long':
-            return WARM_UP_LINES_ERROR
+            return say(WARM_UP_LINES_ERROR)
 
         limit: int = 120 if problem['loc'][0] == 'minutes' else 50
 
-        return WARM_UP_NUMBER_ERROR.format(limit=limit)
+        return say(WARM_UP_NUMBER_ERROR, limit=limit)
 
     def _show_problems(self, error: ValidationError):
         """
@@ -283,14 +318,40 @@ class WarmUpDialog:
         """
         Show how many proxies of the profiles have been checked.
         """
-        text: str = WARM_UP_CHECK_TEXT
+        text: str = say(WARM_UP_CHECK_TEXT)
         if proxy_count > 1:
-            text = WARM_UP_CHECKS_TEXT.format(
+            text = say(
+                WARM_UP_CHECKS_TEXT,
                 checked_count=checked_count,
                 proxy_count=proxy_count,
             )
         self.progress_label.set_text(text)
         self.progress_label.set_visibility(True)
+
+    def _save_schedule(self, request: WarmUpRequest):
+        """
+        Save the days and the time, then close the dialog.
+        """
+        schedule: WarmUpSchedule = self.state.warm_up_planner.add(
+            profile_ids=[profile.profile_id for profile in self.profiles],
+            plan=self.times.plan,
+            request=request,
+        )
+        self.state.mark_changed()
+        self.dialog.close()
+        Toast.show(say('Warms up by itself {moment}', moment=Formatter.at(schedule.next_at)))
+
+    def _remove_schedule(self):
+        """
+        Leave the profiles to warm-ups by hand.
+        """
+        self.state.warm_up_planner.remove([
+            profile.profile_id
+            for profile in self.profiles
+        ])
+        self.state.mark_changed()
+        self.dialog.close()
+        Toast.show(say('Schedule removed'))
 
     async def _confirm(self, button: ui.button):
         """
@@ -303,6 +364,14 @@ class WarmUpDialog:
 
         except ValidationError as error:
             self._show_problems(error)
+            return
+
+        if self.times.is_planned:
+            self._save_schedule(request)
+            return
+
+        if self._is_open():
+            self._show_open()
             return
 
         button.props('loading')
@@ -344,13 +413,13 @@ class WarmUpDialog:
         self.wishes_sheet = ui.element('div').classes('sheet')
         with toggle_box:
             self.wishes_toggle = PropertySheet.add_toggle(
-                title='Your own searches and sites',
+                title=say('Your own searches and sites'),
                 sheet=self.wishes_sheet,
                 is_open=bool(self.form.searches or self.form.sites),
             )
         fields: list[tuple[str, str, str]] = [
-            ('searches', 'Searches', 'camping with a dog'),
-            ('sites', 'Sites', 'example.com'),
+            ('searches', say('Searches'), say('camping with a dog')),
+            ('sites', say('Sites'), 'example.com'),
         ]
         with self.wishes_sheet:
             for field_name, title, example in fields:
@@ -363,68 +432,84 @@ class WarmUpDialog:
                         title=title,
                     )
                     self.control_by_field[field_name] = wishes_input
-            ui.label(WARM_UP_WISHES_HINT).classes('hint')
+            ui.label(say(WARM_UP_WISHES_HINT)).classes('hint')
 
     def _show_form(self):
         """
         Show the wishes with the defaults that work without a change.
         """
         is_single: bool = len(self.profiles) == 1
-        subject: str = f'{len(self.profiles)} profiles'
+        subject: str = say('{count} profiles', count=len(self.profiles))
         if is_single:
             subject = self.profiles[0].name
         self.card.clear()
         with self.card:
-            ui.label(f'Warm up {subject}').classes('dialog-title')
-            ui.label(WARM_UP_HINT).classes('hint')
+            ui.label(say('Warm up {subject}', subject=subject)).classes('dialog-title')
+            ui.label(say(WARM_UP_HINT)).classes('hint')
             with ui.element('div').classes('sheet'):
-                with PropertySheet.add_row('Country'):
+                with PropertySheet.add_row(say('Country')):
                     ui.label(
                         self._describe_country()
                         if is_single
                         else self._describe_countries(),
                     ).classes('path')
                 with (
-                    PropertySheet.add_row('Time'),
+                    PropertySheet.add_row(say('Time')),
                     ui.element('div').classes('sheet-line long'),
                 ):
                     self._add_number(
                         field_name='minutes',
-                        title='Minutes',
+                        title=say('Minutes'),
                         limit=120,
                     )
-                    ui.label('minutes')
+                    ui.label(say('minutes'))
                     self.cost_label = ui.label().classes('hint')
-                with PropertySheet.add_row('Videos'):
-                    videos_switch: ui.switch = ui.switch('Watch YouTube').props('dense')
+                with PropertySheet.add_row(say('Videos')):
+                    videos_switch: ui.switch = ui.switch(say('Watch YouTube')).props(
+                        'dense',
+                    )
                     videos_switch.bind_value(self.form, 'videos')
                     videos_switch.on_value_change(self._show_notes)
-                with PropertySheet.add_row('Window'):
-                    window_switch: ui.switch = ui.switch('Show the browser')
+                with PropertySheet.add_row(say('Window')):
+                    window_switch: ui.switch = ui.switch(say('Show the browser'))
                     window_switch.bind_value(self.form, 'shows_browser')
                     window_switch.props('dense')
                     window_switch.on_value_change(self._show_notes)
                     self.window_label = ui.label().classes('hint warn')
                 if not is_single:
-                    with PropertySheet.add_row('At once'):
+                    with PropertySheet.add_row(say('At once')):
                         self._add_number(
                             field_name='parallel',
-                            title='Profiles at once',
+                            title=say('Profiles at once'),
                             limit=50,
                         )
+                self.times.render()
             self._add_wishes()
             self.login_label = ui.label().classes('hint warn')
             self.login_label.set_visibility(False)
             self.progress_label = ui.label().classes('hint').props('role=status')
             self.progress_label.set_visibility(False)
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.quiet('Cancel', on_click=self.dialog.close)
-                button: ui.button = Buttons.primary(
-                    'Warm up',
-                    on_click=lambda: self._confirm(button),
+                if self._find_schedule():
+                    Buttons.link(say('Remove the schedule'), on_click=self._remove_schedule)
+                    ui.element('div').classes('space')
+                Buttons.quiet(say('Cancel'), on_click=self.dialog.close)
+                self.start_button = Buttons.primary(
+                    say('Warm up'),
+                    on_click=lambda: self._confirm(self.start_button),
                 )
+        self._show_start()
         self._show_notes()
         background_tasks.create(self._show_logins(), context=self.client)
+
+    def _is_open(self) -> bool:
+        """
+        Check if the only profile of the dialog has an open browser.
+        """
+        return (
+            len(self.profiles) == 1
+            and self.manager.is_open(self.profiles[0].profile_id)
+        )
 
     async def _stop_profile(self):
         """
@@ -439,12 +524,15 @@ class WarmUpDialog:
         """
         Ask to close the browser of the profile.
         """
+        self.card.clear()
         with self.card:
-            ui.label(f'{self.profiles[0].name} is open').classes('dialog-title')
-            ui.label(WARM_UP_OPEN_TEXT)
+            ui.label(say('{name} is open', name=self.profiles[0].name)).classes(
+                'dialog-title',
+            )
+            ui.label(say(WARM_UP_OPEN_TEXT))
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.quiet('Cancel', on_click=self.dialog.close)
-                Buttons.primary('Stop the browser', on_click=self._stop_profile)
+                Buttons.quiet(say('Cancel'), on_click=self.dialog.close)
+                Buttons.primary(say('Stop the browser'), on_click=self._stop_profile)
 
     def show(self):
         """
@@ -453,8 +541,7 @@ class WarmUpDialog:
         with ui.dialog() as self.dialog:
             self.card = ui.card().props('flat').classes('dialog wide')
         self.dialog.on('hide', self.dialog.delete)
-        is_single: bool = len(self.profiles) == 1
-        if is_single and self.manager.is_open(self.profiles[0].profile_id):
+        if self._is_open() and not self.times.is_planned:
             self._show_open()
         else:
             self._show_form()

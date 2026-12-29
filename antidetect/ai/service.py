@@ -82,6 +82,7 @@ from antidetect.ai.structures import (
     ValueSource,
     Verdict,
 )
+from antidetect.ai.two_factor_values import TwoFactorValues
 from antidetect.ai.value_book import ValueBook
 from antidetect.ai.value_lists import ValueListError, ValueLists
 from antidetect.ai.value_maker import PasswordMaker, ValueMaker
@@ -104,8 +105,14 @@ from antidetect.structures import (
     GeoInfo,
     Profile,
     Settings,
+    TwoFactorKey,
     generate_short_id,
     utc_now,
+)
+from antidetect.two_factor import (
+    TwoFactorBook,
+    TwoFactorError,
+    TwoFactorMaker,
 )
 
 
@@ -150,6 +157,7 @@ class AiService:
         self.models_by_access: dict[tuple[str, str], list[ModelInfo]] = {}
         self.lists: ValueLists = ValueLists(self.folder / AI_LISTS_DIR)
         self.sites: SiteBook = SiteBook(self.folder / SITES_FILE)
+        self.two_factor: TwoFactorBook = TwoFactorBook(manager.store)
         self.version: int = 0
         self.max_start_delay_s: float = 4.0
         self.max_left_windows: int = 20
@@ -446,6 +454,52 @@ class AiService:
             # Several runs of one start would buy a number for each account without a word.
             asks_always=batch_count > 1,
             on_number=partial(self._keep_number, run),
+        )
+
+    def _generate_two_factor(
+        self,
+        run: AiRun,
+        book: ValueBook,
+    ) -> TwoFactorValues | None:
+        """
+        Generate the 2FA codes of a run, None when its task has none.
+        """
+        if not book.two_factor_names:
+            return None
+
+        key_by_name: dict[str, TwoFactorKey] = {}
+        for name in book.two_factor_names:
+            source: ValueSource = run.source_by_name[name]
+            if not source.has_list:
+                continue
+
+            if source.list_name not in run.line_by_list:
+                raise AiUnavailableError(
+                    f'{{{name}}}: the line of this run is back in the list {source.list_name}, '
+                    'start the task again',
+                )
+
+            key_text: str = self.lists.get_part(
+                line=run.line_by_list[source.list_name],
+                part=source.part,
+                line_format=source.line_format,
+            )
+            try:
+                key_by_name[name] = TwoFactorMaker().parse_key(key_text)
+
+            except TwoFactorError as error:
+                raise AiUnavailableError(
+                    f'{{{name}}} from the list {source.list_name}: {error}',
+                ) from error
+
+        return TwoFactorValues(
+            book=book,
+            key_by_name=key_by_name,
+            get_key=lambda host: self.two_factor.get_key(
+                profile_id=run.profile_id,
+                host=host,
+                known_texts=run.text_by_name.values(),
+            ),
         )
 
     def count_asking(self) -> int:
@@ -959,7 +1013,7 @@ class AiService:
         sources_by_list: dict[str, dict[str, ValueSource]] = {}
         for name in ValueBook.list_names(prompt):
             source: ValueSource = source_by_name.get(name, ValueSource())
-            if source.kind is ValueKind.LIST:
+            if source.has_list:
                 sources_by_list.setdefault(source.list_name, {})[name] = source
 
         return sources_by_list
@@ -1002,6 +1056,9 @@ class AiService:
                     line_format=line_format,
                 )
             for name, source in sources.items():
+                if source.kind is ValueKind.TWO_FACTOR:
+                    continue
+
                 text_by_name[name] = self.lists.get_part(
                     line=run.line_by_list[list_name],
                     part=source.part,
@@ -1026,7 +1083,10 @@ class AiService:
         Add the values from the lists, the generator and the model to the typed ones.
         """
         wish_by_name: dict[str, str] = {}
-        run.secret_names = self._list_kind_names(run=run, kind=ValueKind.PASSWORD)
+        run.secret_names = [
+            *self._list_kind_names(run=run, kind=ValueKind.PASSWORD),
+            *self._list_kind_names(run=run, kind=ValueKind.TWO_FACTOR),
+        ]
         for name in ValueBook.list_names(run.entries[0].text):
             source: ValueSource = run.source_by_name.get(name, ValueSource())
             if source.kind is ValueKind.PASSWORD:
@@ -1349,6 +1409,14 @@ class AiService:
                     *self._list_kind_names(run=run, kind=ValueKind.NUMBER),
                     *self._list_kind_names(run=run, kind=ValueKind.CODE),
                 ],
+                two_factor_names=self._list_kind_names(
+                    run=run,
+                    kind=ValueKind.TWO_FACTOR,
+                ),
+            )
+            two_factor: TwoFactorValues | None = self._generate_two_factor(
+                run=run,
+                book=book,
             )
             reader: PageReader = await self._open_reader(
                 run=run,
@@ -1377,6 +1445,7 @@ class AiService:
                 check_exit=partial(self._check_exit, run),
                 wait_proxy=partial(self._wait_proxy, run=run, session=session),
                 on_change=partial(self._save_run, run),
+                two_factor=two_factor,
             )
             self.agent_by_run_id[run.run_id] = agent
             files: RunFiles = RunFiles(
@@ -1655,12 +1724,35 @@ class AiService:
         if not self.manager.store.settings.five_sim_key:
             raise AiUnavailableError(f'{{{name}}}: add the key of your 5sim account first')
 
+    def _raise_if_no_key(self, task: AiTask, name: str, row_ids: list[str]):
+        """
+        Check that every profile has a 2FA key.
+        """
+        if task.uses_new_profiles:
+            raise AiUnavailableError(
+                f'{{{name}}}: new profiles have no 2FA keys, take the keys from a list',
+            )
+
+        for profile_id in row_ids:
+            try:
+                keys: list[TwoFactorKey] = self.two_factor.list_keys(profile_id)
+
+            except TwoFactorError as error:
+                raise AiUnavailableError(str(error)) from error
+
+            if not keys:
+                profile: Profile = self.manager.store.get_profile(profile_id)
+                raise AiUnavailableError(
+                    f'{{{name}}}: {profile.name} has no 2FA key, add it with 2FA codes… in the '
+                    'menu of the profile',
+                )
+
     def _raise_if_empty(self, task: AiTask, name: str, row_ids: list[str]):
         """
         Check that every row has a value for a name.
         """
         source: ValueSource = task.source_by_name.get(name, ValueSource())
-        if source.kind is ValueKind.LIST:
+        if source.has_list:
             if not source.list_name:
                 raise AiUnavailableError(f'Choose a list for {{{name}}}')
 
@@ -1677,6 +1769,8 @@ class AiService:
 
             return
 
+        if source.kind is ValueKind.TWO_FACTOR:
+            self._raise_if_no_key(task=task, name=name, row_ids=row_ids)
         if source.kind in (ValueKind.NUMBER, ValueKind.CODE):
             self._raise_if_no_number(task=task, name=name)
         if source.kind is not ValueKind.OWN:

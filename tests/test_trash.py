@@ -9,6 +9,7 @@ import pytest
 from antidetect.constants import PROFILE_FILE, TRASH_DIR, TRASH_FILE
 from antidetect.manager import ProfileManager, ProfileOpenElsewhereError
 from antidetect.metal_cache import MetalCache
+from antidetect.profiles import Profiles
 from antidetect.store import ProfileNotFoundError, Store
 from antidetect.structures import BrowserKind, Profile, ProfileFields, utc_now
 from antidetect.trash import DamagedProfileError, NotInTrashError, Trash
@@ -177,6 +178,87 @@ async def test_days_in_trash_are_over(tmp_path: Path):
     assert left.name == 'new'
     assert left.size_bytes > 0
     assert [path.name for path in manager.trash.path.iterdir()] == [left.trash_id]
+
+
+def test_trash_is_cleaned_without_window(tmp_path: Path):
+    """Скрипт без окна: просроченный профиль стирается следующим удалением и чтением списка."""
+    profiles = Profiles(tmp_path)
+    for name in ('old', 'older', 'new'):
+        profiles.save(name=name)
+    profiles.delete('old')
+    [old] = profiles.list_deleted()
+    set_deleted_at(profiles.manager, trash_id=old.trash_id, age=timedelta(days=31))
+    killed_path = profiles.manager.trash.path / 'deleted-0a1b2c3d'
+    killed_path.mkdir()
+    profiles.delete('older')
+    [older] = profiles.manager.trash.path.iterdir()
+    assert older.name != old.trash_id
+    set_deleted_at(profiles.manager, trash_id=older.name, age=timedelta(days=31))
+    assert profiles.list_deleted() == []
+    assert not older.exists()
+
+
+async def test_busy_folder_does_not_stop_cleaning(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Один просроченный профиль занят другой программой, второй всё равно стирается."""
+    manager = ProfileManager(tmp_path)
+    trash_ids = []
+    for name in ('first', 'second'):
+        trash_ids.append(await manager.delete_profile(add_profile(manager, name=name).profile_id))
+        set_deleted_at(manager, trash_id=trash_ids[-1], age=timedelta(days=31))
+    trash_delete = manager.trash.delete
+
+    def delete(trash_id: str):
+        if trash_id == busy.trash_id:
+            raise PermissionError('Access is denied')
+
+        trash_delete(trash_id)
+
+    [busy, _] = manager.trash.list_profiles()
+    monkeypatch.setattr(manager.trash, 'delete', delete)
+    assert manager.trash.clean() == 1
+    assert [trashed.trash_id for trashed in manager.trash.list_profiles()] == [busy.trash_id]
+
+
+async def test_delete_profile_of_another_process(tmp_path: Path):
+    """Профиль уже унёс другой процесс: понятный ответ, а в памяти его больше нет."""
+    manager = ProfileManager(tmp_path)
+    profile = add_profile(manager)
+    trash_id = await ProfileManager(tmp_path).delete_profile(profile.profile_id)
+    with pytest.raises(ProfileNotFoundError, match='No profile Shop'):
+        await manager.delete_profile(profile.profile_id)
+    assert manager.store.list_profiles() == []
+    assert [trashed.trash_id for trashed in manager.trash.list_profiles()] == [trash_id]
+
+
+async def test_restore_beside_left_folder(tmp_path: Path):
+    """На месте профиля снова папка: её дописал недобитый браузер. Профиль возвращается с новым id."""
+    manager = ProfileManager(tmp_path)
+    profile = add_profile(manager)
+    trash_id = await manager.delete_profile(profile.profile_id)
+    left_path = manager.store.determine_browser_path(profile)
+    left_path.mkdir(parents=True)
+    restored = await manager.restore_profile(trash_id)
+    assert restored.profile.profile_id != profile.profile_id
+    assert restored.profile.name == 'Shop'
+    assert (manager.store.determine_browser_path(restored.profile) / 'Default/Cookies').exists()
+    assert manager.trash.list_profiles() == []
+
+
+async def test_restore_with_busy_mark(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Антивирус держит trash.json: профиль уже на месте, значит возврат удался."""
+    manager = ProfileManager(tmp_path)
+    trash_id = await manager.delete_profile(add_profile(manager).profile_id)
+    unlink = Path.unlink
+
+    def refuse(path: Path, missing_ok: bool = False):
+        if path.name == TRASH_FILE:
+            raise PermissionError('Access is denied')
+
+        unlink(path, missing_ok=missing_ok)
+
+    monkeypatch.setattr(Path, 'unlink', refuse)
+    restored = await manager.restore_profile(trash_id)
+    assert manager.store.list_profiles() == [restored.profile]
 
 
 async def test_unknown_deletion_time_starts_now(tmp_path: Path):

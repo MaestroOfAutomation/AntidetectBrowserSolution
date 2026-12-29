@@ -5,7 +5,12 @@ import pytest
 
 from antidetect.ai.cells import CellReader
 from antidetect.ai.result_files import ExcelWriter
-from antidetect.spreadsheet import CellFileError, SpreadsheetReader, Workbook
+from antidetect.spreadsheet import (
+    CellFileError,
+    SheetCells,
+    SpreadsheetReader,
+    Workbook,
+)
 
 MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main'
 LINKS = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
@@ -133,6 +138,15 @@ def test_read_zip_bomb():
 
         with pytest.raises(CellFileError, match='too large'):
             workbook.read()
+
+
+def test_shared_text_bomb():
+    """Много ячеек с одним большим текстом: файл в несколько килобайт не занимает всю память."""
+    cells = SheetCells(['x' * 1000])
+    cells.max_letter_count = 2500
+
+    with pytest.raises(CellFileError, match='too large'):
+        cells.read(SHEET.format('<row><c t="s"><v>0</v></c></row>' * 3).encode())
 
 
 def test_parse_other_archive():

@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 from nicegui import ui
-from nicegui.testing import User, user_simulation
+from nicegui.testing import User, UserInteraction, user_simulation
 
 from antidetect.gui.profile_import import ProfileImportDialog
 from antidetect.gui.profiles import ProfilesPage
@@ -48,7 +48,7 @@ def list_rows(user: User) -> list[tuple[str, bool]]:
 
 
 async def test_import_shows_plan_first(state: GuiState):
-    """До записи видно, что добавится, что нет и почему; занятое имя добавляется по желанию."""
+    """До записи видно, что добавится, что нет и почему, занятое имя добавляется по желанию."""
     dialog = ProfileImportDialog(state)
     async with user_simulation(lambda: None) as user:
         await show_plan(user, dialog)
@@ -70,7 +70,7 @@ async def test_import_adds_and_reports(state: GuiState, monkeypatch: pytest.Monk
         await release.wait()
         raise OSError('The disk is full')
 
-    monkeypatch.setattr(state.manager, 'save_cookies', save_cookies)
+    monkeypatch.setattr(state.manager.cookie_jar, 'save', save_cookies)
     dialog = ProfileImportDialog(state)
     async with user_simulation(lambda: None) as user:
         await show_plan(user, dialog)
@@ -100,7 +100,7 @@ async def test_import_stops(state: GuiState, monkeypatch: pytest.MonkeyPatch):
 
         return SavedCookies(saved=1, skipped=[])
 
-    monkeypatch.setattr(state.manager, 'save_cookies', save_cookies)
+    monkeypatch.setattr(state.manager.cookie_jar, 'save', save_cookies)
     dialog = ProfileImportDialog(state)
     dialog.importer.parallel_count = 1
     async with user_simulation(lambda: None) as user:
@@ -142,5 +142,6 @@ async def test_first_run_offers_import(tmp_path: Path):
     )
     async with user_simulation(page.render) as user:
         await user.open('/')
-        user.find('Import profiles from a table or AdsPower').click()
+        way = next(iter(user.find('Bring your profiles').elements)).parent_slot.parent
+        UserInteraction(user=user, elements={way}, target=None).click()
         await user.should_see('Choose a file…')

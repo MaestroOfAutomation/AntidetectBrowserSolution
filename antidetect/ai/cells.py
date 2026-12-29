@@ -75,7 +75,7 @@ class CellReader:
         """
         first_line: str = text.partition('\n')[0]
         delimiter: str = max(CELL_DELIMITERS, key=first_line.count)
-        # The cookies of one profile are longer than the 131,072 letters that Python takes.
+        # Trap: csv.Error 'field larger than field limit (131072)', cookies of a profile are longer.
         csv.field_size_limit(CELL_LENGTH_LIMIT)
         try:
             lines: list[list[str]] = [

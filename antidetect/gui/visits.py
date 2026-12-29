@@ -28,6 +28,7 @@ from antidetect.gui.constants import (
 )
 from antidetect.gui.cookies import CookiesDialog
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say, say_finished
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import Buttons, FileDrop, PropertySheet, Toast
@@ -103,11 +104,11 @@ class VisitImport:
             for visit in visits
         )
         parts: list[str] = [
-            f'{site} {count:,}'
+            f'{site} {Formatter.number(count)}'
             for site, count in count_by_site.most_common(3)
         ]
         if len(count_by_site) > 3:
-            parts.append(f'{len(count_by_site) - 3:,} more')
+            parts.append(say('{count} more', count=len(count_by_site) - 3))
 
         return ' · '.join(parts)
 
@@ -115,20 +116,37 @@ class VisitImport:
         """
         Describe what an import adds: ['History: 4,120 visits of 1,079 pages', 'youtube.com 312'].
         """
-        lines: list[str] = [f'{title}: nothing to import.']
+        lines: list[str] = [say('{title}: nothing to import.', title=title)]
         if parsed.visits:
-            count: str = self.parser.describe_count(len(parsed.visits))
             page_count: int = len({visit.url for visit in parsed.visits})
-            noun: str = 'page' if page_count == 1 else 'pages'
             lines = [
-                f'{title}: {count} of {page_count:,} {noun}',
+                say(
+                    '{title}: {visits} of {pages}',
+                    title=title,
+                    visits=Formatter.visits(len(parsed.visits)),
+                    pages=say(
+                        '{number} pages',
+                        number=Formatter.number(page_count),
+                        count=page_count,
+                    ),
+                ),
                 self._describe_sites(parsed.visits),
             ]
         if parsed.old_count:
-            lines.append(OLD_VISITS_TEXT.format(count=f'{parsed.old_count:,}'))
+            lines.append(
+                say(
+                    OLD_VISITS_TEXT,
+                    number=Formatter.number(parsed.old_count),
+                    count=parsed.old_count,
+                ),
+            )
         if parsed.wrong_count:
             lines.append(
-                WRONG_VISITS_TEXT.format(count=f'{parsed.wrong_count:,}'),
+                say(
+                    WRONG_VISITS_TEXT,
+                    number=Formatter.number(parsed.wrong_count),
+                    count=parsed.wrong_count,
+                ),
             )
 
         return lines
@@ -141,15 +159,17 @@ class VisitImport:
         with self.box:
             with ui.element('div').classes('sheet-line'):
                 ui.label(lines[0]).classes('path').props('role=status')
-                Buttons.link('Change', on_click=partial(self.on_reset, ''))
+                Buttons.link(say('Change'), on_click=partial(self.on_reset, ''))
             for line in lines[1:]:
                 ui.label(line).classes('hint path')
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.quiet('Cancel', on_click=self.dialog.close)
+                Buttons.quiet(say('Cancel'), on_click=self.dialog.close)
                 if parsed.visits:
-                    count: str = self.parser.describe_count(len(parsed.visits))
                     Buttons.primary(
-                        f'Import {count}',
+                        say(
+                            'Import {visits}',
+                            visits=Formatter.visits(len(parsed.visits)),
+                        ),
                         on_click=partial(self.on_save, parsed),
                     )
 
@@ -180,7 +200,10 @@ class VisitImport:
         try:
             parsed: ParsedVisits = await show_if_slow(
                 work=parse(),
-                show_progress=partial(self.show_progress, f'Reading {title}…'),
+                show_progress=partial(
+                    self.show_progress,
+                    say('Reading {title}…', title=title),
+                ),
             )
             lines: list[str] = await asyncio.to_thread(
                 self._describe,
@@ -191,7 +214,7 @@ class VisitImport:
         except Exception as error:
             reason: str = self.generate_reason(error)
             if not self.box.is_deleted:
-                self.on_reset(f'{title}: {reason.removesuffix(VISIT_FILES_TEXT)}')
+                self.on_reset(f'{title}: {reason.removesuffix(say(VISIT_FILES_TEXT))}')
             return
 
         finally:
@@ -228,15 +251,15 @@ class VisitImport:
         Add the browsers of this computer.
         """
         titles: list[str] = list(map(self._generate_title, self.found))
-        with PropertySheet.add_row('This computer'):
+        with PropertySheet.add_row(say('This computer')):
             found_select: ui.select = ui.select(
                 dict(enumerate(titles)),
                 on_change=self._pick_found,
             )
-            found_select.props('display-value="Choose a browser"')
+            found_select.props['display-value'] = say('Choose a browser')
             PropertySheet.name_control(
                 control=found_select,
-                title='Browser of this computer',
+                title=say('Browser of this computer'),
             )
 
     def render(self, problem: str):
@@ -249,18 +272,18 @@ class VisitImport:
             with ui.element('div').classes('sheet'):
                 if self.found:
                     self._add_browsers()
-                with PropertySheet.add_row('A file'):
-                    Buttons.default('Choose a file…').classes('self-start').on(
+                with PropertySheet.add_row(say('A file')):
+                    Buttons.default(say('Choose a file…')).classes('self-start').on(
                         'click',
                         js_handler=FILE_PICK_HANDLER.replace('UPLOAD_ID', upload_id),
                     )
-                    ui.label(VISIT_FILES_TEXT).classes('hint')
+                    ui.label(say(VISIT_FILES_TEXT)).classes('hint')
                     ui.label(problem).classes('bad path').props('role=alert')
             with ui.element('div').classes('text-line hint'):
-                ui.label(VISITS_HINT)
-                Buttons.link('Import cookies…', on_click=self.on_cookies)
+                ui.label(say(VISITS_HINT))
+                Buttons.link(say('Import cookies…'), on_click=self.on_cookies)
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.quiet('Close', on_click=self.dialog.close)
+                Buttons.quiet(say('Close'), on_click=self.dialog.close)
 
 
 class VisitsDialog:
@@ -304,7 +327,7 @@ class VisitsDialog:
         Generate the sentence of an error: 'Shop runs in another program: close it there first.'.
         """
         reason: str = (
-            self.formatter.start_error(Formatter.save_error(error)).rstrip('.')
+            self.formatter.start_error(Formatter.error_text(error)).rstrip('.。')
             or type(error).__name__
         )
         if not isinstance(error, VISIT_ERRORS):
@@ -312,9 +335,9 @@ class VisitsDialog:
                 'Browsing history not imported',
                 profile=self.profile.name,
             )
-            return UNKNOWN_ERROR_TEXT.format(reason=reason)
+            return say(UNKNOWN_ERROR_TEXT, reason=reason)
 
-        return f'{reason}.'
+        return Formatter.sentence(reason)
 
     def _report(self, text: str, is_error: bool = False):
         """
@@ -343,8 +366,8 @@ class VisitsDialog:
             ui.label(title).classes('dialog-title')
             ui.label(reason).classes('path')
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.quiet('Try again', on_click=on_retry)
-                Buttons.primary('Close', on_click=self.dialog.close)
+                Buttons.quiet(say('Try again'), on_click=on_retry)
+                Buttons.primary(say('Close'), on_click=self.dialog.close)
 
     def _start(self):
         """
@@ -360,17 +383,25 @@ class VisitsDialog:
         """
         Show how many visits the profile has got.
         """
-        count: str = VisitFileParser.describe_count(saved.saved)
         self.card.clear()
         with self.card:
-            ui.label(f'{count} saved in {self.profile.name}').classes('dialog-title')
+            ui.label(
+                say(
+                    '{visits} saved in {name}',
+                    visits=Formatter.visits(saved.saved),
+                    name=self.profile.name,
+                ),
+            ).classes('dialog-title')
             if saved.known:
-                ui.label(KNOWN_VISITS_TEXT.format(
-                    count=VisitFileParser.describe_count(saved.known),
-                ))
+                ui.label(
+                    say(
+                        KNOWN_VISITS_TEXT,
+                        visits=Formatter.visits(saved.known),
+                    ),
+                )
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.quiet('Close', on_click=self.dialog.close)
-                Buttons.primary('Start', on_click=self._start)
+                Buttons.quiet(say('Close'), on_click=self.dialog.close)
+                Buttons.primary(say('Start'), on_click=self._start)
 
     def _show_saving(self):
         """
@@ -382,7 +413,9 @@ class VisitsDialog:
         self.card.clear()
         with self.card, ui.element('div').classes('dialog-line'):
             ui.spinner(size='18px')
-            title: ui.label = ui.label(f'Importing into {self.profile.name}…')
+            title: ui.label = ui.label(
+                say('Importing into {name}…', name=self.profile.name),
+            )
             title.classes('dialog-title').props('role=status')
 
     async def _save(self, parsed: ParsedVisits):
@@ -407,12 +440,12 @@ class VisitsDialog:
         except ProfileNotFoundError:
             if self._is_shown():
                 self.dialog.close()
-            self._report(f'{name} was deleted.')
+            self._report(say('{name} was deleted.', name=name))
             return
 
         except Exception as error:
             reason: str = self._generate_reason(error)
-            problem: str = f'The history was not saved in {name}'
+            problem: str = say('The history was not saved in {name}', name=name)
             if self._is_shown():
                 self._show_error(
                     title=problem,
@@ -429,8 +462,13 @@ class VisitsDialog:
         if self._is_shown():
             self._show_saved(saved)
         else:
-            count: str = VisitFileParser.describe_count(saved.saved)
-            self._report(f'{count} saved in {name}.')
+            self._report(
+                say(
+                    '{visits} saved in {name}.',
+                    visits=Formatter.visits(saved.saved),
+                    name=name,
+                ),
+            )
 
     async def _open_cookies(self):
         """
@@ -460,12 +498,12 @@ class VisitsDialog:
         """
         self.card.clear()
         with self.card:
-            ui.label(f'{self.profile.name} is open').classes('dialog-title')
-            ui.label(VISITS_OPEN_TEXT)
+            ui.label(say('{name} is open', name=self.profile.name)).classes('dialog-title')
+            ui.label(say(VISITS_OPEN_TEXT))
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.quiet('Cancel', on_click=self.dialog.close)
+                Buttons.quiet(say('Cancel'), on_click=self.dialog.close)
                 Buttons.primary(
-                    'Stop the browser',
+                    say('Stop the browser'),
                     on_click=partial(self._stop_profile, on_stopped),
                 )
 
@@ -481,7 +519,7 @@ class VisitsDialog:
         self.card.clear()
         with self.card:
             title: ui.label = ui.label(
-                f'Import browsing history into {self.profile.name}',
+                say('Import browsing history into {name}', name=self.profile.name),
             )
             title.classes('dialog-title')
             self.import_view = VisitImport(
@@ -502,7 +540,7 @@ class VisitsDialog:
         self.is_uploading = True
         await asyncio.sleep(0.3)
         if self.is_uploading and self.import_view:
-            self.import_view.show_progress('Uploading the file…')
+            self.import_view.show_progress(say('Uploading the file…'))
 
     async def _take_file(self, event: UploadEventArguments):
         """
@@ -524,7 +562,7 @@ class VisitsDialog:
         """
         self.is_uploading = False
         if self.import_view:
-            self._show_first(problem)
+            self._show_first(say_finished(problem))
 
     def show(self):
         """

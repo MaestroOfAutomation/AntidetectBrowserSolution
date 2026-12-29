@@ -40,6 +40,23 @@ class FingerprintPlatform(StrEnum):
     LINUX = 'linux'
 
 
+class ProfileColor(StrEnum):
+    """
+    Color that tells a profile apart in the app and in the frame of its browser.
+    """
+    TEAL = 'teal'
+    ORANGE = 'orange'
+    VIOLET = 'violet'
+    GREEN = 'green'
+    PINK = 'pink'
+    BLUE = 'blue'
+    YELLOW = 'yellow'
+    RED = 'red'
+    BROWN = 'brown'
+    GRAY = 'gray'
+    NONE = 'none'
+
+
 class DevicePreset(NamedTuple):
     """
     Device that the identity of ABS claims in place of this computer.
@@ -470,7 +487,7 @@ class GivenSession(NamedTuple):
 
 class OldFingerprint(StoredModel):
     """
-    Fingerprint that sites saw of a profile before a new one.
+    Fingerprint that a profile had before a new one.
     """
     seed: int
     device: str | None
@@ -713,6 +730,7 @@ class Profile(StoredModel):
     proxy_id: str | None = None
     tags: list[str] = Field(default_factory=list)
     notes: str = ''
+    color: str | None = None
     start_urls: list[str] = Field(default_factory=list)
     tabs: list[str] = Field(default_factory=list)
     seed: int = Field(default_factory=generate_seed)
@@ -834,6 +852,36 @@ class Extension(NamedTuple):
     permissions: tuple[str, ...] = ()
     pages: tuple[str, ...] = ()
     problem: str = ''
+
+
+class TwoFactorKey(StoredModel):
+    """
+    Key of an authenticator app, the codes of 2FA come from it and from the time.
+    """
+    # Without 'repr=False' the key goes into every log line and traceback with the model.
+    secret: str = Field(repr=False)
+    algorithm: Literal['SHA1', 'SHA256', 'SHA512'] = 'SHA1'
+    digit_count: int = Field(default=6, ge=6, le=8)
+    period_s: int = Field(default=30, ge=10, le=300)
+    key_id: str = Field(default_factory=generate_short_id)
+    site: str = ''
+    account: str = ''
+
+
+class TwoFactorKeys(StoredModel):
+    """
+    Keys of 2FA of one profile.
+    """
+    keys: list[TwoFactorKey] = Field(default_factory=list)
+
+
+class TwoFactorCode(NamedTuple):
+    """
+    Code of an authenticator app, the period it belongs to and the seconds that it still lives.
+    """
+    text: str
+    period_index: int
+    left_s: float
 
 
 class FindingCode(StrEnum):
@@ -1245,6 +1293,14 @@ class ProfileFields(RequestBody):
         examples=[['sample-wallet']],
     )
     tags: TagList | None = Field(default=None, examples=[['shop']])
+    color: ProfileColor | None = Field(
+        default=None,
+        description=(
+            'Color of the profile in the app and of the frame of its browser, which gets it at '
+            'the next start. A new profile without it gets one that few others have.'
+        ),
+        examples=['teal'],
+    )
     notes: str | None = Field(default=None, examples=['Paid until March'])
 
     @model_validator(mode='before')
@@ -1610,6 +1666,25 @@ class ParsedCookies(NamedTuple):
     storage_count: int = 0
 
 
+class TableLine(NamedTuple):
+    """
+    Cells of a profile in a table, a column without a title has one by what its cells have.
+    """
+    line: int
+    text_by_title: dict[str, str]
+    has_titles: bool = True
+    warnings: tuple[str, ...] = ()
+
+
+class PackedAccount(NamedTuple):
+    """
+    Login and proxy of a line with several values in one cell.
+    """
+    name: str
+    proxy: str
+    has_rest: bool
+
+
 class ListedProfile(NamedTuple):
     """
     Profile of a table or of another program that can be added, 'warnings' say what it loses.
@@ -1659,6 +1734,88 @@ class ProfileCookies(NamedTuple):
     cookies: list[SiteCookie]
     bound_sites: list[str]
     unreadable_count: int = 0
+
+
+class SealedFileHead(BaseModel):
+    """
+    First line of a file under a password, the only one that everybody can read.
+    """
+    kind: str
+    format_number: int
+    version: str
+    salt: str
+    password_mark: str
+
+
+class ShownIdentity(BaseModel):
+    """
+    Device that ABS shows sites in a profile on this computer.
+    """
+    platform: FingerprintPlatform
+    keys: dict[str, JsonValue]
+
+
+class PackedProfile(BaseModel):
+    """
+    Profile on its way to another computer, its files and extensions follow it in the file.
+    """
+    profile: Profile
+    identity: ShownIdentity | None = None
+    proxy: ProxyEntry | None = None
+    # Without 'repr=False' logins go into every traceback with the model.
+    cookies: list[SiteCookie] = Field(default_factory=list, repr=False)
+    two_factor_keys: list[TwoFactorKey] = Field(
+        default_factory=list,
+        repr=False,
+    )
+    preferences: dict[str, JsonValue] = Field(default_factory=dict, repr=False)
+
+
+class PackedTitle(BaseModel):
+    """
+    Name and browser of a profile at the start of a file with profiles.
+    """
+    name: str
+    browser: BrowserKind
+    browser_version: str = ''
+
+
+class PackedContents(BaseModel):
+    """
+    First record of a file with profiles.
+    """
+    titles: list[PackedTitle]
+    # System of the other computer as Python calls it: 'darwin', 'win32', 'linux'.
+    system: str = ''
+
+
+class PartKind(StrEnum):
+    """
+    Kind of a record in a file with profiles.
+    """
+    CONTENTS = 'contents'
+    PROFILE = 'profile'
+    EXTENSION = 'extension'
+    FILE = 'file'
+
+
+class PackedPart(BaseModel):
+    """
+    Head of a record in a file with profiles, its bytes follow.
+    """
+    kind: PartKind
+    size: int = Field(ge=0)
+    name: str = ''
+
+
+class TransferredProfile(NamedTuple):
+    """
+    Profile that went into a file or came out of it, with what the person has to know.
+    """
+    name: str
+    notes: list[str]
+    profile_id: str = ''
+    is_from_other_system: bool = False
 
 
 class SiteVisit(NamedTuple):

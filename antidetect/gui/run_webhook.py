@@ -18,6 +18,7 @@ from antidetect.gui.constants import (
     WEBHOOK_TEXT,
     WEBHOOK_TEXT_FIELD_BY_HOST,
 )
+from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_finished
 from antidetect.gui.run_news import RunNews
 from antidetect.gui.run_words import RunWords
@@ -93,7 +94,7 @@ class RunWebhook:
         task_name: str = self._find_task_name(change)
         runs: list[AiRun] = change.runs
         names: list[str] = [task_name or say('AI task')]
-        if len(runs) == 1:
+        if len(runs) == 1 and runs[0].profile_name:
             names.insert(0, runs[0].profile_name)
 
         return WebhookMessage(
@@ -106,7 +107,11 @@ class RunWebhook:
                 )
                 for run in runs
             ],
-            text=f'{", ".join(filter(None, names))}: {self._generate_state(change)}',
+            text=say(
+                '{title}: {details}',
+                title=Formatter.join(names),
+                details=self._generate_state(change),
+            ),
         )
 
     @staticmethod

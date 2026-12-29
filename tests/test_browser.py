@@ -39,6 +39,7 @@ from antidetect.constants import (
     MEDIA_NAMES_BY_FORM,
     NEW_LANGUAGE_BY_COUNTRY,
     NO_SANDBOX_ENV,
+    PROFILE_COLORS,
     START_LANGUAGES,
 )
 from antidetect.cookies import CC_ENCRYPT, CookieConverter
@@ -46,6 +47,7 @@ from antidetect.device import DeviceCatalog, HostDevice
 from antidetect.display import ClientHintsReader, DisplayPicker, VirtualDisplay, VirtualDisplayError
 from antidetect.driver import DriverPatcher
 from antidetect.geo import GeoLocator
+from antidetect.profile_color import ProfileColors
 from antidetect.store import Store
 from antidetect.structures import (
     AbsBuild,
@@ -243,6 +245,42 @@ def test_webrtc_preference_by_policy(
     ChromeSetup(Settings()).write_preferences(plan)
     preferences = json.loads((tmp_path / 'Default' / 'Preferences').read_text(encoding='utf-8'))
     assert preferences['webrtc']['ip_handling_policy'] == ip_handling_policy
+
+
+@pytest.mark.parametrize(
+    ('own', 'color', 'saved_color', 'has_store_theme', 'written'),
+    [
+        ('new', 'teal', None, False, -14841206),
+        ('changed', 'teal', 'orange', False, -14841206),
+        ('without color', 'none', 'orange', False, None),
+        ('theme of a person', 'teal', '#123456', False, 'saved'),
+        ('theme of the store', 'teal', None, True, None),
+    ],
+)
+def test_frame_has_name_and_color(
+    tmp_path: Path,
+    own: str,
+    color: str,
+    saved_color: str | None,
+    has_store_theme: bool,
+    written: int | str | None,
+):
+    """Имя и цвет профиля в рамке окна: страницам они не видны. Тема, которую человек выбрал в самом браузере, остаётся его."""
+    saved: int | None = None
+    if saved_color:
+        saved = ProfileColors.parse_chrome_color(PROFILE_COLORS.get(saved_color, saved_color))
+    preferences_path = tmp_path / 'Default' / 'Preferences'
+    preferences_path.parent.mkdir(parents=True)
+    preferences_path.write_text(json.dumps({
+        'browser': {'theme': {'user_color2': saved} if saved else {}},
+        'extensions': {'theme': {'id': 'aghfnjkcakhmadgdomlmlhhaocbkloab'} if has_store_theme else {}},
+        'profile': {'name': 'Person 1', 'using_default_name': True},
+    }), encoding='utf-8')
+    profile = Profile(name='Shop', color=color)
+    ChromeSetup(Settings()).write_preferences(make_plan(tmp_path, profile))
+    preferences = json.loads(preferences_path.read_text(encoding='utf-8'))
+    assert preferences['browser']['theme'].get('user_color2') == (saved if written == 'saved' else written)
+    assert (preferences['profile']['name'], preferences['profile']['using_default_name']) == ('Shop', False)
 
 
 def list_extension_args(plan: LaunchPlan) -> list[str]:

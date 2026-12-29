@@ -83,9 +83,11 @@ class TemplateField:
         parts: list[str] = [BROWSER_TITLE_BY_KIND[template.browser]]
         platform: FingerprintPlatform | None = template.fingerprint_platform
         if template.browser is BrowserKind.ABS and platform:
-            parts.append(FINGERPRINT_PLATFORM_TITLE_BY_NAME[platform])
+            parts.append(say(FINGERPRINT_PLATFORM_TITLE_BY_NAME[platform]))
         if template.tags:
-            parts.append(say('tags: {tags}', tags=', '.join(template.tags)))
+            parts.append(
+                say('tags: {tags}', tags=Formatter.join(template.tags)),
+            )
         if template.extensions and template.extension_names:
             parts.append(
                 say('{count} extensions', count=len(template.extension_names)),
@@ -98,7 +100,7 @@ class TemplateField:
         if template.window_width and template.window_height:
             parts.append(f'{template.window_width}×{template.window_height}')
 
-        return ', '.join(parts)
+        return Formatter.join(parts)
 
     def _show_chosen(self):
         """

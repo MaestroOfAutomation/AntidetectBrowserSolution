@@ -29,7 +29,11 @@ class ProfileListRoutes:
     def __init__(self, manager: ProfileManager):
         self.importer: ProfileImporter = ProfileImporter(manager)
 
-    async def _add(self, plan: ProfileList, is_dry_run: bool) -> list[ImportedLine]:
+    async def _add(
+        self,
+        plan: ProfileList,
+        is_dry_run: bool,
+    ) -> list[ImportedLine]:
         """
         Add the profiles of a list, a dry run only shows them.
         """
@@ -45,7 +49,9 @@ class ProfileListRoutes:
                 line=listed.line,
                 name=listed.name,
                 warnings=listed.warnings,
-                cookie_count=len(listed.cookies.cookies) if listed.cookies else 0,
+                cookie_count=(
+                    len(listed.cookies.cookies) if listed.cookies else 0
+                ),
             )
             for listed in plan.profiles
         ]

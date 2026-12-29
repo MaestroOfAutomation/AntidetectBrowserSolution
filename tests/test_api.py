@@ -27,6 +27,7 @@ from antidetect.gui.api_structures import (
     ProfileSummary,
     ProxySummary,
 )
+from antidetect.gui.language import LANGUAGE
 from antidetect.manager import (
     ProfileAlreadyRunningError,
     ProfileManager,
@@ -394,6 +395,7 @@ FULL_BODY = {
     'extensions': False,
     'extension_names': [],
     'tags': ['shop'],
+    'color': 'red',
     'notes': 'Paid until March',
 }
 
@@ -411,6 +413,24 @@ def test_put_creates_once_then_changes(client, manager):
     assert (len(manager.store.list_profiles()), len(manager.store.list_proxies())) == (1, 1)
 
 
+@pytest.mark.parametrize('path', [
+    '/api/profiles/shop-1',
+    '/api/profiles/shop-1/identity',
+    '/api/profiles/shop-1/history',
+    '/api/profiles/shop-1/sticky',
+    '/api/profiles/shop-1/warm-up',
+    '/api/proxies',
+    '/api/devices',
+    '/api/profiles/missing',
+])
+def test_api_is_english_in_every_window(client, monkeypatch: pytest.MonkeyPatch, path: str):
+    """Скрипты сравнивают ответы: от языка окна они не зависят."""
+    client.put('/api/profiles/shop-1', json=FULL_BODY)
+    english = client.get(path).json()
+    monkeypatch.setattr(LANGUAGE, 'catalog', LANGUAGE.load('ru'))
+    assert client.get(path).json() == english
+
+
 @pytest.mark.parametrize('method', ['POST', 'PUT', 'PATCH'])
 def test_every_field_is_saved(client, method: str):
     """Все поля проходят через создание, PUT и PATCH и видны в ответе под теми же именами."""
@@ -419,7 +439,7 @@ def test_every_field_is_saved(client, method: str):
     else:
         client.post('/api/profiles', json={'name': 'shop-1'})
         shown = client.request(method, '/api/profiles/shop-1', json=FULL_BODY).json()
-    top = {name: shown[name] for name in ('browser', 'os', 'device', 'seed', 'tags')}
+    top = {name: shown[name] for name in ('browser', 'os', 'device', 'seed', 'tags', 'color')}
     expected = FULL_BODY | {'language': 'fr-FR'}
     assert shown['proxy'] == 'socks5://bob:***@203.0.113.10:1080'
     assert top | shown['settings'] == {name: value for name, value in expected.items() if name != 'proxy'}
@@ -435,10 +455,11 @@ def test_null_returns_to_automatic(client):
 
 
 @pytest.mark.parametrize(('body', 'loc', 'text'), [
-    ({'proxy_url': 'socks5://bob:s3cret@203.0.113.10:1080'}, ['body', 'proxy_url'], 'Known: browser, device'),
+    ({'proxy_url': 'socks5://bob:s3cret@203.0.113.10:1080'}, ['body', 'proxy_url'], 'Known: browser, color, device'),
     ({'timezone': 'Europe/Pariss'}, ['body', 'timezone'], 'Write one like Europe/Berlin'),
     ({'language': 'French'}, ['body', 'language'], 'Write one like fr-CA'),
     ({'webrtc': 'off'}, ['body', 'webrtc'], 'proxy_only'),
+    ({'color': '#ff0000'}, ['body', 'color'], "'teal', 'orange'"),
     ({'window': {'width': 1440}}, ['body', 'window', 'height'], 'Field required'),
     ({'seed': 0}, ['body', 'seed'], 'greater than or equal to 1'),
 ])
@@ -1279,7 +1300,7 @@ def test_deleted_profile_goes_through_trash(client, manager):
 
 
 def test_deletion_for_good(client):
-    """Навсегда удаляют forever=true, DELETE одного из корзины и её очистка; пустое имя корзину не стирает."""
+    """Навсегда удаляют forever=true, DELETE одного из корзины и её очистка, пустое имя корзину не стирает."""
     for name in ('shop-1', 'shop-2', 'shop-3', 'shop-4'):
         client.put(f'/api/profiles/{name}', json={})
     assert client.delete('/api/profiles/shop-1', params={'forever': 'true'}).status_code == 200

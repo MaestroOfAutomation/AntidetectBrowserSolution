@@ -26,6 +26,7 @@ from antidetect.structures import (
     MacBase,
     MediaNames,
     ModifierKey,
+    ProfileColor,
     Proxy,
     SchemeProbe,
     StickyProvider,
@@ -111,8 +112,26 @@ PROFILES_DIR = 'profiles'
 FOLDER_LOCK_FILE = 'folder.lock'
 APP_LOCK_FILE = 'app.lock'
 SCHEDULE_LOCK_FILE = 'schedule.lock'
+WARM_UP_SCHEDULES_FILE = 'warm-up-schedules.json'
 PROFILE_FILE = 'profile.json'
 HISTORY_FILE = 'history.jsonl'
+TWO_FACTOR_FILE = 'two-factor.json'
+# {"kind": "abs-profiles", "format_number": 1, "version": "6.0.0", "salt": "pB1...", ...}
+SEALED_FILE_KIND = 'abs-profiles'
+SEALED_FILE_FORMAT = 1
+SEALED_FILE_SUFFIX = '.absprofiles'
+PASSWORDS_DIFFER_TEXT = 'The two passwords are not the same.'
+TRANSFER_PASSWORD_ENV = 'ANTIDETECT_FILE_PASSWORD'
+TRANSFERS_DIR = 'transfers'
+NEWER_FILE_TEXT = (
+    'The file is from version {version}: update the app on this computer first.'
+)
+NEWER_BROWSER_TEXT = (
+    '{profile} comes from {browser} {version}, and this computer has {version_here}: update '
+    '{browser} here first.'
+)
+IMPORT_MARK_FILE = 'importing'
+CUT_IMPORT_PREFIX = 'cut-'
 PROFILES_LOCK_FILE = 'profiles.lock'
 EXTENSIONS_LOCK_FILE = 'extensions.lock'
 PROXIES_FILE = 'proxies.json'
@@ -155,7 +174,8 @@ wrong with the profiles after the update:
 Cookies and other data of the browsers and the runs of tasks are not in this copy. They stay in
 their folders. The lists in ai/lists have the lines again that tasks took after the update.
 
-This copy has the passwords of your proxies, the keys of your AIs and the values of your tasks.
+This copy has the passwords of your proxies, the keys of your AIs, the values of your tasks and
+the 2FA keys of your profiles.
 The app does not need this folder: delete it when everything works.
 """
 # Version 2.10 writes 'profile.json' and the other files again with only these fields.
@@ -219,10 +239,12 @@ FIELDS_LOST_IN_2_10: frozenset[str] = frozenset({'throwaway'})
 BROWSER_DIR = 'browser'
 OLD_BROWSER_DIR_PREFIX = 'browser.old-'
 COOKIES_COPY_DIR = 'cookies-copy'
+# 'profiles' can be a disk of its own, a folder moves in one step only inside one disk. Version 5.4
+# looks for 'profiles/trash/profile.json' and goes on without it.
 TRASH_DIR = 'trash'
 TRASH_FILE = 'trash.json'
 TRASH_DAYS = 30
-# A folder of the trash on its way out: the deletion of thousands of files can stop halfway.
+# Trap: a deletion of thousands of files can stop halfway, the rest is no profile any more.
 DELETED_DIR_PREFIX = 'deleted-'
 # What a browser makes again by itself. 'Service Worker' and 'IndexedDB' keep logins of sites.
 BROWSER_CACHE_DIRS: tuple[str, ...] = (
@@ -364,10 +386,41 @@ IMPORT_BLOCK_KEYS: frozenset[str] = frozenset({
 IMPORT_BLOCK_PATTERN: re.Pattern = re.compile(
     r'^[ \t]*(?P<key>[a-z_]+)[ \t]*=(?P<text>.*)$|^[ \t]*(?P<end>\*{5,})[ \t]*$',
 )
-IMPORT_PAGE_PATTERN: re.Pattern = re.compile(r'[\s|]+|[,;]+(?=\s|https?://|www\.)')
+# Without '(?<![,;])' a cell of 100 000 commas takes minutes.
+IMPORT_PAGE_PATTERN: re.Pattern = re.compile(
+    r'[\s|]+|(?<![,;])[,;]+(?=\s|https?://|www\.)',
+)
 IMPORT_HOST_PATTERN: re.Pattern = re.compile(r'(?:https?://)?[\w-]+(?:\.[\w-]+)+(?:[:/?#]\S*)?')
-# AdsPower writes it into a table instead of cookies that are longer than a cell of Excel.
+# AdsPower: 'Cookie is too long' in a table for cookies over the 32,767 letters of a cell.
 IMPORT_LONG_COOKIES_PATTERN: re.Pattern = re.compile(r'cookie is too long', re.IGNORECASE)
+# A line of a seller: 'ann:pass:1.2.3.4:80:bob:pw', 'ann|pass|2FA|ann@mail.example|pass'. Its login
+# is not 'ann pass', 'pass#1' or the 'https' of 'https://shop.example/ann:pass'.
+PACKED_LOGIN_PATTERN = r'(?!https?$)[\w.@+-]+'
+# An email and a year of birth, 'ann@mail.example:1990'.
+PACKED_BIRTH_PATTERN = r'@[^:@]*[a-z][^:@]*:(?:19|20)\d\d$'
+PACKED_SITE_PATTERN = r'(?:https?://)?[\w-]+(?:\.[\w-]+)+(?:/\S*)?'
+# '1.2.3.4', 'gateway:99999', 'gw.example' behind a login and a password, '[2001:db8::1]' and
+# 'socks4://'.
+PACKED_PROXY_PATTERN = (
+    r'(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])'
+    r'|[a-z][\w-]*[:|;]\d{2,5}(?!\w)'
+    r'|[:|;][^:|;]*[:|;][\w-]+(?:\.[\w-]+)*\.[a-z]{2,}(?:$|[:|;])'
+    r'|\[[0-9a-f.]*:[0-9a-f:.]*\]'
+    r'|\w://'
+)
+# '[{"name": "sid"', 'sid=1&lang=de' with any sign between them and '.shop.example|TRUE|/|FALSE'.
+PACKED_COOKIES_PATTERN = (
+    r'[\[{]\s*[\[{"]'
+    r'|=[^;|]*[;|]\s*[\w.-]+='
+    r'|\|(?:TRUE|FALSE)\|/'
+)
+PROXY_SCHEME_PATTERN = r'(.*)[:|;,\s]+((?:https?|socks[45]h?)://.+)'
+PACKED_LINE_TEXT = (
+    'It is not clear what the name is here. Put the values into columns with the titles Name and '
+    'Proxy'
+)
+PACKED_REST_TEXT = 'The password and the rest of this line are not taken'
+UNREADABLE_LINE_COOKIES_TEXT = 'Its cookies cannot be read. {reason}'
 NO_PROXY_TYPES: frozenset[str] = frozenset({'noproxy', 'no', 'none', 'direct', 'local', 'off'})
 EMPTY_IMPORT_TEXT = 'There are no profiles here'
 LARGE_IMPORT_TEXT = (
@@ -430,6 +483,45 @@ BOUND_LOGIN_FILES: tuple[str, ...] = (
     'Default/Device Bound Sessions',
 )
 VISITS_FILE = 'Default/History'
+PASSWORDS_FILE = 'Default/Login Data'
+PASSWORD_COUNT_QUERY = 'SELECT COUNT(*) FROM logins WHERE blacklisted_by_user = 0'
+# Chrome encrypts 'Cookies' and 'Login Data' with a key of the computer, and on Windows and macOS it
+# resets 'Secure Preferences' with the signature of another one.
+MOVED_BROWSER_FILES: tuple[str, ...] = (
+    'Last Version',
+    'Default/Bookmarks',
+    'Default/Favicons',
+    'Default/History',
+    'Default/MediaDeviceSalts',
+    'Default/Top Sites',
+)
+MOVED_BROWSER_FOLDERS: tuple[str, ...] = (
+    'Default/File System',
+    'Default/IndexedDB',
+    'Default/Local Extension Settings',
+    'Default/Local Storage',
+    'Default/Sync Extension Settings',
+    'Default/WebStorage',
+)
+# 'WebStorage/1/CacheStorage' has what a service worker has loaded: it loads that again.
+CACHE_FOLDER_NAMES: frozenset[str] = frozenset({'CacheStorage'})
+# LevelDB makes 'LOCK' and 'LOG' again at every start.
+LEVELDB_SERVICE_FILES: frozenset[str] = frozenset({'LOCK', 'LOG', 'LOG.old'})
+SQLITE_FILE_SUFFIXES: tuple[str, ...] = ('', '-journal', '-wal')
+MOVED_PREFERENCES: tuple[tuple[str, ...], ...] = (
+    ('bookmark_bar',),
+    ('extensions', 'block_external_extensions'),
+    ('partition',),
+    ('profile', 'content_settings'),
+    ('profile', 'default_content_setting_values'),
+)
+# Windows cannot have the file 'a:b', 'con' or 'a.'.
+MOVED_NAME_PATTERN: re.Pattern[str] = re.compile(
+    r'(?!(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$))[^\\/:*?"<>|\x00-\x1f]{0,254}[^\\/:*?"<>|\x00-\x20.]',
+    re.IGNORECASE,
+)
+SHORT_ID_PATTERN: re.Pattern[str] = re.compile(r'[0-9a-f]{8}')
+OPEN_PROFILE_EXPORT_TEXT = '{profile} is open: close it before the export'
 # Chrome deletes visits older than 90 days a moment after its start.
 VISIT_AGE_LIMIT_US = 90 * 24 * 60 * 60 * 1_000_000  # 90 days
 VISIT_FILE_SIZE_LIMIT = 500_000_000
@@ -630,6 +722,10 @@ BROKEN_ARCHIVE_TEXT = (
     'The archive is damaged or has a password. Unpack it yourself and take its folder.'
 )
 DAMAGED_CRX_TEXT = 'This .crx is damaged: download it again.'
+UNSIGNED_CRX_TEXT = (
+    'The signature of this .crx does not match its files: it did not download whole, or somebody '
+    'has changed it. Take it again from its author or the Chrome Web Store.'
+)
 # 'https://chromewebstore.google.com/detail/ublock-origin-lite/ddkjiahejlhfcafbddmgiahcphecmpfh'.
 WEB_STORE_LINK_PATTERN = (
     r'(?:https?://)?(?:chromewebstore\.google\.com|chrome\.google\.com/webstore)'
@@ -650,7 +746,7 @@ WEB_STORE_UNSIGNED_TEXT = (
     'The file that came is not signed by the author of this extension. The app did not add it.'
 )
 CRX_SIGNATURE_CONTEXT = b'CRX3 SignedData\x00'
-# RFC 8017, 9.2: the DER of a SHA-256 digest starts with it.
+# RFC 8017, 9.2: '30 31 30 0d 06 09 …' stands before a SHA-256 digest in a signature.
 SHA256_SIGNATURE_PREFIX: bytes = bytes.fromhex('3031300d060960864801650304020105000420')
 LINK_IN_ARCHIVE_TEXT = (
     'The archive has a link in place of a file: {name}. Unpack it yourself and take its folder.'
@@ -681,6 +777,7 @@ BROKEN_PROXY_URL = 'http://not-a-proxy.invalid:1'
 ROTATE_LINK_PATTERN = r'(.+?)[\s|\[,;:]+(https?://[^\s\]/?]+[/?][^\s\]]+)\]?'
 # A spreadsheet copies cells with tabs: '1.2.3.4\t80\tuser\tpass'. Its CSV has semicolons or commas.
 PROXY_CELL_PATTERN = r'[\s;,|]+'
+PROXY_LINE_LIMIT = 4_000
 PROXY_HOST_PATTERN = r'[\w.-]+'
 # Free lists put notes behind an address: '1.2.3.4:80 # Germany', '1.2.3.4:80 US elite' and
 # '1.2.3.4:80 - 120ms'.
@@ -711,6 +808,7 @@ PROXY_LABEL_PATTERN = (
     r'(?i)(?:(?<=[\s,;|])|^)(?:proxy\s+)?'
     rf'({"|".join(sorted(PROXY_PART_BY_LABEL, key=len, reverse=True))})\s*[:=]\s*'
 )
+LABEL_LOGIN_PATTERN = r'\S+@\S+:\d+|[^\s:]+:[^\s:]+:(?!\d+:)[^\s:]+:\d+(?:-\d+)?'
 # Notepad starts a file with '\ufeff', messengers put the others into a copied text.
 INVISIBLE_SIGNS: dict[int, None] = dict.fromkeys(
     map(ord, '\ufeff\u200b\u200c\u200d\u200e\u200f\u2060'),
@@ -1820,6 +1918,7 @@ ABS_PATHS_BY_PLATFORM: dict[str, tuple[str, ...]] = {
     ),
 }
 ABS_BUNDLE_ID = 'io.github.maestroofautomation.abs'
+ABS_PROCESS_PATTERN = r'abs\.app/Contents/MacOS/abs( |$)'
 ABS_COMMAND_HINT = ' or run antidetect abs install'
 ABS_MISSING_HINT = f'ABS is not downloaded: get it in Settings{ABS_COMMAND_HINT}'
 ABS_NO_BUILD_HINT = (
@@ -2411,18 +2510,29 @@ DEVICE_KEYS: tuple[str, ...] = (
     'screen_width',
     'screen_height',
 )
+SCREEN_KEYS: frozenset[str] = frozenset({
+    'color_depth',
+    'color_gamut',
+    'force_device_scale_factor',
+    'hdr',
+    'menu_bar_height',
+    'screen_height',
+    'screen_label',
+    'screen_refresh_rate',
+    'screen_width',
+})
 # Keys bound to the old device: sites catch the WebGL of an old graphics card under the name of a
 # new one, and a seed key wins over Profile.seed in the identity file.
 DEVICE_BOUND_KEYS: frozenset[str] = frozenset({
     *DEVICE_KEYS,
+    *SCREEN_KEYS,
+    'battery',
     'dock_height',
-    'force_device_scale_factor',
     'gpu_vendor',
-    'menu_bar_height',
+    'media_devices',
     'platform_version',
-    'screen_label',
-    'screen_refresh_rate',
     'seed',
+    'taskbar_height',
     'webgl_extensions',
     'webgl_parameters',
     'webgpu_architecture',
@@ -3462,7 +3572,20 @@ TEMPLATE_PROFILE_FIELDS: frozenset[str] = CLONED_PROFILE_FIELDS - {
     'sticky_session',
 }
 LEGACY_TAG = '1.x'
+PROFILE_COLORS: dict[ProfileColor, str] = {
+    ProfileColor.TEAL: '#1d8a8a',
+    ProfileColor.ORANGE: '#e07b39',
+    ProfileColor.VIOLET: '#7a62d2',
+    ProfileColor.GREEN: '#4c9a52',
+    ProfileColor.PINK: '#d2608f',
+    ProfileColor.BLUE: '#3f7fd4',
+    ProfileColor.YELLOW: '#c79a22',
+    ProfileColor.RED: '#cc5148',
+    ProfileColor.BROWN: '#8c6a4f',
+    ProfileColor.GRAY: '#76828e',
+}
 GIVEN_PROFILE_FIELDS: frozenset[str] = frozenset({
+    'color',
     'extensions',
     'geolocation',
     'lean',

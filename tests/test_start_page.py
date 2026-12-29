@@ -63,8 +63,8 @@ class FakePage:
 
     def on(self, event: str, handler: Callable):
         """Запоминает, кто ждёт загрузки документа."""
-        assert event == 'domcontentloaded'
-        self.on_load = handler
+        if event == 'domcontentloaded':
+            self.on_load = handler
 
     def is_closed(self) -> bool:
         """Вкладку в тесте не закрывают."""

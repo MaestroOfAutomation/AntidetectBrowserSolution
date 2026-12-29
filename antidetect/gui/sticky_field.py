@@ -4,6 +4,7 @@ from collections.abc import Awaitable, Callable
 from nicegui import ui
 
 from antidetect.gui.constants import RENEWING_IP_TEXT
+from antidetect.gui.language import say, say_finished
 from antidetect.gui.proxy_field import ProxyActions, ProxyStateLine
 from antidetect.gui.session_text import SessionText
 from antidetect.gui.state import GuiState
@@ -42,11 +43,14 @@ class StickyActions:
         """
         # 'current_exit' of a running browser stays the old one until the restart.
         report: ExitReport = status.next_exit or status.current_exit
-        text: str = f'New IP {report.ip} ({report.country_code})'
-        if status.is_pending:
-            return f'{text} is ready, it applies after a restart.'
 
-        return f'{text}.'
+        return say(
+            'New IP {ip} ({country_code}) is ready, it applies after a restart.'
+            if status.is_pending
+            else 'New IP {ip} ({country_code}).',
+            ip=report.ip,
+            country_code=report.country_code,
+        )
 
     async def renew(
         self,
@@ -69,11 +73,11 @@ class StickyActions:
             return None
 
         except ProfileNotFoundError:
-            Toast.error('This profile is deleted already.')
+            Toast.error(say('This profile is deleted already.'))
             return None
 
         except ProxyNotFoundError:
-            Toast.error('This proxy is deleted already.')
+            Toast.error(say('This proxy is deleted already.'))
             return None
 
         finally:
@@ -104,7 +108,13 @@ class StickyActions:
         ))
         if len(profiles) > 1:
             renewed_count: int = sum(map(bool, statuses))
-            Toast.show(f'{renewed_count} of {len(profiles)} profiles have a new IP.')
+            Toast.show(
+                say(
+                    '{renewed_count} of {count} profiles have a new IP.',
+                    renewed_count=renewed_count,
+                    count=len(profiles),
+                ),
+            )
         elif statuses[0]:
             Toast.show(f'{profiles[0].name}: {self.describe_new_ip(statuses[0])}')
 
@@ -200,7 +210,7 @@ class SessionStateLine(ProxyStateLine):
             if part
         )
 
-        return text.replace('Works', place, 1)
+        return text.replace(say('Works'), place, 1)
 
     async def check(self):
         """
@@ -343,7 +353,9 @@ class StickyField:
         if not report:
             return '', False
 
-        return ' '.join([report.text, *report.warnings]), report.needs_restart
+        news: str = say_finished(' '.join([report.text, *report.warnings]))
+
+        return news, report.needs_restart
 
     def refresh(self):
         """
@@ -362,7 +374,7 @@ class StickyField:
         self.switch.set_visibility(has_choice)
         notice: ExitNotice = self.line.show()
         if is_renewing:
-            self.line.label.set_text(RENEWING_IP_TEXT)
+            self.line.label.set_text(say(RENEWING_IP_TEXT))
             self.line.label.classes(replace='hint')
         self.renew_button.set_visibility(
             notice.has_new_ip and is_saved and not is_renewing,
@@ -411,16 +423,16 @@ class StickyField:
         Add the switch with its state to a control cell.
         """
         with ui.element('div').classes('sub-control') as self.box:
-            self.switch = ui.switch('Keep one IP').props('dense')
+            self.switch = ui.switch(say('Keep one IP')).props('dense')
             self.switch.bind_value(self.form, 'sticky_session')
             with ui.element('div').classes('text-line'):
                 self.line.render()
-                self.renew_button = Buttons.link('New IP', on_click=self.renew)
+                self.renew_button = Buttons.link(say('New IP'), on_click=self.renew)
             with ui.element('div').classes('text-line') as self.news_line:
                 self.news_label = ui.label().classes('hint warn').props('role=status')
-                self.restart_button = Buttons.link('Restart', on_click=self.on_restart)
+                self.restart_button = Buttons.link(say('Restart'), on_click=self.on_restart)
                 self.accept_button = Buttons.link(
-                    'Go on with the new IP',
+                    say('Go on with the new IP'),
                     on_click=self._accept_exit,
                 )
         self.switch.on_value_change(self._check_session)

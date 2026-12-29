@@ -55,9 +55,6 @@ class Trash:
 
     def __init__(self, store: Store):
         self.store: Store = store
-        # Beside the profiles: 'profiles' can be a disk of its own, and a folder moves in one step
-        # only inside one. Older versions of the app look for 'profiles/trash/profile.json' and find
-        # nothing.
         self.path: Path = store.profiles_path / TRASH_DIR
         self.keep_time: timedelta = timedelta(days=TRASH_DAYS)
 
@@ -65,7 +62,7 @@ class Trash:
         """
         Save when a profile was deleted, a full disk does not stop the deletion.
         """
-        # The profile can have come back meanwhile, a write would make its folder again.
+        # Trap: a write makes the folder of a profile again that has come back meanwhile.
         if not (path / PROFILE_FILE).exists():
             return
 
@@ -153,7 +150,8 @@ class Trash:
         for folder, _, file_names in os.walk(path):
             for file_name in file_names:
                 try:
-                    size_bytes += os.lstat(os.path.join(folder, file_name)).st_size
+                    file_path: str = os.path.join(folder, file_name)
+                    size_bytes += os.lstat(file_path).st_size
 
                 except FileNotFoundError:
                     continue
@@ -186,7 +184,7 @@ class Trash:
         self.store.delete_throwaway_proxies()
         self.path.mkdir(parents=True, exist_ok=True)
         trash_id: str = profile.profile_id
-        # The person has copied a folder out of the trash by hand and deletes the copy.
+        # Trap: a folder copied out of the trash by hand has the id of the one that is in it.
         if (self.path / trash_id).exists():
             trash_id = f'{trash_id}-{generate_short_id()}'
         self._write_mark(
@@ -227,7 +225,11 @@ class Trash:
             path.name
             for path in self.store.list_extension_folders()
         }
-        lost_names: list[str] = [name for name in names if name not in known_names]
+        lost_names: list[str] = [
+            name
+            for name in names
+            if name not in known_names
+        ]
         if profile.extensions and lost_names:
             changes |= ExtensionCatalog.generate_changes(
                 [name for name in names if name in known_names],
@@ -235,7 +237,8 @@ class Trash:
             reasons.append(
                 RESTORED_EXTENSIONS_TEXT.format(names=', '.join(lost_names)),
             )
-        if profile.profile_id in self.store.profile_by_id:
+        # A killed browser or a cloud disk makes the folder again after the profile has left it.
+        if (self.store.profiles_path / profile.profile_id).exists():
             changes['profile_id'] = generate_short_id()
 
         return changes, reasons
@@ -245,7 +248,8 @@ class Trash:
         """
         Hold the port of a deleted profile until it is back, False when another one has it.
         """
-        if not profile.proxy_port or profile.proxy_id not in self.store.proxy_by_id:
+        is_saved: bool = profile.proxy_id in self.store.proxy_by_id
+        if not profile.proxy_port or not is_saved:
             yield True
             return
 
@@ -276,8 +280,19 @@ class Trash:
                 f'No deleted profile {trashed.name}',
             ) from error
 
-        profile_path: Path = self.store.determine_profile_path(restored)
-        (profile_path / TRASH_FILE).unlink(missing_ok=True)
+        mark_path: Path = (
+            self.store.determine_profile_path(restored) / TRASH_FILE
+        )
+        try:
+            mark_path.unlink(missing_ok=True)
+
+        except OSError as error:
+            # Windows refuses it while a virus scanner reads the file, the profile is back already.
+            logger.warning(
+                'Time of the deletion not removed',
+                path=str(mark_path),
+                error=str(error),
+            )
 
         return restored
 
@@ -344,7 +359,7 @@ class Trash:
         Delete a profile of the trash for good.
         """
         path: Path = self.path / trash_id
-        # Half of a profile must not come back after a deletion that was killed.
+        # Trap: a killed deletion leaves half of a profile, nobody may take it back.
         deleted_path: Path = self._generate_deleted_path()
         try:
             path.rename(deleted_path)
@@ -372,10 +387,21 @@ class Trash:
             self.remove(path)
         deleted_count: int = 0
         for trashed in self.list_profiles():
-            if trashed.expires_at <= utc_now():
+            if trashed.expires_at > utc_now():
+                if trashed.size_bytes is None:
+                    self.shrink(trashed.trash_id)
+                continue
+
+            try:
                 self.delete(trashed.trash_id)
                 deleted_count += 1
-            elif trashed.size_bytes is None:
-                self.shrink(trashed.trash_id)
+
+            except (NotInTrashError, OSError) as error:
+                logger.warning(
+                    'Old deleted profile not removed',
+                    profile=trashed.name,
+                    error=str(error),
+                )
+                continue
 
         return deleted_count

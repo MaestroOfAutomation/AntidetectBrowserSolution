@@ -37,9 +37,11 @@ from antidetect.gui.api_structures import (
     UpdateProfileRequest,
 )
 from antidetect.gui.fingerprint import FingerprintSummarizer
+from antidetect.gui.language import LANGUAGE
 from antidetect.gui.structures import FingerprintSummary
 from antidetect.launcher import BrowserSession
 from antidetect.manager import ProfileManager, RuntimeState
+from antidetect.profile_color import ProfileColors
 from antidetect.profile_writer import ProfileWriter
 from antidetect.store import Store
 from antidetect.structures import (
@@ -142,6 +144,7 @@ class ProfileRoutes:
             name=profile.name,
             browser=profile.browser,
             tags=profile.tags,
+            color=ProfileColors().determine_name(profile),
             os=profile.fingerprint_platform,
             device=profile.device,
             seed=profile.seed,
@@ -444,7 +447,8 @@ class ProfileRoutes:
                 for key, value in setup.generate_fingerprint(plan).items()
                 if key not in FONT_TABLE_KEYS
             }
-        summary: FingerprintSummary = self.summarizer.summarize(profile)
+        with LANGUAGE.speak_english():
+            summary: FingerprintSummary = self.summarizer.summarize(profile)
 
         return ProfileIdentity(
             fingerprint=fingerprint,
