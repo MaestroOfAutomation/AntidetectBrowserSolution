@@ -2,8 +2,8 @@ import zlib
 from collections import Counter
 from collections.abc import Iterable
 
-from antidetect.constants import NO_PROFILE_COLOR, PROFILE_COLORS
-from antidetect.structures import Profile
+from antidetect.constants import PROFILE_COLORS
+from antidetect.structures import Profile, ProfileColor
 
 
 class ProfileColors:
@@ -15,7 +15,7 @@ class ProfileColors:
         """
         Return the color of a profile, one of its id for a profile without it: 'teal'.
         """
-        if profile.color == NO_PROFILE_COLOR or profile.color in PROFILE_COLORS:
+        if profile.color in set(ProfileColor):
             return profile.color
 
         names: list[str] = list(PROFILE_COLORS)

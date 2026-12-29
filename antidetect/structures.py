@@ -40,6 +40,23 @@ class FingerprintPlatform(StrEnum):
     LINUX = 'linux'
 
 
+class ProfileColor(StrEnum):
+    """
+    Color that tells a profile apart in the app and in the frame of its browser.
+    """
+    TEAL = 'teal'
+    ORANGE = 'orange'
+    VIOLET = 'violet'
+    GREEN = 'green'
+    PINK = 'pink'
+    BLUE = 'blue'
+    YELLOW = 'yellow'
+    RED = 'red'
+    BROWN = 'brown'
+    GRAY = 'gray'
+    NONE = 'none'
+
+
 class DevicePreset(NamedTuple):
     """
     Device that the identity of ABS claims in place of this computer.
@@ -1171,6 +1188,14 @@ class ProfileFields(RequestBody):
         examples=[['sample-wallet']],
     )
     tags: TagList | None = Field(default=None, examples=[['shop']])
+    color: ProfileColor | None = Field(
+        default=None,
+        description=(
+            'Color of the profile in the app and of the frame of its browser, which gets it at '
+            'the next start. A new profile without it gets one that few others have.'
+        ),
+        examples=['teal'],
+    )
     notes: str | None = Field(default=None, examples=['Paid until March'])
 
     @model_validator(mode='before')

@@ -19,6 +19,7 @@ from antidetect.browser import ChromeSetup
 from antidetect.cli import Cli
 from antidetect.constants import APP_CONTROL_WARNING
 from antidetect.manager import ProfileManager
+from antidetect.store import Store
 from antidetect.structures import AbsBuild, GoogleParts
 from tests.cookie_browser import SECRET, FakeBrowser, fake_launches, make_cookie
 from tests.visit_browser import make_visit, read_pages, write_chrome
@@ -121,6 +122,14 @@ def test_create_names_browser(
     created = run_cli(monkeypatch, tmp_path, 'create', 'Shop', *argv)
     assert created.endswith(f') {line}\n')
     assert ('antidetect abs install' in capsys.readouterr().err) is has_hint
+
+
+def test_create_takes_color(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):
+    """Цвет из команды сохраняется, без него профиль получает свой."""
+    run_cli(monkeypatch, tmp_path, 'create', 'Shop', '--color', 'red')
+    run_cli(monkeypatch, tmp_path, 'create', 'Mail')
+    store = Store(tmp_path)
+    assert [store.get_profile(name).color for name in ('Shop', 'Mail')] == ['red', 'teal']
 
 
 @pytest.mark.skipif(sys.platform == 'win32', reason='в Windows chmod не закрывает папку от записи')

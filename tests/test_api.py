@@ -394,6 +394,7 @@ FULL_BODY = {
     'extensions': False,
     'extension_names': [],
     'tags': ['shop'],
+    'color': 'red',
     'notes': 'Paid until March',
 }
 
@@ -419,7 +420,7 @@ def test_every_field_is_saved(client, method: str):
     else:
         client.post('/api/profiles', json={'name': 'shop-1'})
         shown = client.request(method, '/api/profiles/shop-1', json=FULL_BODY).json()
-    top = {name: shown[name] for name in ('browser', 'os', 'device', 'seed', 'tags')}
+    top = {name: shown[name] for name in ('browser', 'os', 'device', 'seed', 'tags', 'color')}
     expected = FULL_BODY | {'language': 'fr-FR'}
     assert shown['proxy'] == 'socks5://bob:***@203.0.113.10:1080'
     assert top | shown['settings'] == {name: value for name, value in expected.items() if name != 'proxy'}
@@ -435,10 +436,11 @@ def test_null_returns_to_automatic(client):
 
 
 @pytest.mark.parametrize(('body', 'loc', 'text'), [
-    ({'proxy_url': 'socks5://bob:s3cret@203.0.113.10:1080'}, ['body', 'proxy_url'], 'Known: browser, device'),
+    ({'proxy_url': 'socks5://bob:s3cret@203.0.113.10:1080'}, ['body', 'proxy_url'], 'Known: browser, color, device'),
     ({'timezone': 'Europe/Pariss'}, ['body', 'timezone'], 'Write one like Europe/Berlin'),
     ({'language': 'French'}, ['body', 'language'], 'Write one like fr-CA'),
     ({'webrtc': 'off'}, ['body', 'webrtc'], 'proxy_only'),
+    ({'color': '#ff0000'}, ['body', 'color'], "'teal', 'orange'"),
     ({'window': {'width': 1440}}, ['body', 'window', 'height'], 'Field required'),
     ({'seed': 0}, ['body', 'seed'], 'greater than or equal to 1'),
 ])
