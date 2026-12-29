@@ -9,6 +9,7 @@ from antidetect.ai.login_values import LoginValues
 from antidetect.ai.structures import AiTask, ValueKind, ValueSource
 from antidetect.ai.value_book import ValueBook
 from antidetect.gui.constants import CODE_NAME_PATTERN, SHARED_DOMAIN_PATTERN
+from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_finished, say_titles
 from antidetect.gui.login_form import LoginForm
 from antidetect.gui.login_texts import (
@@ -225,7 +226,7 @@ class LoginValueFields:
             return
 
         title_by_id: dict[str, str] = {
-            login.login_id: login.title
+            login.login_id: Formatter.login_title(login)
             for login in logins
             if login.has_part(part) or login.login_id in source.login_ids
         }
