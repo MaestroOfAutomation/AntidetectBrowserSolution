@@ -80,12 +80,12 @@ Settings → About and in the message after an update has every version. The tex
 The app takes it from `raw.githubusercontent.com` once a new version is out, and when you open the window and the text
 is older than four hours. Without an answer it shows the last text that it has.
 
-Before the first start of a new release the app copies profiles, proxies, settings and the tasks of AI automation
-with their lists, without the runs, into `backups/before-<version>` of the data folder. `README.txt` there says how to
-take them back. The copy has the passwords of your proxies, the keys of your AIs and the values of your tasks, and no
-cookies: delete it when everything works. Versions before 3.0.2 do not know that profiles of one pasted login have
-session ids of their own: after a return to one of them they share one IP again. Update, and each profile gets its IP
-back.
+Before the first start of a new release the app copies profiles, proxies, settings and the tasks of AI automation with
+their lists, without the runs, into `backups/before-<version>` of the data folder. `README.txt` there says how to take
+them back. The copy has the passwords of your proxies, the keys of your AIs, the 2FA keys of the profiles and the values
+of your tasks, and no cookies: delete it when everything works. Versions before 3.0.2 do not know that profiles of one
+pasted login have session ids of their own: after a return to one of them they share one IP again. Update, and each
+profile gets its IP back.
 
 The log is `logs/app.log` of the data folder. Versions before 3.0 could write proxy passwords into
 `logs/gui.log`: the app offers once to delete the old logs, and the **Logs** page does it later.
@@ -225,8 +225,9 @@ types the code only there.
 - The app makes the codes itself, without a request to anybody. They depend on the clock of the computer: with a wrong
   one the site refuses them.
 - The keys are in `two-factor.json` in the folder of the profile, readable for your user only, in plain text. No log, no
-  answer of the API and no copy of the profile by **Clone** has them. **Reset browser data…** keeps them, deleting the
-  profile deletes them.
+  answer of the API and no copy of the profile by **Clone** has them. **Reset browser data…** keeps them, they go with
+  the profile when it is deleted for good. A copy stays in `backups/before-<version>`, which the app makes before a new
+  version: delete that folder too when the account must leave no trace.
 - Whoever has the password and the key gets into the account. Keep the backup codes of the site somewhere else.
 
 ### Import browsing history
@@ -455,8 +456,9 @@ The page leads you through the first task in three steps, and its examples fill 
 click. Say what to do and what to write down. A word in {braces} is a value, and you choose where it comes from:
 
 - **you type it**, for each run in a [table](#values-for-many-runs) or in one field for a single run;
-- **a list**, one line for each run. A line that a run takes leaves the list, so no email is used twice. A list can
-  hold `email:password`, and each value takes its part of the line. **Put back into the list** in the run returns it;
+- **a list**, one line for each run. A line that a run takes leaves the list, so no email is used twice. A list can hold
+  `email:password`, and each value takes its part of the line. **Put back into the list** in the run returns it. The run
+  keeps the whole line, a password and a 2FA key too, until you delete the run: the list no longer has it;
 - **the AI makes it up** from your words, such as *a random home address in London*, another one for each run;
 - **a password**, a new one for each run. You set the shortest and the longest length and the symbols that it may have;
 - **a phone number from 5sim**, and **the code** that the site sends to it, see [codes by SMS](#codes-by-sms);
