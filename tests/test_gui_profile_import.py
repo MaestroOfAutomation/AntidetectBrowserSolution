@@ -154,7 +154,8 @@ async def test_first_run_offers_import(tmp_path: Path):
     )
     async with user_simulation(page.render) as user:
         await user.open('/')
-        user.find(kind=ui.button, content='Import profiles…').click()
+        way = next(iter(user.find('Bring your profiles').elements)).parent_slot.parent
+        UserInteraction(user=user, elements={way}, target=None).click()
         await user.should_see('From another browser')
         await user.should_see('Dolphin{anty}')
 

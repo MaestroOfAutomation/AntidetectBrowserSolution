@@ -1547,6 +1547,140 @@ document.addEventListener('keydown', (event) => {
 });
 </script>
 """
+# Pictures come only while the card is on the screen of a visible tab: the server takes none before.
+LIVE_PICTURES_SCRIPT = """
+<script>
+async function loadLivePicture(image) {
+  image.isLoading = true;
+  try {
+    const answer = await fetch(image.dataset.live, {cache: 'no-store'});
+    if (answer.status !== 200) return;
+    const old = image.src;
+    image.src = URL.createObjectURL(await answer.blob());
+    await image.decode();
+    URL.revokeObjectURL(old);
+  } catch (error) {
+    console.debug('No picture', error);
+  } finally {
+    image.isLoading = false;
+    image.nextAt = Date.now() + 4000;
+  }
+}
+setInterval(() => {
+  if (document.visibilityState !== 'visible') return;
+  for (const image of document.querySelectorAll('img[data-live]')) {
+    const box = image.parentElement.getBoundingClientRect();
+    const isSeen = box.width > 0 && box.bottom > 0 && box.top < innerHeight;
+    if (isSeen && !image.isLoading && Date.now() >= (image.nextAt ?? 0)) loadLivePicture(image);
+  }
+}, 500);
+</script>
+"""
+RECENT_COMMANDS_FILE = 'recent-commands.json'
+PALETTE_WORDS: dict[str, str] = {
+    'open': 'start open run launch',
+    'show': 'show window open focus front',
+    'stop': 'stop close end',
+    'restart': 'restart reload again',
+    'edit': 'settings edit change rename name color tags notes',
+    'check': 'check test detect what sites see',
+    'history': 'history starts log changes',
+    'start_headless': 'start open run hidden headless background',
+    'warm_up': 'warm up schedule search youtube',
+    'proxy': 'proxy ip country location change replace',
+    'renew_ip': 'ip change rotate another address',
+    'connect': 'connect script code api playwright python automation agent',
+    'cookies': 'cookies import export session login accounts',
+    'two_factor': '2fa code two factor authenticator otp login',
+    'visits': 'import browsing history visits',
+    'export': 'export save move backup file logins cookies computer',
+    'fingerprint': 'fingerprint device identity new change',
+    'reset': 'reset clear clean wipe delete cookies cache',
+    'clone': 'clone copy duplicate',
+    'delete': 'delete remove erase',
+    'cdp': 'copy cdp address port websocket',
+    'new-profile': 'new create add profile account browser',
+    'list': 'list table all profiles',
+    'wall': 'wall grid live pictures screens running',
+    'warm-ups': 'warm up schedule plan calendar timer automatic traffic',
+    'import-profiles': (
+        'import add bring move profiles accounts excel csv table file folder logins computer '
+        'dolphin anty adspower octo gologin multilogin morelogin vision undetectable'
+    ),
+    'trash': 'trash bin deleted removed profiles restore undo recover back',
+    'stop-all': 'stop close all everything browsers',
+    'add-proxies': 'add import paste new proxy list',
+    'check-proxies': 'check test proxy working dead',
+    'new-task': 'new create task ai automation agent',
+    'import-task': 'import open automation shared file',
+    'config': 'import export backup save transfer move settings proxies tasks computer file',
+    'arrange-windows': 'arrange order tile grid windows',
+    'help': 'help support guide manual question how docs telegram contact',
+    'news': 'news what is new changelog version release update',
+    'quit': 'quit exit close app',
+    'theme': 'theme dark light night black white colors look',
+    'profiles': 'profiles accounts browsers',
+    'proxies': 'proxies proxy ip servers',
+    'tasks': 'ai automation tasks agent robot results',
+    'settings': 'settings options preferences language theme browser folder api token update',
+    'logs': 'logs errors problems debug',
+    'task': 'task ai automation',
+}
+PALETTE_THEMES: dict[GuiTheme, str] = {
+    GuiTheme.DARK: 'Dark theme',
+    GuiTheme.LIGHT: 'Light theme',
+    GuiTheme.SYSTEM: 'Theme of the system',
+}
+# Ctrl+K in a text field of macOS deletes the rest of the line. A fast hand types before the field
+# is on the screen: the letters wait for it, or 'n' would open a new profile. A text goes to the
+# clipboard only while the page handles a key or a click, an answer of the server comes too late.
+PALETTE_SCRIPT = """
+<script>
+(() => {
+  let early = null;
+  let timer = null;
+  window.addEventListener('keydown', (event) => {
+    const isAsked = navigator.platform.startsWith('Mac') ? event.metaKey : event.ctrlKey;
+    if (event.code === 'KeyK' && isAsked && !event.altKey && !event.shiftKey) {
+      event.preventDefault();
+      const isOpen = Boolean(document.querySelector('.palette'));
+      if (event.repeat || (!isOpen && document.querySelector('.q-dialog'))) return;
+      early = isOpen ? null : '';
+      clearTimeout(timer);
+      timer = setTimeout(() => { early = null; }, 2000);
+      emitEvent('toggle_palette');
+    } else if (early !== null && !event.metaKey && !event.ctrlKey) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      if (event.key.length === 1) early += event.key;
+    } else if (event.key === 'Enter' && event.target.matches('.palette input')) {
+      document.querySelector('.palette-row.chosen[data-copy]')?.click();
+    }
+  }, true);
+  document.addEventListener('focusin', (event) => {
+    if (!event.target.matches('.palette input')) return;
+    if (early) {
+      event.target.value = early;
+      event.target.dispatchEvent(new Event('input', {bubbles: true}));
+    }
+    early = null;
+  });
+})();
+</script>
+"""
+PROFILE_COLOR_TITLE_BY_NAME: dict[str, str] = {
+    'teal': 'Teal',
+    'orange': 'Orange',
+    'violet': 'Violet',
+    'green': 'Green',
+    'pink': 'Pink',
+    'blue': 'Blue',
+    'yellow': 'Yellow',
+    'red': 'Red',
+    'brown': 'Brown',
+    'gray': 'Gray',
+    'none': 'No color',
+}
 HISTORY_HINT = 'What sites saw at each start. After a change they often ask to confirm a login.'
 HISTORY_EMPTY_TEXT = 'The history begins with the next start of this profile.'
 HISTORY_NO_END_TITLE = 'The app or the script quit before the browser closed.'

@@ -26,6 +26,7 @@ from antidetect.structures import (
     MacBase,
     MediaNames,
     ModifierKey,
+    ProfileColor,
     Proxy,
     SchemeProbe,
     StickyProvider,
@@ -112,6 +113,7 @@ PROFILES_DIR = 'profiles'
 FOLDER_LOCK_FILE = 'folder.lock'
 APP_LOCK_FILE = 'app.lock'
 SCHEDULE_LOCK_FILE = 'schedule.lock'
+WARM_UP_SCHEDULES_FILE = 'warm-up-schedules.json'
 PROFILE_FILE = 'profile.json'
 HISTORY_FILE = 'history.jsonl'
 TWO_FACTOR_FILE = 'two-factor.json'
@@ -388,9 +390,11 @@ IMPORT_PAGE_PATTERN: re.Pattern = re.compile(
 IMPORT_HOST_PATTERN: re.Pattern = re.compile(r'(?:https?://)?[\w-]+(?:\.[\w-]+)+(?:[:/?#]\S*)?')
 # AdsPower: 'Cookie is too long' in a table for cookies over the 32,767 letters of a cell.
 IMPORT_LONG_COOKIES_PATTERN: re.Pattern = re.compile(r'cookie is too long', re.IGNORECASE)
-# A line of a seller: 'ann:pass:1.2.3.4:80:bob:pw', 'ann|pass|2FA|ann@mail.example|pass'.
-PACKED_CELL_PATTERN = r'[:|;=]|,(?!\s)'
-PACKED_NAME_END_PATTERN = r'[:|;=,\s\[{"]'
+# A line of a seller: 'ann:pass:1.2.3.4:80:bob:pw', 'ann|pass|2FA|ann@mail.example|pass'. Its login
+# is not 'ann pass', 'pass#1' or the 'https' of 'https://shop.example/ann:pass'.
+PACKED_LOGIN_PATTERN = r'(?!https?$)[\w.@+-]+'
+# An email and a year of birth, 'ann@mail.example:1990'.
+PACKED_BIRTH_PATTERN = r'@[^:@]*[a-z][^:@]*:(?:19|20)\d\d$'
 PACKED_SITE_PATTERN = r'(?:https?://)?[\w-]+(?:\.[\w-]+)+(?:/\S*)?'
 # '1.2.3.4', 'gateway:99999', 'gw.example' behind a login and a password, '[2001:db8::1]' and
 # 'socks4://'.
@@ -409,7 +413,7 @@ PACKED_COOKIES_PATTERN = (
 )
 PROXY_SCHEME_PATTERN = r'(.*)[:|;,\s]+((?:https?|socks[45]h?)://.+)'
 PACKED_LINE_TEXT = (
-    'This line has several values in one place. Put them into columns with the titles Name and '
+    'It is not clear what the name is here. Put the values into columns with the titles Name and '
     'Proxy'
 )
 PACKED_REST_TEXT = 'The password and the rest of this line are not taken'
@@ -427,7 +431,7 @@ UNKNOWN_FILE_TEXT = (
 )
 SETTINGS_FILE_TEXT = 'This file has the settings of a computer: import it in Settings'
 BAD_COOKIES_FILE_TEXT = 'No cookie of this file is good. The first one: {reason}'
-BARE_LIST_TEXT = 'It has no proxies and no cookies: choose this file alone'
+BARE_LIST_TEXT = 'The app finds no proxies and no cookies in it: choose this file alone'
 IMPORT_SAVED_PROXY_TEXT = (
     'Its proxy is saved in the other program and the file has only its number: put the address '
     'into the column proxy'
@@ -3550,7 +3554,20 @@ CLONED_PROFILE_FIELDS: frozenset[str] = frozenset({
     'window_width',
 })
 LEGACY_TAG = '1.x'
+PROFILE_COLORS: dict[ProfileColor, str] = {
+    ProfileColor.TEAL: '#1d8a8a',
+    ProfileColor.ORANGE: '#e07b39',
+    ProfileColor.VIOLET: '#7a62d2',
+    ProfileColor.GREEN: '#4c9a52',
+    ProfileColor.PINK: '#d2608f',
+    ProfileColor.BLUE: '#3f7fd4',
+    ProfileColor.YELLOW: '#c79a22',
+    ProfileColor.RED: '#cc5148',
+    ProfileColor.BROWN: '#8c6a4f',
+    ProfileColor.GRAY: '#76828e',
+}
 GIVEN_PROFILE_FIELDS: frozenset[str] = frozenset({
+    'color',
     'extensions',
     'geolocation',
     'lean',

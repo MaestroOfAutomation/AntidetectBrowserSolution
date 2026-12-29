@@ -95,6 +95,15 @@ def test_folder_joins_files(reader: ImportFileReader):
     ]
 
 
+def test_folder_names_unclear_line(reader: ImportFileReader):
+    """Непонятная строка таблицы из папки названа файлом и строкой, пароля из неё не видно."""
+    found = read(reader, {
+        'all.csv': b'ann,203.0.113.5:80\nkim secret,203.0.113.7:80',
+        'Old.txt': NETSCAPE,
+    })
+    assert [left_out.name for left_out in found.left_out] == ['all.csv:2']
+
+
 def test_folder_keeps_same_names(reader: ImportFileReader):
     """Два файла cookies с одним именем: первый у профиля таблицы, второй не пропадает."""
     files = [

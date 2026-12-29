@@ -35,6 +35,8 @@ PROFILE_COLUMNS: list[dict] = [
         'field': 'location_sort',
         'align': 'left',
         'sortable': True,
+        'classes': 'col-location',
+        'headerClasses': 'col-location',
         'headerStyle': 'width: 266px',
     },
     {
@@ -346,6 +348,8 @@ PROFILE_NAME_SLOT = """
       <q-icon v-else-if="props.row.status === 'failed'" name="sym_o_error" size="16px" class="bad">
       </q-icon>
     </span>
+    <span v-if="props.row.color" class="profile-color"
+          :style="{'--profile-color': props.row.color}"></span>
     <button type="button" class="text-button name cut" :title="props.row.name"
             :data-profile="props.row.profile_id"
             @click="() => $parent.$emit('edit', props.row)">{{ props.row.name }}</button>
@@ -366,6 +370,9 @@ PROFILE_NAME_SLOT = """
             @click="() => $parent.$emit('open_run', props.row)">{{ props.row.run_title }}</button>
     <button v-else-if="props.row.has_warm_up" type="button" class="text-button link"
             @click="() => $parent.$emit('warm_up_journal', props.row)">[[Show]]</button>
+    <button v-else-if="props.row.schedule_title" type="button" class="text-button link"
+            @click="() => $parent.$emit('warm_up', props.row)">
+      {{ props.row.schedule_title }}</button>
   </div>
 </q-td>
 """

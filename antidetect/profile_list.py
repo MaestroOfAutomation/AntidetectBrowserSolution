@@ -382,6 +382,15 @@ class ProfileListParser:
             self._check_name(cells[0])
             return record
 
+        # 'ann|pass|bob:pw@1.2.3.4:80' below '1.2.3.5:80' has the login 'ann|pass|bob' then.
+        proxy: str = text_by_title.get('proxy', '')
+        is_known: bool = (
+            self._fold(proxy) in NO_PROXY_TYPES
+            or self.accounts.is_proxy(proxy)
+        )
+        if proxy and not is_known:
+            raise PackedLineError(PACKED_LINE_TEXT)
+
         # 'ann,pass,1.2.3.4,80,bob,pw' has a column for each part of its proxy.
         has_parts: bool = (
             'proxy' not in text_by_title
@@ -389,13 +398,17 @@ class ProfileListParser:
         )
         has_parts |= self.accounts.has_cookie_signs('|'.join(cells))
         name: str = text_by_title.get('name', '')
-        if not has_parts and not self.accounts.is_packed(name):
+        if not has_parts and (not name or self.accounts.is_login(name)):
             return record
 
         account: PackedAccount = self.accounts.parse(
             '|'.join(cells) if has_parts else name,
         )
-        if account.proxy and 'proxy' in text_by_title:
+        is_name_unclear: bool = (
+            bool(account.name)
+            and not self.accounts.is_login(account.name)
+        )
+        if is_name_unclear or (account.proxy and 'proxy' in text_by_title):
             raise PackedLineError(PACKED_LINE_TEXT)
 
         taken_cells: dict[str, str] = {
@@ -468,16 +481,6 @@ class ProfileListParser:
             warnings=warnings,
         )
 
-    def _generate_short_name(self, record: TableLine) -> str:
-        """
-        Return the start of a line that stays out, without a password.
-        """
-        text: str = next(iter(record.text_by_title.values()))
-        if record.has_titles:
-            text = self._extract_fields(record.text_by_title)['name']
-
-        return self.accounts.shorten(text)[:self.max_shown_length]
-
     def _parse_all(self, records: list[TableLine]) -> ProfileList:
         """
         Parse the records of a file or of a pasted text.
@@ -504,7 +507,8 @@ class ProfileListParser:
                 parsed.append(
                     LeftOutProfile(
                         line=record.line,
-                        name=self._generate_short_name(record),
+                        # A password can be anywhere in such a line: 'pass ann', 'pass#1:ann'.
+                        name='',
                         reason=str(error),
                     ),
                 )
@@ -696,7 +700,10 @@ class ProfileImporter:
                 cookie_count=cookie_count,
             )
 
-    async def _add_group(self, group: list[ListedProfile]) -> list[AddedProfile]:
+    async def _add_group(
+        self,
+        group: list[ListedProfile],
+    ) -> list[AddedProfile]:
         """
         Add profiles, a killed import leaves none of them without its cookies.
         """

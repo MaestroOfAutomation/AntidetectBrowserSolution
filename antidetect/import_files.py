@@ -89,12 +89,19 @@ class ImportFileReader:
         reason: str = BARE_LIST_TEXT
         try:
             found: ProfileList = self._read_file(file)
-            is_known: bool = bool(found.left_out) or any(
+            is_known: bool = any(
                 listed.proxy or listed.cookies
                 for listed in found.profiles
-            )
+            ) or any(left_out.name for left_out in found.left_out)
             if is_known:
-                return found
+                return found._replace(
+                    left_out=[
+                        left_out._replace(
+                            name=left_out.name or f'{file.name}:{left_out.line}',
+                        )
+                        for left_out in found.left_out
+                    ],
+                )
 
         except CellFileError as error:
             reason = str(error)
