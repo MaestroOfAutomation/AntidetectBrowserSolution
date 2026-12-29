@@ -16,7 +16,7 @@ from antidetect.ai.structures import AiRun
 from antidetect.constants import FOCUS_HIDDEN_STATE, FOCUS_VISIBILITY_SCRIPT
 from antidetect.gui.run_pictures import RunPictures
 from antidetect.gui.state import GuiState
-from antidetect.gui.structures import LivePicture
+from antidetect.gui.structures import LivePicture, SilentPage
 from antidetect.gui.tab_devtools import TabDevtools
 from antidetect.launcher import BrowserSession
 
@@ -31,11 +31,14 @@ class LivePictures:
         self.picture_by_id: dict[str, LivePicture] = {}
         self.shot_by_id: dict[str, asyncio.Task[None]] = {}
         self.slots: asyncio.Semaphore = asyncio.Semaphore(2)
+        self.silent_slots: asyncio.Semaphore = asyncio.Semaphore(1)
+        self.slot_time_s: float = 0.5
         self.fresh_time_s: float = 3.0
         self.busy_time_s: float = 20.0
-        self.silent_at_by_id: dict[str, float] = {}
+        self.silent_page_by_id: dict[str, SilentPage] = {}
         self.silent_time_s: float = 15.0
         self.answer_timeout_s: float = 5.0
+        self.request_time_s: float = 2.0
         self.small_side: int = 720
 
     @staticmethod
@@ -44,6 +47,20 @@ class LivePictures:
         Generate the address of the picture of a profile: '/live-pictures/1f3c9a7e/small'.
         """
         return f'/live-pictures/{profile_id}/{size}'
+
+    def _find_silent_page(
+        self,
+        profile_id: str,
+        session: BrowserSession,
+    ) -> SilentPage | None:
+        """
+        Return the page of this start of a profile that did not answer the last time.
+        """
+        silent_page: SilentPage | None = self.silent_page_by_id.get(profile_id)
+        if not silent_page or silent_page.started_at != session.started_at:
+            return None
+
+        return silent_page
 
     def _shrink(self, picture: bytes) -> bytes:
         """
@@ -92,48 +109,75 @@ class LivePictures:
 
         return base64.b64decode(answer['data'])
 
+    async def _shoot_front_page(self, session: BrowserSession) -> bytes:
+        """
+        Take a picture of what a person would see, an empty one when the browser hides all tabs.
+        """
+        page: Page | None = await self._find_front_page(session)
+
+        return await self._shoot(page) if page else b''
+
+    async def _shoot_in_slot(
+        self,
+        session: BrowserSession,
+        slots: asyncio.Semaphore,
+    ) -> bytes:
+        """
+        Take a picture in a slot, a slow page waits for its answer without it.
+        """
+        async with slots:
+            shot: asyncio.Task[bytes] = asyncio.create_task(
+                self._shoot_front_page(session),
+            )
+            await asyncio.wait([shot], timeout=self.slot_time_s)
+        # Trap: an open alert() holds the answer of 'Page.captureScreenshot'.
+        async with asyncio.timeout(self.answer_timeout_s):
+            return await shot
+
     async def _take(self, profile_id: str, session: BrowserSession):
         """
         Take the next picture of a profile, the last one stays when its page does not answer.
         """
-        async with self.slots:
-            try:
-                async with asyncio.timeout(self.answer_timeout_s):
-                    page: Page | None = await self._find_front_page(session)
-                    # Trap: an open alert() holds the answer of 'Page.captureScreenshot'.
-                    full: bytes = await self._shoot(page) if page else b''
-
-            except TimeoutError:
-                self.silent_at_by_id[profile_id] = monotonic()
-                return
-
-            except PlaywrightError:
-                return
-
-            if not full:
-                return
-
-            small: bytes = await asyncio.to_thread(self._shrink, full)
-            self.picture_by_id = {
-                running_id: picture
-                for running_id, picture in self.picture_by_id.items()
-                if self.state.manager.is_running(running_id)
-            }
-            self.picture_by_id[profile_id] = LivePicture(
-                started_at=session.started_at,
-                taken_at=monotonic(),
-                full=full,
-                small=small,
+        is_silent: bool = bool(
+            self._find_silent_page(profile_id=profile_id, session=session),
+        )
+        try:
+            full: bytes = await self._shoot_in_slot(
+                session=session,
+                slots=self.silent_slots if is_silent else self.slots,
             )
+
+        except TimeoutError:
+            self.silent_page_by_id[profile_id] = SilentPage(
+                started_at=session.started_at,
+                asked_at=monotonic(),
+            )
+            return
+
+        except PlaywrightError:
+            return
+
+        self.silent_page_by_id.pop(profile_id, None)
+        if not full:
+            return
+
+        small: bytes = await asyncio.to_thread(self._shrink, full)
+        self.picture_by_id = {
+            running_id: picture
+            for running_id, picture in self.picture_by_id.items()
+            if self.state.manager.is_running(running_id)
+        }
+        self.picture_by_id[profile_id] = LivePicture(
+            started_at=session.started_at,
+            taken_at=monotonic(),
+            full=full,
+            small=small,
+        )
 
     def _is_fresh(self, profile_id: str) -> bool:
         """
-        Check if a picture is new enough, a warm-up and a silent page are asked less often.
+        Check if a picture is new enough, a warm-up is asked less often.
         """
-        silent_at: float | None = self.silent_at_by_id.get(profile_id)
-        if silent_at and monotonic() - silent_at < self.silent_time_s:
-            return True
-
         picture: LivePicture | None = self.picture_by_id.get(profile_id)
         if not picture:
             return False
@@ -169,7 +213,16 @@ class LivePictures:
         if picture and picture.started_at != session.started_at:
             self.picture_by_id.pop(profile_id)
         shot: asyncio.Task[None] | None = self.shot_by_id.get(profile_id)
-        if not shot and not self._is_fresh(profile_id):
+        silent_page: SilentPage | None = self._find_silent_page(
+            profile_id=profile_id,
+            session=session,
+        )
+        is_due: bool = (
+            monotonic() - silent_page.asked_at >= self.silent_time_s
+            if silent_page
+            else not self._is_fresh(profile_id)
+        )
+        if not shot and is_due:
             shot = asyncio.create_task(
                 self._take(profile_id=profile_id, session=session),
             )
@@ -177,8 +230,9 @@ class LivePictures:
             shot.add_done_callback(
                 lambda _: self.shot_by_id.pop(profile_id, None),
             )
-        if shot:
-            await asyncio.wait([shot])
+        # Chrome opens six connections to '127.0.0.1:8188': six silent pages would hold them all.
+        if shot and not silent_page:
+            await asyncio.wait([shot], timeout=self.request_time_s)
 
         return self.picture_by_id.get(profile_id)
 

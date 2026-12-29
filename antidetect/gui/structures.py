@@ -400,6 +400,14 @@ class ScheduleLine(NamedTuple):
     is_on: bool
 
 
+class SilentPage(NamedTuple):
+    """
+    Page of a running profile that did not answer when its picture was due.
+    """
+    started_at: datetime
+    asked_at: float
+
+
 class LivePicture(NamedTuple):
     """
     Picture of the page that a running profile shows.
@@ -421,13 +429,17 @@ class Worker(NamedTuple):
 
 class Command(NamedTuple):
     """
-    Line of the palette, 'words' are found too and 'copied_path' goes to the clipboard.
+    Line of the palette, 'words' are found too and 'copied_path' goes to the clipboard. 'ask' works
+    in place of 'run' until the query has the whole 'name', a note only says why nothing fits.
     """
     key: str
     title: str
     icon: str
     words: str
     run: Callable[[], object] | None = None
+    ask: Callable[[], object] | None = None
+    name: str = ''
+    is_note: bool = False
     hint: str = ''
     color: str = ''
     bonus: float = 0.0
@@ -441,6 +453,7 @@ class SideMenu(NamedTuple):
     open_help: Callable[[], None]
     show_news: Callable[[], None]
     show_config: Callable[[], None]
+    show_agents: Callable[[], object]
     choose_theme: Callable[[GuiTheme], None]
     quit_app: Callable[[], None] | None
 

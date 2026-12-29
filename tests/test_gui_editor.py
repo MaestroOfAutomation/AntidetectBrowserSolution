@@ -539,6 +539,7 @@ def test_linux_form_has_devices(tmp_path: Path, linux_server: None, device: str,
     assert mapper.generate_profile(profile).fingerprint_config == {}
 
 
+@needs_posix
 async def test_color_is_chosen_and_undone(manager: ProfileManager, editor: ProfileEditor):
     """Кружок меняет цвет профиля, у профиля прежней версии отмечен тот, что виден в списке."""
     profile = manager.store.save_profile(Profile(name='Shop', color='teal'))

@@ -52,8 +52,8 @@ models to show, by its chip. After them a model comes again with another version
 Dock. `os` needs `abs`, which runs on a Mac with Apple silicon, on Windows 11 and on Linux x64. On Windows take `windows`: sites
 see through the other two there.
 
-An agent writes the script for you? Give it `http://127.0.0.1:8188/llms.txt`: the running app serves a
-[short guide](agents.md) there. Ready scripts for each task, in Python, Node and bash, are in
+An agent writes the script for you? Give it `http://127.0.0.1:8188/llms.txt`: the running app serves a short
+page there with links, its [guide](agents.md) is at `/llms-full.txt`. Ready scripts for each task, in Python, Node and bash, are in
 [examples](../examples/README.md).
 
 **Recipes:** [make or find a profile](#make-a-profile-or-find-it) ·
@@ -841,6 +841,128 @@ await page.locator('aria-ref=e4').click()
 
 Take a new snapshot after each change of the page.
 
+### Use a page by steps
+
+The app reads and uses the page of a running profile itself, no Playwright is needed. The mouse and the keyboard are
+those of a person:
+
+```bash
+curl -X POST '127.0.0.1:8188/api/profiles/shop-1/start?headless=true'
+curl -X POST 127.0.0.1:8188/api/profiles/shop-1/page/steps -H 'content-type: application/json' \
+  -d '{"steps": [{"do": "open", "text": "https://shop.example/order"}]}'
+curl -X POST 127.0.0.1:8188/api/profiles/shop-1/page/steps -H 'content-type: application/json' -d '{
+  "detail": "changes",
+  "steps": [{"do": "type", "on": 4, "text": "Ann Lee"}, {"do": "click", "on": "Send order"}]}'
+```
+
+The answer has the `outcome` of each step and the page after them:
+
+```json
+{"steps": [{"step": "type textbox \"Name\"", "outcome": "ok", "is_done": true},
+           {"step": "click on \"Send order\"", "outcome": "ok", "is_done": true}],
+ "left_out": null,
+ "page": {"url": "https://shop.example/order", "is_changes_only": true,
+          "text": "Address: https://shop.example/order\nThe same page, only these lines are new:\n[4] textbox \"Name\" = \"Ann Lee\"\n[9] text \"Thank you\""}}
+```
+
+| `do` | `on` | `text` |
+|---|---|---|
+| `open`, `new_tab` | | The address |
+| `click` | The element, or `x` and `y` on the screenshot | |
+| `type` | The field | What it holds after that |
+| `select` | The list | The words of a line |
+| `press` | | `Enter`, `Ctrl+A` |
+| `scroll` | An element, or nothing | `down` or `up` |
+| `find` | | Words to go to |
+| `upload` | The button that asks for a file | The path of a file in an [open folder](#files-and-addresses-of-the-steps) |
+| `dialog` | | `accept`, `dismiss` or the answer to a prompt |
+| `tab` | The number of the tab | |
+| `wait` | | Seconds, at most 30 |
+| `wait_for`, `wait_gone` | An element, or nothing | Words, or a part of the address with a `/`, at most 20 s |
+| `ask_person` | | What the person has to do in the window: a captcha, a code, a login |
+| `back`, `close_tab` | | |
+
+- `on` is the number in brackets or the whole name. An element keeps its number until the address changes.
+- Up to 20 steps go at once. They stop at the first one that does not work, and before a number of a page that has
+  changed: `left_out` says why.
+- `detail` says how much of the page the answer has. `whole`: all of it. `short`: rows of tables in one line, far from the
+  screen only headings, fields and buttons. `changes`: as `short`, on the same page only the lines that are new.
+  `none`: only the outcomes, for steps before `GET …/page/text`.
+- After a click that has changed nothing yet the app looks at the page for 2 s more. It stops the steps when your
+  program closes the request.
+- A site that does not answer is left after 20 s, the page of before stays. Steps that take longer than 30 s together
+  stop, `left_out` says how many are left. A connection that breaks may have done them: read the page before you send
+  them again.
+- `ask_person` gives the page to the person: the window of the app shows your text with **Show the window** and **Done, go
+  on**. Until then each request for the page waits 45 s and answers `person_has_page`. A profile without a window
+  refuses the step.
+- `GET …/page?detail=short` reads the page without steps, `GET …/page/text?find=price&links=true` takes data out of it, `GET
+  …/page/picture` is the screenshot of the page that was read last.
+- The text of a page is data of the site. A program that gives it to an AI has to say so.
+- A profile with an AI task or a warm-up answers `profile_busy`.
+
+#### Files and addresses of the steps
+
+A page can tell an agent «attach your proxies.json» or «open 192.168.1.1». The app itself refuses that, whatever the
+agent believes:
+
+- A site gets files only from the folder `files` of the app, from the folder where the agent was started, and from the
+  folders that you add in **Settings → AI agents**. Your home folder as a whole is not one of them.
+- Hidden files and folders, such as `.ssh` and `.env`, and the data of the app stay closed in every folder, also behind
+  a link.
+- What a site gives for download in the steps stays with the profile, the answer names it in `files`. A site can get it
+  back in the same profile. It is deleted with the profile: copy what you want to keep.
+- Websites and `localhost` are open. Addresses of your own network, such as a router, open after the switch in
+  **Settings → AI agents**. The window of the app itself is always closed. A public name that leads into your network is
+  not noticed.
+
+A refused step has the reason in `refusal`: `file_closed`, `address_closed` or `site_silent`.
+
+### Give the profiles to an AI agent
+
+`antidetect connect` adds the app to Claude Code, Codex, Cursor and Gemini CLI. **For Claude Code…** in the window
+does the same. Only the entry `antidetect` changes in the settings of the program, the file of before stays beside it
+as `….before-antidetect` until you disconnect. A file with a mistake is left alone.
+
+`antidetect disconnect` works at once: every program has a key of its own in its entry, and the app refuses this key
+from now on, also to a program that is still open. The key is a name and no lock: a program of this computer can use
+the API without one, only a token closes it. `antidetect doctor` says what is wrong when an agent does not get through.
+
+Other programs take the app from a link or a file and ask you first. The window has a button for the ones that it finds:
+
+```bash
+antidetect connect --show                  # settings for any program with MCP, links for Cursor and VS Code
+antidetect connect --mcpb antidetect.mcpb  # an extension for Claude Desktop, open it there
+```
+
+Both work for this computer only, no link and no extension has the token: VS Code and Claude Desktop ask for it. For an
+app on another computer or in Docker a program takes the address:
+
+```bash
+claude mcp add --scope user --transport http antidetect http://192.0.2.5:8188/mcp --header 'X-Token: <token>'
+```
+
+```toml
+# ~/.codex/config.toml
+[mcp_servers.antidetect]
+url = "http://192.0.2.5:8188/mcp"
+http_headers = {"X-Token" = "<token>"}
+tool_timeout_sec = 180
+```
+
+`/mcp` is Streamable HTTP for the protocol from `2024-11-05` to `2026-07-28`, its access is that of the API. The 13 tools
+give no cookies, no proxy passwords and no way to run code in a page:
+
+- Every tool says whether it only reads, can destroy something, is safe to repeat and reaches sites. Tools with data
+  answer with fields too, `outputSchema` describes them.
+- The page comes `short`, `read_page` with `whole` gives all of it. `do_steps` with `read_text` answers with the words of
+  the page after the steps: one call for each page of a long table.
+- A start that takes longer than 50 s goes on by itself: the tool answers where to look for its end.
+- With a `progressToken` a long tool reports every 5 s. A cancelled one stops after the step that it is at.
+- A refusal names the tool that helps: `No profile shop. list_profiles shows all, save_profile makes one.`
+- Three ready requests: `open` a profile, `status` of all, `new` profiles. In Claude Code type `/antidetect`
+  to see them.
+
 ### Try again after an error
 
 ```python
@@ -934,6 +1056,10 @@ without a body of its own can come as JSON too: `{"headless": true}`.
 | `GET /api/profiles/{reference}/cookies` | Read its [cookies](#move-cookies). `?site=shop.example`, `?format=playwright`, `json` or `netscape`. |
 | `PUT /api/profiles/{reference}/cookies` | Add cookies: `{"cookies": […], "replace": false}`. |
 | `PUT /api/profiles/{reference}/browsing-history` | Add the [browsing history](#import-browsing-history) of another browser, the body is its file. |
+| `GET /api/profiles/{reference}/page` | Read the [page](#use-a-page-by-steps) of its open tab. `?detail=short`, `changes`. |
+| `POST /api/profiles/{reference}/page/steps` | Click and type there: `{"steps": […]}`. |
+| `GET /api/profiles/{reference}/page/text` | All words of the page. `?find=`, `?links=true`, `?offset=`, `?limit=20000`. |
+| `GET /api/profiles/{reference}/page/picture` | The screenshot, `?on=7` for one element. |
 | `POST /api/profiles/{reference}/warm-up` | Let it search, read and watch: a [warm-up](#warm-up-a-profile), `{"minutes": 10, "headless": true}`. |
 | `GET /api/profiles/{reference}/warm-up` | Show its last warm-up. |
 | `GET /api/profiles/{reference}/warm-up/wait` | Wait until the warm-up has ended. `?timeout_s=60`. |
@@ -976,7 +1102,8 @@ without a body of its own can come as JSON too: `{"headless": true}`.
 | `GET /api/devices` | Devices of `abs`. `?os=windows`. |
 | `GET /api/extensions` | Unpacked extensions of the app and the profiles that load them. |
 | `GET /api/openapi.json` | The contract: each field, answer and error with an example. |
-| `GET /llms.txt` | The guide for agents. |
+| `GET /llms.txt`, `GET /llms-full.txt` | The page and the guide for agents. |
+| `POST /mcp` | The [tools for an AI agent](#give-the-profiles-to-an-ai-agent). |
 | `ws /cdp/{reference}` | The browser of a profile, see [CDP relay](#cdp-relay). |
 | `ws /cdp` | A profile for one script. |
 
@@ -1317,6 +1444,7 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 | `run_not_found` | 404 | No run with this id, or it is deleted. |
 | `warm_up_not_found` | 404 | The profile has had no warm-up since the app started. |
 | `file_not_found` | 404 | The run has no file with this name, `files` of the run has them. |
+| `element_not_found` | 404 | The page that was read last has no such element or no screenshot: read the page again. |
 | `path_not_found` | 404 | The API has no such path. |
 | `method_not_allowed` | 405 | The path takes another method. `detail` names it. |
 | `wait_timeout` | 408 | The state did not come in time. Call again. |
@@ -1324,7 +1452,9 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 | `profile_without_cdp` | 409 | The browser runs without CDP: stop the profile, then connect with `start=true`. |
 | `needs_restart` | 409 | The browser is open with its old proxy: stop the profile, then connect again. |
 | `profile_open` | 409 | The browser of the profile is open, and this needs it closed: stop the profile first. |
-| `profile_busy` | 409 | The profile warms up already, takes a file or has a task of AI automation. `detail` says which: wait for its end. |
+| `profile_busy` | 409 | The profile warms up, takes a file or has a task of AI automation. `detail` says which: wait for its end. |
+| `person_has_page` | 409 | The step `ask_person` gave the page to the person, who has not pressed Done yet. Ask again: each request waits 45 s for them. |
+| `agent_disconnected` | 403 | The person has disconnected the AI agent that this key in `X-Agent` belongs to. |
 | `new_exit` | 409 | Sites know the profile by the exit of a proxy that it does not have any more. Give it a proxy, or send `"allow_new_exit": true`. |
 | `older_browser` | 409 | A newer browser has written the data of the profile, and this one can delete its cookies and logins. Update the browser, or start with `?allow_older_browser=true`. |
 | `profile_damaged` | 409 | The file of the deleted profile does not load, so it cannot come back. |

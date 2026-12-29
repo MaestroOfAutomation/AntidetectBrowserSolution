@@ -17,6 +17,7 @@ from pydantic import JsonValue, ValidationError
 
 import antidetect
 from antidetect.constants import (
+    AGENT_FILES_DIR,
     APP_LOCK_FILE,
     BACKUP_PATTERNS,
     BACKUP_README,
@@ -197,6 +198,13 @@ class Store:
         return self.data_path / EXTENSIONS_DIR
 
     @property
+    def agent_files_path(self) -> Path:
+        """
+        Return the folder with files that AI agents give to sites and get from them.
+        """
+        return self.data_path / AGENT_FILES_DIR
+
+    @property
     def picked_extensions_path(self) -> Path:
         """
         Return the folder of unpacked extensions that only the profiles that chose them load.
@@ -248,18 +256,25 @@ class Store:
         return [str(folder.resolve()) for folder in folders]
 
     @staticmethod
+    def determine_usual_path() -> Path:
+        """
+        Return user_data of a source checkout or ~/.antidetect-browser-solution.
+        """
+        if (ROOT_PATH / 'main.py').exists():
+            return CHECKOUT_DATA_PATH
+
+        return Path.home() / HOME_DATA_DIR
+
+    @staticmethod
     def determine_data_path() -> Path:
         """
-        Return $ANTIDETECT_HOME, user_data of a source checkout or ~/.antidetect-browser-solution.
+        Return $ANTIDETECT_HOME or the usual data folder.
         """
         env_path: str | None = os.environ.get(DATA_PATH_ENV)
         if env_path:
             return Path(env_path).expanduser().resolve()
 
-        if (ROOT_PATH / 'main.py').exists():
-            return CHECKOUT_DATA_PATH
-
-        return Path.home() / HOME_DATA_DIR
+        return Store.determine_usual_path()
 
     @staticmethod
     def _replace_file(source_path: Path, target_path: Path):

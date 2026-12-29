@@ -6,6 +6,7 @@ from antidetect.gui.api_constants import (
     HISTORY_BODY_SIZE_LIMIT,
     HISTORY_PATH_END,
     LARGE_BODY_TEXT,
+    MCP_PATH,
 )
 from antidetect.gui.api_errors import ApiError
 from antidetect.gui.api_structures import ErrorCode
@@ -76,7 +77,7 @@ class BodyLimit:
         """
         Serve a request until its body is too long.
         """
-        if scope['type'] != 'http' or not scope['path'].startswith(API_PATH):
+        if scope['type'] != 'http' or not scope['path'].startswith((API_PATH, MCP_PATH)):
             await self.app(scope, receive, send)
             return
 

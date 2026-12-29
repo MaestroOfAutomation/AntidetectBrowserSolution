@@ -13,6 +13,7 @@
   [start from a script](#start-from-a-script), [watch and answer](#watch-and-answer),
   [results](#compare-the-results), [what it learns](#what-it-learns), [share an automation](#share-an-automation),
   [codes by SMS](#codes-by-sms), [what the AI gets](#what-the-ai-gets)
+- [Use with Claude Code, Codex or Cursor](#use-with-claude-code-codex-or-cursor)
 - [Proxies](#proxies), [proxy formats](#proxy-formats)
 - [One proxy for many profiles](#one-proxy-for-many-profiles), [new IP](#new-ip), [keep one IP](#keep-one-ip)
 - [Start over with a profile](#start-over-with-a-profile)
@@ -125,7 +126,8 @@ A switch in Settings → Behaviour turns it off, the text about the versions the
 - Every profile has a color in the table, on the wall and in the frame of its browser, and the profile menu of the
   browser shows its name. **Color** in the editor changes it, the frame follows at the next start. Sites see neither.
 - `Ctrl+K`, on a Mac `⌘K`, or **Find** on the left finds a profile, a proxy, a task or an action by any word for it and
-  does it: `start shop 1`, `import`, `dark`. Without a word it shows what you did last.
+  does it: `start shop 1`, `import`, `dark`. Without a word it shows what you did last. `delete`, `stop`, `restart` and
+  `new ip` without the whole name of a profile ask first.
 - `/` searches, `N` adds a profile or proxies, `--native` opens an own window. There is a light and a
   dark theme and no warning bar about command-line flags.
 
@@ -147,7 +149,8 @@ front, or shows a large picture of one without a window. The search and the tags
 - **Arrange windows** puts the open windows in a grid or in a row. Their size stays, as sites see it: windows that do not
   fit lie over each other. A minimized or full screen window stays where it is.
 - The pictures renew every 5 seconds, every 20 seconds during a warm-up. Nothing is taken while you look at another tab.
-  A page that shows a message of its own, `alert()`, keeps its last picture until somebody closes the message.
+  A page that does not answer keeps its last picture and is asked again every 15 seconds: a message of its own,
+  `alert()`, holds it until somebody closes the message.
 
 ### Import profiles
 
@@ -872,6 +875,37 @@ a copy of the 5sim API with its real prices, not with a paid number.
 An AI makes mistakes, and a page can try to mislead it. Do not give a task more than it needs, and look at the first
 runs before you start many. Follow the rules of the sites that you use it on.
 
+## Use with Claude Code, Codex or Cursor
+
+If you already have one of these programs, it can work in your profiles by itself: you write what you want there, and it
+opens the pages, reads them, clicks and types. No key of an AI in the app is needed.
+
+1. Press **For Claude Code…** on the left, then **Connect** beside your program. Not there yet? **Get it** opens its page.
+2. Close the program and start it again.
+3. Tell it what to do: «Make a profile "Test", open google.com in it and find the weather in Berlin.»
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-agents-dark.png">
+  <img alt="Programs with an AI agent on this computer: Claude Code can use the profiles, Claude Desktop, Codex and Cursor have the button Connect" src="screenshots/gui-agents-light.png">
+</picture>
+</p>
+
+- The table of profiles shows where it works now: **Claude Code works here**.
+- When it needs you, for a captcha or a code from an SMS, a line above the profiles says so. Do it in the browser and
+  press **Done, go on**.
+- **Disconnect** works at once, also in a program that is open.
+- It can do what you can in your profiles, also where you are logged in. It does not see cookies and proxy passwords.
+- Sites get files from it only out of the folder where you have started it and out of the folder in **Settings → AI
+  agents**, where you can add more. It opens websites and `localhost`, your router and disks only when you allow it
+  there.
+- What it downloads stays with the profile and is deleted with it: let it copy what you want to keep.
+- A page can try to mislead it, as any AI. Watch the first tasks, and keep logins that matter in a profile that it does
+  not need.
+
+Something does not work? `antidetect doctor` says what to repair. Any other program with MCP and an app on another
+computer: [the local API](api.md).
+
 ## Proxies
 
 **Add proxies** takes a list in any format. Each proxy is checked through itself: exit IP, country, city,
@@ -1067,6 +1101,8 @@ antidetect profiles export shops.absprofiles shop-1 shop-2   # with their logins
 antidetect profiles import shops.absprofiles   # on the other computer
 antidetect browsing-history import shop-2 places.sqlite   # pages of Firefox, or the file History of Chrome
 antidetect warm-up shop-1 shop-2 --headless  # search, read, watch YouTube for 10 minutes
+antidetect connect                           # let Claude Code, Codex, Cursor and Gemini CLI use the profiles
+antidetect doctor                            # what to repair when they do not get through
 antidetect start shop-1 --cdp                # print the CDP address of the browser, no filter
 antidetect list
 antidetect import dolphin --dry-run          # profiles of another antidetect browser, asks for the token

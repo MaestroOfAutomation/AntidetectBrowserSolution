@@ -25,7 +25,6 @@ from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import (
     say,
     say_columns,
-    say_finished,
     say_template,
     say_titles,
 )
@@ -232,7 +231,7 @@ class RunResults:
             for name, text in run.text_by_name.items()
         )
         outcome, look = self.words.describe(run)
-        reason: str = say_finished(run.verdict_reason)
+        reason: str = self.words.generate_reason(run)
         if not run.verdict:
             reason = self.words.generate_text(run)
         if run.is_opening:

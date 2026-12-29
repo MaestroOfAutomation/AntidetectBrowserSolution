@@ -760,7 +760,11 @@ class ProfilesPage(TablePage):
             )
         Toast.error(f'{count_text} {Formatter.sentence(reasons[0])}'.lstrip())
 
-    def _generate_delete_text(self, profile_ids: list[str]) -> str:
+    def _generate_delete_text(
+        self,
+        profile_ids: list[str],
+        is_question_due: bool,
+    ) -> str:
         """
         Generate the question before a deletion with what it closes and stops, empty for none.
         """
@@ -791,12 +795,11 @@ class ProfilesPage(TablePage):
             for profile in self.store.list_profiles()
             if profile.throwaway and profile.profile_id in profile_ids
         ]
-        is_question: bool = bool(
-            sentences
-            or one_time_names
-            or len(profile_ids) >= DELETE_QUESTION_COUNT,
+        is_question_due |= (
+            bool(one_time_names)
+            or len(profile_ids) >= DELETE_QUESTION_COUNT
         )
-        if not is_question:
+        if not sentences and not is_question_due:
             return ''
 
         one_time_text: str = ONE_TIME_VANISH_TEXT
@@ -815,11 +818,18 @@ class ProfilesPage(TablePage):
 
         return ' '.join(sentences)
 
-    async def _confirm_delete(self, profile_ids: list[str]):
+    async def confirm_delete(
+        self,
+        profile_ids: list[str],
+        is_question_due: bool = False,
+    ):
         """
         Move profiles into the trash, ask first about many or about what goes on in them.
         """
-        text: str = self._generate_delete_text(profile_ids)
+        text: str = self._generate_delete_text(
+            profile_ids=profile_ids,
+            is_question_due=is_question_due,
+        )
         if not text:
             await self._delete_profiles(profile_ids)
             return
@@ -1025,7 +1035,7 @@ class ProfilesPage(TablePage):
         elif event_name == 'template':
             self.template_dialog.show(self.store.get_profile(profile_id))
         elif event_name == 'delete':
-            await self._confirm_delete([profile_id])
+            await self.confirm_delete([profile_id])
 
     async def _handle_row_event(
         self, event_name: str, event: GenericEventArguments,
@@ -1179,7 +1189,7 @@ class ProfilesPage(TablePage):
             )
             ui.menu_item(
                 say('Delete'),
-                on_click=lambda: self._confirm_delete(self.list_selected_ids()),
+                on_click=lambda: self.confirm_delete(self.list_selected_ids()),
             ).classes('bad')
 
     def _dismiss_legacy_notice(self, notice: ui.element):

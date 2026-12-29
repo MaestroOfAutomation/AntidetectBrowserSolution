@@ -338,16 +338,27 @@ class RunView:
         self.page_image: ui.image | None = None
         self.page_label: ui.label | None = None
 
+    def _generate_line(self, index: int) -> str:
+        """
+        Generate the words of a line of the run, a pressed answer in the language of its button.
+        """
+        entry: RunEntry = self.run.entries[index]
+        answers: tuple[str, ...] = self.run.entries[index - 1].answers if index else ()
+        if entry.kind is EntryKind.PERSON and entry.text in answers:
+            return say_finished(entry.text)
+
+        return RunWords.generate_line(entry)
+
     def _list_pictures(self) -> dict[str, str]:
         """
         Return the names of the screenshots with what the AI saw and did there.
         """
         text_by_picture: dict[str, str] = {}
         shown_picture: str = ''
-        for entry in self.run.entries:
+        for index, entry in enumerate(self.run.entries):
             shown_picture = entry.picture or shown_picture
             if shown_picture:
-                step: str = '' if entry.close_up else RunWords.generate_line(entry)
+                step: str = '' if entry.close_up else self._generate_line(index)
                 words: str = '\n'.join(text for text in (entry.seen, step) if text)
                 text: str = text_by_picture.get(shown_picture, '')
                 text_by_picture[shown_picture] = f'{text}\n{words}'.strip()
@@ -419,15 +430,16 @@ class RunView:
             and self.run.status is RunStatus.ASKING
         )
 
-    def _add_entry(self, entry: RunEntry):
+    def _add_entry(self, index: int):
         """
         Add a line of the chat.
         """
+        entry: RunEntry = self.run.entries[index]
         if entry.seen or entry.picture:
             self._add_seen(entry)
         if entry.kind is not EntryKind.STEP:
             with ui.element('div').classes(f'run-line {entry.kind}'):
-                ui.label(RunWords.generate_line(entry))
+                ui.label(self._generate_line(index))
                 if self._is_open_question(entry):
                     self._add_answers(entry)
             return
@@ -569,7 +581,7 @@ class RunView:
             for index, text in enumerate(texts[first_index:], first_index):
                 with ui.element('div').classes('run-entry') as box:
                     if index < len(run.entries):
-                        self._add_entry(run.entries[index])
+                        self._add_entry(index)
                     else:
                         self._add_ending()
                 self.shown_steps.append((text, box))
@@ -715,7 +727,7 @@ class RunView:
                 reason: str = (
                     say('Marked by you')
                     if run.is_verdict_by_person
-                    else say_finished(run.verdict_reason)
+                    else RunWords.generate_reason(run)
                 )
                 ui.label(reason).classes(f'verdict-reason {VERDICT_LOOK_BY_VALUE[run.verdict]}')
             with Buttons.default(say('Mark as…')), ui.menu():

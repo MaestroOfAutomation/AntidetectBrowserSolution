@@ -1425,6 +1425,8 @@ class Settings(StoredModel):
     ai_max_cost_usd: float = 0.5
     five_sim_key: str = Field(default='', repr=False)
     webhook_url: str = Field(default='', repr=False)
+    agent_folders: list[str] = Field(default_factory=list)
+    agents_open_network: bool = False
 
 
 class Proxy(NamedTuple):

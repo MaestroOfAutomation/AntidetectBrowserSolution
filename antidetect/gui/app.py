@@ -29,6 +29,7 @@ from antidetect.constants import (
     REOPEN_ENV,
     UPDATED_TO_ENV,
 )
+from antidetect.gui.agents_dialog import AgentsDialog
 from antidetect.gui.api import LocalApi
 from antidetect.gui.changelog_view import ChangelogDialog, ChangelogView
 from antidetect.gui.commands import CommandBook
@@ -57,6 +58,8 @@ from antidetect.gui.constants import (
     LIGHT_OK_COLOR,
     LIGHT_WARN_COLOR,
     LIVE_PICTURES_SCRIPT,
+    MAC_MENU_NAME_BY_ACTION,
+    MAC_MENU_TEXT_BY_NAME,
     NATIVE_WINDOW_SIZE,
     NOTICE_SCRIPT,
     OLD_LOGS_TEXT,
@@ -74,9 +77,11 @@ from antidetect.gui.constants import (
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.guard import ChangeMarker
+from antidetect.gui.handover_bar import HandoverBar
 from antidetect.gui.language import LANGUAGE, say, say_template
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.live_pictures import LivePictures
+from antidetect.gui.native_menu import set_menu_titles
 from antidetect.gui.palette import CommandPalette
 from antidetect.gui.palette_search import RecentCommands
 from antidetect.gui.profiles import ProfilesPage
@@ -179,9 +184,18 @@ class GuiShell:
             state=state,
             has_token=bool(api_token),
         )
+        self.agents_dialog: AgentsDialog = AgentsDialog(
+            state=state,
+            api_port=api_port,
+            api_token=api_token,
+        )
         self.panels: ui.tab_panels | None = None
         self.proxies_page: ProxiesPage | None = None
-        self.tasks_page: TasksPage = TasksPage(state)
+        self.handover_bar: HandoverBar = HandoverBar(state)
+        self.tasks_page: TasksPage = TasksPage(
+            state=state,
+            on_connect_agent=self.agents_dialog.show,
+        )
         self.settings_page: SettingsPage = SettingsPage(
             state=state,
             api_port=api_port,
@@ -591,6 +605,7 @@ class GuiShell:
             ui.page_title(f'({asking_count}) {BRAND_NAME}' if asking_count else BRAND_NAME)
         self.run_news.show()
         self.warm_up_news.show()
+        self.handover_bar.show()
         self.update_item.set_visibility(bool(self.state.latest_version))
         self.update_item.show_title(
             say('Update to {version}', version=self.state.latest_version),
@@ -680,6 +695,11 @@ class GuiShell:
             ):
                 is_mac: bool = 'Mac' in ui.context.client.request.headers.get('user-agent', '')
                 ui.label('⌘K' if is_mac else say('Ctrl+K')).classes('side-count side-keys')
+            SideItem(
+                title=say('For Claude Code…'),
+                icon='cable',
+                on_click=self.agents_dialog.show,
+            )
             self.dark = ui.dark_mode(
                 DARK_MODE_BY_THEME[self.store.settings.theme],
             )
@@ -734,6 +754,7 @@ class GuiShell:
             open_proxies=self._open_proxy_list,
             connect_script=self.connect_dialog.show,
             open_run=self._open_run,
+            open_agent_connection=self.agents_dialog.show,
         )
         self.proxies_page = ProxiesPage(
             state=self.state,
@@ -745,6 +766,7 @@ class GuiShell:
             'tasks': self.tasks_page,
         }
         with ui.element('main').classes('main'):
+            self.handover_bar.render()
             self.panels = ui.tab_panels(value='profiles', animated=False, keep_alive=True)
         with self.panels:
             with ui.tab_panel('profiles').props('tabindex=-1'):
@@ -769,6 +791,7 @@ class GuiShell:
                     open_help=self.help_menu.open,
                     show_news=self.changelog_dialog.show,
                     show_config=self._show_config,
+                    show_agents=self.agents_dialog.show,
                     choose_theme=self._choose_theme,
                     quit_app=(
                         self._confirm_quit
@@ -1054,6 +1077,42 @@ class GuiServer:
             # A Windows whose colors nobody has changed has no 'AppsUseLightTheme'.
             return False
 
+    def _choose_mac_language(self):
+        """
+        Speak the language that the page of the app window on macOS is going to ask for.
+        """
+        code: str = self.manager.store.settings.language
+        if code not in LANGUAGE.title_by_code:
+            # 'defaults' prints '("de-DE", "en-US")', the window asks for the first one.
+            completed: subprocess.CompletedProcess = subprocess.run(
+                ['/usr/bin/defaults', 'read', '-g', 'AppleLanguages'],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            codes: list[str] = re.findall(r'[\w-]+', completed.stdout)
+            code = LANGUAGE.find_code(codes[0]) if codes else 'en'
+        LANGUAGE.choose(code)
+
+    def _translate_mac_menu(self):
+        """
+        Give the menu of the app window on macOS the language of the window.
+        """
+        self._choose_mac_language()
+        text_by_name: dict[str, str] = {
+            name: say(text)
+            for name, text in MAC_MENU_TEXT_BY_NAME.items()
+        }
+        title_by_action: dict[str, str] = {
+            action: text_by_name[name]
+            for action, name in MAC_MENU_NAME_BY_ACTION.items()
+        }
+        app.native.start_args.update(
+            localization=text_by_name,
+            func=set_menu_titles,
+            args=(title_by_action,),
+        )
+
     def is_port_busy(self) -> bool:
         """
         Check if a program on this computer listens on the port of the GUI already.
@@ -1180,6 +1239,8 @@ class GuiServer:
             # Workaround: a window takes no .svg: 'Could not set native window icon'.
             favicon_path = ICONS_PATH / 'antidetect.ico'
             app.native.window_args.update(self._determine_window_place())
+        if native and sys.platform == 'darwin':
+            self._translate_mac_menu()
 
         ui.run(
             host=host,
