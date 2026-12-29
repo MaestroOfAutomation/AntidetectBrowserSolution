@@ -163,7 +163,7 @@
   "Delete the browser data of {subject}?": "Видалити дані браузера: {subject}?",
   "A running browser closes first.": "Відкритий браузер спершу закриється.",
   "Delete data": "Видалити дані",
-  "the provider": "провайдер",
+  "the provider": "провайдера",
   "{free_count} of {count} ports": {
     "one": "{free_count} з {count} порту",
     "few": "{free_count} з {count} портів",
