@@ -8,12 +8,12 @@
     "url": "https://github.com/MaestroOfAutomation/AntidetectBrowserSolution",
     "source": "github"
   },
-  "version": "5.4.0",
+  "version": "6.0.0",
   "packages": [
     {
       "registryType": "pypi",
       "identifier": "antidetect",
-      "version": "5.4.0",
+      "version": "6.0.0",
       "runtimeHint": "uvx",
       "transport": {
         "type": "stdio"

@@ -3,7 +3,7 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [6.0.0] - 2026-12-29
 
 The window speaks 13 languages. Claude Code and other AI agents can work in your profiles. Profiles move here from
 Dolphin, AdsPower, Octo and five more browsers, deleted ones wait in a trash, and your logins, 2FA codes and passkeys
