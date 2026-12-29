@@ -2111,6 +2111,7 @@ EXTENSION_WARNING_BY_PERMISSION: dict[str, str] = {
     ),
 }
 EVERY_PAGE_RIGHT_TEXT = 'Reads and changes every page'
+EXTENSION_VISIBLE_RIGHT = 'web_accessible_resources'
 # Only what Chrome itself warns about: 'storage', 'alarms' or 'contextMenus' give no power.
 RIGHT_TEXT_BY_PERMISSION: dict[str, str] = {
     EXTENSION_PROXY_PERMISSION: 'Can change the proxy',
@@ -2131,6 +2132,8 @@ RIGHT_TEXT_BY_PERMISSION: dict[str, str] = {
     'desktopCapture': 'Can record the screen',
     'tabCapture': 'Can record the screen',
     'geolocation': 'Knows where you are',
+    # A field of the manifest: any site can load 'chrome-extension://<id>/icon.png' then.
+    EXTENSION_VISIBLE_RIGHT: 'Can be seen by any site',
 }
 EXTENSION_FAILED_WARNING = (
     'The extension {name} did not load, fix its folder or delete it. Chrome says: {reason}'

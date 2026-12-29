@@ -357,16 +357,21 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
 .library-row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
 .library-row:last-child { border-bottom: 1px solid var(--line); }
 .library-text { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
-.library-text .sheet-line { min-height: 20px; }
+.library-text .sheet-line { flex-wrap: wrap; gap: 0 8px; min-height: 20px; }
 .library-title { font-weight: 600; }
 .q-btn.library-place { flex: 0 1 auto; max-width: 240px; font-weight: 400; }
 .library-place .block { overflow: hidden; text-overflow: ellipsis; }
 .extension-news { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
+@media (max-width: 639px) {
+  .library-row { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; gap: 8px 12px; }
+  .q-btn.library-place { grid-area: 2 / 2; justify-self: start; max-width: 100%; }
+}
 .library-shelf-title { padding: 24px 0 8px; }
 .shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(272px, 1fr)); gap: 12px; padding-bottom: 12px; }
 .shelf-card { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 12px;
               border: 1px solid var(--line); border-radius: 8px; }
 .dialog.place { width: 520px; }
+.dialog.place > .segments { flex-wrap: wrap; align-self: flex-start; max-width: 100%; }
 .place-picks { width: calc(100% + 8px); margin: 0 -4px; padding: 4px; max-height: 36vh; overflow: auto;
                border-block: 1px solid var(--line); }
 .place-pick { display: flex; align-items: center; gap: 12px; min-height: 32px; }

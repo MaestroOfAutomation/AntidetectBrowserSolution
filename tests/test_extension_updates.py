@@ -154,6 +154,27 @@ async def test_older_extension_waits_for_person(shop: FakeStore, updater: Extens
     assert updater.catalog.find_record(wallet.name).new_version == ''
 
 
+@pytest.mark.parametrize(('profile_ids', 'rights'), [
+    (('shop', 'ads'), ['web_accessible_resources']),
+    (('shop',), []),
+])
+async def test_seen_version_waits_for_consent(
+    shop: FakeStore,
+    updater: ExtensionUpdater,
+    wallet: Extension,
+    profile_ids: tuple[str, ...],
+    rights: list[str],
+):
+    """Новую версию видят сайты, она свяжет профили: сама она ставится, только когда профиль один."""
+    updater.store.save_profile(Profile(name='Ads', profile_id='ads'))
+    updater.catalog.place(extension=wallet, place=ExtensionPlace(profile_ids=profile_ids))
+    resources = [{'resources': ['*'], 'matches': ['*://*/*']}]
+    shop.publish('2.1.0', web_accessible_resources=resources)
+    await updater.check()
+    assert updater.catalog.find_record(wallet.name).new_rights == rights
+    assert updater.install_ready() == (not rights)
+
+
 @pytest.mark.parametrize('is_accepted', [True, False])
 async def test_new_rights_wait_for_consent(
     shop: FakeStore,

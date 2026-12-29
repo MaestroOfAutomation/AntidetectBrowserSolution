@@ -15,6 +15,7 @@ from antidetect.extension_files import (
     ExtensionPackage,
     ExtensionReader,
 )
+from antidetect.extension_rights import ExtensionRights
 from antidetect.extensions import ExtensionCatalog, ExtensionInUseError
 from antidetect.gui.constants import (
     EXTENSION_FILE_SIZE_ERROR,
@@ -38,7 +39,7 @@ from antidetect.gui.constants import (
     STORE_WINDOW_TEXT,
     UNKNOWN_ERROR_TEXT,
     UNSIGNED_EXTENSION_TEXT,
-    VISIBLE_EXTENSION_HINT,
+    VISIBLE_EXTENSION_TEXT,
 )
 from antidetect.gui.extension_face import ExtensionFace
 from antidetect.gui.formatter import Formatter
@@ -90,16 +91,8 @@ class AddExtensionDialog:
         self.dialog: ui.dialog | None = None
         self.card: ui.card | None = None
         self.upload: ui.upload | None = None
-        self.shared_hint: ui.label | None = None
-
-    @staticmethod
-    def _add_warning(text: str):
-        """
-        Add a sentence with the sign of a warning.
-        """
-        with ui.element('div').classes('dialog-warning'):
-            ui.icon('sym_o_warning', size='18px').classes('warn')
-            ui.label(text)
+        self.shared_label: ui.label | None = None
+        self.visible_warning: ui.element | None = None
 
     @staticmethod
     def _add_problem(problem: str):
@@ -122,9 +115,9 @@ class AddExtensionDialog:
                 ui.label(right).classes('path')
         for permission, text in EXTENSION_TEXT_BY_PERMISSION.items():
             if permission in extension.permissions:
-                self._add_warning(say(text))
+                ExtensionFace.add_warning(say(text))
         if extension.manifest_version == 2:
-            self._add_warning(say(MANIFEST_V2_TEXT))
+            ExtensionFace.add_warning(say(MANIFEST_V2_TEXT))
 
     def _show_progress(self, title: str):
         """
@@ -213,10 +206,11 @@ class AddExtensionDialog:
         Choose the profiles that load the extension.
         """
         self.is_shared = place == 'all'
-        hints: list[str] = [say(SHARED_EXTENSION_HINT)]
-        if self.new_extension.is_visible:
-            hints.append(say(VISIBLE_EXTENSION_HINT))
-        self.shared_hint.set_text(' '.join(hints) if self.is_shared else '')
+        self.shared_label.set_visibility(self.is_shared)
+        self.visible_warning.set_visibility(
+            self.new_extension.is_visible
+            and (self.is_shared or self.is_library),
+        )
 
     def _show_new(self, problem: str = ''):
         """
@@ -234,14 +228,19 @@ class AddExtensionDialog:
                 ui.label(say('Load it in'))
                 one_title: str = say('Only this profile')
                 if self.is_library:
-                    one_title = say('Chosen profiles')
+                    one_title = say('Choose where…')
                 place: Segments = Segments(
                     titles={'one': one_title, 'all': say('Every profile')},
                     on_pick=self._pick_place,
                     label=say('Load it in'),
                 )
                 place.render('all' if self.is_shared else 'one')
-            self.shared_hint = ui.label().classes('hint')
+            self.shared_label = ui.label(
+                say(SHARED_EXTENSION_HINT),
+            ).classes('hint')
+            self.visible_warning = ExtensionFace.add_warning(
+                say(VISIBLE_EXTENSION_TEXT),
+            )
             self._pick_place(place.value)
             self._add_problem(problem)
             with ui.element('div').classes('dialog-buttons'):
@@ -273,7 +272,7 @@ class AddExtensionDialog:
                 ),
             ).classes('dialog-title')
             if is_older:
-                self._add_warning(
+                ExtensionFace.add_warning(
                     say(
                         OLDER_EXTENSION_TEXT,
                         new_version=new_version,
@@ -291,9 +290,28 @@ class AddExtensionDialog:
                 ui.label(
                     say('It loads in {names}.', names=Formatter.names(users)),
                 ).classes('path')
+            new_rights: list[str] = ExtensionFace.list_rights(
+                tuple(
+                    ExtensionRights().list_new(
+                        old=self.old_extension,
+                        new=self.new_extension,
+                    ),
+                ),
+            )
+            if new_rights and not is_older:
+                ExtensionFace.add_warning(
+                    say(
+                        'Version {version} asks for more: {rights}.',
+                        version=new_version,
+                        rights=Formatter.join(new_rights),
+                    ),
+                )
+            other_count: int = len(users) - int(self.is_library)
+            if self.new_extension.is_visible and other_count > 0:
+                ExtensionFace.add_warning(say(VISIBLE_EXTENSION_TEXT))
             self._add_abilities()
             if not self.is_same and not self.package.is_signed:
-                self._add_warning(say(UNSIGNED_EXTENSION_TEXT))
+                ExtensionFace.add_warning(say(UNSIGNED_EXTENSION_TEXT))
             self._add_problem(problem)
             with ui.element('div').classes('dialog-buttons'):
                 if self.is_library and self.is_same:
@@ -320,13 +338,16 @@ class AddExtensionDialog:
         Read an extension and ask before anything is added.
         """
         self._show_progress(say('Reading the extension…'))
-        self.is_shared = self.is_library
         self.is_same = False
         try:
             self.package = await asyncio.to_thread(read)
             self.new_extension = self.package.manifest.generate_extension(
                 path=Path('extension'),
                 is_shared=False,
+            )
+            self.is_shared = (
+                self.is_library
+                and not self.new_extension.is_visible
             )
             self.old_extension = self.catalog.find_twin(self.package)
             if self.old_extension:

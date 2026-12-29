@@ -4,6 +4,7 @@ from pathlib import Path
 
 from loguru import logger
 
+from antidetect.constants import EXTENSION_VISIBLE_RIGHT
 from antidetect.extension_files import (
     ExtensionFormatError,
     ExtensionManifest,
@@ -86,15 +87,16 @@ class ExtensionUpdater:
         path: Path = self.catalog.determine_update_file(extension)
         path.parent.mkdir(parents=True, exist_ok=True)
         await asyncio.to_thread(path.write_bytes, content)
+        new_rights: list[str] = ExtensionRights().list_new(
+            old=extension,
+            new=new,
+        )
+        is_in_many: bool = len(self.catalog.list_users(extension)) > 1
+        if new.is_visible and not extension.is_visible and is_in_many:
+            new_rights.append(EXTENSION_VISIBLE_RIGHT)
         self.catalog.change_record(
             name=extension.name,
-            changes={
-                'new_version': new.version,
-                'new_rights': ExtensionRights().list_new(
-                    old=extension,
-                    new=new,
-                ),
-            },
+            changes={'new_version': new.version, 'new_rights': new_rights},
         )
 
     async def _take_answer(self, extension: Extension, found: StoreVersion):

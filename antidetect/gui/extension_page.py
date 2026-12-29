@@ -6,7 +6,7 @@ from pathlib import Path
 from nicegui import Client, ui
 from nicegui.events import UploadEventArguments
 
-from antidetect.constants import EXTENSION_PAGE_URL
+from antidetect.constants import EXTENSION_PAGE_URL, EXTENSION_VISIBLE_RIGHT
 from antidetect.extension_files import ExtensionFormatError
 from antidetect.extension_updates import ExtensionUpdater
 from antidetect.extensions import ExtensionCatalog, ExtensionInUseError
@@ -186,7 +186,6 @@ class ExtensionsPage:
                 text=say(
                     DELETE_EXTENSION_TEXT,
                     users=self._describe_users(extension),
-                    path=extension.path.with_name(extension.name),
                 ),
                 button_title=say('Delete'),
                 on_confirm=partial(self._delete, extension),
@@ -326,7 +325,9 @@ class ExtensionsPage:
         """
         extension: Extension = row.extension
         rights: list[str] = ExtensionFace.list_rights(
-            extension.permissions + extension.pages,
+            extension.permissions
+            + extension.pages
+            + ((EXTENSION_VISIBLE_RIGHT,) if extension.is_visible else ()),
         )
         with ui.element('div').classes('library-row'):
             ExtensionFace.add_icon(extension)
