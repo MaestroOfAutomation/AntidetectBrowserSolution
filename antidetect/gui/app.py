@@ -828,7 +828,8 @@ class GuiServer:
             code = Language.find_code(accepted)
         if code:
             LANGUAGE.choose(code)
-        client.page.language = QUASAR_LANGUAGE_BY_CODE[LANGUAGE.catalog.code]
+        code = LANGUAGE.catalog.code
+        client.page.language = QUASAR_LANGUAGE_BY_CODE.get(code, code)
         GuiShell(
             state=self.state,
             api_port=self.api_port,
