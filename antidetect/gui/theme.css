@@ -391,7 +391,8 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
 .shelf-card { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 12px;
               border: 1px solid var(--line); border-radius: 8px; }
 .dialog.place { width: 520px; }
-.dialog.place > .segments { flex-wrap: wrap; align-self: flex-start; max-width: 100%; }
+.place-choice { width: 100%; display: flex; flex-direction: column; gap: 12px; }
+.place-choice > .segments { flex-wrap: wrap; align-self: flex-start; max-width: 100%; }
 .place-picks { width: calc(100% + 8px); margin: 0 -4px; padding: 4px; max-height: 36vh; overflow: auto;
                border-block: 1px solid var(--line); }
 .place-pick { display: flex; align-items: center; gap: 12px; min-height: 32px; }
