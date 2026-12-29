@@ -265,6 +265,7 @@ a folder on its bookmarks bar, from its next start.
 **Delete** puts a profile into the trash with its cookies, logins, extensions and settings, and **Undo** in the notice
 brings it back at once. **⋮ → Trash** beside **New profile** lists the deleted ones with the days that are left:
 **Restore** or **Delete forever**, and **Restore all** brings every one back. After 30 days the app deletes them for good.
+On Windows a profile stays there while another program holds one of its files, and the app names it.
 The cache of the browser goes at once, so a deleted profile takes little space. Before it deletes five profiles or more the
 app asks.
 
@@ -619,6 +620,14 @@ key** in that window gives the site the usual window of the browser, on a Mac on
 The next ABS, 160, will have it on. In ABS 159 and other browsers sites can notice that the browser keeps passkeys in
 its own way, so it is off there, and the switch at the end of the page Logins turns it on. A passkey of the app says what
 it is: made by software, without the name of another maker. A site that wants only keys of hardware refuses it.
+
+### Passwords that you save in ABS
+
+The next ABS, 160, does this, ABS 159 does not. Press **Save** when ABS offers to save a password: the login appears on
+the page Logins at once, only for the profile where you have saved it. A new password of the same login replaces the old
+one there, a password that you delete in the browser stays. Sites do not notice any of this. The switch at the end of the
+page Logins turns it off. One-time profiles, Google Chrome and Chromium keep their passwords to themselves, **Import…**
+takes the file that their password manager exports.
 
 ### Where the logins are
 

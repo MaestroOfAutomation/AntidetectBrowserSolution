@@ -3,6 +3,27 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [6.1.0] - 2026-12-29
+
+A password that you save in the browser goes to the page Logins by itself.
+
+### Added
+
+- **Passwords that you save in ABS are on the page Logins at once.** Press **Save** when ABS offers to save a password,
+  and the login appears there, only for the profile where you have saved it. A new password of the same login replaces
+  the old one, the 2FA key and the passkeys stay. A password that you delete in the browser stays on the page. Sites do
+  not notice any of this. It needs the next ABS, 160: with it the page Logins gets a switch, on at first. One-time
+  profiles, Google Chrome and Chromium keep their passwords to themselves. For passwords that you have saved before,
+  press **Import…** on the page Logins.
+
+### Fixed
+
+- **Arrange windows → In a row** put all windows in one place when one of them was as wide as the screen. Now you see an
+  edge of each.
+- On Windows **Delete forever** in the trash says in plain words that another program holds a file of the profile, and
+  what to do. **Empty trash…** deletes the other profiles and names the one that stays. The API answers 409
+  `open_elsewhere` in this case.
+
 ## [6.0.0] - 2026-12-29
 
 The window speaks 13 languages. Claude Code and other AI agents can work in your profiles. Profiles move here from

@@ -7,7 +7,7 @@
       "name": "GitHub issues",
       "url": "https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/issues"
     },
-    "version": "6.0.0"
+    "version": "6.1.0"
   },
   "servers": [
     {
@@ -5084,6 +5084,25 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "`open_elsewhere`: The browser of the profile runs in another program.",
+            "content": {
+              "application/json": {
+                "examples": {
+                  "open_elsewhere": {
+                    "summary": "The browser of the profile runs in another program.",
+                    "value": {
+                      "detail": "shop-1 runs in another program: close it there first",
+                      "code": "open_elsewhere"
+                    }
+                  }
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         }
       }
@@ -5167,6 +5186,25 @@
                         }
                       ],
                       "code": "invalid_request"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "`open_elsewhere`: The browser of the profile runs in another program.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                },
+                "examples": {
+                  "open_elsewhere": {
+                    "summary": "The browser of the profile runs in another program.",
+                    "value": {
+                      "detail": "shop-1 runs in another program: close it there first",
+                      "code": "open_elsewhere"
                     }
                   }
                 }
