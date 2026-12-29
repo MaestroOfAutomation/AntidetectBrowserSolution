@@ -1212,6 +1212,7 @@ guard=$!
 exec 3<&-
 wait "$engine"
 kill "$guard" 2>/dev/null
+wait "$guard" 2>/dev/null
 """
 # time="2026-12-29T03:04:16+02:00" level=warning msg="[TCP] dial server (match Match/)
 # 127.0.0.1:6083 --> site.example:80 error: 203.0.113.7:443 connect error: dial tcp: i/o timeout"
@@ -1219,6 +1220,9 @@ TUNNEL_LOG_PATTERN = r'level=(fatal|error|warning) msg="(.*)"'
 TUNNEL_PORT_TAKEN_PATTERN = r'address already in use|Only one usage of each socket address'
 TUNNEL_SILENT_TEXT = 'the server opens no site: the id or the password of the link can be old'
 TUNNEL_PROBLEM_BY_PATTERN: dict[str, str] = {
+    # The tunnel looks up no site, and UDP to a name ends here: "[UDP] dial server (match Match/)
+    # 127.0.0.1:37563 --> stun.example:443 error: can't resolve ip: couldn't find ip".
+    r'can.t resolve ip': '',
     r'no such host|couldn.t find ip|dns resolve failed': 'the address of the server is not found',
     r'connection refused|actively refused': 'the server refuses the connection',
     r'no route to host|network is unreachable|unreachable network': 'the server is not reachable',

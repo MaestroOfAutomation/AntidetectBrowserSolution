@@ -197,6 +197,21 @@ async def test_silent_server_has_reason(engine: list, site: int):
     assert KEY not in check.error
 
 
+@pytest.mark.parametrize(('problem', 'reason'), [
+    ("[UDP] dial server (match Match/) 127.0.0.1:37563 --> stun.example:443 error: can't resolve ip: couldn't find ip", ''),
+    (
+        "[TCP] dial server (match Match/) 127.0.0.1:6083 --> site.example:80 error: gone.example:443 connect error: dns "
+        "resolve failed: couldn't find ip",
+        'the address of the server is not found',
+    ),
+])
+def test_unknown_site_is_no_fault_of_server(problem: str, reason: str):
+    """Туннель сам не ищет адреса сайтов: имя сайта в пакете UDP не значит, что пропал сервер."""
+    running = Tunnel(proxy=make_proxy(), on_idle=lambda _: None)
+    running._take_line(f'time="2026-12-29T04:09:22Z" level=warning msg="{problem}"')
+    assert running.reason == reason
+
+
 def test_nothing_goes_past_server():
     """Пакет UDP, который сервер не несёт, Mihomo пропускает мимо правила и шлёт сам: его ловит второе."""
     settings = json.loads(Tunnel(proxy=make_proxy(), on_idle=lambda _: None)._generate_settings())

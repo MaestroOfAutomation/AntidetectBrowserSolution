@@ -6,7 +6,7 @@ from nicegui import ui
 
 from antidetect.gui.constants import ONE_TIME_PROXY_LOST_TEXT, ONE_TIME_TEXT
 from antidetect.gui.formatter import Formatter
-from antidetect.gui.language import say, say_finished
+from antidetect.gui.language import say
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.proxy_field import ProxyField
 from antidetect.gui.state import GuiState
@@ -169,7 +169,7 @@ class OneTimeProfile:
             )
 
         except OwnIpForbiddenError as error:
-            Toast.error(Formatter.sentence(say_finished(str(error))))
+            Toast.error(Formatter().start_error(str(error)))
             return
 
         self.store.update_settings({'one_time': choice})

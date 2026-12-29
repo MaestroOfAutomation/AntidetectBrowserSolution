@@ -4,9 +4,11 @@ from functools import partial
 from pathlib import Path
 
 import pytest
+from nicegui import ui
 from nicegui.testing import user_simulation
 
 from antidetect.gui.constants import (
+    NO_PROXY_FORBIDDEN_TEXT,
     ONE_TIME_PROXY_LOST_TEXT,
     ONE_TIME_TEXT,
     THROWAWAY_NOTE,
@@ -162,7 +164,8 @@ async def test_own_ip_is_forbidden(state: GuiState):
             await button.start()
         await user.should_see(ONE_TIME_TEXT)
         user.find('Start').click()
-        await user.should_see('A throwaway profile without a proxy shows your own IP')
+        await user.should_see(NO_PROXY_FORBIDDEN_TEXT, kind=ui.notification)
+        await user.should_not_see('hrowaway')
     assert (store.list_profiles(), store.settings.one_time) == ([], None)
 
 

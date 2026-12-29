@@ -231,6 +231,10 @@ class ProxyDialog:
         self.on_used: Callable[[], None] | None = on_used
         self.form: ProfileForm = ProfileForm(
             proxy_id=self._find_common_proxy_id(),
+            allows_own_ip=all(
+                profile.allows_own_ip
+                for profile in self.given_profiles
+            ),
         )
         self.choice: ProxyForm = ProxyForm()
         self.proxy_field: ProxyField = ProxyField(state=state, form=self.form)
@@ -458,7 +462,7 @@ class ProxyDialog:
         """
         with PropertySheet.add_row(say('Proxy')):
             if self.form.proxy_id is None:
-                self.proxy_field.state_line.empty_text = ''
+                self.proxy_field.empty_text = ''
             self.proxy_field.render()
             self.proxy_field.select.props['placeholder'] = say('Pick a proxy')
             self.replaced_label = ui.label().classes('text-line warn').props('role=status')
