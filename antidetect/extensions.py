@@ -2,8 +2,6 @@ import json
 import re
 import secrets
 import shutil
-import sys
-import time
 from functools import partial
 from pathlib import Path
 
@@ -53,22 +51,6 @@ class ExtensionCatalog:
 
     def __init__(self, store: Store):
         self.store: Store = store
-
-    @staticmethod
-    def _rename_folder(path: Path, new_path: Path):
-        """
-        Rename a folder, on Windows wait until its files are free.
-        """
-        # Windows answers 'Access is denied' while a virus scanner reads the new files.
-        for _ in range(20 if sys.platform == 'win32' else 0):
-            try:
-                path.rename(new_path)
-                return
-
-            except PermissionError:
-                time.sleep(0.05)
-
-        path.rename(new_path)
 
     @staticmethod
     def _delete_folder(path: Path):
@@ -398,7 +380,7 @@ class ExtensionCatalog:
                 # Chrome takes any bytes for a key, and without one the id follows the folder.
                 key=package.key or secrets.token_bytes(294),
             )
-            self._rename_folder(path=new_path, new_path=path)
+            self.store.rename_folder(path=new_path, new_path=path)
 
         finally:
             shutil.rmtree(new_path, ignore_errors=True)
@@ -447,12 +429,12 @@ class ExtensionCatalog:
             old_path = previous_path
         try:
             package.write_to(folder=new_path, key=old_manifest.key)
-            self._rename_folder(path=old.path, new_path=old_path)
+            self.store.rename_folder(path=old.path, new_path=old_path)
             try:
-                self._rename_folder(path=new_path, new_path=old.path)
+                self.store.rename_folder(path=new_path, new_path=old.path)
 
             except OSError:
-                self._rename_folder(path=old_path, new_path=old.path)
+                self.store.rename_folder(path=old_path, new_path=old.path)
                 raise
 
         finally:
@@ -496,8 +478,8 @@ class ExtensionCatalog:
             f'{NEW_EXTENSION_PREFIX}{secrets.token_hex(4)}',
         )
         with self.store.lock_extensions():
-            self._rename_folder(path=extension.path, new_path=new_path)
-            self._rename_folder(
+            self.store.rename_folder(path=extension.path, new_path=new_path)
+            self.store.rename_folder(
                 path=self.determine_previous_path(extension),
                 new_path=extension.path,
             )
@@ -517,7 +499,7 @@ class ExtensionCatalog:
                         PREVIOUS_EXTENSION_PREFIX,
                     )
                     if not (folder / name).exists():
-                        self._rename_folder(
+                        self.store.rename_folder(
                             path=previous_path,
                             new_path=folder / name,
                         )
@@ -580,7 +562,7 @@ class ExtensionCatalog:
         if path != extension.path:
             self.check_closed(extension)
             path.parent.mkdir(parents=True, exist_ok=True)
-            self._rename_folder(path=extension.path, new_path=path)
+            self.store.rename_folder(path=extension.path, new_path=path)
         self._change_record(
             name=extension.name,
             changes={'every_profile': None, 'tags': []},

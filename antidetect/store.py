@@ -281,6 +281,22 @@ class Store:
         os.replace(source_path, target_path)
 
     @staticmethod
+    def rename_folder(path: Path, new_path: Path):
+        """
+        Rename a folder, on Windows wait until its files are free.
+        """
+        # Windows answers 'Access is denied' while a virus scanner reads one of them.
+        for _ in range(20 if sys.platform == 'win32' else 0):
+            try:
+                path.rename(new_path)
+                return
+
+            except PermissionError:
+                time.sleep(0.05)
+
+        path.rename(new_path)
+
+    @staticmethod
     def write_atomic(path: Path, text: str):
         """
         Write a file through a temporary neighbour so a crash never leaves half of it.

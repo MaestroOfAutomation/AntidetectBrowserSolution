@@ -385,7 +385,7 @@ class Trash:
         # Trap: a killed deletion leaves half of a profile, nobody may take it back.
         deleted_path: Path = self._generate_deleted_path()
         try:
-            path.rename(deleted_path)
+            self.store.rename_folder(path=path, new_path=deleted_path)
 
         except FileNotFoundError as error:
             raise NotInTrashError(f'No deleted profile {trash_id}') from error

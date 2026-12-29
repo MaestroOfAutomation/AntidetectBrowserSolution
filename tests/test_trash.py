@@ -501,6 +501,25 @@ async def test_busy_throwaway_goes_later(tmp_path: Path, monkeypatch: pytest.Mon
     assert manager.store.list_profiles() == []
 
 
+async def test_deletion_waits_for_busy_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Windows не отдаёт папку корзины, пока её файл кто-то читает: стирание пробует ещё, а не молчит."""
+    manager = ProfileManager(tmp_path)
+    trash_id = await manager.delete_profile(add_profile(manager).profile_id)
+    answers = iter([PermissionError('[WinError 5] Access is denied')] * 3)
+    rename = Path.rename
+
+    def refuse(path: Path, new_path: Path) -> Path:
+        for error in answers:
+            raise error
+
+        return rename(path, new_path)
+
+    monkeypatch.setattr(sys, 'platform', 'win32')
+    monkeypatch.setattr(Path, 'rename', refuse)
+    manager.trash.delete(trash_id)
+    assert manager.trash.list_profiles() == []
+
+
 @pytest.mark.parametrize('busy_count', [3, 1000])
 async def test_busy_folder_on_windows(
     tmp_path: Path,
