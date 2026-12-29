@@ -85,7 +85,7 @@ class ProfileStarter:
 
         return StartChange(
             risk=StartRisk.OWN_IP,
-            now=OWN_IP_PLACE,
+            now=say(OWN_IP_PLACE),
             before=Formatter.place(known_geo),
         )
 

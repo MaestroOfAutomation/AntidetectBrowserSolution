@@ -4,7 +4,7 @@ from collections.abc import Iterator
 
 import pytest
 
-from antidetect.gui.constants import LANGUAGE_TITLE_BY_CODE, TEMPLATE_TEXT_PATTERN, TEXT_HINT_MARK
+from antidetect.gui.constants import TEMPLATE_TEXT_PATTERN, TEXT_HINT_MARK
 from antidetect.gui.language import LANGUAGE, say_finished
 from tests.window_texts import (
     ENGLISH_FILES,
@@ -15,7 +15,8 @@ from tests.window_texts import (
     list_window_texts,
 )
 
-OTHER_LANGUAGES = [code for code in LANGUAGE_TITLE_BY_CODE if code != 'en']
+WINDOW_FILES = sorted(path.name for path in GUI_PATH.glob('*.py') if path.name not in ENGLISH_FILES)
+OTHER_LANGUAGES = [code for code in LANGUAGE.title_by_code if code != 'en']
 # Строки кода окна, похожие на текст, которые остаются английскими.
 ENGLISH_TEXTS = frozenset({
     # Имена, которые одинаковы на всех языках.
@@ -40,6 +41,24 @@ ENGLISH_TEXTS = frozenset({
     'runMethod({id}, "scrollTo", [{index}, "center"])', 'Page.getNavigationHistory',
     'emitEvent("{event_name}")', '{label: {value}, noCaps: true, handler: () => {script}}',
     'noCaps', 'rowsPerPage', 'sortBy',
+})
+# Константы, которые проходят через say() не там, где взяты: в общей функции или строкой ниже.
+SAID_LATER = frozenset({
+    'ABS_UNSUPPORTED_ERROR', 'API_LOCAL_TEXT', 'API_TOKEN_TEXT', 'APP_CLOSED_TEXT',
+    'APP_UPDATES_TEXT', 'AUTOMATION_TAB_TITLES', 'BROWSER_NOT_DOWNLOADED_TEXT',
+    'COOKIE_FILE_SIZE_ERROR', 'COOKIE_FOLDER_ERROR', 'DEED_TEXT_BY_VERB', 'DELETE_BIG_RUNS_TEXT',
+    'DELETE_BIG_RUN_TEXT', 'DELETE_MANY_PLANNED_TEXT', 'DELETE_PLANNED_TEXT', 'DELETE_RUNS_TEXT',
+    'DELETE_RUN_TEXT', 'DISK_FULL_TEXT', 'EXAMPLE_TASK_TITLE', 'EXTENSION_NOTE_BY_PERMISSION',
+    'EXTENSION_TEXT_BY_PERMISSION', 'HELP_LINKS', 'LONG_MONTH_TITLES', 'MONTH_TITLES',
+    'NEAR_DAY_TITLE_BY_SHIFT', 'NEW_SYSTEM_TITLE_BY_NAME', 'NO_PROXY_TEXT',
+    'NO_ROW_FILTERED_TEXT_BY_NOUN', 'NO_ROW_FOUND_TEXT_BY_NOUN', 'NUMBER_LIMIT_ROWS',
+    'OTHER_CHIPS_TITLE', 'PROFILE_ACTIONS_SLOT', 'PROFILE_COLUMNS', 'PROFILE_LOCATION_SLOT',
+    'PROFILE_NAME_SLOT', 'PROXY_COLUMNS', 'RUN_COUNT_TEXT_BY_GROUP', 'RUN_GROUP_TITLES',
+    'RUN_VIEW_TITLES', 'START_CHANGE_NOTE_BY_CODE', 'START_DATA_CENTER_NOTE', 'START_DEAD_NOTE',
+    'START_EXIT_TEXT', 'START_IP_CHANGES_NOTE', 'START_OPEN_EXIT_TEXT', 'START_OWN_NOTE',
+    'START_SILENT_NOTE', 'START_STOPPED_NOTE', 'START_WEBRTC_NOTE', 'TASK_EXAMPLES',
+    'USED_PROXIES_TEXT', 'USED_PROXY_TEXT', 'VISIT_FILE_LOST_ERROR', 'VISIT_FILE_SIZE_ERROR',
+    'WEEK_DAY_TITLES',
 })
 CODE_START = re.compile(r'curl -X POST|from antidetect import ')
 
@@ -105,9 +124,7 @@ def test_texts_of_templates_are_safe(code: str):
         assert not re.search(r'[\'"<>`\\]', LANGUAGE.say_template(f'[[{text.text}]]')), text
 
 
-@pytest.mark.parametrize('name', sorted(
-    path.name for path in GUI_PATH.glob('*.py') if path.name not in ENGLISH_FILES
-))
+@pytest.mark.parametrize('name', WINDOW_FILES)
 def test_window_has_no_bare_texts(name: str):
     """Новый текст окна идёт через say(), иначе он останется английским."""
     bare = [
@@ -116,6 +133,17 @@ def test_window_has_no_bare_texts(name: str):
         if text.text not in ENGLISH_TEXTS and not CODE_START.match(text.text)
     ]
     assert not bare
+
+
+@pytest.mark.parametrize('name', WINDOW_FILES)
+def test_constants_are_translated(name: str):
+    """Текст из констант виден на языке окна: константа стоит внутри say() или дойдёт до него позже."""
+    unsaid = [
+        f'{text.place}: {text.text}'
+        for text in CodeTexts(GUI_PATH / name).list_unsaid_constants()
+        if text.text not in SAID_LATER
+    ]
+    assert not unsaid
 
 
 @pytest.mark.parametrize('name', ['slots.py', 'start_page.html'])

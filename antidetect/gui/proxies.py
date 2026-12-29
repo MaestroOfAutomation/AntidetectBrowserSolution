@@ -558,7 +558,7 @@ class ProxiesPage(TablePage):
         """
         is_right: bool = bool(count) and 1 <= count <= 500 and count % 1 == 0
 
-        return None if is_right else PROFILE_COUNT_ERROR
+        return None if is_right else say(PROFILE_COUNT_ERROR)
 
     async def _create_profile(
         self,

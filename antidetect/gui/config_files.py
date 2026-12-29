@@ -225,7 +225,7 @@ class ConfigSection:
         self.upload = ui.upload(
             max_file_size=CONFIG_FILE_SIZE_LIMIT,
             on_upload=self._take_file,
-            on_rejected=partial(Toast.error, CONFIG_FILE_SIZE_ERROR),
+            on_rejected=partial(Toast.error, say(CONFIG_FILE_SIZE_ERROR)),
             auto_upload=True,
         )
         self.upload.classes('hidden')

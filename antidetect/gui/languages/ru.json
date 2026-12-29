@@ -69,7 +69,7 @@
   "Change device": "Сменить устройство",
   "Change location and WebRTC": "Изменить место и WebRTC",
   "Window size": "Размер окна",
-  "Fixed": "Свои",
+  "Fixed": "Свой",
   "Window width": "Ширина окна",
   "Window height": "Высота окна",
   "Fingerprint number": "Номер отпечатка",
@@ -438,12 +438,6 @@
   "Use for profiles…": "Назначить профилям…",
   "The provider": "Провайдер",
   "Each profile gets a proxy of its own.": "Каждый профиль получит свой прокси.",
-  "{profile_count} profiles share {count} proxies.": {
-    "one": "Профилей: {profile_count}, прокси на них: {count}.",
-    "few": "Профилей: {profile_count}, прокси на них: {count}.",
-    "many": "Профилей: {profile_count}, прокси на них: {count}.",
-    "other": "Профилей: {profile_count}, прокси на них: {count}."
-  },
   "Keep one IP": "Держать один IP",
   "No other profile fits.": "Подходящих профилей больше нет.",
   "Use for {count} profiles": {
@@ -580,7 +574,7 @@
   "Change": "Изменить",
   "Delete {name}": "Удалить {name}",
   "No AI yet.": "ИИ пока нет.",
-  "Ask me after": "Спросить меня после",
+  "Ask me after": "Спросить, если дороже",
   "Money for one run": "Деньги на один запуск",
   "A run that costs more stops and asks whether to go on.": "Если запуск стоит дороже, он остановится и спросит, продолжать ли.",
   "Phone numbers": "Номера телефонов",
@@ -1097,7 +1091,7 @@
   },
   "{visits} of another browser imported": "Импорт из другого браузера: {visits}",
   "Warmed up: {warm_up}": "Прогрев: {warm_up}",
-  "History of {name}": "История {name}",
+  "History of {name}": "Журнал запусков: {name}",
   "{name} was deleted.": "Профиль {name} удалён.",
   "Switch {name} to ABS?": "Перевести {name} на ABS?",
   "Switch to ABS": "Перейти на ABS",
@@ -1341,7 +1335,6 @@
   "More actions for {name}": "Другие действия с {name}",
   "Edit": "Изменить",
   "Check…": "Проверить…",
-  "History…": "История…",
   "Change proxy…": "Сменить прокси…",
   "Copy proxy": "Копировать прокси",
   "Connect a script…": "Подключить скрипт…",
@@ -1372,7 +1365,7 @@
   "Used by": "Профили",
   "From": "От",
   "Delivered": "Доходят",
-  "In stock": "В наличии",
+  "In stock": "Есть",
   "Price": "Цена",
   "Enough for": "Хватит на",
   "clock|Time": "Время",
@@ -1629,7 +1622,6 @@
   "Only the noise of canvas and WebGL changes, the device stays the real one. Sites can still link the two.": "Меняется только шум canvas и WebGL, устройство остаётся настоящим. Сайты всё ещё могут связать старое и новое.",
   "Picks a PC close to yours. If it has as many CPU cores as the one before, sites can link the two on one IP: pick another one in the profile.": "Возьмёт ПК, близкий к вашему. Если у него столько же ядер, сколько у прежнего, на одном IP сайты могут их связать: тогда выберите в профиле другой.",
   "Picks a Mac close to yours. If it is the same model as before, sites can link the two: pick another model in the profile.": "Возьмёт Mac, близкий к вашему. Если модель та же, что была, сайты могут их связать: тогда выберите в профиле другую.",
-  "Cookies, logins, visited pages, saved tabs and what extensions keep, such as a wallet, are deleted. Settings, proxy, tags and history stay.": "Удалятся cookies, входы, посещённые страницы, сохранённые вкладки и то, что хранят расширения, например кошелёк. Настройки, прокси, теги и история останутся.",
   "Their cookies, logins and what extensions keep, such as a wallet, are deleted from this computer. There is no undo.": "Их cookies, входы и то, что хранят расширения, например кошелёк, удалятся с этого компьютера. Вернуть их нельзя.",
   "Its cookies, logins and what extensions keep, such as a wallet, are deleted from this computer. There is no undo.": "Его cookies, входы и то, что хранят расширения, например кошелёк, удалятся с этого компьютера. Вернуть их нельзя.",
   "Its open browser closes.": "Его открытый браузер закроется.",
@@ -1710,7 +1702,7 @@
   "ABS is closed. You can close this tab.": "ABS закрыт. Эту вкладку можно закрыть.",
   "ABS updates itself. This page opens again in a minute.": "ABS обновляется. Страница откроется снова через минуту.",
   "What sites saw at each start. After a change they often ask to confirm a login.": "Что видели сайты при каждом запуске. После перемен они часто просят подтвердить вход.",
-  "The history begins with the next start of this profile.": "История начнётся со следующего запуска профиля.",
+  "The history begins with the next start of this profile.": "Журнал начнётся со следующего запуска профиля.",
   "The app or the script quit before the browser closed.": "Приложение или скрипт закрылись раньше браузера.",
   "The IP changed while the browser was open": "IP сменился, пока браузер был открыт",
   "Browser data deleted: cookies, logins and tabs": "Данные браузера удалены: cookies, входы и вкладки",
@@ -2320,5 +2312,13 @@
   "{list_name}: use letters, digits, spaces, - and _": "{list_name}: можно буквы, цифры, пробелы, - и _",
   "{list_name}: Windows keeps this name for itself, use another": "{list_name}: это имя занимает сама Windows, возьмите другое",
   "The letters of the list {list_name} cannot be read: save its file as UTF-8": "Буквы списка {list_name} не читаются: сохраните его файл в UTF-8",
-  "{model} made no values for {names}": "{model} не придумала значения для {names}"
+  "{model} made no values for {names}": "{model} не придумала значения для {names}",
+  "History of starts…": "Журнал запусков…",
+  "Cookies, logins, visited pages, saved tabs and what extensions keep, such as a wallet, are deleted. Settings, proxy, tags and the history of starts stay.": "Удалятся cookies, входы, посещённые страницы, сохранённые вкладки и то, что хранят расширения, например кошелёк. Останутся настройки, прокси, теги и журнал запусков профиля.",
+  "{count} profiles on {proxy_count} proxies: several of them get the same IP, and sites can link them.": {
+    "one": "{count} профиль на {proxy_count} прокси: один IP достанется сразу нескольким, и сайты могут их связать.",
+    "few": "{count} профиля на {proxy_count} прокси: один IP достанется сразу нескольким, и сайты могут их связать.",
+    "many": "{count} профилей на {proxy_count} прокси: один IP достанется сразу нескольким, и сайты могут их связать.",
+    "other": "{count} профиля на {proxy_count} прокси: один IP достанется сразу нескольким, и сайты могут их связать."
+  }
 }

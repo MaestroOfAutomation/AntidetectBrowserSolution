@@ -6,14 +6,13 @@ import pytest
 
 from antidetect.gui.constants import (
     LANGUAGE_TITLE_BY_CODE,
+    LANGUAGES_PATH,
     LANGUAGES_WITHOUT_PLURAL,
     SLAVIC_LANGUAGES,
     ZERO_IS_ONE_LANGUAGES,
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import LANGUAGE, Catalog, Language
-
-LANGUAGES_PATH = Path(__file__).parent.parent / 'antidetect' / 'gui' / 'languages'
 
 
 def make_language(tmp_path: Path, texts: dict[str, str | dict[str, str]], code: str = 'ru') -> Language:
@@ -53,7 +52,26 @@ def list_forms(code: str) -> set[str]:
 ])
 def test_language_of_browser(accepted: str, code: str):
     """Без выбора в настройках окно берёт первый знакомый язык браузера."""
-    assert Language.find_code(accepted) == code
+    language = Language()
+    language.title_by_code = LANGUAGE_TITLE_BY_CODE
+
+    assert language.find_code(accepted) == code
+
+
+@pytest.mark.parametrize(('accepted', 'code'), [
+    ('uk,ru;q=0.5', 'ru'),
+    ('uk', 'en'),
+    ('zh-TW,zh;q=0.9', 'zh-CN'),
+])
+def test_languages_with_texts(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, accepted: str, code: str):
+    """Языка без словаря нет ни в списке, ни среди подходящих языку браузера."""
+    monkeypatch.setattr('antidetect.gui.language.LANGUAGES_PATH', tmp_path)
+    for name in ('zh-CN', 'ru', 'en', 'eo'):
+        (tmp_path / f'{name}.json').write_text('{}', encoding='utf-8')
+    language = Language()
+
+    assert language.title_by_code == {'en': 'English', 'ru': 'Русский', 'zh-CN': '简体中文'}
+    assert language.find_code(accepted) == code
 
 
 @pytest.mark.parametrize(('count', 'text'), [
@@ -185,7 +203,7 @@ def test_finished_message(tmp_path: Path, english: str, text: str):
     assert language.say_finished(english) == text
 
 
-@pytest.mark.parametrize('code', [code for code in LANGUAGE_TITLE_BY_CODE if code != 'en'])
+@pytest.mark.parametrize('code', [code for code in LANGUAGE.title_by_code if code != 'en'])
 def test_catalog_is_whole(code: str):
     """В каждом языке одни и те же тексты, подстановки и все формы числа."""
     texts = {name: json.loads((LANGUAGES_PATH / f'{name}.json').read_text(encoding='utf-8')) for name in ('ru', code)}

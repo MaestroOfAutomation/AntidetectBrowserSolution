@@ -312,7 +312,7 @@ class ValueTable:
             upload: ui.upload = ui.upload(
                 max_file_size=CELLS_FILE_SIZE_LIMIT,
                 on_upload=self._take_file,
-                on_rejected=partial(Toast.error, CELLS_FILE_ERROR),
+                on_rejected=partial(Toast.error, say(CELLS_FILE_ERROR)),
                 auto_upload=True,
             )
             upload.props('accept=".csv,.tsv,.txt"').classes('hidden')
