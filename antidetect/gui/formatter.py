@@ -66,6 +66,10 @@ class Formatter:
         if not text or LANGUAGE.catalog.code == 'de':
             return text
 
+        # 'IP', 'ABS' and the like stay as they are, and so does the name of a program.
+        if text[1:2].isupper() or text.startswith('Mihomo'):
+            return text
+
         first_letter: str = 'i' if text[0] == 'İ' else text[0].lower()
 
         return first_letter + text[1:]
