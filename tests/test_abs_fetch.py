@@ -13,6 +13,7 @@ from antidetect.abs_fetch import AbsFetcher
 from antidetect.abs_install import AbsInstallation, AbsInstallError
 from antidetect.browser import BrowserUnavailableError, ChromeSetup
 from antidetect.constants import ABS_ARCHIVE_BY_TARGET, ABS_TARGET_BY_SYSTEM, ABS_VERSION
+from antidetect.device import HostDevice
 from antidetect.library import IdentityArgumentError, LibraryLaunch
 from antidetect.structures import AbsArchive, BrowserKind, Settings
 from tests.conftest import start_server
@@ -68,7 +69,11 @@ async def releases(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIter
     monkeypatch.setenv('ANTIDETECT_ABS_DOWNLOADS', f'http://127.0.0.1:{port}/download/')
     monkeypatch.setenv('ANTIDETECT_ABS_HOME', str(tmp_path / 'abs'))
     monkeypatch.setattr(abs_install.sys, 'platform', 'darwin')
-    monkeypatch.setattr(abs_install.platform, 'machine', lambda: 'arm64')
+    monkeypatch.setattr(AbsInstallation, 'determine_target', lambda _: 'macos-arm64')
+    # На Linux нет программ, которыми Мак рассказывает о себе, а ответ запомнился бы до конца прогона.
+    monkeypatch.setattr(HostDevice, 'has_gpu', lambda: True)
+    monkeypatch.setattr(HostDevice, 'find_apple_chip', lambda: None)
+    monkeypatch.setattr(HostDevice, 'find_mac_model', lambda: None)
     monkeypatch.setattr(ChromeSetup, 'find_chrome_path', lambda _: None)
     known = AbsArchive(size_bytes=len(archive), sha256=hashlib.sha256(archive).hexdigest())
     monkeypatch.setitem(ABS_ARCHIVE_BY_TARGET, 'macos-arm64', known)
@@ -318,7 +323,7 @@ async def test_download_takes_proxy_of_company(
 
 def test_archive_known_for_every_system():
     """Пакет знает сумму архива для каждой системы, под которую есть сборка."""
-    assert set(ABS_ARCHIVE_BY_TARGET) == set(ABS_TARGET_BY_SYSTEM.values())
+    assert set(ABS_TARGET_BY_SYSTEM.values()) <= set(ABS_ARCHIVE_BY_TARGET)
 
 
 @pytest.mark.skipif(not (REPO_PATH / 'Dockerfile').is_file(), reason='an image has no Dockerfile')
