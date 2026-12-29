@@ -1,6 +1,7 @@
 import os
 import re
 import shutil
+import sys
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -27,6 +28,7 @@ from antidetect.constants import (
     TRASH_DAYS,
     TRASH_DIR,
     TRASH_FILE,
+    TRASHED_FOLDER_BUSY_TEXT,
     UNREADABLE_TRASH_TEXT,
 )
 from antidetect.extensions import ExtensionCatalog
@@ -51,6 +53,12 @@ class NotInTrashError(LookupError):
 class DamagedProfileError(ValueError):
     """
     Deleted profile whose profile.json does not load.
+    """
+
+
+class TrashBusyError(PermissionError):
+    """
+    Another program holds a file of a deleted profile.
     """
 
 
@@ -390,6 +398,15 @@ class Trash:
         except FileNotFoundError as error:
             raise NotInTrashError(f'No deleted profile {trash_id}') from error
 
+        except PermissionError as error:
+            if sys.platform != 'win32':
+                raise
+
+            name: str = self._describe(path).name
+            raise TrashBusyError(
+                TRASHED_FOLDER_BUSY_TEXT.format(profile=name),
+            ) from error
+
         self.remove(deleted_path)
 
     def delete_all(self) -> int:
@@ -397,8 +414,17 @@ class Trash:
         Delete every profile of the trash for good and return how many there were.
         """
         paths: list[Path] = self._list_folders()
+        busy_errors: list[TrashBusyError] = []
         for path in paths:
-            self.delete(path.name)
+            try:
+                self.delete(path.name)
+
+            except TrashBusyError as error:
+                busy_errors.append(error)
+                continue
+
+        if busy_errors:
+            raise busy_errors[0]
 
         return len(paths)
 

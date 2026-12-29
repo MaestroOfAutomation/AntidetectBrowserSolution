@@ -49,7 +49,11 @@ from antidetect.store import (
     ProxyPortsTakenError,
 )
 from antidetect.structures import CookieFormat, ExitFailure
-from antidetect.trash import DamagedProfileError, NotInTrashError
+from antidetect.trash import (
+    DamagedProfileError,
+    NotInTrashError,
+    TrashBusyError,
+)
 from antidetect.visit_files import VisitFormatError
 from antidetect.warm_up.service import NewExitError, ProfileBusyError
 
@@ -106,6 +110,7 @@ ERROR_CODE_BY_TYPE: tuple[tuple[type[Exception], ErrorCode], ...] = (
     (LostProxyError, ErrorCode.LOST_PROXY),
     (OwnIpForbiddenError, ErrorCode.OWN_IP_FORBIDDEN),
     (ProfileAlreadyRunningError, ErrorCode.OPEN_ELSEWHERE),
+    (TrashBusyError, ErrorCode.OPEN_ELSEWHERE),
     (OlderBrowserError, ErrorCode.OLDER_BROWSER),
     (BrowserUnavailableError, ErrorCode.BROWSER_MISSING),
     (GeoLookupError, ErrorCode.PROXY_FAILED),
