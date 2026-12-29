@@ -701,7 +701,7 @@ TEXT_HINT_MARK = '|'
 MESSAGE_HINT = 'message|'
 # Values of a message that are words of the program, all others can be names of a person.
 SAID_VALUES: frozenset[str] = frozenset({
-    'change', 'error', 'lifetime', 'problem', 'reason', 'text', 'values',
+    'change', 'error', 'lifetime', 'part_title', 'problem', 'reason', 'text', 'values',
 })
 # Fractions in a message of the core, a version and an IP address have points too.
 DECIMAL_VALUES: frozenset[str] = frozenset({'lacking_gb'})
