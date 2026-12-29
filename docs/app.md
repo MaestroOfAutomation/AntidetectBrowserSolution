@@ -128,9 +128,9 @@ A switch in Settings → Behaviour turns it off, the text about the versions the
   unlike low-end or battery-saver modes.
 - Every profile has a color in the table, on the wall and in the frame of its browser, and the profile menu of the
   browser shows its name. **Color** in the editor changes it, the frame follows at the next start. Sites see neither.
-- `Ctrl+K`, on a Mac `⌘K`, or **Find** on the left finds a profile, a proxy, a task or an action by any word for it and
-  does it: `start shop 1`, `import`, `dark`. Without a word it shows what you did last. `delete`, `stop`, `restart` and
-  `new ip` without the whole name of a profile ask first.
+- `Ctrl+K`, on a Mac `⌘K`, or **Find** on the left finds a profile, a proxy, an extension, a task, an action or a setting
+  by any word for it and does it: `start shop 1`, `import`, `own ip`, `dark`. Without a word it shows what you did last.
+  `delete`, `stop`, `restart` and `new ip` without the whole name of a profile ask first.
 - `/` searches, `N` adds a profile or proxies, `--native` opens an own window. There is a light and a
   dark theme and no warning bar about command-line flags.
 

@@ -461,6 +461,16 @@ class SettingsPage:
         if self.shown_start_page is not self.form.start_page:
             self._show_start_page()
 
+    @staticmethod
+    def show_part(name: str):
+        """
+        Scroll the page to one of its parts: 'webhook'.
+        """
+        ui.run_javascript(
+            f'document.querySelector(\'[data-part="{name}"]\')'
+            '.scrollIntoView({block: "center"})',
+        )
+
     def _pick_language(self, event: ValueChangeEventArguments):
         """
         Speak another language and load every open tab again, each keeps its place.
@@ -586,7 +596,8 @@ class SettingsPage:
             tabs_switch: ui.switch = ui.switch(say('Reopen the tabs of the last session'))
             tabs_switch.bind_value(self.form, 'restore_tabs').props('dense')
             own_ip_switch: ui.switch = ui.switch(say(NEVER_OWN_IP_TITLE))
-            own_ip_switch.bind_value(self.form, 'never_own_ip').props('dense')
+            own_ip_switch.bind_value(self.form, 'never_own_ip')
+            own_ip_switch.props('dense data-part=own-ip')
             ui.label(say(NEVER_OWN_IP_HINT)).classes('hint')
             ip_switch: ui.switch = ui.switch(
                 say('Stop the pages of a profile that keeps one IP when the IP changes'),
@@ -609,7 +620,7 @@ class SettingsPage:
             access_text = API_TOKEN_TEXT
             token_header = ' -H "X-Token: $ANTIDETECT_TOKEN"'
         address: str = f'localhost:{self.api_port}'
-        with ui.element('div').classes('settings-section'):
+        with ui.element('div').classes('settings-section').props('data-part=api'):
             PropertySheet.add_title(say('Scripts and API'))
             ui.label(say(access_text, port=self.api_port))
             ui.label(
@@ -642,7 +653,7 @@ class SettingsPage:
             (say('Data'), self.store.data_path),
             (say('Extensions'), self.store.extensions_path),
         ]
-        with ui.element('div').classes('settings-section'):
+        with ui.element('div').classes('settings-section').props('data-part=folders'):
             PropertySheet.add_title(say('Folders'))
             for title, path in folders:
                 with PropertySheet.add_row(title), ui.element('div').classes('sheet-line'):
@@ -691,7 +702,7 @@ class SettingsPage:
                 self.save_status.render()
         with ui.element('div').classes('page-body'), ui.element('div').classes('settings'):
             self._add_language_section()
-            with ui.element('div').classes('settings-section'):
+            with ui.element('div').classes('settings-section').props('data-part=browsers'):
                 PropertySheet.add_title(say('Browser of new profiles'))
                 self.browsers_box = ui.element('div').classes('w-full')
                 self._add_path_rows()

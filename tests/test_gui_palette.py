@@ -5,7 +5,7 @@ from time import monotonic
 from unittest.mock import AsyncMock
 
 import pytest
-from nicegui import ui
+from nicegui import ElementFilter, ui
 from nicegui.testing import User, user_simulation
 
 from antidetect.ai.structures import AiTask
@@ -25,6 +25,7 @@ from antidetect.manager import ProfileManager
 from antidetect.structures import GuiTheme, Profile, SiteLogin, TwoFactorKey
 from tests.conftest import wait_until
 from tests.test_driver import run_node
+from tests.test_extensions import MANIFEST, make_folder
 from tests.test_gui_cookies import press_button
 from tests.test_gui_wall import SitePage, show_running
 from tests.test_manager import make_session
@@ -199,6 +200,21 @@ async def test_palette_runs_commands(shell: GuiShell):
         ('many profiles', 'Several new profiles'),
         ('template shop', 'Save Shop DE as a template'),
         ('codex', 'Use with Claude Code, Codex or Cursor'),
+        ('csv', 'Save the list as CSV'),
+        ('add vpn', 'Add proxies'),
+        ('vless', 'Add proxies'),
+        ('vpn', 'Proxies'),
+        ('own ip', 'Never open a profile with my own IP'),
+        ('webhook', 'Messages about AI tasks'),
+        ('5sim', 'Phone numbers'),
+        ('openrouter', 'Connect an AI'),
+        ('api', 'Scripts and API'),
+        ('chromium', 'Browser of new profiles'),
+        ('data folder', 'Folders'),
+        ('recovery', 'Recovery password'),
+        # Пароль чаще ищут от сайта, а не от хранилища.
+        ('password', 'Add login'),
+        ('ip', 'Proxies'),
         # Ничего похожего: вместо тупика справка.
         ('zebra', 'Help'),
     ],
@@ -292,6 +308,53 @@ async def test_nothing_to_stop(shell: GuiShell, query: str):
         await user.should_see('No profile is running')
         await user.should_not_see('Nothing found')
         assert not shell.palette.found
+
+
+@pytest.mark.parametrize('query', ['arrange', 'tile windows'])
+async def test_few_windows_to_arrange(shell: GuiShell, query: str):
+    """Раскладывать нечего: строка говорит, чего не хватает."""
+    async with user_simulation(shell.render) as user:
+        await user.open('/')
+        await type_query(user, shell, query)
+        await user.should_see('Open the windows of two profiles to arrange them')
+        await user.should_not_see('Nothing found')
+
+
+async def test_palette_opens_extension(shell: GuiShell):
+    """Своё расширение находится по имени и открывается на том, где оно грузится."""
+    make_folder(shell.store.extensions_path / 'purse', MANIFEST | {'name': 'Coin Purse'})
+    async with user_simulation(shell.render) as user:
+        await user.open('/')
+        await type_query(user, shell, 'purse')
+        with user:
+            await shell.palette._run_chosen()
+        assert shell.panels.value == 'extensions'
+        await user.should_see('Where Coin Purse loads')
+
+
+@pytest.mark.parametrize(('query', 'name'), [
+    ('own ip', 'own-ip'),
+    ('chromium', 'browsers'),
+    ('openrouter', 'ai'),
+    ('5sim', 'phone-numbers'),
+    ('webhook', 'webhook'),
+    ('another computer proxies', 'config'),
+    ('api', 'api'),
+    ('data folder', 'folders'),
+])
+async def test_palette_opens_setting(shell: GuiShell, monkeypatch: pytest.MonkeyPatch, query: str, name: str):
+    """Настройка открывается на своём месте, а не вверху длинной страницы."""
+    scripts: list[str] = []
+    async with user_simulation(shell.render) as user:
+        await user.open('/')
+        await type_query(user, shell, query)
+        monkeypatch.setattr(ui, 'run_javascript', scripts.append)
+        with user:
+            await shell.palette._run_chosen()
+            places = [element for element in ElementFilter() if element.props.get('data-part') == name]
+        assert shell.panels.value == 'settings'
+        assert len(places) == 1
+        assert [script for script in scripts if f'[data-part="{name}"]' in script]
 
 
 async def test_palette_knows_words_of_language(shell: GuiShell, monkeypatch: pytest.MonkeyPatch):
@@ -435,6 +498,7 @@ async def test_palette_finds_codes(shell: GuiShell, query: str, keys: list[str])
 @pytest.mark.parametrize(('query', 'text'), [
     ('add login', 'Or its QR code:'),
     ('import passwords', 'Import logins'),
+    ('recovery', 'Set a recovery password'),
 ])
 async def test_palette_opens_logins(shell: GuiShell, query: str, text: str):
     """Новый логин и импорт открываются прямо из строки команд, на своей странице."""

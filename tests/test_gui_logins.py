@@ -366,6 +366,10 @@ async def test_closed_logins_open_with_password(state: GuiState, keychain):
     async with open_page(page.render) as user:
         await user.should_see('The logins are closed')
         await user.should_not_see('Add login')
+        # Из строки команд: пароль уже спрашивает сама страница, менять его здесь нельзя.
+        with user:
+            page.open_recovery()
+        await user.should_not_see('Change the recovery password')
         with user:
             page.closed.password_input.set_value('wrong password')
             await page.closed._unlock()

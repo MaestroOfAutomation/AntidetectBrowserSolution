@@ -1796,6 +1796,7 @@ PALETTE_WORDS: dict[str, str] = {
     'sign-in': 'sign in log in login password open site',
     'add-login': 'add new login password account 2fa key qr',
     'import-logins': 'import logins passwords csv chrome bitwarden google authenticator',
+    'recovery': 'recovery password master forgot lock logins another computer',
     'visits': 'import browsing history visits',
     'export': 'export save move backup file logins cookies computer',
     'fingerprint': 'fingerprint device identity new change',
@@ -1818,11 +1819,15 @@ PALETTE_WORDS: dict[str, str] = {
     ),
     'trash': 'trash bin deleted removed profiles logins passkeys restore undo recover back',
     'stop-all': 'stop close all everything browsers',
-    'add-proxies': 'add import paste new proxy list',
+    'add-proxies': (
+        'add import paste new proxy list vpn link subscription vless vmess trojan shadowsocks '
+        'hysteria wireguard'
+    ),
     'check-proxies': 'check test proxy working dead',
     'new-task': 'new create task ai automation agent',
     'import-task': 'import open automation shared file',
     'config': 'import export backup save transfer move settings proxies tasks computer file',
+    'save-table': 'save download export csv excel table list profiles',
     'arrange-windows': 'arrange order tile grid windows',
     'help': 'help support guide manual question how docs telegram contact',
     'news': 'news what is new changelog version release update',
@@ -1830,13 +1835,22 @@ PALETTE_WORDS: dict[str, str] = {
     'quit': 'quit exit close app',
     'theme': 'theme dark light night black white colors look',
     'profiles': 'profiles accounts browsers',
-    'proxies': 'proxies proxy ip servers',
+    'proxies': 'proxies proxy vpn ip servers',
     'extensions': 'extensions addons plugins wallet chrome web store update',
+    'extension': 'extension addon plugin',
     'tasks': 'ai automation tasks agent robot results',
-    'settings': 'settings options preferences language theme browser folder api token update',
+    'settings': 'settings options preferences language theme update tabs start page',
+    'own-ip': 'own real ip address without proxy never kill switch',
+    'webhook': 'webhook messages notify notifications slack discord n8n',
+    'ai': 'connect ai model key api openai openrouter gemini ollama',
+    'phone-numbers': 'phone numbers sms code 5sim',
+    'browsers': 'browser abs google chrome chromium path binary',
+    'api': 'api scripts token port python curl',
+    'folders': 'folder data path disk',
     'logs': 'logs errors problems debug',
     'task': 'task ai automation',
 }
+ARRANGE_WINDOWS_NOTE = 'Open the windows of two profiles to arrange them'
 # 'delete' and Enter in the palette hit the first profile of the alphabet.
 ASKED_EVENTS: frozenset[str] = frozenset({'restart', 'renew_ip', 'delete'})
 PALETTE_THEMES: dict[GuiTheme, str] = {

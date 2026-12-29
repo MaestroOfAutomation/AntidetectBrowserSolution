@@ -1108,7 +1108,7 @@ class ProfilesPage(TablePage):
         self.tag_select.classes(toggle='used' if self.tag_filter else None)
         self.refresh()
 
-    def _save_table(self):
+    def save_table(self):
         """
         Give a table of all profiles to the browser of the user, Excel needs the mark of UTF-8.
         """
@@ -1168,7 +1168,7 @@ class ProfilesPage(TablePage):
                 )
                 table_item: ui.menu_item = ui.menu_item(
                     say('Save the list as CSV'),
-                    on_click=self._save_table,
+                    on_click=self.save_table,
                 )
                 schedules_item: ui.menu_item = ui.menu_item(
                     say('Planned warm-ups…'),

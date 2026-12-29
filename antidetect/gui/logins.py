@@ -502,17 +502,20 @@ class LoginsPage:
                             on_change=self.refresh,
                         ).show(),
                     ),
-                    (say('Recovery password…'), self._open_recovery),
+                    (say('Recovery password…'), self.open_recovery),
                     (say('Bring back a copy…'), self.closed.copies.show),
                     (say('Trash'), self.trash_dialog.show),
             ):
                 ui.menu_item(title, on_click=handler)
         self.header_tools.append(more_button)
 
-    def _open_recovery(self):
+    def open_recovery(self):
         """
-        Show the question for the recovery password.
+        Show the question for the recovery password, the page of closed logins asks for it itself.
         """
+        if self.vault_state.problem:
+            return
+
         RecoveryDialog(
             state=self.state,
             on_change=self.refresh,
@@ -564,7 +567,7 @@ class LoginsPage:
         with ui.element('div').classes('page-notice') as self.password_line:
             ui.label(say(LOGINS_NO_PASSWORD_TEXT)).classes('notice-text hint')
             ui.element('div').classes('space')
-            Buttons.link(say('Set a recovery password…'), on_click=self._open_recovery)
+            Buttons.link(say('Set a recovery password…'), on_click=self.open_recovery)
 
     def _add_empty_state(self):
         """

@@ -714,7 +714,7 @@ class AiSettings:
         """
         Add the account of 5sim that rents phone numbers.
         """
-        with ui.element('div').classes('settings-section'):
+        with ui.element('div').classes('settings-section').props('data-part=phone-numbers'):
             PropertySheet.add_title(say('Phone numbers'))
             ui.label(say(FIVE_SIM_TEXT))
             self.sim_account.render()
@@ -724,7 +724,7 @@ class AiSettings:
         """
         Add the sections to the current container.
         """
-        with ui.element('div').classes('settings-section'):
+        with ui.element('div').classes('settings-section').props('data-part=ai'):
             PropertySheet.add_title(say('AI'))
             ui.label(say(AI_SOURCES_HINT))
             self.sources_box = ui.element('div').classes('source-list')
