@@ -594,9 +594,9 @@ Create a passkey on a site as usual: the app shows a window with the site and th
 press the button. The passkey then signs you in from every profile that may use the login. **Use a phone or a security
 key** in that window gives the site the usual window of the browser, on a Mac only for a security key.
 
-ABS 160 and newer have it on. In other browsers sites can notice that the browser keeps passkeys in its own way, so it
-is off there, and the switch at the end of the page Logins turns it on. A passkey of the app says what it is: made by
-software, without the name of another maker. A site that wants only keys of hardware refuses it.
+The next ABS, 160, will have it on. In ABS 159 and other browsers sites can notice that the browser keeps passkeys in
+its own way, so it is off there, and the switch at the end of the page Logins turns it on. A passkey of the app says what
+it is: made by software, without the name of another maker. A site that wants only keys of hardware refuses it.
 
 ### Where the logins are
 
