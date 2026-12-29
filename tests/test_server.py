@@ -7,7 +7,7 @@ from aiohttp import ClientSession, WSServerHandshakeError
 from antidetect.abs_fetch import AbsFetcher
 from antidetect.browser import BrowserUnavailableError, ChromeSetup
 from antidetect.cli import Cli
-from antidetect.constants import ABS_MISSING_HINT, TOKEN_ENV
+from antidetect.constants import ABS_MISSING_HINT, TOKEN_COOKIE, TOKEN_ENV
 from antidetect.geo import GeoLookupError
 from antidetect.manager import ProfileManager
 from antidetect.server.app import BrowserServer
@@ -218,10 +218,10 @@ async def test_time_limit_closes_busy_session(make_server, chrome, http: ClientS
 
 
 async def test_token_guards_server(make_server, chrome, http: ClientSession):  # noqa: F811
-    """С токеном без него нет ни браузера, ни списка, открыты только проверка здоровья и адрес для Playwright."""
+    """С токеном без него нет ни браузера, ни списка, ни адреса для Playwright."""
     async with serve(make_server(token='letmein').generate_app(), ws='auto') as port:
         url = f'http://127.0.0.1:{port}'
-        for path in ('/api/sessions', '/api/openapi.json', '/'):
+        for path in ('/api/sessions', '/api/openapi.json', '/json/version', '/json/version/', '/'):
             async with http.get(url + path) as answer:
                 assert answer.status == 401
         async with http.post(f'{url}/api/sessions', json={}) as answer:
@@ -239,9 +239,49 @@ async def test_token_guards_server(make_server, chrome, http: ClientSession):  #
             assert (await answer.json())['cdp_url'].endswith('?token=letmein')
 
 
+@pytest.mark.parametrize('query', ['', '?token=', '?token=wrong', '?token=wrong&token=letmein'])
+@pytest.mark.parametrize('path', [
+    '/health', '/json/version', '/json/version/', '/cdp', '/api/sessions', '/api/sessions/3f9a1c2e', '/api/openapi.json',
+    '/', '/health/', '//health', '/no-such-path',
+])
+async def test_stranger_learns_no_token(
+    make_server, http: ClientSession, monkeypatch: pytest.MonkeyPatch, path: str, query: str,  # noqa: F811
+):
+    """Чужой без токена, с пустым и с неверным видит одно и то же: здоровье или отказ, без cookie и без самого токена."""
+    monkeypatch.setattr(ChromeSetup, 'check_browser', lambda *_: None)
+    async with serve(make_server(token='letmein').generate_app(), ws='auto') as port:
+        for method in ('GET', 'POST', 'DELETE', 'OPTIONS'):
+            async with http.request(method, f'http://127.0.0.1:{port}{path}{query}') as answer:
+                text = f'{dict(answer.headers)} {await answer.text()}'
+            assert 'set-cookie' not in answer.headers
+            assert 'letmein' not in text
+            is_health = path == '/health'
+            assert (answer.status == 401) != is_health
+        if is_health:
+            async with http.get(f'http://127.0.0.1:{port}{path}{query}') as answer:
+                assert await answer.json() == {'status': 'ok'}
+
+
+async def test_server_knows_no_cookie(
+    make_server, http: ClientSession, monkeypatch: pytest.MonkeyPatch,  # noqa: F811
+):
+    """Верный токен из адреса не становится cookie, а в cookie сервер его не читает: браузер шлёт её на все порты узла."""
+    monkeypatch.setattr(ChromeSetup, 'check_browser', lambda *_: None)
+    async with serve(make_server(token='letmein').generate_app(), ws='auto') as port:
+        url = f'http://127.0.0.1:{port}'
+        for path in ('/health', '/json/version', '/api/sessions'):
+            async with http.get(f'{url}{path}?token=letmein') as answer:
+                assert (answer.status, 'set-cookie' in answer.headers) == (200, False)
+        async with http.get(f'{url}/api/sessions', cookies={TOKEN_COOKIE: 'letmein'}) as answer:
+            assert answer.status == 401
+
+
 async def test_foreign_page_opens_nothing(url: str, chrome, http: ClientSession):  # noqa: F811
-    """Без токена чужой сайт и чужое имя узла браузера не получают."""
+    """Без токена чужой сайт и чужое имя узла браузера не получают и не узнают, что сервер есть."""
     for headers in ({'Origin': 'https://evil.example'}, {'Host': 'evil.example'}):
+        for path in ('/health', '/json/version'):
+            async with http.get(url + path, headers=headers) as answer:
+                assert answer.status == 403
         async with http.post(f'{url}/api/sessions', json={}, headers=headers) as answer:
             assert (answer.status, (await answer.json())['code']) == (403, 'not_local')
         with pytest.raises(WSServerHandshakeError):
@@ -263,7 +303,7 @@ async def test_health_tells_about_browser(
     """Проверка здоровья отличает сервер с браузером от сервера без него."""
     monkeypatch.setattr(ChromeSetup, 'check_browser', lambda *_: problem)
     async with http.get(f'{url}/health') as answer:
-        assert (answer.status, (await answer.json()).get('problem')) == (status, problem)
+        assert (answer.status, await answer.json()) == (status, {'status': 'failed' if problem else 'ok'})
 
 
 async def test_unknown_path_names_known(url: str, http: ClientSession):  # noqa: F811

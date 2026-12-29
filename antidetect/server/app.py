@@ -3,6 +3,7 @@ import socket
 from collections.abc import AsyncIterator, Coroutine
 from contextlib import asynccontextmanager
 from http import HTTPStatus
+from typing import ClassVar
 
 import uvicorn
 from fastapi import APIRouter, FastAPI, Request
@@ -19,13 +20,12 @@ from antidetect.launcher import BrowserSession
 from antidetect.manager import ProfileManager
 from antidetect.server.constants import (
     HEALTH_PATH,
-    OPEN_PATHS,
+    SERVER_TOKEN_TEXT,
     UNKNOWN_PATH_TEXT,
     VERSION_PATHS,
 )
 from antidetect.server.sessions import SessionRelay
 from antidetect.server.structures import (
-    HealthAnswer,
     ServerSession,
     SessionBody,
     SessionInfo,
@@ -38,6 +38,7 @@ class ServerGuard(AccessGuard):
     """
     Access of the browser server by its token, without one only from this computer.
     """
+    takes_cookie: ClassVar[bool] = False
 
     def find_denial(
         self,
@@ -47,17 +48,21 @@ class ServerGuard(AccessGuard):
         method: str | None,
     ) -> ApiError | None:
         """
-        Let in the requests that tell nothing and open nothing, check any other one.
+        Let in the probes of Docker and Kubernetes, which have no token, check any other request.
         """
-        if path in OPEN_PATHS:
+        if self.token and path == HEALTH_PATH:
             return None
 
-        return super().find_denial(
+        denial: ApiError | None = super().find_denial(
             headers=headers,
             query=query,
             path=path,
             method=method,
         )
+        if denial and denial.code is ErrorCode.TOKEN_REQUIRED:
+            denial.detail = SERVER_TOKEN_TEXT
+
+        return denial
 
 
 class BrowserServer:
@@ -167,22 +172,19 @@ class BrowserServer:
         """
         Check that the server has its browser.
         """
-        problem: str | None = ChromeSetup(
-            self.manager.store.settings,
-        ).check_browser(BrowserKind.ABS)
-        answer: HealthAnswer = HealthAnswer(
-            status='failed' if problem else 'ok',
-            problem=problem,
+        # The reason can name a folder of this computer, and anybody can ask.
+        is_missing: bool = bool(
+            ChromeSetup(self.manager.store.settings).check_browser(
+                BrowserKind.ABS,
+            ),
         )
+        if is_missing:
+            return JSONResponse(
+                content={'status': 'failed'},
+                status_code=HTTPStatus.SERVICE_UNAVAILABLE,
+            )
 
-        status: HTTPStatus = HTTPStatus.OK
-        if problem:
-            status = HTTPStatus.SERVICE_UNAVAILABLE
-
-        return JSONResponse(
-            content=answer.model_dump(exclude_none=True),
-            status_code=status,
-        )
+        return JSONResponse(content={'status': 'ok'})
 
     async def serve_version(self, request: Request) -> dict[str, str]:
         """

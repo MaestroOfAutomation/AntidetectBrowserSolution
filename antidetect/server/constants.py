@@ -1,10 +1,11 @@
 from antidetect.server.structures import ServerErrorCode
 
 HEALTH_PATH = '/health'
-# Playwright asks '/json/version/', Puppeteer '/json/version'. A refusal there reaches a person as
-# 'This does not look like a DevTools server', the websocket that comes next gives the reason.
+# Playwright asks '/json/version/', Puppeteer '/json/version'.
 VERSION_PATHS: tuple[str, ...] = ('/json/version', '/json/version/')
-OPEN_PATHS: frozenset[str] = frozenset({HEALTH_PATH, *VERSION_PATHS})
+SERVER_TOKEN_TEXT = (
+    'Token required: add token=<token> to the address or send the X-Token header'
+)
 STATUS_CODE_BY_ERROR: dict[ServerErrorCode, int] = {
     ServerErrorCode.TOO_MANY_SESSIONS: 429,
     ServerErrorCode.SESSION_NOT_FOUND: 404,

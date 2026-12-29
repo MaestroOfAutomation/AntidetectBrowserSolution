@@ -192,7 +192,7 @@ the open ones, `GET /api/openapi.json` describes the requests for a generator of
 - The connection is not encrypted. Between computers put it behind nginx or Caddy with TLS, or use a tunnel:
   `ssh -L 9222:127.0.0.1:9222 server`.
 - A client that dies without a word loses its browser after a minute.
-- `GET /health` answers 200 without a token, and 503 when ABS is missing.
+- Without the token the server answers 401 to everything but `GET /health`: 200, or 503 when ABS is missing.
 - The log has a line for every start and end with the client, the profile, the seconds and the reason. Tokens and
   passwords of proxies never get into it.
 

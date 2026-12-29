@@ -102,11 +102,3 @@ class SessionList(BaseModel):
     """
     limit: int
     sessions: list[SessionInfo]
-
-
-class HealthAnswer(BaseModel):
-    """
-    State of the server for a health check, readable without the token.
-    """
-    status: str = Field(examples=['ok'])
-    problem: str | None = None

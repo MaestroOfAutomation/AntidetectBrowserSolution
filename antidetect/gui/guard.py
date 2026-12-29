@@ -2,6 +2,7 @@ import secrets
 from collections.abc import Callable
 from functools import partial
 from http.cookies import CookieError, SimpleCookie
+from typing import ClassVar
 from urllib.parse import parse_qs, quote, unquote, urlsplit
 
 from starlette.responses import PlainTextResponse, Response
@@ -26,6 +27,7 @@ class AccessGuard:
     It guards websockets too: the GUI talks over socket.io and the CDP relay is a websocket.
     Checking the Host header stops DNS rebinding: a page on evil.com resolving to 127.0.0.1.
     """
+    takes_cookie: ClassVar[bool] = True
 
     def __init__(self, app: ASGIApp, token: str | None):
         self.app: ASGIApp = app
@@ -65,8 +67,9 @@ class AccessGuard:
 
         return not is_foreign or headers.get('sec-fetch-dest') == 'document'
 
-    @staticmethod
+    @classmethod
     def extract_token(
+        cls,
         headers: dict[str, str],
         query: dict[str, list[str]],
         path: str,
@@ -82,7 +85,8 @@ class AccessGuard:
             return query['token'][0]
 
         is_api_read: bool = path.startswith(API_PATH) and method == 'GET'
-        if path.startswith(PROGRAM_PATHS) and not is_api_read:
+        is_program: bool = path.startswith(PROGRAM_PATHS) and not is_api_read
+        if is_program or not cls.takes_cookie:
             # A cookie has no port: a browser sends it to ws://127.0.0.1:8188/cdp/<name> and with
             # POST /api/profiles/<name>/reset from a page of http://127.0.0.1:3000 too.
             return ''
@@ -207,7 +211,11 @@ class AccessGuard:
             await answer(scope, receive, send)
             return
 
-        if self.token and scope['type'] == 'http' and query.get('token'):
+        # A subclass can let in a request without a token: the cookie is only for one that has it.
+        is_token_given: bool = bool(self.token) and self.is_token(
+            query.get('token', [''])[0],
+        )
+        if self.takes_cookie and is_token_given and scope['type'] == 'http':
             send = self.with_token_cookie(send)
         await self.app(scope, receive, send)
 
