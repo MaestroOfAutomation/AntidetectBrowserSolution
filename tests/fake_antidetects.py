@@ -457,7 +457,7 @@ class FakeOcto(FakeAntidetect):
                     'path': '/',
                     'expires': cookie.get('expirationDate', -1),
                     'httpOnly': True,
-                    'secure': True,
+                    'secure': cookie['secure'],
                     'session': 'expirationDate' not in cookie,
                     'sameSite': 'Lax',
                 }
