@@ -88,6 +88,7 @@ CHECKOUT_DATA_PATH: Path = ROOT_PATH / 'user_data'
 CHECKOUT_EXTENSIONS_PATH: Path = ROOT_PATH / 'extensions'
 HOME_DATA_DIR = '.antidetect-browser-solution'
 COMMANDS_WITHOUT_DATA: frozenset[str] = frozenset({'fetch', 'doctor'})
+SERVER_PORT = 9222
 DATA_PATH_ENV = 'ANTIDETECT_HOME'
 # Docker on Linux makes the missing './docker-data' of compose.yaml for root.
 CLOSED_DATA_TEXT = (

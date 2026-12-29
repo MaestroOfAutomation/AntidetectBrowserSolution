@@ -6,7 +6,9 @@ import io
 import json
 import locale
 import os
+import secrets
 import signal
+import socket
 import stat
 import sys
 from collections import Counter
@@ -21,6 +23,7 @@ from antidetect.abs_fetch import AbsFetcher
 from antidetect.abs_install import AbsInstallation, AbsInstallError
 from antidetect.browser import BrowserUnavailableError, ChromeSetup
 from antidetect.constants import (
+    ABS_MISSING_HINT,
     ABS_VERSION,
     ABS_VERSION_HINT,
     APP_CONTROL_WARNING,
@@ -40,6 +43,7 @@ from antidetect.constants import (
     ORIGINAL_LIBRARY_PATH_ENV,
     OWN_DEVICE_HINT,
     PROXY_FORMATS_TEXT,
+    SERVER_PORT,
     STORAGE_LEFT_OUT_TEXT,
     TOKEN_ENV,
 )
@@ -329,6 +333,59 @@ class Cli:
 
         return int(text)
 
+    @staticmethod
+    def _parse_count(text: str) -> int:
+        """
+        Parse a number of sessions, seconds or minutes: '20' -> 20.
+        """
+        if not text.isdecimal() or not int(text):
+            raise argparse.ArgumentTypeError('write a whole number from 1')
+
+        return int(text)
+
+    def _add_serve_command(self, commands: argparse._SubParsersAction):
+        """
+        Add the command that gives browsers to scripts of any language.
+        """
+        serve: argparse.ArgumentParser = commands.add_parser(
+            'serve',
+            help='browser server without a window: Playwright and Puppeteer connect to its address',
+        )
+        serve.add_argument(
+            '--host',
+            default='0.0.0.0' if self.is_in_container() else '127.0.0.1',
+            help='0.0.0.0 serves other computers and asks for a token, the default in a container',
+        )
+        serve.add_argument(
+            '--port',
+            type=self._parse_port,
+            default=SERVER_PORT,
+            help=f'default: {SERVER_PORT}',
+        )
+        serve.add_argument(
+            '--token',
+            default=os.environ.get(TOKEN_ENV),
+            help=f'access token, env {TOKEN_ENV}. Without it a server for others makes one up',
+        )
+        serve.add_argument(
+            '--max-sessions',
+            type=self._parse_count,
+            default=10,
+            help='browsers at once, default 10',
+        )
+        serve.add_argument(
+            '--idle-timeout',
+            type=self._parse_count,
+            default=300,
+            metavar='SECONDS',
+            help='close a browser whose client has not come back for this time, default 300',
+        )
+        serve.add_argument(
+            '--max-minutes',
+            type=self._parse_count,
+            help='close any browser after this time, default: never',
+        )
+
     def _generate_parser(self) -> argparse.ArgumentParser:
         """
         Generate the argument parser with every command.
@@ -463,6 +520,7 @@ class Cli:
             help='install: a downloaded abs-<version>-<platform>.tar.xz, not the newest release',
         )
         self._add_code_commands(commands)
+        self._add_serve_command(commands)
         shortcut = commands.add_parser(
             'shortcut',
             help='add the app to the Start menu, Applications or the app menu',
@@ -1179,6 +1237,55 @@ class Cli:
             token=arguments.token,
         )
 
+    def _prepare_server_browser(self):
+        """
+        Download abs when this computer has none, refuse to serve without it.
+        """
+        settings: Settings = self.manager.store.settings
+        problem: str | None = ChromeSetup(settings).check_browser(
+            BrowserKind.ABS,
+        )
+        if problem == ABS_MISSING_HINT:
+            asyncio.run(AbsFetcher(settings).get_build())
+        elif problem:
+            raise BrowserUnavailableError(problem)
+
+    def _run_server(self, arguments: argparse.Namespace):
+        """
+        Serve browsers to scripts until stopped.
+        """
+        # Workaround: FastAPI imports for half a second, other commands skip it.
+        from antidetect.server.app import BrowserServer
+
+        token: str | None = arguments.token
+        address: str = f'ws://127.0.0.1:{arguments.port}/cdp'
+        if token:
+            address = f'{address}?token=<your token>'
+        elif arguments.host not in LOCAL_HOSTS:
+            token = secrets.token_urlsafe(16)
+            address = f'{address}?token={token}'
+        self._prepare_server_browser()
+        try:
+            listener: socket.socket = socket.create_server(
+                (arguments.host, arguments.port),
+                family=socket.AF_INET6 if ':' in arguments.host else socket.AF_INET,
+            )
+
+        except OSError as error:
+            raise OSError(
+                f'Port {arguments.port} is not free, choose another --port: {error.strerror}',
+            ) from error
+
+        self.write(f'Browser server on {arguments.host}:{arguments.port}, connect to {address}')
+        self.flush_output()
+        BrowserServer(
+            manager=self.manager,
+            token=token,
+            limit=arguments.max_sessions,
+            idle_timeout_s=arguments.idle_timeout,
+            time_limit_s=arguments.max_minutes and arguments.max_minutes * 60,
+        ).run(listener)
+
     def _run_command(self, arguments: argparse.Namespace):
         """
         Run the command of the parsed arguments.
@@ -1217,6 +1324,8 @@ class Cli:
             asyncio.run(self._show_abs())
         elif arguments.command == 'fetch':
             asyncio.run(self._fetch_abs(arguments.version))
+        elif arguments.command == 'serve':
+            self._run_server(arguments)
         elif arguments.command == 'doctor':
             asyncio.run(self._run_doctor(arguments))
         elif arguments.command == 'shortcut':

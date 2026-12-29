@@ -361,9 +361,9 @@ async def wait_until(condition: Callable[[], object], message: str):
 
 
 @asynccontextmanager
-async def serve(app: FastAPI) -> AsyncIterator[int]:
+async def serve(app: FastAPI, ws: str = 'wsproto') -> AsyncIterator[int]:
     """Отдаёт приложение на свободном порту тем же сервером, что и NiceGUI."""
-    config = uvicorn.Config(app, host='127.0.0.1', port=0, log_level='critical', lifespan='off', ws='wsproto')
+    config = uvicorn.Config(app, host='127.0.0.1', port=0, log_level='critical', lifespan='off', ws=ws)
     server = uvicorn.Server(config)
     serving = asyncio.create_task(server.serve())
     while not server.started:
