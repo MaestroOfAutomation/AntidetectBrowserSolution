@@ -1,6 +1,8 @@
 import asyncio
 import re
 from collections.abc import AsyncIterator
+from pathlib import Path
+from typing import BinaryIO
 
 from loguru import logger
 
@@ -30,6 +32,8 @@ from antidetect.constants import (
     UNREADABLE_LINE_COOKIES_TEXT,
 )
 from antidetect.cookie_files import CookieFileParser, CookieFormatError
+from antidetect.import_folders import ImportFolders
+from antidetect.leftovers import finish
 from antidetect.manager import ProfileManager
 from antidetect.profile_writer import ProfileWriter
 from antidetect.proxy import ProxyFormatError, ProxyParser
@@ -556,6 +560,7 @@ class ProfileImporter:
         self.store: Store = manager.store
         self.parser: ProfileListParser = ProfileListParser(self.store)
         self.writer: ProfileWriter = ProfileWriter(self.store)
+        self.folders: ImportFolders = ImportFolders(self.store)
 
     @staticmethod
     def _generate_free_name(
@@ -628,31 +633,49 @@ class ProfileImporter:
             left_out=sorted(left_out),
         )
 
+    def _generate_drafts(self, group: list[ListedProfile]) -> list[Profile]:
+        """
+        Generate the profiles of a group, each one with a device that the others do not show.
+        """
+        drafts: list[Profile] = []
+        for listed in group:
+            draft: Profile = self.writer.generate_profile(
+                name=listed.name,
+                fields=listed.fields,
+            )
+            drafts.append(
+                self.store.complete_fingerprint(profile=draft, drafts=drafts),
+            )
+
+        return drafts
+
     async def _save_cookies(
         self,
         listed: ListedProfile,
-        profile: Profile,
+        draft: Profile,
     ) -> AddedProfile:
         """
-        Save the cookies of a new profile, one without them stays.
+        Save the cookies of a profile that has no 'profile.json' yet, it goes on without them.
         """
         added: AddedProfile = AddedProfile(
             line=listed.line,
-            profile_id=profile.profile_id,
-            name=profile.name,
+            profile_id=draft.profile_id,
+            name=draft.name,
             warnings=listed.warnings,
         )
         if not listed.cookies:
             return added
 
         try:
-            saved: SavedCookies = await self.manager.save_cookies(
-                profile_id=profile.profile_id,
+            saved: SavedCookies = await self.manager.cookie_jar.save(
+                profile=draft,
+                session=None,
                 parsed=listed.cookies,
+                replace=False,
             )
 
         except Exception as error:
-            logger.exception('Cookies not saved', profile=profile.name)
+            logger.exception('Cookies not saved', profile=draft.name)
             warning: str = IMPORT_COOKIES_TEXT.format(
                 reason=str(error).partition('\n')[0],
             )
@@ -661,6 +684,53 @@ class ProfileImporter:
 
         return added._replace(cookie_count=saved.saved)
 
+    def _save_profile(self, draft: Profile, cookie_count: int):
+        """
+        Save a profile whose cookies are in its folder already.
+        """
+        self.store.save_profile(draft)
+        if cookie_count:
+            self.manager.history.add_cookies(
+                profile_id=draft.profile_id,
+                cookie_count=cookie_count,
+            )
+
+    async def _add_group(self, group: list[ListedProfile]) -> list[AddedProfile]:
+        """
+        Add profiles, a killed import leaves none of them without its cookies.
+        """
+        drafts: list[Profile] = self._generate_drafts(group)
+        mark_by_folder: dict[Path, BinaryIO] = {}
+        try:
+            for draft in drafts:
+                folder: Path = self.store.determine_profile_path(draft)
+                mark_by_folder[folder] = self.folders.create(folder)
+            added_profiles: list[AddedProfile] = await asyncio.gather(
+                *map(self._save_cookies, group, drafts),
+            )
+            for draft, added in zip(drafts, added_profiles, strict=True):
+                self._save_profile(
+                    draft=draft,
+                    cookie_count=added.cookie_count,
+                )
+                folder = self.store.determine_profile_path(draft)
+                self.folders.release(
+                    folder=folder,
+                    mark_file=mark_by_folder.pop(folder),
+                )
+
+        finally:
+            for folder, mark_file in mark_by_folder.items():
+                await finish(
+                    asyncio.to_thread(
+                        self.folders.drop,
+                        folder=folder,
+                        mark_file=mark_file,
+                    ),
+                )
+
+        return added_profiles
+
     async def add(
         self,
         profiles: list[ListedProfile],
@@ -668,19 +738,12 @@ class ProfileImporter:
         """
         Add planned profiles in groups, browsers without a window save the cookies of a group.
         """
+        await finish(asyncio.to_thread(self.folders.delete_cut))
         for index in range(0, len(profiles), self.parallel_count):
-            group: list[ListedProfile] = profiles[
-                index:index + self.parallel_count
-            ]
-            new_profiles: list[Profile] = [
-                self.writer.create_profile(
-                    name=listed.name,
-                    fields=listed.fields,
+            with self.manager.hold_job():
+                added_profiles: list[AddedProfile] = await self._add_group(
+                    profiles[index:index + self.parallel_count],
                 )
-                for listed in group
-            ]
-            yield await asyncio.gather(
-                *map(self._save_cookies, group, new_profiles),
-            )
+            yield added_profiles
             # Trap: without cookies nothing waits here, and the window does not get its turn.
             await asyncio.sleep(0)

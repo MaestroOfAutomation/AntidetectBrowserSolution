@@ -6,7 +6,7 @@ import shutil
 import sys
 import tempfile
 import time
-from collections.abc import Iterator, Set
+from collections.abc import Iterator, Sequence, Set
 from contextlib import contextmanager
 from itertools import chain
 from pathlib import Path
@@ -993,13 +993,17 @@ class Store:
 
         return has_own_keys and not profile.last_started_at
 
-    def draw_seed(self, profile: Profile) -> int:
+    def draw_seed(
+        self,
+        profile: Profile,
+        drafts: Sequence[Profile] = (),
+    ) -> int:
         """
-        Draw a seed that shows sites a device of its own among the saved profiles.
+        Draw a seed that shows sites a device of its own among the saved profiles and the drafts.
         """
         return self.catalog.draw_seed(
             profile=profile,
-            others=self.list_profiles(),
+            others=[*self.list_profiles(), *drafts],
         )
 
     def _extract_profile_extra(self, profile: Profile) -> dict:
@@ -1042,12 +1046,17 @@ class Store:
         if namesake and namesake.profile_id != profile_id:
             raise DuplicateNameError(f'Profile {name} exists already')
 
-    def complete_fingerprint(self, profile: Profile) -> Profile:
+    def complete_fingerprint(
+        self,
+        profile: Profile,
+        drafts: Sequence[Profile] = (),
+    ) -> Profile:
         """
         Give a new profile the seed, and on Windows the PC, that it does not have yet.
         """
         if 'seed' not in profile.model_fields_set:
-            profile = profile.model_copy(update={'seed': self.draw_seed(profile)})
+            seed: int = self.draw_seed(profile=profile, drafts=drafts)
+            profile = profile.model_copy(update={'seed': seed})
         drawn_pc: str | None = None
         if 'device' not in profile.model_fields_set:
             drawn_pc = self.catalog.find_drawn_pc(profile)

@@ -70,7 +70,7 @@ async def test_import_adds_and_reports(state: GuiState, monkeypatch: pytest.Monk
         await release.wait()
         raise OSError('The disk is full')
 
-    monkeypatch.setattr(state.manager, 'save_cookies', save_cookies)
+    monkeypatch.setattr(state.manager.cookie_jar, 'save', save_cookies)
     dialog = ProfileImportDialog(state)
     async with user_simulation(lambda: None) as user:
         await show_plan(user, dialog)
@@ -100,7 +100,7 @@ async def test_import_stops(state: GuiState, monkeypatch: pytest.MonkeyPatch):
 
         return SavedCookies(saved=1, skipped=[])
 
-    monkeypatch.setattr(state.manager, 'save_cookies', save_cookies)
+    monkeypatch.setattr(state.manager.cookie_jar, 'save', save_cookies)
     dialog = ProfileImportDialog(state)
     dialog.importer.parallel_count = 1
     async with user_simulation(lambda: None) as user:

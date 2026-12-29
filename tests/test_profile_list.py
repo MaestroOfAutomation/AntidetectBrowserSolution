@@ -1,3 +1,4 @@
+import asyncio
 import csv
 import io
 import json
@@ -346,14 +347,14 @@ async def test_add_profiles(importer, monkeypatch):
     """Профили сохраняются с прокси, тегами и страницами, упавшие cookies не мешают следующему."""
     saved_ids = []
 
-    async def save_cookies(profile_id, parsed):
-        saved_ids.append(profile_id)
+    async def save_cookies(profile, session, parsed, replace):
+        saved_ids.append(profile.profile_id)
         if len(saved_ids) == 1:
             raise OSError('The disk is full')
 
         return SavedCookies(saved=len(parsed.cookies), skipped=[])
 
-    monkeypatch.setattr(importer.manager, 'save_cookies', save_cookies)
+    monkeypatch.setattr(importer.manager.cookie_jar, 'save', save_cookies)
     rows = [['name', 'proxy', 'tags', 'notes', 'tab', 'cookie']] + [
         [name, '203.0.113.5:80:bob:pw', 'shop', '=note', 'shop.example', COOKIES]
         for name in ('A', 'B')
@@ -368,6 +369,45 @@ async def test_add_profiles(importer, monkeypatch):
     assert first.proxy_id == second.proxy_id
     assert [(profile.name, profile.cookie_count) for profile in added] == [('A', 0), ('B', 1)]
     assert added[0].warnings == ['Without cookies. The disk is full']
+    assert [importer.manager.history.list_events(profile.profile_id)[0].cookie_count for profile in added[1:]] == [1]
+    assert not list(importer.store.profiles_path.glob('*/importing'))
+
+
+async def test_stopped_import_leaves_no_half(importer, monkeypatch):
+    """Пока cookies пишутся, профиля ещё нет, а прерванный импорт не оставляет ни профиля, ни папки."""
+    is_writing = asyncio.Event()
+
+    async def save_cookies(profile, session, parsed, replace):
+        path = importer.store.determine_browser_path(profile) / 'Default/Cookies'
+        path.parent.mkdir(parents=True)
+        path.write_text('cookies')
+        is_writing.set()
+        await asyncio.sleep(3600.0)
+
+    monkeypatch.setattr(importer.manager.cookie_jar, 'save', save_cookies)
+    table = ExcelWriter().write([['name', 'cookie'], ['A', COOKIES], ['B', COOKIES]])
+    planned = importer.plan(importer.parser.parse_file(table))
+    run = asyncio.create_task(anext(importer.add(planned.profiles)))
+    await is_writing.wait()
+    assert importer.store.list_profiles() == Store(importer.store.data_path).list_profiles() == []
+    assert len(list(importer.store.profiles_path.glob('*/importing'))) == 2
+    await importer.manager.stop_all()
+    with pytest.raises(asyncio.CancelledError):
+        await run
+    assert importer.store.list_profiles() == []
+    assert not list(importer.store.profiles_path.glob('*/browser'))
+
+
+async def test_group_gets_different_devices(importer, monkeypatch):
+    """Профили одной группы ещё не сохранены, но устройства у них разные."""
+    monkeypatch.setattr('sys.platform', 'darwin')
+    listed = importer.parser.parse_text('name;os\nA;\nB;\nC;').profiles
+    drafts = importer._generate_drafts([
+        profile._replace(fields=ProfileFields(os='windows', browser='abs'))
+        for profile in listed
+    ])
+    traits = [importer.store.catalog.determine_traits(draft) for draft in drafts]
+    assert len(set(map(str, traits))) == 3
 
 
 def test_write_table(store):
