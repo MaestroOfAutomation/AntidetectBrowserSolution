@@ -3176,5 +3176,6 @@
   "an unknown answer": "uma resposta desconhecida",
   "a length of codes": "tamanho dos códigos",
   "a period": "período",
-  "{name}: no free login is left for a new profile, choose more of them in the task.": "{name}: não sobrou login livre para um perfil novo, escolha mais na tarefa."
+  "{name}: no free login is left for a new profile, choose more of them in the task.": "{name}: não sobrou login livre para um perfil novo, escolha mais na tarefa.",
+  "message|2FA key": "chave 2FA"
 }

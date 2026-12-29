@@ -3181,5 +3181,7 @@
   "Mihomo does not take this link": "Mihomo no acepta este enlace",
   "an unknown answer": "una respuesta desconocida",
   "a length of codes": "longitud de los códigos",
-  "a period": "periodo"
+  "a period": "periodo",
+  "{name}: no free login is left for a new profile, choose more of them in the task.": "{name}: no quedan credenciales libres para un perfil nuevo, elige más en la tarea.",
+  "message|2FA key": "clave 2FA"
 }
