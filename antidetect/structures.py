@@ -1790,6 +1790,7 @@ class Settings(StoredModel):
     five_sim_key: str = Field(default='', repr=False)
     # None is on where no site notices it: in an abs that hides the vault.
     has_passkeys: bool | None = None
+    takes_saved_passwords: bool = True
     webhook_url: str = Field(default='', repr=False)
     agent_folders: list[str] = Field(default_factory=list)
     agents_open_network: bool = False

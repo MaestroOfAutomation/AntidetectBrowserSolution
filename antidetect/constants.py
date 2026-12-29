@@ -124,6 +124,8 @@ SIGN_IN_FIELDS: dict[TypedPart, str] = {
 PASSKEY_WORKER_NAME = '/passkeys.js'
 # This abs answers sites about passkeys in the login field as a browser without the vault.
 PASSKEY_FEATURE = 'passkey_store'
+# This abs tells the program that has started it about each password that a person saves.
+SAVED_PASSWORDS_FEATURE = 'saved_passwords'
 # ES256, the only algorithm that every site takes.
 PASSKEY_ALGORITHM = -7
 # Zeros: a site does not learn what keeps the passkey.
@@ -4356,8 +4358,10 @@ CDP_ANSWERED_METHODS: frozenset[str] = frozenset({
     'Runtime.setCustomObjectFormatterEnabled',
 })
 # Debugger.enable stops at every `debugger` of a page, the scripts of addScriptToEvaluateOnLoad run
-# in the world of the page, the Target methods open a way past the filter.
+# in the world of the page, the Target methods open a way past the filter. abs tells the passwords
+# that a person saves to whoever sends Browser.setSavedPasswordEvents.
 CDP_REFUSED_METHODS: frozenset[str] = frozenset({
+    'Browser.setSavedPasswordEvents',
     'Debugger.enable',
     'Page.addScriptToEvaluateOnLoad',
     'Target.exposeDevToolsProtocol',

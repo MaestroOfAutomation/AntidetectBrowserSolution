@@ -62,6 +62,7 @@ from antidetect.own_ip import OwnIpGuard
 from antidetect.passkey_link import PasskeyDesk
 from antidetect.profile_check import ProfileChecker
 from antidetect.profile_writer import ProfileWriter
+from antidetect.saved_passwords import SavedPasswordDesk
 from antidetect.shared_bookmarks import SharedFolder
 from antidetect.sticky import (
     ExitUnavailableError,
@@ -202,6 +203,7 @@ class ProfileManager:
         self.logins: LoginBook = LoginBook(self.store)
         self.login_trash: LoginTrash = LoginTrash(self.logins)
         self.passkeys: PasskeyDesk = PasskeyDesk(self.logins)
+        self.saved_passwords: SavedPasswordDesk = SavedPasswordDesk(self.logins)
         self.shared_folder: SharedFolder = SharedFolder(self.store)
         self.state_by_id: dict[str, RuntimeState] = {}
         self.listeners: list[Callable[[ProfileEvent], None]] = []
@@ -847,11 +849,26 @@ class ProfileManager:
             else:
                 await self.passkeys.detach(state.session)
 
+    async def turn_saved_passwords(self, takes_passwords: bool):
+        """
+        Take the passwords that people save in abs or leave them there, in the open profiles too.
+        """
+        self.store.update_settings({'takes_saved_passwords': takes_passwords})
+        for state in list(self.state_by_id.values()):
+            if not state.session:
+                continue
+
+            if takes_passwords:
+                await self.saved_passwords.attach(state.session)
+            else:
+                await self.saved_passwords.detach(state.session)
+
     async def _close_unused(self, session: BrowserSession):
         """
         Close a browser whose start did not come to its end.
         """
         self.passkeys.forget(session)
+        self.saved_passwords.forget(session)
         try:
             await Launcher.close(session)
 
@@ -905,6 +922,7 @@ class ProfileManager:
         self._save_session_facts(session)
         await launcher.keep_session_cookies(session)
         await self.passkeys.attach(session)
+        await self.saved_passwords.attach(session)
         await launcher.open_pages(session=session, urls=urls)
 
     async def _launch(
@@ -1235,6 +1253,7 @@ class ProfileManager:
         state.session = None
         self.sticky.stop_watch(profile_id)
         self.passkeys.forget(session)
+        self.saved_passwords.forget(session)
         try:
             await Launcher.close(session)
 

@@ -2534,6 +2534,8 @@
   "The logins are encrypted, their key is tied to your Windows user.": "ログイン情報は暗号化され、キーはWindowsのユーザーに結び付いています。",
   "The logins are encrypted, their key is in the keyring of this user.": "ログイン情報は暗号化され、キーはこのユーザーのキーリングにあります。",
   "The clock of this computer is {count} minutes off, so sites refuse the codes. Turn on the automatic time in the settings of the system.": "このパソコンの時計が{count}分ずれているため、サイトがコードを受け付けません。システムの設定で時刻の自動設定をオンにしてください。",
+  "Passwords that you save in ABS": "ABS に保存するパスワード",
+  "Press “Save” when ABS offers to save a password, and the login appears here, only for its profile. Sites do not see this.": "ABS がパスワードの保存を提案したら「保存」を押すと、ログイン情報がここに表示されます。使えるのはそのプロファイルだけです。サイトからは見えません。",
   "Passkeys in all profiles": "すべてのプロファイルでパスキーを使う",
   "Create a passkey on a site once and sign in with it from any profile.": "サイトで一度パスキーを作れば、どのプロファイルからもログインできます。",
   "It is off: with it sites can notice that this browser keeps passkeys in its own way. Some of them also offer to create a passkey right after a sign-in.": "現在はオフです。オンにすると、このブラウザが独自の方法でパスキーを保管していることにサイトが気付く可能性があります。ログイン直後にパスキーの作成を勧めるサイトもあります。",

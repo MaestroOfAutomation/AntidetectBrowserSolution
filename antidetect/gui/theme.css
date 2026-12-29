@@ -333,6 +333,7 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
 .backup-codes { width: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 0 16px; }
 .backup-codes .sheet-line { justify-content: space-between; }
 .passkey-bar { max-width: 960px; display: flex; flex-direction: column; gap: 2px; padding: 16px 0; margin-top: 16px; }
+.passkey-bar:not(.hidden) + .passkey-bar { margin-top: 0; padding-top: 8px; }
 .passkey-bar > .hint { padding-left: 35px; }
 .passkey-bar > .q-btn { align-self: flex-start; margin-left: 25px; }
 .import-text textarea { min-height: 132px; font-family: var(--font-mono); font-size: 12px; line-height: 20px; }

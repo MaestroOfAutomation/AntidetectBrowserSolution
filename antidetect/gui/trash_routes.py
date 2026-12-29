@@ -128,7 +128,10 @@ class TrashRoutes:
             ),
             response_description='Id of the profile that is gone.',
             operation_id='deleteTrashed',
-            responses=responses(ErrorCode.TRASH_NOT_FOUND),
+            responses=responses(
+                ErrorCode.TRASH_NOT_FOUND,
+                ErrorCode.OPEN_ELSEWHERE,
+            ),
         )
         # Trap: '/api/trash/' leads to '/api/trash', a DELETE of it would take all without a name.
         router.add_api_route(
@@ -139,6 +142,7 @@ class TrashRoutes:
             description='Delete every profile of the trash for good. This cannot be undone.',
             response_description='How many profiles are gone.',
             operation_id='emptyTrash',
+            responses=responses(ErrorCode.OPEN_ELSEWHERE),
         )
 
         return router

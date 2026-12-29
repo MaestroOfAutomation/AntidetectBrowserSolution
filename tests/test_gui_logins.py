@@ -469,6 +469,24 @@ async def test_switch_of_passkeys_asks_about_chrome_apart(state: GuiState, monke
     assert state.manager.store.settings.has_passkeys is None
 
 
+@pytest.mark.parametrize('has_feature', [True, False])
+async def test_switch_of_saved_passwords(state: GuiState, monkeypatch: pytest.MonkeyPatch, has_feature: bool):
+    """Переключатель паролей виден только с ABS, которая их отдаёт, и сначала включён."""
+    names = frozenset({'saved_passwords'} if has_feature else ())
+    monkeypatch.setattr(AbsFeatures, 'list_names', lambda self: names)
+    page = LoginsPage(state)
+    async with open_page(page.render) as user:
+        with user:
+            await page.passwords.refresh()
+        assert (page.passwords.box.visible, page.passwords.switch.value) == (has_feature, True)
+        with user:
+            page.passwords.switch.set_value(False)
+        await wait_for(lambda: not state.manager.store.settings.takes_saved_passwords)
+        with user:
+            await page.passwords.refresh()
+        assert page.passwords.switch.value is False
+
+
 @pytest.mark.parametrize(('login_count', 'can_copy', 'is_copied'), [(1, True, True), (1, False, False), (2, True, False)])
 async def test_key_of_row(
     state: GuiState,

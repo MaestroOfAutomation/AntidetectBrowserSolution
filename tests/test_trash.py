@@ -14,13 +14,20 @@ from antidetect.constants import (
     PROFILE_FILE,
     TRASH_DIR,
     TRASH_FILE,
+    TRASHED_FOLDER_BUSY_TEXT,
 )
+from antidetect.gui.formatter import Formatter
 from antidetect.manager import ProfileManager, ProfileOpenElsewhereError
 from antidetect.metal_cache import MetalCache
 from antidetect.profiles import Profiles
 from antidetect.store import ProfileNotFoundError, Store
 from antidetect.structures import BrowserKind, Profile, ProfileFields, utc_now
-from antidetect.trash import DamagedProfileError, NotInTrashError, Trash
+from antidetect.trash import (
+    DamagedProfileError,
+    NotInTrashError,
+    Trash,
+    TrashBusyError,
+)
 from tests.conftest import add_browser_data, rewrite_as_2_10, run_program
 from tests.test_store import add_proxy, open_store
 
@@ -518,6 +525,29 @@ async def test_deletion_waits_for_busy_file(tmp_path: Path, monkeypatch: pytest.
     monkeypatch.setattr(Path, 'rename', refuse)
     manager.trash.delete(trash_id)
     assert manager.trash.list_profiles() == []
+
+
+async def test_busy_trash_says_what_to_do(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Файл одного профиля занят: остальные стёрты, а про этот сказано словами, без пути и WinError."""
+    manager = ProfileManager(tmp_path)
+    busy_id = await manager.delete_profile(add_profile(manager, name='Busy').profile_id)
+    await manager.delete_profile(add_profile(manager, name='Free').profile_id)
+    rename = Path.rename
+
+    def refuse(path: Path, new_path: Path) -> Path:
+        if path.name == busy_id:
+            raise PermissionError(13, 'Access is denied', str(path), 5, str(new_path))
+
+        return rename(path, new_path)
+
+    monkeypatch.setattr(time, 'sleep', lambda _: None)
+    monkeypatch.setattr(sys, 'platform', 'win32')
+    monkeypatch.setattr(Path, 'rename', refuse)
+    with pytest.raises(TrashBusyError) as caught:
+        manager.trash.delete_all()
+    assert str(caught.value) == TRASHED_FOLDER_BUSY_TEXT.format(profile='Busy')
+    assert Formatter.save_error(caught.value) == str(caught.value)
+    assert [trashed.name for trashed in manager.trash.list_profiles()] == ['Busy']
 
 
 @pytest.mark.parametrize('busy_count', [3, 1000])

@@ -2975,6 +2975,8 @@
     "one": "El reloj de este equipo se desvía {count} minuto, por eso los sitios rechazan los códigos. Activa la hora automática en la configuración del sistema.",
     "other": "El reloj de este equipo se desvía {count} minutos, por eso los sitios rechazan los códigos. Activa la hora automática en la configuración del sistema."
   },
+  "Passwords that you save in ABS": "Contraseñas que guardas en ABS",
+  "Press “Save” when ABS offers to save a password, and the login appears here, only for its profile. Sites do not see this.": "Pulsa «Guardar» cuando ABS te ofrezca guardar una contraseña y la credencial aparecerá aquí, solo para su perfil. Los sitios no lo ven.",
   "Passkeys in all profiles": "Llaves en todos los perfiles",
   "Create a passkey on a site once and sign in with it from any profile.": "Crea una llave de acceso una vez en un sitio y entra con ella desde cualquier perfil.",
   "It is off: with it sites can notice that this browser keeps passkeys in its own way. Some of them also offer to create a passkey right after a sign-in.": "Está desactivado: si lo activas, los sitios pueden notar que este navegador guarda las llaves de acceso a su manera. Algunos también proponen crear una llave de acceso justo después de entrar.",
