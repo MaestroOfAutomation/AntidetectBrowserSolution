@@ -1,5 +1,7 @@
 import re
 
+from pydantic import JsonValue
+
 from antidetect.moving.structures import SourceInfo, SourceKind
 from antidetect.structures import FingerprintPlatform
 
@@ -27,6 +29,7 @@ SOURCE_INFO_BY_KIND: dict[SourceKind, SourceInfo] = {
             'Cookies come only from a paid plan and from profiles with cloud sync. You need not '
             'open Dolphin.'
         ),
+        is_beta=True,
     ),
     SourceKind.ADSPOWER: SourceInfo(
         title='AdsPower',
@@ -38,6 +41,7 @@ SOURCE_INFO_BY_KIND: dict[SourceKind, SourceInfo] = {
         needs_token=False,
         port=50325,
         note='AdsPower gives the cookies of one profile a second.',
+        is_beta=True,
     ),
     SourceKind.OCTO: SourceInfo(
         title='Octo Browser',
@@ -52,6 +56,7 @@ SOURCE_INFO_BY_KIND: dict[SourceKind, SourceInfo] = {
             'Octo gives cookies only from an open browser: it opens each profile without a window '
             'for a few seconds. Close the profiles that are open there.'
         ),
+        is_beta=True,
     ),
     SourceKind.GOLOGIN: SourceInfo(
         title='GoLogin',
@@ -62,6 +67,7 @@ SOURCE_INFO_BY_KIND: dict[SourceKind, SourceInfo] = {
             'Copy the token',
         ),
         note='The API comes with a paid plan, not with a free one or a trial.',
+        is_beta=True,
     ),
     SourceKind.MULTILOGIN: SourceInfo(
         title='Multilogin',
@@ -72,6 +78,7 @@ SOURCE_INFO_BY_KIND: dict[SourceKind, SourceInfo] = {
             'Press Copy next to API token: it works for 30 minutes',
         ),
         note='Keep Multilogin open: its app gives the cookies.',
+        is_beta=True,
     ),
     SourceKind.MORELOGIN: SourceInfo(
         title='MoreLogin',
@@ -82,6 +89,7 @@ SOURCE_INFO_BY_KIND: dict[SourceKind, SourceInfo] = {
         ),
         needs_token=False,
         port=40000,
+        is_beta=True,
     ),
     SourceKind.VISION: SourceInfo(
         title='Vision',
@@ -90,6 +98,7 @@ SOURCE_INFO_BY_KIND: dict[SourceKind, SourceInfo] = {
             'Open Vision, then Settings there',
             'Press Copy next to X-Token',
         ),
+        is_beta=True,
     ),
     SourceKind.UNDETECTABLE: SourceInfo(
         title='Undetectable',
@@ -101,6 +110,7 @@ SOURCE_INFO_BY_KIND: dict[SourceKind, SourceInfo] = {
         takes_token=False,
         needs_token=False,
         port=25325,
+        is_beta=True,
     ),
 }
 # A program of macOS is a folder 'Octo Browser.app', one of Windows has 'AdsPower Global.lnk'.
@@ -153,7 +163,22 @@ ADSPOWER_ACCESS_PATTERN: re.Pattern = re.compile(r'api[-_ ]?key|unauthori[sz]ed'
 GOLOGIN_OWN_PROXY_KINDS: frozenset[str] = frozenset({'geolocation', 'gologin', 'tor'})
 # GoLogin and Octo can name a folder only by its id: '64f1c0a2b7d3e80012345678'.
 ENTRY_ID_PATTERN: re.Pattern = re.compile(r'[0-9a-f-]{24,36}')
-STORE_ID_PATTERN: re.Pattern = re.compile(r'(?<![a-z])[a-p]{32}(?![a-z])')
+REPORT_HEAD = 'Import from {title}: no {field}'
+REPORT_BODY = (
+    'App {version}. {title} has answered without: {fields}\n\n'
+    'What I did and what I saw:\n'
+)
+ANSWER_ERRORS: tuple[type[Exception], ...] = (
+    AttributeError,
+    KeyError,
+    TypeError,
+    ValueError,
+)
+EMPTY_PROXY_VALUES: tuple[JsonValue, ...] = (None, 0, '', '0', 'none', {}, [])
+# 'https://chromewebstore.google.com/detail/google-translate/aapb…', an old link has no name.
+STORE_PAGE_PATTERN: re.Pattern = re.compile(
+    r'(?:/detail/(?P<name>[^/?#]+))?/(?P<extension_id>[a-p]{32})(?![a-z])',
+)
 LANGUAGE_PATTERN: re.Pattern = re.compile(r'[a-z]{2,3}(?:-[A-Za-z]{4})?(?:-(?:[A-Z]{2}|\d{3}))?')
 
 TOKEN_NEEDED_TEXT = 'Paste the token of {title}'
@@ -170,6 +195,14 @@ NO_CONNECTION_TEXT = 'No connection to {title}. Check the internet and try again
 SILENT_TEXT = '{title} does not answer. Try again in a few minutes'
 UNKNOWN_ANSWER_TEXT = (
     '{title} has answered something that this version does not know. Update the app and try again'
+)
+UNKNOWN_FIELD_TEXT = (
+    '{title} has answered without the field {reason}. Update the app, or tell us about it'
+)
+UNCLEAR_PROXY_TEXT = 'Its proxy cannot be read: {title} has changed the field {reason}'
+BETA_TEXT = (
+    'Beta: this import is made by the documentation of {title}, nobody has tried it with a real '
+    'account yet.'
 )
 BUSY_TEXT = '{title} asks to wait: too many requests. Try again in {minutes} min'
 LOST_TOKEN_TEXT = (

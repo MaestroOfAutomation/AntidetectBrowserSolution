@@ -45,7 +45,7 @@ async def show_plan(user: User, dialog: ProfileImportDialog, text: str = TABLE):
     await user.open('/')
     with user:
         dialog.show()
-    user.find('Paste a table…').click()
+    user.find('Paste text…').click()
     user.find(kind=ui.textarea).type(text)
     user.find('Next').click()
     await user.should_see(kind=ui.table)
@@ -157,7 +157,7 @@ async def test_import_empty_text(state: GuiState, monkeypatch: pytest.MonkeyPatc
         await user.open('/')
         with user:
             dialog.show()
-        user.find('Paste a table…').click()
+        user.find('Paste text…').click()
         user.find(kind=ui.textarea).type('name,proxy\n')
         user.find('Next').click()
         await wait_until(lambda: errors, 'Ошибки нет')

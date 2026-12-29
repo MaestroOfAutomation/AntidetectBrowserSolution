@@ -47,10 +47,11 @@ class MultiloginSource(ProfileSource):
 
         parameters: MultiloginParameters = self.parameters_by_id[profile_id]
         if not parameters.proxy:
-            if parameters.flags.proxy_masking != 'custom':
+            is_off: bool = parameters.flags.proxy_masking == 'disabled'
+            if is_off and not parameters.content.get('proxy'):
                 return None
 
-            return SourceProxy(
+            return self._find_proxy_doubt(parameters) or SourceProxy(
                 problem=self._generate_problem(HIDDEN_PROXY_TEXT),
             )
 

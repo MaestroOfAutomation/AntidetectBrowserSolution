@@ -12,6 +12,7 @@ from nicegui.events import (
 
 from antidetect.gui.constants import (
     FILE_PICK_HANDLER,
+    FILES_INSTEAD_TEXT,
     IMPORT_COLUMNS,
     IMPORT_DROP_HANDLER,
     IMPORT_DROP_HINT,
@@ -22,6 +23,7 @@ from antidetect.gui.constants import (
     IMPORT_FILTER_SCRIPT,
     IMPORT_FOLDER_HANDLER,
     IMPORT_LARGE_FOLDER_TEXT,
+    IMPORT_LINES_TEXT,
     IMPORT_PLACEHOLDER,
     IMPORT_READING_HANDLER,
     IMPORT_TEXT,
@@ -38,6 +40,7 @@ from antidetect.gui.state import GuiState
 from antidetect.gui.templates import TemplateField
 from antidetect.gui.widgets import Buttons, Toast
 from antidetect.import_files import ImportFileReader
+from antidetect.moving.constants import SOURCE_INFO_BY_KIND
 from antidetect.moving.structures import SourceKind
 from antidetect.profile_list import ProfileImporter
 from antidetect.sealed_file import SealedReader
@@ -353,7 +356,7 @@ class ProfileImportDialog:
         self.takes_files = True
         self.card.clear()
         with self.card:
-            ui.label(say('Import from a table')).classes('dialog-title')
+            ui.label(say('Import from text')).classes('dialog-title')
             ui.label(say(IMPORT_TEXT))
             text_input: ui.textarea = ui.textarea(
                 placeholder=say(IMPORT_PLACEHOLDER),
@@ -361,6 +364,7 @@ class ProfileImportDialog:
             text_input.bind_value(self, 'text').classes('import-text')
             text_input.props['aria-label'] = say('Profiles')
             ui.label(say(IMPORT_TITLES_TEXT)).classes('hint')
+            ui.label(say(IMPORT_LINES_TEXT)).classes('hint')
             with ui.element('div').classes('dialog-buttons'):
                 Buttons.quiet(say('Back'), on_click=self._show_sources)
                 next_button: ui.button = Buttons.primary(
@@ -384,6 +388,7 @@ class ProfileImportDialog:
             card=self.card,
             kind=kind,
             on_back=self._show_sources,
+            on_files=partial(self._show_files, kind),
         )
         self.panel.show_access()
 
@@ -420,9 +425,23 @@ class ProfileImportDialog:
                     js_handler=IMPORT_FOLDER_HANDLER.replace('UPLOAD_ID', upload_id),
                 )
                 Buttons.default(
-                    say('Paste a table…'),
+                    say('Paste text…'),
                     on_click=self._show_table_source,
                 )
+
+    def _show_files(self, kind: SourceKind):
+        """
+        Show the files that can come in place of an antidetect browser.
+        """
+        self.takes_files = True
+        title: str = SOURCE_INFO_BY_KIND[kind].title
+        self.card.clear()
+        with self.card:
+            ui.label(say('From files')).classes('dialog-title')
+            ui.label(say(FILES_INSTEAD_TEXT, title=title))
+            self._add_file_place()
+            with ui.element('div').classes('dialog-buttons'):
+                Buttons.quiet(say('Back'), on_click=self._show_sources)
 
     def _show_sources(self):
         """

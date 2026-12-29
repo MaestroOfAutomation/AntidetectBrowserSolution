@@ -1167,6 +1167,11 @@ TRASH_COLUMNS: tuple[dict[str, str], ...] = (
 IMPORT_FILE_SIZE_LIMIT = 50_000_000
 IMPORT_FILE_SIZE_ERROR = 'This is over 50 MB: split it into smaller parts.'
 IMPORT_TEXT = 'Copy the cells of a table and paste them here.'
+IMPORT_LINES_TEXT = 'A list of accounts fits too, one on each line: login:password:proxy.'
+FILES_INSTEAD_TEXT = (
+    'If {title} can save its profiles or their cookies as files, give these files here. You can '
+    'also copy the names and the proxies into a table by hand.'
+)
 IMPORT_TITLES_TEXT = (
     'The first line has the titles: name, proxy, tags, notes, cookies, start pages. Only the name '
     'or the proxy is needed. The titles of AdsPower fit too.'
@@ -1305,8 +1310,7 @@ LOST_PROXIES_TEXT = (
     'not ticked.'
 )
 MISSING_EXTENSIONS_TEXT = (
-    'These extensions are not here yet. To add one, copy its link and paste it into More settings '
-    '→ Extensions of a profile:'
+    'These extensions are not here yet. Add one, and the profiles that had it load it here too.'
 )
 IMPORT_COLUMNS: tuple[dict[str, str], ...] = (
     {
