@@ -16,6 +16,7 @@ from antidetect.constants import (
 from antidetect.links import LinkParser
 from antidetect.store import Store
 from antidetect.structures import PastedProxy, SubscriptionChange
+from antidetect.trash import Trash
 
 
 class SubscriptionError(ConnectionError):
@@ -31,6 +32,7 @@ class Subscriptions:
 
     def __init__(self, store: Store):
         self.store: Store = store
+        self.trash: Trash = Trash(store)
         self.timeout_s: float = 30.0
 
     @staticmethod
@@ -124,6 +126,7 @@ class Subscriptions:
             url=url,
             servers=servers,
             tags=tags,
+            kept_ids=self.trash.list_proxy_ids(),
         )
         logger.info(
             'Subscription loaded',
