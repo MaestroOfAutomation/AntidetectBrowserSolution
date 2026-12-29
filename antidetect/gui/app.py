@@ -710,11 +710,12 @@ class GuiShell:
             ):
                 is_mac: bool = 'Mac' in ui.context.client.request.headers.get('user-agent', '')
                 ui.label('⌘K' if is_mac else say('Ctrl+K')).classes('side-count side-keys')
-            SideItem(
-                title=say('For Claude Code…'),
+            with SideItem(
+                title=say('AI agents'),
                 icon='cable',
                 on_click=self.agents_dialog.show,
-            )
+            ):
+                ui.label('MCP').classes('side-count side-keys')
             self.dark = ui.dark_mode(
                 DARK_MODE_BY_THEME[self.store.settings.theme],
             )

@@ -120,8 +120,10 @@ class FirstRun:
                 open_way=open_import,
             ),
             FirstWay(
-                title=say('Use with Claude Code'),
-                text=say('Or with Codex, Cursor and others: they open profiles and work in them.'),
+                title=say('Use with your AI agent'),
+                text=say(
+                    'Claude Code, Codex, Cursor and others: they open profiles and work in them.',
+                ),
                 icon='sym_o_cable',
                 open_way=open_agent_connection,
             ),

@@ -18,7 +18,7 @@ No sign-up, no subscription, no telemetry.
 
 <sub>An animated story with accounts that we made up, not a test at Instagram, which has nothing to do with this project.</sub>
 
-[Install](#install) · [Move in](#move-in-from-another-browser) · [Detectors](#tests-against-detectors) · [AI automation](#ai-automation) · [Claude Code](#claude-code-in-your-profiles) · [Logins](#logins-2fa-codes-and-passkeys) · [Proxies](#proxies) · [Scripts](#playwright-puppeteer-and-python) · [Everything](#everything-in-it) · [Limits](#limits) · [Telegram](https://t.me/maestroofautomation)
+[Install](#install) · [Move in](#move-in-from-another-browser) · [Detectors](#tests-against-detectors) · [AI automation](#ai-automation) · [AI agents](#ai-agents-in-your-profiles) · [Logins](#logins-2fa-codes-and-passkeys) · [Proxies](#proxies) · [Scripts](#playwright-puppeteer-and-python) · [Everything](#everything-in-it) · [Limits](#limits) · [Telegram](https://t.me/maestroofautomation)
 
 [![ABS](https://img.shields.io/github/v/release/MaestroOfAutomation/AntidetectBrowserSolution?filter=abs*&display_name=release&label=engine&style=flat-square&labelColor=566067&color=0f5c7a)](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/abs.md)
 [![PyPI](https://img.shields.io/pypi/v/antidetect?label=pypi&style=flat-square&labelColor=566067&color=0f5c7a)](https://pypi.org/project/antidetect/)
@@ -137,9 +137,9 @@ Find a new iPhone 17 with 256 GB at {shop} and write down its price.
 
 [More about AI automation](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#ai-automation)
 
-## Claude Code in your profiles
+## AI agents in your profiles
 
-Press **For Claude Code…**, then **Connect**. Claude Code, Codex, Cursor, OpenCode or Claude Desktop
+Press **AI agents**, then **Connect**. Claude Code, Codex, Cursor, OpenCode or Claude Desktop
 opens your profiles, reads pages, clicks and types.
 
 <p>
@@ -154,7 +154,7 @@ opens your profiles, reads pages, clicks and types.
 - **Your files stay yours:** sites get files only out of folders that you have opened to the agent.
 - **Disconnect** works at once.
 
-[More about AI agents](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#use-with-claude-code-codex-or-cursor)
+[More about AI agents](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#use-with-your-ai-agent)
 
 ## Logins, 2FA codes and passkeys
 
@@ -247,7 +247,7 @@ Does an AI agent write your scripts? Give it `http://127.0.0.1:8188/llms.txt`.
 
 | Profiles | AI automation | Proxies | Scripts |
 |---|---|---|---|
-| [Import](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#import-profiles) | [Claude Code, Codex, Cursor](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#use-with-claude-code-codex-or-cursor) | [Formats](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#proxy-formats) | [ABS in your code](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/code.md) |
+| [Import](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#import-profiles) | [AI agents](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#use-with-your-ai-agent) | [Formats](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#proxy-formats) | [ABS in your code](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/code.md) |
 | [Warm-up](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#warm-up-a-profile) | [Connect an AI](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#connect-an-ai) | [VPN links](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#links-of-your-own-vpn-server) | [Python library](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/library.md) |
 | [Devices](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/abs.md#devices), [same devices](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#profiles-with-the-same-device) | [Write a task](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#write-a-task) | [One proxy, many profiles](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#one-proxy-for-many-profiles) | [Local API](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/api.md) |
 | [Logins](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#logins), [passkeys](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#passkeys) | [Values from Excel](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#values-for-many-runs) | [Keep one IP](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#keep-one-ip) | [AI tasks from a script](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/library.md#ai-tasks) |

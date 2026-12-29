@@ -675,7 +675,7 @@ class CommandBook:
             ),
             (
                 'agents',
-                say('Use with Claude Code, Codex or Cursor'),
+                say('Use with your AI agent'),
                 'cable',
                 self.menu.show_agents,
             ),

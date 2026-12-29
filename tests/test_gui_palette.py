@@ -250,7 +250,7 @@ async def test_palette_runs_commands(shell: GuiShell):
         ('bookmarks', 'Shared bookmarks'),
         ('many profiles', 'Several new profiles'),
         ('template shop', 'Save Shop DE as a template'),
-        ('codex', 'Use with Claude Code, Codex or Cursor'),
+        ('codex', 'Use with your AI agent'),
         ('csv', 'Save the list as CSV'),
         ('add vpn', 'Add proxies'),
         ('vless', 'Add proxies'),

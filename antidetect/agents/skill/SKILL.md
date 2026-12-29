@@ -10,7 +10,7 @@ metadata:
 # Browser profiles
 
 The tools of the MCP server `antidetect` do the work. No such tools: the person runs
-`antidetect connect` or presses «For Claude Code…» in the app, and starts you again.
+`antidetect connect` or presses «AI agents» in the app, and starts you again.
 
 ## The usual way
 

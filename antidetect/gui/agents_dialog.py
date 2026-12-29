@@ -259,7 +259,7 @@ class AgentsDialog:
         Show the programs and what to tell them.
         """
         with ui.dialog() as dialog, ui.card().props('flat').classes('dialog wide'):
-            ui.label(say('Use with Claude Code, Codex or Cursor')).classes('dialog-title')
+            ui.label(say('Use with your AI agent')).classes('dialog-title')
             ui.label(say(AGENTS_TEXT)).classes('dialog-text')
             if self.state.is_local:
                 self.hint_label = ui.label().classes('dialog-text')

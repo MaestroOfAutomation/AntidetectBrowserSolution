@@ -20,7 +20,7 @@ and the one that new profiles get. `antidetect gui --no-show` starts the app wit
 ## Tools for agents
 
 The app is an MCP server with 13 tools. If you have `list_profiles` and `do_steps`, use them and skip the rest of this
-page. If not, ask the person to press **For Claude Code…** in the app, or to run the command, and to start you again:
+page. If not, ask the person to press **AI agents** in the app, or to run the command, and to start you again:
 
 ```bash
 antidetect connect          # Claude Code, Codex, Cursor, OpenCode and Gemini CLI of this computer

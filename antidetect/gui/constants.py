@@ -932,8 +932,9 @@ CDP_ADDRESS_HINT = (
 CONNECT_STOP_TEXT = 'The profile is open without a CDP port, no script can connect to it now.'
 CONNECT_TOKEN_TEXT = 'This app has a token: set ANTIDETECT_TOKEN before you run the script.'
 AGENTS_TEXT = (
-    'These are programs where you write to an AI what you want. Connected, it opens your profiles, '
-    'reads sites, fills in forms and collects data there by itself.'
+    'An AI agent is a program like Claude Code, Codex or Cursor: you write what you want, and the '
+    'AI does it. Connected, it opens your profiles, reads sites, fills in forms and collects data '
+    'there by itself.'
 )
 AGENTS_FOUND_TEXT = 'Press Connect, then close the program and start it again.'
 NO_AGENT_FOUND_TEXT = 'None of them is on this computer yet. Get one, it shows up here by itself.'

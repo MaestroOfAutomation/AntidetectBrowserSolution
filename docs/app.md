@@ -14,7 +14,7 @@
   [start from a script](#start-from-a-script), [watch and answer](#watch-and-answer),
   [results](#compare-the-results), [what it learns](#what-it-learns), [share an automation](#share-an-automation),
   [codes by SMS](#codes-by-sms), [what the AI gets](#what-the-ai-gets)
-- [Use with Claude Code, Codex or Cursor](#use-with-claude-code-codex-or-cursor)
+- [Use with your AI agent](#use-with-your-ai-agent)
 - [Proxies](#proxies), [proxy formats](#proxy-formats), [links of your own VPN server](#links-of-your-own-vpn-server)
 - [One proxy for many profiles](#one-proxy-for-many-profiles), [new IP](#new-ip), [keep one IP](#keep-one-ip)
 - [Start over with a profile](#start-over-with-a-profile)
@@ -972,12 +972,12 @@ a copy of the 5sim API with its real prices, not with a paid number.
 An AI makes mistakes, and a page can try to mislead it. Do not give a task more than it needs, and look at the first
 runs before you start many. Follow the rules of the sites that you use it on.
 
-## Use with Claude Code, Codex or Cursor
+## Use with your AI agent
 
-If you already have one of these programs, it can work in your profiles by itself: you write what you want there, and it
-opens the pages, reads them, clicks and types. No key of an AI in the app is needed.
+If you already have Claude Code, Codex, Cursor or a similar program, it can work in your profiles by itself: you write
+what you want there, and it opens the pages, reads them, clicks and types. No key of an AI in the app is needed.
 
-1. Press **For Claude Code…** on the left, then **Connect** beside your program: Claude Desktop, Claude Code, Codex,
+1. Press **AI agents** on the left, then **Connect** beside your program: Claude Desktop, Claude Code, Codex,
    Cursor, OpenCode or Gemini CLI. Not there yet? **Get it** opens its page.
 2. Close the program and start it again.
 3. Tell it what to do: «Make a profile "Test", open google.com in it and find the weather in Berlin.»
