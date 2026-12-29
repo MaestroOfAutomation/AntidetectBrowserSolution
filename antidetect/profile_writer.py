@@ -271,6 +271,7 @@ class ProfileWriter:
         name: str | None,
         fields: ProfileFields,
         is_throwaway: bool = False,
+        moved_from: str = '',
     ) -> Profile:
         """
         Generate a new profile and save only its proxy, one without a name is called by its id.
@@ -281,6 +282,7 @@ class ProfileWriter:
             name='' if name is None else self._parse_name(name),
             browser=browser or setup.determine_default_browser(),
             throwaway=is_throwaway,
+            moved_from=moved_from,
         )
         if not draft.name:
             draft.name = f'Throwaway {draft.profile_id}'

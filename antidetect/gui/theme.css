@@ -232,7 +232,29 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
 .dialog.trash { width: 780px; }
 .dialog.import { width: 860px; }
 .events.import .q-table__middle { max-height: 44vh; }
+.events.import .q-table .q-table--col-auto-width { width: 36px; padding: 4px 0 0 4px; }
+.events.import .q-table tbody tr.selected { background: var(--selected); }
+.events.import .q-table tbody td::after { display: none; }
+.events.import .q-checkbox { display: block; width: 28px; height: 28px; }
+.events.import .q-checkbox__inner { margin: -2px; }
 .notice-text { white-space: pre-line; }
+.source-tiles { width: 100%; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+.source-tile { min-width: 0; padding: 10px 12px; display: flex; align-items: center; gap: 10px; text-align: left;
+               font: inherit; color: inherit; background: none; border: 1px solid var(--line); border-radius: 8px;
+               cursor: pointer; }
+.source-tile:hover { border-color: var(--line-control); background: var(--hover); }
+.source-drop { width: 100%; padding: 16px; display: flex; flex-direction: column; align-items: center; gap: 4px;
+               text-align: center; border: 1px dashed var(--line-control); border-radius: 8px; }
+.source-files { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; padding-top: 8px; }
+.source-mark { flex: none; width: 32px; height: 32px; border-radius: 8px; font-size: 14px; line-height: 32px;
+               font-weight: 600; text-align: center; color: #ffffff; }
+.source-words { min-width: 0; display: flex; flex-direction: column; }
+.source-title { font-weight: 600; }
+.source-header { display: flex; align-items: center; gap: 10px; }
+.source-steps { margin: 0; padding-left: 20px; list-style: decimal; display: flex; flex-direction: column; gap: 4px; }
+.source-port .q-field { width: 104px; }
+.source-links { display: flex; flex-wrap: wrap; gap: 4px 16px; overflow-wrap: anywhere; }
+@media (max-width: 760px) { .source-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .import-note { white-space: pre-line; }
 .import-proxy, .import-note { display: none; }
 /* The rows that virtual scroll adds span the hidden columns too: these take what percents leave. */

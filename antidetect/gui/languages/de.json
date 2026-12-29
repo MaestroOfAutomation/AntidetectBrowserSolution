@@ -1718,7 +1718,7 @@
   "The profile was deleted": "Das Profil wurde gelöscht",
   "The Playwright driver ended during the start. It needs macOS 13.5 or Linux with glibc 2.28, or newer, and free memory": "Der Playwright-Treiber wurde beim Start beendet. Er braucht mindestens macOS 13.5 oder Linux mit glibc 2.28 und freien Arbeitsspeicher",
   "No page has opened": "Keine Seite wurde geöffnet",
-  "Google has no pages in this file: \"Your data is encrypted and cannot be exported\". Take the file History of the browser itself.": "Google hat in dieser Datei keine Seiten: „Your data is encrypted and cannot be exported“. Nimm die Datei History direkt aus dem Browser.",
+  "Google has no pages in this file: \"Your data is encrypted and cannot be exported\". Take the file History of the browser itself.": "In dieser Datei von Google sind keine Seiten: „Your data is encrypted and cannot be exported“. Nimm die Datei History direkt aus dem Browser.",
   "this IP has searched enough for now": "über diese IP wurde vorerst genug gesucht",
   "Yes, take the new IP": "Ja, neue IP nehmen",
   "The pages load again": "Die Seiten laden wieder",

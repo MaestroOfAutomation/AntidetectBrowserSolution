@@ -37,6 +37,7 @@ from antidetect.gui.guard import AccessGuard
 from antidetect.gui.mcp_routes import McpRoutes
 from antidetect.gui.page_routes import PageRoutes
 from antidetect.gui.profile_list_routes import ProfileListRoutes
+from antidetect.gui.profile_move_routes import ProfileMoveRoutes
 from antidetect.gui.profile_routes import ProfileRoutes
 from antidetect.gui.proxy_routes import ProxyRoutes
 from antidetect.gui.trash_routes import TrashRoutes
@@ -73,6 +74,7 @@ class LocalApi:
                 warm_up=warm_up,
             ).generate_router(),
             ProfileListRoutes(manager).generate_router(),
+            ProfileMoveRoutes(manager).generate_router(),
             TrashRoutes(manager=manager, profiles=profiles).generate_router(),
             WarmUpRoutes(warm_up).generate_router(),
             ProxyRoutes(manager).generate_router(),

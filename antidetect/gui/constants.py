@@ -26,6 +26,7 @@ from antidetect.gui.structures import (
     SummaryNote,
     TaskExample,
 )
+from antidetect.moving.structures import SourceKind
 from antidetect.structures import (
     BrowserKind,
     CookieFormat,
@@ -1109,17 +1110,149 @@ TRASH_COLUMNS: tuple[dict[str, str], ...] = (
     },
 )
 IMPORT_FILE_SIZE_LIMIT = 50_000_000
-IMPORT_FILE_SIZE_ERROR = 'The file is over 50 MB: split it into smaller ones.'
-IMPORT_FOLDER_ERROR = 'This is a folder. Choose the file inside it.'
-IMPORT_TEXT = (
-    'Choose an Excel or CSV file or the text file that AdsPower exports, or copy the cells of a '
-    'table and paste them here.'
-)
+IMPORT_FILE_SIZE_ERROR = 'This is over 50 MB: split it into smaller parts.'
+IMPORT_TEXT = 'Copy the cells of a table and paste them here.'
 IMPORT_TITLES_TEXT = (
     'The first line has the titles: name, proxy, tags, notes, cookies, start pages. Only the name '
     'or the proxy is needed. The titles of AdsPower fit too.'
 )
 IMPORT_PLACEHOLDER = 'Paste the cells here'
+IMPORT_DROP_TEXT = 'Drop a file or a folder here, the app sees what is in it.'
+IMPORT_DROP_HINT = (
+    'Excel or CSV, the text file of AdsPower, files with cookies, profiles from your other computer'
+)
+IMPORT_EMPTY_FOLDER_TEXT = 'This folder has no tables and no files with cookies'
+IMPORT_LARGE_FOLDER_TEXT = 'This folder has too many files: choose a smaller one inside it'
+IMPORT_FILTER_SCRIPT = f"""(files) => {{
+  const size = files.reduce((sum, file) => sum + file.size, 0);
+  const isSealed = files.length === 1 && /\\.absprofiles$/i.test(files[0].name);
+  return isSealed || size <= {IMPORT_FILE_SIZE_LIMIT} ? files : [];
+}}"""
+# 'Shop 7/cookies.json' gets the name of its folder. Starlette, the server of the window, answers
+# 400 to a form with more than 1000 files.
+IMPORT_ADD_SCRIPT = """
+  const known = /\\.(xlsx|csv|tsv|txt|json|absprofiles)$/i;
+  const add = (fileByPath, isWhole) => {
+    if (!isWhole || fileByPath.size > 900) return emit(true);
+    if (!fileByPath.size) return emit(false);
+    getElement(UPLOAD_ID).$refs.qRef.addFiles([...fileByPath].map(([path, file]) => {
+      const [name, folder] = path.split('/').reverse();
+      const title = folder && name.replace(/^cookies?(?=\\.)/i, folder);
+      return new File([file], title || name);
+    }));
+  };
+"""
+IMPORT_FOLDER_HANDLER = f"""() => {{{IMPORT_ADD_SCRIPT}
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.webkitdirectory = true;
+  input.onchange = () => add(new Map(
+    [...input.files]
+      .filter((file) => known.test(file.name))
+      .map((file) => [file.webkitRelativePath, file])
+  ), true);
+  input.click();
+}}"""
+# Chrome gives the entries of a dropped folder by 100, an empty list is their end.
+IMPORT_DROP_HANDLER = f"""async (event) => {{{IMPORT_ADD_SCRIPT}
+  event.preventDefault();
+  const dropped = [...event.dataTransfer.files];
+  const entries = [...event.dataTransfer.items]
+    .map((item) => item.webkitGetAsEntry())
+    .filter(Boolean);
+  if (!entries.some((entry) => entry.isDirectory)) {{
+    if (dropped.length) getElement(UPLOAD_ID).$refs.qRef.addFiles(dropped);
+    return;
+  }}
+  const fileByPath = new Map();
+  let seen = 0;
+  while (entries.length && seen < 20000) {{
+    const entry = entries.shift();
+    seen += 1;
+    if (entry.isFile) {{
+      if (!known.test(entry.name)) continue;
+      const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
+      fileByPath.set(entry.fullPath, file);
+      continue;
+    }}
+    const reader = entry.createReader();
+    let children;
+    do {{
+      children = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+      entries.push(...children);
+    }} while (children.length);
+  }}
+  add(fileByPath, !entries.length);
+}}"""
+IMPORT_READING_HANDLER = f"""(info) => {{
+  if (info.files.some((file) => file.size > {IMPORT_FILE_SIZE_LIMIT})) emit();
+}}"""
+SOURCE_LOOK_BY_KIND: dict[SourceKind, tuple[str, str]] = {
+    SourceKind.DOLPHIN: ('D', '#0f6f8f'),
+    SourceKind.ADSPOWER: ('A', '#3a5fb8'),
+    SourceKind.OCTO: ('O', '#7a4bb0'),
+    SourceKind.GOLOGIN: ('G', '#1f7a52'),
+    SourceKind.MULTILOGIN: ('Mu', '#a04668'),
+    SourceKind.MORELOGIN: ('Mo', '#9a5a10'),
+    SourceKind.VISION: ('V', '#5b6570'),
+    SourceKind.UNDETECTABLE: ('U', '#a8432f'),
+}
+MOVE_COLUMNS: tuple[dict[str, str], ...] = (
+    {
+        'name': 'name',
+        'headerClasses': 'import-name',
+        'label': 'Name',
+        'field': 'name',
+        'align': 'left',
+        'headerStyle': 'width: 200px',
+    },
+    {
+        'name': 'tags',
+        'classes': 'import-wide',
+        'headerClasses': 'import-wide',
+        'label': 'Tags',
+        'field': 'tags',
+        'align': 'left',
+        'headerStyle': 'width: 136px',
+    },
+    {
+        'name': 'proxy',
+        'classes': 'import-middle',
+        'headerClasses': 'import-middle',
+        'label': 'Proxy',
+        'field': 'proxy',
+        'align': 'left',
+        'headerStyle': 'width: 232px',
+    },
+    {
+        'name': 'note',
+        'classes': 'import-wide',
+        'headerClasses': 'import-wide',
+        'label': 'Note',
+        'field': 'note',
+        'align': 'left',
+    },
+)
+MOVE_NOTE_COLUMNS: tuple[dict[str, str], ...] = (
+    MOVE_COLUMNS[0],
+    MOVE_COLUMNS[-1],
+)
+MOVE_FINGERPRINT_TEXT = (
+    'Each profile gets a new fingerprint here, the old one does not come. Some sites will ask you '
+    'to sign in again.'
+)
+MOVE_NOTHING_TEXT = '{title} shows no profiles to this account.'
+MOVE_CHECK_TEXT = (
+    'Open a few of them and look at your sites before you delete anything in {title}.'
+)
+LOST_PROXIES_TEXT = (
+    '{count} profiles would come without their proxy, and sites would see your own IP. They are '
+    'not ticked.'
+)
+MISSING_EXTENSIONS_TEXT = (
+    'These extensions are not here yet. To add one, copy its link and paste it into More settings '
+    '→ Extensions of a profile:'
+)
 IMPORT_COLUMNS: tuple[dict[str, str], ...] = (
     {
         'name': 'line',
@@ -1504,7 +1637,10 @@ PALETTE_WORDS: dict[str, str] = {
     'list': 'list table all profiles',
     'wall': 'wall grid live pictures screens running',
     'warm-ups': 'warm up schedule plan calendar timer automatic traffic',
-    'import-profiles': 'import add bring move profiles accounts excel csv table file',
+    'import-profiles': (
+        'import add bring move profiles accounts excel csv table file folder logins computer '
+        'dolphin anty adspower octo gologin multilogin morelogin vision undetectable'
+    ),
     'trash': 'trash bin deleted removed profiles restore undo recover back',
     'stop-all': 'stop close all everything browsers',
     'add-proxies': 'add import paste new proxy list',

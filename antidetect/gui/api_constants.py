@@ -30,6 +30,8 @@ from antidetect.manager import (
     ProfileOpenError,
     ProfileStartCancelledError,
 )
+from antidetect.moving.constants import APP_CLOSED_TEXT, TOKEN_REFUSED_TEXT
+from antidetect.moving.source import SourceAccessError, SourceError
 from antidetect.profile_writer import IdentityConflictError
 from antidetect.proxy import ProxyFormatError
 from antidetect.relay import RelayError
@@ -87,6 +89,8 @@ ERROR_CODE_BY_TYPE: tuple[tuple[type[Exception], ErrorCode], ...] = (
     (CookieFormatError, ErrorCode.BAD_COOKIES),
     (VisitFormatError, ErrorCode.BAD_HISTORY),
     (CellFileError, ErrorCode.BAD_LIST),
+    (SourceAccessError, ErrorCode.SOURCE_REFUSED),
+    (SourceError, ErrorCode.SOURCE_FAILED),
     (UnreadableCookiesError, ErrorCode.COOKIES_UNREADABLE),
     (ExtensionNotFoundError, ErrorCode.BAD_EXTENSION),
     (AiUnavailableError, ErrorCode.TASK_NOT_READY),
@@ -151,6 +155,16 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
         status_code=400,
         meaning='The file has no table of profiles.',
         example=EMPTY_IMPORT_TEXT,
+    ),
+    ErrorCode.SOURCE_REFUSED: ErrorFact(
+        status_code=400,
+        meaning='The other browser does not take the token, or your plan there has no API.',
+        example=TOKEN_REFUSED_TEXT.format(title='AdsPower'),
+    ),
+    ErrorCode.SOURCE_FAILED: ErrorFact(
+        status_code=502,
+        meaning='The other browser does not answer or gives no profiles.',
+        example=APP_CLOSED_TEXT.format(title='AdsPower', port=50325),
     ),
     ErrorCode.TOO_LARGE: ErrorFact(
         status_code=413,
@@ -497,6 +511,11 @@ LIST_ERROR_CODES: tuple[ErrorCode, ...] = (
     ErrorCode.BAD_LIST,
     ErrorCode.TOO_LARGE,
     ErrorCode.NAME_TAKEN,
+    ErrorCode.DISK_ERROR,
+)
+MOVE_ERROR_CODES: tuple[ErrorCode, ...] = (
+    ErrorCode.SOURCE_REFUSED,
+    ErrorCode.SOURCE_FAILED,
     ErrorCode.DISK_ERROR,
 )
 COOKIE_ERROR_CODES: tuple[ErrorCode, ...] = (
