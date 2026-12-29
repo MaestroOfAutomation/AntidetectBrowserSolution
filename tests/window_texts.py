@@ -304,12 +304,17 @@ class CodeTexts:
         """Строки, похожие на текст для человека, которые никто не переводит."""
         for string in self.list_strings(self.tree):
             text = self.read_text(string)
+            place = f'{self.path.name}:{string.lineno}'
+            # props('placeholder="Any tag"') - разметка, но подпись внутри читает человек.
+            for title in re.findall(r'(?:placeholder|label|title|prefix|suffix)="([A-Z][^"]+)"', text):
+                yield ShownText(text=title, place=place)
+
             words = re.sub(r'\{\w+\}', '', text)
             if not re.search(r'[A-Z][a-z]+|[^\W\d_]{2,}[.,:]? [^\W\d_]{2,}', words):
                 continue
 
             if not self._is_quiet(string) and not self._is_counted(string):
-                yield ShownText(text=text, place=f'{self.path.name}:{string.lineno}')
+                yield ShownText(text=text, place=place)
 
     def list_raised(self) -> Iterator[ShownText]:
         """Тексты ошибок, которые код бросает."""

@@ -9,7 +9,7 @@ from antidetect.gui.constants import (
     FORM_FIELDS_BY_PROFILE_FIELD,
 )
 from antidetect.gui.device import DeviceFields
-from antidetect.gui.language import say
+from antidetect.gui.language import say, say_finished
 from antidetect.gui.structures import FormValues, ProfileForm
 from antidetect.store import Store
 from antidetect.structures import BrowserKind, Profile
@@ -140,7 +140,7 @@ class ProfileFormMapper:
             self.parse_config_text(self.form.fingerprint_config)
 
         except FingerprintConfigError as error:
-            return str(error)
+            return say_finished(str(error))
 
         return ''
 

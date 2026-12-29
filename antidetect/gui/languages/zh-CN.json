@@ -354,7 +354,7 @@
   "Failed: {reason} · {ago}": "失败：{reason} · {ago}",
   "Works": "可用",
   "checked {ago}": "{ago}检测",
-  "{latency_ms} ms": "{latency_ms} 毫秒",
+  "{latency_ms} ms": "{latency_ms} ms",
   "failed": "失败",
   "No extensions": "没有扩展",
   "Your own IP": "你自己的 IP",
@@ -620,7 +620,7 @@
   "{count} IPs": {
     "other": "{count} 个 IP"
   },
-  "{latency_ms} ms · {checked}": "{latency_ms} 毫秒 · {checked}",
+  "{latency_ms} ms · {checked}": "{latency_ms} ms · {checked}",
   "After a restart": "重启后",
   "New IP, turns on Keep one IP": "新 IP，会开启“固定 IP”",
   "Copy with the password": "复制（含密码）",
@@ -793,7 +793,7 @@
   "Sites use it for video calls": "网站用它进行视频通话",
   "None": "无",
   "Failed at {checked_at}: {reason}": "{checked_at}失败：{reason}",
-  "Works, answers in {latency_ms} ms": "可用，{latency_ms} 毫秒响应",
+  "Works, answers in {latency_ms} ms": "可用，{latency_ms} ms响应",
   "cookies from|{count} sites": {
     "other": "{count} 个网站"
   },
@@ -829,7 +829,7 @@
   "Filter": "筛选",
   "Select all": "全选",
   "Clear search and filters": "清除搜索和筛选",
-  "Clear": "清除",
+  "Clear": "取消选择",
   "The {count} profiles of these runs are still there.": {
     "other": "这些运行的 {count} 个环境仍在。"
   },
@@ -1071,7 +1071,7 @@
   "Fill in a form": "填写表单",
   "Check logins": "检查登录状态",
   "{site} is made up: write the address of a real site.": "{site} 是虚构的：请填写真实网站的地址。",
-  "Words in {braces} are values: type them, take them from a list, let the AI make them up or rent a phone number at 5sim. Passwords stay on this computer, the AI does not get them. Paying by card is not safe yet: leave card numbers out.": "{braces} 中的词是值：可以手动填写、取自列表、让 AI 编写，或在 5sim 租用手机号码。密码只留在本机，AI 不会得到。用银行卡付款目前还不安全：请不要填写卡号。",
+  "Words in {braces} are values: type them, take them from a list, let the AI make them up or rent a phone number at 5sim. Passwords stay on this computer, the AI does not get them. Paying by card is not safe yet: leave card numbers out.": "{花括号} 中的词是值：可以手动填写、取自列表、让 AI 编写，或在 5sim 租用手机号码。密码只留在本机，AI 不会得到。用银行卡付款目前还不安全：请不要填写卡号。",
   "Your task, values and notes do not say this, the AI has typed it by itself. Check that it fits you.": "你的任务、值和备注中没有这个内容，是 AI 自行填写的。请检查是否合适。",
   "Enter sends, Shift+Enter starts a new line": "Enter 发送，Shift+Enter 换行",
   "Not safe yet: the number can be typed wrong or reach the AI. Pay by hand.": "目前还不安全：卡号可能填错，也可能被 AI 看到。请手动付款。",
@@ -1147,9 +1147,9 @@
   "Their results and screenshots go too, {size} on the disk. The tasks and the profiles stay.": "它们的结果和截图也会删除，占用磁盘 {size}。任务和环境会保留。",
   "Starts the first run alone, the others wait until you have seen how it goes": "只启动第一个运行，其余的等你看过效果后再开始",
   "The first run did not succeed. Change the task with “Repeat…”, or start the others as it is.": "第一个运行没有成功。请用“重做…”修改任务，或照原样启动其余的。",
-  "{count} success": "{count} 个成功",
-  "{count} unclear": "{count} 个不确定",
-  "{count} stopped": "{count} 个已停止",
+  "{count} success": "成功 {count}",
+  "{count} unclear": "不确定 {count}",
+  "{count} stopped": "已停止 {count}",
   "It stays on this computer and goes only to this provider.": "它只留在本机，只会发送给该服务商。",
   "Ollama or LM Studio with a model that sees pictures. Pages stay on this computer.": "Ollama 或 LM Studio，使用能看图片的模型。网页内容留在本机。",
   "Any provider with the chat API of OpenAI. A server in your own network needs no key.": "任何提供 OpenAI 聊天 API 的服务商。你自己网络中的服务器不需要密钥。",
@@ -1578,7 +1578,7 @@
   "New IP {ip} ({country_code}).": "新 IP {ip}（{country_code}）。",
   "Shortest length of {name}": "{name} 的最短长度",
   "Longest length of {name}": "{name} 的最长长度",
-  "{count} warmed up": "{count} 个已预热",
+  "{count} warmed up": "已预热 {count}",
   "The archive has no {binary}": "压缩包中没有 {binary}",
   "ABS has no build for this computer yet": "ABS 还没有适用于本机的版本",
   "{name} is not abs-<version>{suffix}": "{name} 的名称不是 abs-<version>{suffix}",
@@ -2016,5 +2016,11 @@
   "Try again.": "请重试。",
   "NAME": "名称",
   "TASK": "任务",
-  "VALUES": "值"
+  "VALUES": "值",
+  "runs|{count} failed": "失败 {count}",
+  "profiles|Running": "运行中",
+  "Pick a proxy": "选择代理",
+  "Any tag": "任意标签",
+  "“{title}”": "“{title}”",
+  "The changes themselves are in English.": "更新内容为英文。"
 }

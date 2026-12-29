@@ -32,7 +32,7 @@ class WarmUpWords:
         Describe what a profile does now: '“how to cook salmon”', 'chefkoch.de', 'YouTube'.
         """
         if deed.kind is DeedKind.SEARCH:
-            return f'“{deed.text}”'
+            return say('“{title}”', title=deed.text)
 
         return 'YouTube' if deed.kind is DeedKind.VIDEO else deed.text
 
@@ -129,7 +129,7 @@ class WarmUpWords:
 
         count_by_text: dict[str, int] = {
             '{count} warmed up': done_count,
-            '{count} failed': statuses.count(WarmUpStatus.FAILED),
+            'runs|{count} failed': statuses.count(WarmUpStatus.FAILED),
             '{count} stopped': statuses.count(WarmUpStatus.STOPPED),
         }
 

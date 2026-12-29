@@ -407,7 +407,7 @@ RUN_GROUP_TITLES: dict[str, str] = {
 }
 RUN_COUNT_TEXT_BY_GROUP: dict[str, str] = {
     Verdict.SUCCESS.value: '{count} success',
-    Verdict.FAILED.value: '{count} failed',
+    Verdict.FAILED.value: 'runs|{count} failed',
     Verdict.UNCLEAR.value: '{count} unclear',
     'stopped': '{count} stopped',
 }

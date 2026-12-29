@@ -91,7 +91,7 @@ class ModelField:
         """
         Show why there are no models, empty when they are there.
         """
-        self.problem_label.set_text(text)
+        self.problem_label.set_text(say_finished(text))
         self.problem_box.set_visibility(bool(text))
 
     async def load(self):

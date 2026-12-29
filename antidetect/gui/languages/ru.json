@@ -120,8 +120,8 @@
   "This text came with version {version}.": "Этот текст пришёл вместе с версией {version}.",
   "Asking GitHub for the newest changes…": "Ищем на GitHub новые изменения…",
   "The changes of {newest_version} did not load: {error}.": "Изменения {newest_version} не загрузились: {error}.",
-  "All {count} changes": "Все изменения: {count}",
-  "All {count} changes of {version}": "Все изменения {version}: {count}",
+  "All {count} changes": "Все правки: {count}",
+  "All {count} changes of {version}": "Все правки {version}: {count}",
   "Try again": "Ещё раз",
   "Load from GitHub": "Загрузить с GitHub",
   "Picture": "Картинка",
@@ -234,7 +234,7 @@
   "Pick one, or paste a WebGL renderer.": "Выберите или вставьте строку WebGL renderer.",
   "From the proxy": "Из прокси",
   "Reset browser data…": "Сбросить данные браузера…",
-  "Stopping": "Останавливается",
+  "Stopping": "Закрывается",
   "What sites see after a restart": "Что увидят сайты после перезапуска",
   "What sites see": "Что видят сайты",
   "New fingerprint…": "Новый отпечаток…",
@@ -593,7 +593,7 @@
   "Delete failed…": "Удалить нерабочие…",
   "Check all": "Проверить все",
   "Create profiles…": "Создать профили…",
-  "Use for profiles…": "Дать профилям…",
+  "Use for profiles…": "Назначить профилям…",
   "One per line, any format.": "По одному в строке, в любом виде.",
   "Working": "Работает",
   "Failed": "Не удалось",
@@ -628,10 +628,10 @@
     "other": "Профилей: {profile_count}, прокси на них: {count}."
   },
   "Use {count} proxies for profiles": {
-    "one": "Дать {count} прокси профилям",
-    "few": "Дать {count} прокси профилям",
-    "many": "Дать {count} прокси профилям",
-    "other": "Дать {count} прокси профилям"
+    "one": "Назначить {count} прокси профилям",
+    "few": "Назначить {count} прокси профилям",
+    "many": "Назначить {count} прокси профилям",
+    "other": "Назначить {count} прокси профилям"
   },
   "Each profile gets a proxy of its own.": "Каждый профиль получит свой прокси.",
   "Proxy for {name}": "Прокси для {name}",
@@ -641,14 +641,14 @@
     "many": "Прокси для {count} профилей",
     "other": "Прокси для {count} профилей"
   },
-  "Use {name} for profiles": "Дать {name} профилям",
+  "Use {name} for profiles": "Назначить {name} профилям",
   "Use for {count} profiles": {
-    "one": "Дать {count} профилю",
-    "few": "Дать {count} профилям",
-    "many": "Дать {count} профилям",
-    "other": "Дать {count} профилям"
+    "one": "Назначить {count} профилю",
+    "few": "Назначить {count} профилям",
+    "many": "Назначить {count} профилям",
+    "other": "Назначить {count} профилям"
   },
-  "Use": "Дать",
+  "Use": "Назначить",
   "No other profile fits.": "Подходящих профилей больше нет.",
   "The provider": "Провайдер",
   "Only without a proxy": "Только без прокси",
@@ -720,7 +720,7 @@
   "Restarting": "Перезапускается",
   "AI works here, no window": "Здесь работает ИИ, без окна",
   "Works · {checked}": "Работает · {checked}",
-  "Failed · {checked}": "Не работает · {checked}",
+  "Failed · {checked}": "Сбой · {checked}",
   "port {port}": "порт {port}",
   "Checking, {left_count} of {count} profiles left": {
     "one": "Идёт проверка, осталось {left_count} из {count}",
@@ -888,7 +888,7 @@
     "many": "Один IP держат {count} из {profile_count}",
     "other": "Один IP держат {count} из {profile_count}"
   },
-  "own IP for each profile": "свой IP у каждого профиля",
+  "own IP for each profile": "свой IP каждому",
   "{count} ports free": {
     "one": "свободен {count} порт",
     "few": "свободны {count} порта",
@@ -905,7 +905,7 @@
   "There is no such file.": "Такого файла нет.",
   "This folder has no browser that starts on this computer.": "В этой папке нет браузера, который запускается на этом компьютере.",
   "ABS, own build": "ABS, наша сборка",
-  "Check for updates": "Проверять обновления",
+  "Check for updates": "Проверить обновления",
   "Not found": "Не найден",
   "{version} is the newest version.": "{version} — самая новая версия.",
   "Old logs deleted.": "Старые журналы удалены.",
@@ -965,7 +965,7 @@
     "many": "{count} сайтов",
     "other": "{count} сайтов"
   },
-  "Last start": "Прошлый запуск",
+  "Last start": "Запускался",
   "Runs in": "Работает в",
   "What sites saw last": "Что сайты видели в прошлый раз",
   "Your real IP": "Ваш настоящий IP",
@@ -1003,7 +1003,7 @@
   "Filter": "Фильтр",
   "Select all": "Выбрать все",
   "Clear search and filters": "Сбросить поиск и фильтры",
-  "Clear": "Очистить",
+  "Clear": "Снять выбор",
   "The {count} profiles of these runs are still there.": {
     "one": "{count} профиль из этих запусков ещё на месте.",
     "few": "{count} профиля из этих запусков ещё на месте.",
@@ -1296,7 +1296,7 @@
   "Fill in a form": "Заполнить форму",
   "Check logins": "Проверить входы",
   "{site} is made up: write the address of a real site.": "{site} выдуман: напишите адрес настоящего сайта.",
-  "Words in {braces} are values: type them, take them from a list, let the AI make them up or rent a phone number at 5sim. Passwords stay on this computer, the AI does not get them. Paying by card is not safe yet: leave card numbers out.": "Слова в {braces} — это значения: введите их, возьмите из списка, пусть их придумает ИИ, или арендуйте номер телефона на 5sim. Пароли остаются на этом компьютере, ИИ их не получает. Платить картой пока небезопасно: номеров карт не давайте.",
+  "Words in {braces} are values: type them, take them from a list, let the AI make them up or rent a phone number at 5sim. Passwords stay on this computer, the AI does not get them. Paying by card is not safe yet: leave card numbers out.": "Слова в {фигурных скобках} — это значения: введите их, возьмите из списка, пусть их придумает ИИ, или арендуйте номер телефона на 5sim. Пароли остаются на этом компьютере, ИИ их не получает. Платить картой пока небезопасно: номеров карт не давайте.",
   "Your task, values and notes do not say this, the AI has typed it by itself. Check that it fits you.": "Этого нет в задаче, значениях и заметках: ИИ ввёл это сам. Проверьте, подходит ли вам.",
   "Enter sends, Shift+Enter starts a new line": "Enter отправляет, Shift+Enter начинает новую строку",
   "Not safe yet: the number can be typed wrong or reach the AI. Pay by hand.": "Пока небезопасно: номер может ввестись с ошибкой или попасть к ИИ. Платите сами.",
@@ -1372,9 +1372,14 @@
   "Their results and screenshots go too, {size} on the disk. The tasks and the profiles stay.": "Их результаты и снимки тоже удалятся, {size} на диске. Задачи и профили останутся.",
   "Starts the first run alone, the others wait until you have seen how it goes": "Начнёт только первый запуск, остальные подождут, пока вы увидите, как он идёт",
   "The first run did not succeed. Change the task with “Repeat…”, or start the others as it is.": "Первый запуск не удался. Измените задачу через «Повторить…» или запустите остальные как есть.",
-  "{count} success": "успех: {count}",
-  "{count} unclear": "неясно: {count}",
-  "{count} stopped": "остановлено: {count}",
+  "{count} success": {
+    "one": "{count} успех",
+    "few": "{count} успеха",
+    "many": "{count} успехов",
+    "other": "{count} успеха"
+  },
+  "{count} unclear": "{count} неясно",
+  "{count} stopped": "{count} остановлено",
   "It stays on this computer and goes only to this provider.": "Он остаётся на этом компьютере и уходит только этому провайдеру.",
   "Ollama or LM Studio with a model that sees pictures. Pages stay on this computer.": "Ollama или LM Studio с моделью, которая видит картинки. Страницы остаются на этом компьютере.",
   "Any provider with the chat API of OpenAI. A server in your own network needs no key.": "Любой провайдер с чат-API OpenAI. Серверу в вашей сети ключ не нужен.",
@@ -1836,7 +1841,7 @@
   "New IP {ip} ({country_code}).": "Новый IP {ip} ({country_code}).",
   "Shortest length of {name}": "Наименьшая длина {name}",
   "Longest length of {name}": "Наибольшая длина {name}",
-  "{count} warmed up": "прогрето: {count}",
+  "{count} warmed up": "{count} прогрето",
   "The archive has no {binary}": "В архиве нет {binary}",
   "ABS has no build for this computer yet": "Для этого компьютера сборки ABS пока нет",
   "{name} is not abs-<version>{suffix}": "{name} не называется abs-<version>{suffix}",
@@ -2298,5 +2303,16 @@
   "Try again.": "Попробуйте ещё раз.",
   "NAME": "НАЗВАНИЕ",
   "TASK": "ЗАДАЧА",
-  "VALUES": "ЗНАЧЕНИЯ"
+  "VALUES": "ЗНАЧЕНИЯ",
+  "runs|{count} failed": {
+    "one": "{count} неудача",
+    "few": "{count} неудачи",
+    "many": "{count} неудач",
+    "other": "{count} неудачи"
+  },
+  "profiles|Running": "Работают",
+  "Pick a proxy": "Выберите прокси",
+  "Any tag": "Любой тег",
+  "“{title}”": "«{title}»",
+  "The changes themselves are in English.": "Сами изменения описаны по-английски."
 }

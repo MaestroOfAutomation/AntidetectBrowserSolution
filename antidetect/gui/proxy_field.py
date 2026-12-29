@@ -17,7 +17,7 @@ from antidetect.gui.constants import (
     TYPED_PROXY_FIELDS,
 )
 from antidetect.gui.formatter import Formatter
-from antidetect.gui.language import say
+from antidetect.gui.language import say, say_finished
 from antidetect.gui.rows import RowGenerator
 from antidetect.gui.session_text import SessionText
 from antidetect.gui.slots import PROXY_OPTION_LABEL, PROXY_OPTION_SLOT
@@ -254,7 +254,7 @@ class ProxyEditDialog:
                 self.state.manager.sticky.check_template(template)
 
         except StickyTemplateError as error:
-            return f'{error}.'
+            return say_finished(f'{error}.')
 
         return ''
 
@@ -689,11 +689,11 @@ class ProxyField:
             pasted: PastedProxy = self.store.parser.parse_line(self.typed_text)
 
         except ProxyListError:
-            self.paste_input.error = PROXY_LIST_ERROR
+            self.paste_input.error = say(PROXY_LIST_ERROR)
             return False
 
         except ProxyPartError as error:
-            self.paste_input.error = f'{error}.'
+            self.paste_input.error = say_finished(f'{error}.')
             return False
 
         except ProxyFormatError:
@@ -734,7 +734,7 @@ class ProxyField:
         """
         self.is_pasted = line_count == 1
         if line_count > 1:
-            self.paste_input.error = PROXY_LIST_ERROR
+            self.paste_input.error = say(PROXY_LIST_ERROR)
 
     def _add_after_paste(self):
         """

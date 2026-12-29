@@ -463,7 +463,7 @@ class ProxyDialog:
             if self.form.proxy_id is None:
                 self.proxy_field.state_line.empty_text = ''
             self.proxy_field.render()
-            self.proxy_field.select.props('placeholder="Pick a proxy"')
+            self.proxy_field.select.props['placeholder'] = say('Pick a proxy')
             self.replaced_label = ui.label().classes('text-line warn').props('role=status')
         self.proxy_field.select.on_value_change(self._show_choice)
         self.proxy_field.paste_input.on_value_change(self._show_choice)
@@ -485,7 +485,7 @@ class ProxyDialog:
                     clearable=True,
                 )
                 tag_select.bind_value(self.choice, 'profile_tag')
-                tag_select.props('placeholder="Any tag"')
+                tag_select.props['placeholder'] = say('Any tag')
                 tag_select.on_value_change(self._show_choice)
                 PropertySheet.name_control(control=tag_select, title=say('Tag'))
         with PropertySheet.add_row(say('Profiles')):

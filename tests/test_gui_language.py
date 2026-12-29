@@ -114,8 +114,9 @@ def test_catalog_is_whole(code: str):
         if isinstance(translated, dict):
             assert set(translated) == list_forms(code), english
         for form, text in forms.items():
-            names = set(re.findall(r'\{(\w+)\}', text))
-            wanted = set(re.findall(r'\{(\w+)\}', english))
+            # «Слова в {braces}» - образец для глаз, а не подстановка, и слово в нём тоже переведено.
+            names = set(re.findall(r'\{([a-z\d_]+)\}', text))
+            wanted = set(re.findall(r'\{([a-z\d_]+)\}', english)) - {'braces'}
             # «Один профиль» вместо «1 профиль» можно, лишней подстановки быть не может.
             assert names == wanted or (form == 'one' and names | {'count'} == wanted), english
 

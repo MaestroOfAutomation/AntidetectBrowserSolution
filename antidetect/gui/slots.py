@@ -63,14 +63,14 @@ PROFILE_COLUMNS: list[dict] = [
         'sortable': True,
         'classes': 'col-last',
         'headerClasses': 'col-last',
-        'headerStyle': 'width: 100px',
+        'headerStyle': 'width: var(--last-width)',
     },
     {
         'name': 'actions',
         'label': '',
         'field': 'profile_id',
         'align': 'right',
-        'headerStyle': 'width: 128px',
+        'headerStyle': 'width: calc(var(--start-width) + 52px)',
     },
 ]
 

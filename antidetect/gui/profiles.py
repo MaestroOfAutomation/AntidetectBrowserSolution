@@ -607,7 +607,7 @@ class ProfilesPage(TablePage):
                 else say(DELETE_MANY_OPEN_TEXT, count=open_count),
             )
         names: list[str] = [
-            f'“{Formatter.cut(text=task.title, limit=60)}”'
+            say('“{title}”', title=Formatter.cut(text=task.title, limit=60))
             for task in self.state.ai.list_tasks()
             if task.plan.week_days
             and set(task.row_ids).intersection(profile_ids)
@@ -836,7 +836,7 @@ class ProfilesPage(TablePage):
             with ui.element('div') as filter_box:
                 self.add_filters({
                     'all': say('All'),
-                    'running': say('Running'),
+                    'running': say('profiles|Running'),
                     'problems': say('Problems'),
                     'alike': say('Alike'),
                 })

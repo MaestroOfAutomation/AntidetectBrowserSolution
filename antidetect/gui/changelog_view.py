@@ -18,7 +18,7 @@ from antidetect.gui.constants import (
     RELEASES_URL,
 )
 from antidetect.gui.formatter import Formatter
-from antidetect.gui.language import say, say_finished
+from antidetect.gui.language import LANGUAGE, say, say_finished
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import ChangelogNote, ChangelogRelease
 from antidetect.gui.widgets import Buttons
@@ -421,6 +421,8 @@ class ChangelogView:
         with ui.element('div').classes('sheet-line'):
             self.status_label = ui.label().classes('hint').props('role=status')
             self.load_button = Buttons.link('', on_click=self.state.load_changelog)
+        if LANGUAGE.catalog.code != 'en':
+            ui.label(say('The changes themselves are in English.')).classes('hint')
         self.box = ui.element('div').classes('releases')
         self.box.props('tabindex=0 role=region')
         self.box.props['aria-label'] = say('Changes by version')
