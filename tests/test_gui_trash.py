@@ -1,3 +1,4 @@
+import asyncio
 from datetime import timedelta
 from pathlib import Path
 
@@ -137,7 +138,10 @@ async def test_logins_lie_beside_profiles(state: GuiState, monkeypatch: pytest.M
     passkey = Passkey(passkey_id='key', rp_id='shop.example', user_id='dQ', private_key='a2V5')
     login = SiteLogin(site='shop.example', login='ann', passkeys=[passkey])
     trash.book.save_login(login)
+    # Часы Windows идут шагами по 15,6 мс: без пауз всё удалено в один миг.
+    await asyncio.sleep(0.05)
     trash.delete_passkey(login_id=login.login_id, passkey_id='key')
+    await asyncio.sleep(0.05)
     trash.delete_login(login.login_id)
     dialog = TrashDialog(state)
     async with user_simulation(lambda: None) as user:

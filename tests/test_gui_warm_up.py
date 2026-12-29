@@ -196,6 +196,8 @@ async def test_row_keeps_end(stand, launch_error: Exception | None, error: Excep
         if is_failed:
             stand.state.forget_problem(profile.profile_id)
         else:
+            # Часы Windows идут шагами по 15,6 мс: конец прогрева и новый запуск попадают в один шаг.
+            run.ended_at -= timedelta(seconds=1)
             await stand.manager.start(profile.profile_id)
             await stand.manager.stop(profile.profile_id)
         assert visitor.find_row(profile)['reason'] == ''
