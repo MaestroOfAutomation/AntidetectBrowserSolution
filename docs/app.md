@@ -457,6 +457,13 @@ login. **Add extension** opens the Chrome Web Store in a window of its own: pres
 app takes the extension. It takes a link of the store, a `.zip`, a `.crx` or a folder with a `manifest.json` too, and
 a file can be dropped on the page. Before it adds one, it shows what the extension can do and asks where to load it.
 
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-extensions-dark.png">
+  <img alt="The page Extensions: each extension with the profiles where it loads, and below them extensions of the Chrome Web Store" src="screenshots/gui-extensions-light.png">
+</picture>
+</p>
+
 The button of an extension says where it loads: in every profile, in those with a tag, in those that you choose or
 in none. Later profiles with the tag load it too. **More settings → Extensions** in the editor of a profile turns
 each one on or off for this profile alone.
@@ -574,6 +581,13 @@ Playwright, Puppeteer or curl. More in [the local API](api.md).
 The page **Logins** keeps the accounts of all profiles: site, login, password, 2FA key, backup codes and passkeys. One
 press copies any of them, and the 2FA code is there with the seconds that it lives. The key in the row of a profile
 copies its code at once.
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-logins-dark.png">
+  <img alt="The page Logins: accounts of several profiles, each with its 2FA code and the button Sign in" src="screenshots/gui-logins-light.png">
+</picture>
+</p>
 
 - **Add login** takes the site and the login, the rest is up to you. The 2FA key comes from its QR code: from a picture,
   from the clipboard or from the open page of a profile, or as the letters beside it, such as `JBSW Y3DP EHPK 3PXP`.

@@ -158,6 +158,13 @@ clicks and types.
 
 ## Logins, 2FA codes and passkeys
 
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-logins-dark.png">
+  <img width="760" alt="The page Logins: accounts of several profiles, each with its 2FA code and the button Sign in" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-logins-light.png">
+</picture>
+</p>
+
 - **Sign in** types the login, the password and the 2FA code in any profile, and only on the site that they belong to.
 - **One passkey** signs you in from every profile, a switch on the page Logins turns that on.
 - **Move to another computer** with all logins, also from a Mac to Windows: one file under a password.
