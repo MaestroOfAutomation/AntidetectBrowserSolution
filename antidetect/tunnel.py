@@ -453,12 +453,12 @@ class TunnelPool:
         finally:
             await tunnel.release()
 
-    @staticmethod
-    async def close_all():
+    @classmethod
+    async def close_all(cls):
         """
         End every tunnel of the running event loop.
         """
-        pool: TunnelPool = TunnelPool.current()
+        pool: TunnelPool = cls.current()
         tunnels: list[Tunnel] = list(pool.tunnel_by_link.values())
         pool.tunnel_by_link.clear()
         await asyncio.gather(

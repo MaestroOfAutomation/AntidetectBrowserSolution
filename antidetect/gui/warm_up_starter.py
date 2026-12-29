@@ -9,6 +9,7 @@ from antidetect.gui.state import GuiState
 from antidetect.gui.structures import StartChange, StartRisk, StartWish
 from antidetect.gui.widgets import Toast
 from antidetect.manager import ProfileManager, ProfileOpenError
+from antidetect.own_ip import OwnIpForbiddenError
 from antidetect.store import ProfileNotFoundError, ProxyNotFoundError, Store
 from antidetect.structures import GeoInfo, Profile, Proxy, ProxyCheck
 from antidetect.warm_up.service import (
@@ -80,7 +81,9 @@ class WarmUpStarter:
         """
         checks: dict[str, asyncio.Task[StartChange | None]] = {}
         for profile in profiles:
-            known_geo: GeoInfo | None = self.manager.find_known_geo(profile)
+            known_geo: GeoInfo | None = self.manager.own_ip.find_known_geo(
+                profile,
+            )
             proxy: Proxy | None = self._find_proxy(profile)
             if known_geo and proxy:
                 checks[profile.profile_id] = asyncio.create_task(
@@ -138,6 +141,7 @@ class WarmUpStarter:
         except (
             BrowserUnavailableError,
             NewExitError,
+            OwnIpForbiddenError,
             ProfileBusyError,
             ProfileOpenError,
         ) as error:

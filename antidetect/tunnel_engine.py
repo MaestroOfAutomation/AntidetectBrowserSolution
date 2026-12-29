@@ -121,7 +121,7 @@ class TunnelEngine:
             ):
                 response.raise_for_status()
                 with archive_path.open('wb') as archive:
-                    async for chunk in response.content.iter_chunked(1024 * 1024):
+                    async for chunk in response.content.iter_chunked(2**20):
                         archive.write(chunk)
                         digest.update(chunk)
                         self.progress.done_bytes += len(chunk)

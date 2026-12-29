@@ -46,6 +46,7 @@ from antidetect.driver import DriverPatcher
 from antidetect.focus import FocusGuard
 from antidetect.geo import GeoLocator, GeoLookupError
 from antidetect.leftovers import finish
+from antidetect.own_ip import LostProxyError, OwnIpForbiddenError
 from antidetect.page_world import PageWorldGuard
 from antidetect.relay import RelayError, SocksRelay
 from antidetect.resolver import IPv4Resolver, ResolveError
@@ -81,6 +82,8 @@ LAUNCH_ERRORS: tuple[type[Exception], ...] = (
     BrowserUnavailableError,
     FingerprintConfigError,
     GeoLookupError,
+    LostProxyError,
+    OwnIpForbiddenError,
     ProxyNotFoundError,
     ProxyPortsTakenError,
     RelayError,

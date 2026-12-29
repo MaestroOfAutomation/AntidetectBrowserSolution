@@ -872,6 +872,18 @@ IMPORT_GOES_ON_TEXT = (
     '{profile} takes cookies or browsing history from a file now: try again in a moment'
 )
 AI_WORKS_THERE_TEXT = '{profile} has a task of AI automation: warm it up after the task'
+LOST_PROXY_TEXT = (
+    '{profile} has no proxy now, and sites know it from {place}: give it a proxy, or allow your '
+    'own IP with allow_own_ip, --allow-own-ip on the command line'
+)
+OWN_IP_FORBIDDEN_TEXT = (
+    '{profile} has no proxy, and Settings never open a profile with your own IP: give it a proxy, '
+    'or turn on "Can use my own IP" in the profile'
+)
+OWN_IP_THROWAWAY_TEXT = (
+    'A throwaway profile without a proxy shows your own IP, and Settings never allow that: give it '
+    'a proxy'
+)
 NO_PROXY_WARM_UP_TEXT = (
     '{profile} has no proxy now, and sites know it from {place}: give it a proxy or allow a new '
     'exit'

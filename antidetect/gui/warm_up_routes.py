@@ -120,6 +120,7 @@ class WarmUpRoutes:
                 ErrorCode.PROFILE_OPEN,
                 ErrorCode.PROFILE_BUSY,
                 ErrorCode.NEW_EXIT,
+                ErrorCode.OWN_IP_FORBIDDEN,
                 ErrorCode.BROWSER_MISSING,
             ),
         )

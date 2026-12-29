@@ -450,6 +450,10 @@ NO_PROXY_TEXT = (
     'Start with your own?'
 )
 
+NO_PROXY_PLAN_TEXT = (
+    '{name} has no proxy now, at the last start it was {before}. A start by the clock does not '
+    'show sites your own IP: give it a proxy or start the task yourself.'
+)
 SILENT_PROXY_TEXT = (
     'The proxy of {name} does not work: {reason}. Check it or give the profile another one.'
 )

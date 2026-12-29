@@ -177,7 +177,8 @@ class LinkParser:
         self.host = found['host'].strip('[]')
         self.ports = found['ports'] or ''
         # A '+' of base64 stays a '+' here, parse_qsl() makes a space of it.
-        for pair in found.groupdict('')['query'].split('&'):
+        query: str = found['query'] or ''
+        for pair in query.split('&'):
             name, _, value = pair.partition('=')
             self.query[name] = unquote(value)
 
@@ -259,8 +260,9 @@ class LinkParser:
             for name in ('path', 'host', 'mode')
             if self.query.get(name)
         }
+        extra_text: str = self.query.get('extra') or '{}'
         try:
-            extra: JsonValue = json.loads(self.query.get('extra') or '{}')
+            extra: JsonValue = json.loads(extra_text)
 
         except ValueError as error:
             raise self._refuse_part('extra') from error
@@ -268,7 +270,7 @@ class LinkParser:
         if not isinstance(extra, dict):
             raise self._refuse_part('extra')
 
-        # 'downloadSettings' of Xray is a second server for the answers of the first.
+        # Trap: 'downloadSettings' of Xray is a second server for the answers of the first.
         if extra.get('downloadSettings'):
             raise self._refuse_value(name='extra', value='downloadSettings')
 
@@ -323,7 +325,7 @@ class LinkParser:
 
     def _check_id(self) -> str:
         """
-        Return the id of a user: Xray takes a UUID and any text up to 30 bytes.
+        Return the UUID of a user, or a text up to 30 bytes that Xray takes instead.
         """
         if not self.user:
             raise self._refuse_all()
@@ -398,7 +400,8 @@ class LinkParser:
             **tls,
             **self._generate_transport(),
         }
-        # https://p4gefau1t.github.io/trojan-go/developer/url/ has the password of this layer too.
+        # 'encryption=ss;aes-256-gcm:password' of
+        # https://p4gefau1t.github.io/trojan-go/developer/url/
         layer, _, cipher_and_password = self.query.get('encryption', '').partition(';')
         if layer not in ('', 'none', 'ss'):
             raise self._refuse_value(name='encryption', value=layer)

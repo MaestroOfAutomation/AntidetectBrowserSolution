@@ -79,6 +79,8 @@ class ErrorCode(StrEnum):
     OPEN_ELSEWHERE = 'open_elsewhere'
     START_CANCELLED = 'start_cancelled'
     NEW_EXIT = 'new_exit'
+    LOST_PROXY = 'lost_proxy'
+    OWN_IP_FORBIDDEN = 'own_ip_forbidden'
     COOKIES_UNREADABLE = 'cookies_unreadable'
     TASK_NOT_READY = 'task_not_ready'
     RUN_NOT_ASKING = 'run_not_asking'
@@ -283,6 +285,7 @@ class RelayOptions(BaseModel):
     headless: HeadlessMode = False
     stop: bool = False
     raw: bool = False
+    allow_own_ip: bool = False
 
 
 class ProfileSettings(BaseModel):

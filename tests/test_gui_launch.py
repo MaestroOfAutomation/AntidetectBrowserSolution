@@ -69,7 +69,7 @@ class FakeManager(ProfileManager):
         self.is_stop_slow: bool = False
         self.is_start_slow: bool = False
 
-    async def start(self, profile_id: str, headless: HeadlessMode, known_geo: GeoInfo | None) -> SimpleNamespace:
+    async def start(self, profile_id: str, headless: HeadlessMode, known_geo: GeoInfo | None, allow_own_ip: bool) -> SimpleNamespace:
         has_proxy = bool(self.store.get_profile(profile_id).proxy_id)
         if has_proxy and known_geo and self.exit_geo.is_moved_from(known_geo):
             raise ExitMovedError(known_geo=known_geo, geo=self.exit_geo)

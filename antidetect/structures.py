@@ -368,6 +368,13 @@ class GeoInfo(StoredModel):
     source: str = ''
     checked_at: datetime = Field(default_factory=utc_now)
 
+    @property
+    def place(self) -> str:
+        """
+        Return the country and city: 'DE Berlin'.
+        """
+        return f'{self.country_code} {self.city or ""}'.strip()
+
     def is_moved_from(self, known_geo: 'GeoInfo') -> bool:
         """
         Check if an exit is in another country, two services can put one IP into two countries.
@@ -735,6 +742,7 @@ class Profile(StoredModel):
     timezone: str | None = None
     geolocation: bool = True
     webrtc: WebRtcPolicy = WebRtcPolicy.PROXY_ONLY
+    allows_own_ip: bool = False
     sticky_session: bool = False
     replaces_session: bool = False
     sticky_key: str = Field(default_factory=generate_sticky_key)
@@ -1275,6 +1283,7 @@ class Settings(StoredModel):
     renew_deletes_data: bool = False
     renew_takes_ip: bool = True
     stops_pages_on_new_ip: bool = False
+    never_own_ip: bool = False
     legacy_converted: int = 0
     is_warm_up_known: bool = False
     ai_sources: list[AiSource] = Field(default_factory=list)

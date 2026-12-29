@@ -2080,8 +2080,8 @@ async def test_run_closes_only_its_own_browser(state: GuiState, monkeypatch, is_
         if is_opened_by_person:
             open_browser(state)
 
-    async def start(profile_id: str, headless: bool, opens_pages: bool, known_geo: GeoInfo | None) -> SimpleNamespace:
-        assert (profile_id, headless, opens_pages, known_geo) == ('p1', False, False, None)
+    async def start(profile_id: str, headless: bool, opens_pages: bool, known_geo: GeoInfo | None, allow_own_ip: bool) -> SimpleNamespace:
+        assert (profile_id, headless, opens_pages, known_geo, allow_own_ip) == ('p1', False, False, None, False)
 
         return open_browser(state)
 

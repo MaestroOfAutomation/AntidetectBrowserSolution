@@ -49,6 +49,7 @@ from antidetect.gui.constants import BROWSER_TITLE_BY_KIND
 from antidetect.install import Installation, ShortcutError
 from antidetect.launcher import LAUNCH_ERRORS, BrowserSession
 from antidetect.manager import ProfileAlreadyRunningError, ProfileManager
+from antidetect.own_ip import OwnIpForbiddenError
 from antidetect.profile_writer import IdentityConflictError, ProfileNameError
 from antidetect.proxy import ProxyFormatError
 from antidetect.sticky import StickySessionError, StickyTemplateError
@@ -372,6 +373,11 @@ class Cli:
         )
         start.add_argument('name')
         start.add_argument('--headless', action='store_true', help='without a window')
+        start.add_argument(
+            '--allow-own-ip',
+            action='store_true',
+            help='start also when the profile has lost its proxy and sites would see your own IP',
+        )
         start.add_argument('--cdp', action='store_true', help='print a CDP address for automation')
         reset = commands.add_parser(
             'reset',
@@ -517,6 +523,7 @@ class Cli:
             profile_id=profile.profile_id,
             headless=arguments.headless,
             cdp=arguments.cdp,
+            allow_own_ip=arguments.allow_own_ip,
         )
         geo: GeoInfo | None = None
         if session.proxy_check:
@@ -804,7 +811,11 @@ class Cli:
                 self.write_error(f'{profile.name}: {error}')
                 continue
 
-            except (NewExitError, ProfileBusyError) as error:
+            except (
+                NewExitError,
+                OwnIpForbiddenError,
+                ProfileBusyError,
+            ) as error:
                 self.write_error(str(error))
                 continue
 

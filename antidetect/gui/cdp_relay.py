@@ -294,6 +294,7 @@ class CdpRelay:
                 headless=options.headless,
                 # A page that a playwright script leaves open would come back at each next start.
                 restore_tabs=False,
+                allow_own_ip=options.allow_own_ip,
             ),
         )
         leave: asyncio.Task[object] = asyncio.create_task(websocket.receive())

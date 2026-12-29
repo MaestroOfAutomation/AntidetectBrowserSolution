@@ -146,8 +146,11 @@ class Stand:
 
         return self.fail(client.key, text) or (200, {'choices': [{'message': {'content': 'ok'}}]}, 0.0)
 
-    async def open_browser(self, run: AiRun, known_geo: GeoInfo | None) -> SimpleNamespace:
+    async def open_browser(self, run: AiRun, known_geo: GeoInfo | None, allow_own_ip: bool) -> SimpleNamespace:
         """Записывает, чей браузер открылся. Прокси, который вышел в другой стране, его не открывает."""
+        manager = self.service.manager
+        if not manager.get_session(run.profile_id):
+            manager.own_ip.check(profile=manager.store.get_profile(run.profile_id), allow_own_ip=allow_own_ip)
         if known_geo and self.exit_geo.is_moved_from(known_geo):
             raise ExitMovedError(known_geo=known_geo, geo=self.exit_geo)
 
@@ -537,7 +540,7 @@ async def test_own_browser_stops_on_new_ip(
     monkeypatch.setattr(service.manager, 'get_session', lambda profile_id: session if is_opened_by_person else None)
     monkeypatch.setattr(service.manager, 'start', AsyncMock(return_value=session))
     monkeypatch.setattr(service.manager.sticky, 'guard_pages', guard_pages)
-    await service._open_browser(AiRun(task_id='t', profile_id='p1', profile_name='ann', model='m'), known_geo=None)
+    await service._open_browser(AiRun(task_id='t', profile_id='p1', profile_name='ann', model='m'), known_geo=None, allow_own_ip=False)
     assert guard_pages.called is is_guarded
     assert attach_humanize.call_args.kwargs['languages'] == ['de-CH', 'de-DE']
     assert attach_humanize.call_args.kwargs['seed'] == store.get_profile('p1').seed
@@ -651,6 +654,32 @@ async def test_lost_proxy_needs_word_of_person(
         stand.service.say(run=run, text='Yes', source_id='s1', model='m')
     assert await stand.finish([run]) == [GOOD]
     assert [entry.kind for entry in run.entries].count(EntryKind.QUESTION) == question_count
+
+
+async def test_planned_start_skips_lost_proxy(stand: Stand, monkeypatch: pytest.MonkeyPatch):
+    """Запуск по часам никого не спрашивает: профиль без прокси пропущен с причиной, соседний работает. Продолжит человек: вопрос есть."""
+    give_known_exit(stand, monkeypatch=monkeypatch, proxy_id=None)
+    task = AiTask(profile_ids=['p1', 'p2'], prompt='Log in', source_id='s1', model='m')
+    runs = await stand.service.start(task=task, is_planned=True)
+    assert await stand.finish(runs) == [(RunStatus.FAILED, Verdict.FAILED), GOOD]
+    assert runs[0].verdict_reason == (
+        'ann 1 has no proxy now, at the last start it was 203.0.113.7 (DE). A start by the clock does not show '
+        'sites your own IP: give it a proxy or start the task yourself.'
+    )
+    assert stand.opened_ids == ['p2']
+    stand.service.say(run=runs[0], text='Go on', source_id='s1', model='m')
+    await wait_for_question(runs[0], count=1)
+    await stand.service.stop(runs[0])
+
+
+async def test_forbidden_own_ip_asks_nothing(stand: Stand, monkeypatch: pytest.MonkeyPatch):
+    """Настройки не пускают профиль со своим IP: спрашивать нечего, прогон говорит причину."""
+    give_known_exit(stand, monkeypatch=monkeypatch, proxy_id=None)
+    stand.service.manager.store.update_settings({'never_own_ip': True})
+    [run] = await stand.start(['p1'])
+    [ending] = await stand.finish([run])
+    assert (ending[0], stand.opened_ids) == (RunStatus.FAILED, [])
+    assert run.verdict_reason.startswith('ann 1 has no proxy, and Settings never open a profile with your own IP')
 
 
 async def test_waiting_run_keeps_its_task(stand: Stand):

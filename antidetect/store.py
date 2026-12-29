@@ -693,7 +693,7 @@ class Store:
                 open_ids=self.profile_by_id.keys(),
             )
 
-    def _load_settings(self):
+    def load_settings(self):
         """
         Load settings.json, keeping the defaults when the file is missing or broken.
         """
@@ -855,7 +855,7 @@ class Store:
 
         except OSError as error:
             logger.warning('Profiles not copied before the update', error=str(error))
-        self._load_settings()
+        self.load_settings()
         self._load_proxies()
         self.take_outside_changes(
             stamp_by_path=self.read_stamps(),
@@ -1182,7 +1182,7 @@ class Store:
         Hold the settings for this process and read what another one has written.
         """
         with self._lock(SETTINGS_LOCK_FILE):
-            self._load_settings()
+            self.load_settings()
             yield self.settings
 
     def update_settings(self, changes: dict) -> Settings:

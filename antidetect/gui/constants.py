@@ -531,6 +531,12 @@ RISK_TEXT_BY_NAME: dict[StartRisk, str] = {
     ),
 }
 OWN_IP_PLACE = 'Your own IP and location'
+NEVER_OWN_IP_TITLE = 'Never open a profile with my own IP'
+NEVER_OWN_IP_HINT = (
+    'Profiles without a proxy stay closed, also for scripts, AI tasks and the warm-up. One profile '
+    'can be an exception: turn on “Can use my own IP” below its proxy.'
+)
+ALLOWS_OWN_IP_TITLE = 'Can use my own IP'
 WINDOW_NEEDED_TEXT = (
     '{count} not started: sites can notice that their browser has no window. Start them with one.'
 )

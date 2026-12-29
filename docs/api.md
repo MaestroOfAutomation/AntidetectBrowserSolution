@@ -204,6 +204,7 @@ ws://127.0.0.1:8188/cdp/shop-1?start=true&headless=true&stop=true
 | `start=true` | Open the profile when it is closed. An open one stays as it is. |
 | `headless=true` | Without a window. Good for profiles on `abs`, on Linux for Google Chrome and Chromium too. On macOS and Windows sites can [notice](library.md#google-chrome-and-chromium-without-a-window) that those two have no window. `headless=virtual` opens a window that nobody sees, on Linux with Xvfb. A machine without a display, such as the Docker image, does that by itself: leave `headless` out there. |
 | `stop=true` | Close the browser when the script leaves, also after a crash. With `start=true` a browser that was open before stays open. |
+| `allow_own_ip=true` | Open the profile also when it has lost its proxy: sites see the IP of the computer then. |
 
 Playwright for Node:
 
@@ -860,7 +861,7 @@ without a body of its own can come as JSON too: `{"headless": true}`.
 | `GET /api/profiles/{reference}` | Show a profile. |
 | `PATCH /api/profiles/{reference}` | Change its given fields, `name` too. |
 | `DELETE /api/profiles/{reference}` | Close its browser, delete it with its data. |
-| `POST /api/profiles/{reference}/start` | Open its browser. `?headless=true`, `false` or `virtual`. An open one is returned as it is. |
+| `POST /api/profiles/{reference}/start` | Open its browser. `?headless=true`, `false` or `virtual`. `?allow_own_ip=true` opens one that has lost its proxy. An open one is returned as it is. |
 | `POST /api/profiles/{reference}/stop` | Close its browser, cancel its start or end its warm-up. A closed profile is no error. |
 | `GET /api/profiles/{reference}/wait` | Wait for a state. `?status=stopped&timeout_s=60`. |
 | `GET /api/profiles/{reference}/identity` | Show what sites see. |
@@ -1250,6 +1251,8 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 | `profile_busy` | 409 | The profile warms up already, takes a file or has a task of AI automation. `detail` says which: wait for its end. |
 | `new_exit` | 409 | Sites know the profile by the exit of a proxy that it does not have any more. Give it a proxy, or send `"allow_new_exit": true`. |
 | `open_elsewhere` | 409 | Another program has this profile open, such as the library or a second app. Close it there. |
+| `lost_proxy` | 409 | The profile had a proxy at its last start and has none now: sites would see the IP of the computer. Give it a proxy, or start with `?allow_own_ip=true`. |
+| `own_ip_forbidden` | 409 | The profile has no proxy, and **Settings → Never open a profile with my own IP** is on. `allow_own_ip` does not help: give it a proxy, or a person turns on **Can use my own IP** in the profile. |
 | `start_cancelled` | 409 | Somebody stopped or deleted the profile while it started. |
 | `task_not_ready` | 409 | The task lacks an AI, a model, a browser, a value or a line of a list. `detail` names it. |
 | `run_not_asking` | 409 | The run asks nothing now, or something else than before: show it again. |

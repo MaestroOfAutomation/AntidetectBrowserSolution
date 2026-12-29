@@ -64,6 +64,7 @@ from antidetect.launcher import BrowserSession, Launcher, ProxyRoute
 from antidetect.leftovers import Leftovers
 from antidetect.legacy import LegacyConverter
 from antidetect.metal_cache import MetalCache
+from antidetect.own_ip import OwnIpGuard
 from antidetect.page_world import PageWorldGuard
 from antidetect.proxy import ProxyParser
 from antidetect.relay import SocksRelay
@@ -142,6 +143,7 @@ class LibraryLaunch:
         sticky_session: bool | str | None = None,
         new_ip: bool = False,
         extension_names: list[str] | None = None,
+        allow_own_ip: bool = False,
     ):
         if profile and not profile.strip():
             raise ValueError('profile is a name, not a space')
@@ -197,6 +199,7 @@ class LibraryLaunch:
             self.sticky_session = bool(sticky_session)
         self.new_ip: bool = new_ip
         self.extension_names: list[str] | None = extension_names
+        self.allow_own_ip: bool = allow_own_ip
         self.sticky: StickySessions | None = None
         if HumanizeOptions.is_enabled(humanize):
             HumanizeOptions(humanize)
@@ -494,6 +497,10 @@ class LibraryLaunch:
                 proxy_id=profile.proxy_id,
                 changes={'sticky_template': self.sticky_template},
             )
+        OwnIpGuard(self.store).check(
+            profile=profile,
+            allow_own_ip=self.allow_own_ip,
+        )
         self.sticky = StickySessions(store=self.store, locator=GeoLocator())
         if self.new_ip:
             profile = self._take_new_exit(profile)
@@ -525,6 +532,11 @@ class LibraryLaunch:
         Create a profile that lives in user_data_dir or a temporary folder.
         """
         store: Store = Store(self.data_path or Store.determine_data_path())
+        if not self.proxy:
+            store.load_settings()
+            OwnIpGuard(store).raise_if_forbidden(
+                Profile(name='throwaway', throwaway=True),
+            )
         user_data_dir: Path | None = self.user_data_dir
         if not user_data_dir:
             Leftovers(store).start_script_cleanup()

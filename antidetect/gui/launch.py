@@ -33,6 +33,7 @@ from antidetect.manager import (
     ProfileAlreadyRunningError,
     ProfileStartCancelledError,
 )
+from antidetect.own_ip import OwnIpGuard
 from antidetect.store import ProfileNotFoundError, Store
 from antidetect.structures import (
     BrowserKind,
@@ -70,21 +71,18 @@ class ProfileStarter:
         """
         Find what sites would see another than at the last start, as far as it is known before it.
         """
-        if not self.store.has_browser_data(profile):
+        guard: OwnIpGuard = self.state.manager.own_ip
+        if StartRisk.OWN_IP in agreed_risks or guard.is_forbidden(profile):
             return None
 
-        known_geo: GeoInfo | None = self.state.manager.find_known_geo(profile)
-        if (
-                not known_geo
-                or profile.proxy_id
-                or StartRisk.OWN_IP in agreed_risks
-        ):
+        lost_geo: GeoInfo | None = guard.find_lost_geo(profile)
+        if not lost_geo:
             return None
 
         return StartChange(
             risk=StartRisk.OWN_IP,
             now=OWN_IP_PLACE,
-            before=Formatter.place(known_geo),
+            before=Formatter.place(lost_geo),
         )
 
     async def wait_for_browser(self, profile: Profile) -> bool:
@@ -178,12 +176,13 @@ class ProfileStarter:
 
         known_geo: GeoInfo | None = None
         if StartRisk.COUNTRY not in agreed_risks:
-            known_geo = self.state.manager.find_known_geo(profile)
+            known_geo = self.state.manager.own_ip.find_known_geo(profile)
         try:
             session: BrowserSession = await self.state.manager.start(
                 profile_id=profile_id,
                 headless=headless,
                 known_geo=known_geo,
+                allow_own_ip=StartRisk.OWN_IP in agreed_risks,
             )
             if headless is False and self.store.settings.stops_pages_on_new_ip:
                 self.state.manager.sticky.guard_pages(

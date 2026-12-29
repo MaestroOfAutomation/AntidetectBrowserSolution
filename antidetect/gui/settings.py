@@ -27,6 +27,8 @@ from antidetect.gui.constants import (
     EXTENSIONS_FOLDER_HINT,
     LOG_LINES_LIMIT,
     MODEL_MISSING_TEXT,
+    NEVER_OWN_IP_HINT,
+    NEVER_OWN_IP_TITLE,
     OLD_LOGS_CONFIRM_TEXT,
     OLD_LOGS_TEXT,
     START_PAGE_HINT_BY_KIND,
@@ -39,6 +41,7 @@ from antidetect.gui.constants import (
 from antidetect.gui.device import DeviceFields
 from antidetect.gui.extensions import ExtensionList
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import FormValues, SettingsForm
 from antidetect.gui.widgets import (
@@ -138,6 +141,7 @@ class SettingsPage:
                 for line in self.form.start_urls.splitlines()
                 if line.strip()
             ],
+            'never_own_ip': self.form.never_own_ip,
             'stops_pages_on_new_ip': self.form.stops_pages_on_new_ip,
             'check_updates': self.form.check_updates,
         }
@@ -511,6 +515,9 @@ class SettingsPage:
             self._add_start_page_row()
             tabs_switch: ui.switch = ui.switch('Reopen the tabs of the last session')
             tabs_switch.bind_value(self.form, 'restore_tabs').props('dense')
+            own_ip_switch: ui.switch = ui.switch(say(NEVER_OWN_IP_TITLE))
+            own_ip_switch.bind_value(self.form, 'never_own_ip').props('dense')
+            ui.label(say(NEVER_OWN_IP_HINT)).classes('hint')
             ip_switch: ui.switch = ui.switch(
                 'Stop the pages of a profile that keeps one IP when the IP changes',
             )

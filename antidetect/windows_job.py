@@ -106,7 +106,10 @@ class ProcessJob:
         )
         self._check(process)
         try:
-            is_added: int = self.kernel.AssignProcessToJobObject(self.handle, process)
+            is_added: int = self.kernel.AssignProcessToJobObject(
+                self.handle,
+                process,
+            )
             self._check(is_added)
 
         finally:

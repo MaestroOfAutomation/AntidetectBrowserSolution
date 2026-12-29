@@ -47,6 +47,7 @@ from antidetect.launcher import BrowserSession, ExitMovedError, Launcher
 from antidetect.leftovers import Leftovers
 from antidetect.legacy import LegacyConverter
 from antidetect.metal_cache import MetalCache
+from antidetect.own_ip import OwnIpGuard
 from antidetect.profile_check import ProfileChecker
 from antidetect.profile_writer import ProfileWriter
 from antidetect.sticky import (
@@ -160,6 +161,7 @@ class ProfileManager:
             locator=self.locator,
         )
         self.exit_renewal: ExitRenewal = ExitRenewal(self.sticky)
+        self.own_ip: OwnIpGuard = OwnIpGuard(self.store)
         self.checker: ProfileChecker = ProfileChecker(
             store=self.store,
             sticky=self.sticky,
@@ -791,14 +793,15 @@ class ProfileManager:
         restore_tabs: bool,
         opens_pages: bool,
         known_geo: GeoInfo | None,
+        allow_own_ip: bool,
         muted: bool,
     ) -> BrowserSession:
         """
         Start the browser of a profile and open its tabs or its start pages.
         """
-        profile = await self.sticky.claim_steady_session(
-            self.store.reload_profile(profile.profile_id),
-        )
+        profile = self.store.reload_profile(profile.profile_id)
+        self.own_ip.check(profile=profile, allow_own_ip=allow_own_ip)
+        profile = await self.sticky.claim_steady_session(profile)
         proxy, last_geo = self.determine_proxy(profile)
         launcher: Launcher = Launcher(self.store.settings)
         headless = VirtualDisplay.determine_mode(headless)
@@ -1004,15 +1007,6 @@ class ProfileManager:
                 f'Profile {profile.name} was stopped before it started',
             )
 
-    def find_known_geo(self, profile: Profile) -> GeoInfo | None:
-        """
-        Find the exit that sites know a profile by, None when they have not seen it yet.
-        """
-        if not profile.sticky_exit or not self.store.has_browser_data(profile):
-            return None
-
-        return profile.sticky_exit.geo
-
     async def end_warm_up(self, profile_id: str):
         """
         End the warm-up of a profile and close its browser for somebody else.
@@ -1031,6 +1025,7 @@ class ProfileManager:
         restore_tabs: bool = True,
         opens_pages: bool = True,
         known_geo: GeoInfo | None = None,
+        allow_own_ip: bool = False,
         is_warm_up: bool = False,
     ) -> BrowserSession:
         """
@@ -1073,6 +1068,7 @@ class ProfileManager:
                     restore_tabs=restore_tabs,
                     opens_pages=opens_pages,
                     known_geo=known_geo,
+                    allow_own_ip=allow_own_ip,
                     muted=is_warm_up,
                 ),
             )
@@ -1140,6 +1136,7 @@ class ProfileManager:
         profile_id: str,
         headless: HeadlessMode,
         restore_tabs: bool,
+        allow_own_ip: bool = False,
     ) -> OpenedSession:
         """
         Return the running browser of a profile, starting it with a CDP port when it is closed.
@@ -1150,6 +1147,7 @@ class ProfileManager:
                 headless=headless,
                 cdp=True,
                 restore_tabs=restore_tabs,
+                allow_own_ip=allow_own_ip,
             )
 
         except ProfileOpenElsewhereError:

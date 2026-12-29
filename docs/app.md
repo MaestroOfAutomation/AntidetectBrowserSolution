@@ -378,8 +378,16 @@ than the last time:
 </p>
 
 Several selected profiles get one question for each reason. If you did not change the proxy, cancel and check
-it: sites can ask to log in again. The API, the command line and the library never ask:
-they start the browser, and refuse only a [warm-up](#warm-up-a-profile) until you allow the new exit.
+it: sites can ask to log in again. The API, the command line and the library cannot ask. They refuse a profile
+that has lost its proxy until you add `allow_own_ip=true`, `--allow-own-ip` or `allow_own_ip=True`, and a
+[warm-up](#warm-up-a-profile) until you allow the new exit. A task that starts by the clock skips such a profile and
+its run says why. A profile that never had a proxy opens as it always did.
+
+### Never your own IP
+
+**Settings → Behaviour → Never open a profile with my own IP** keeps every profile without a proxy closed: in the
+window, in AI automation, in the warm-up, for the API, the command line and the library. No parameter of a script gets
+around it. One profile can be an exception: **Can use my own IP** below its proxy, only the window has that switch.
 
 ### Connect a script
 

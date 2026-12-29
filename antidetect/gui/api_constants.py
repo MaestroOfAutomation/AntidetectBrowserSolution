@@ -5,9 +5,11 @@ from antidetect.ai.service import AiUnavailableError
 from antidetect.browser import BrowserUnavailableError, FingerprintConfigError
 from antidetect.constants import (
     AI_WORKS_THERE_TEXT,
+    LOST_PROXY_TEXT,
     NO_PROXY_WARM_UP_TEXT,
     NO_VISITS_TEXT,
     OPEN_PROFILE_VISITS_TEXT,
+    OWN_IP_FORBIDDEN_TEXT,
     TOKEN_COOKIE,
     TOKEN_ENV,
 )
@@ -23,6 +25,7 @@ from antidetect.manager import (
     ProfileOpenError,
     ProfileStartCancelledError,
 )
+from antidetect.own_ip import LostProxyError, OwnIpForbiddenError
 from antidetect.profile_writer import IdentityConflictError
 from antidetect.proxy import ProxyFormatError
 from antidetect.relay import RelayError
@@ -75,6 +78,8 @@ ERROR_CODE_BY_TYPE: tuple[tuple[type[Exception], ErrorCode], ...] = (
     (ProfileOpenError, ErrorCode.PROFILE_OPEN),
     (ProfileBusyError, ErrorCode.PROFILE_BUSY),
     (NewExitError, ErrorCode.NEW_EXIT),
+    (LostProxyError, ErrorCode.LOST_PROXY),
+    (OwnIpForbiddenError, ErrorCode.OWN_IP_FORBIDDEN),
     (ProfileAlreadyRunningError, ErrorCode.OPEN_ELSEWHERE),
     (BrowserUnavailableError, ErrorCode.BROWSER_MISSING),
     (GeoLookupError, ErrorCode.PROXY_FAILED),
@@ -262,6 +267,22 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
         ),
         example=NO_PROXY_WARM_UP_TEXT.format(profile='shop-1', place='DE Berlin'),
     ),
+    ErrorCode.LOST_PROXY: ErrorFact(
+        status_code=409,
+        meaning=(
+            'The profile had a proxy at its last start and has none now, sites would see the IP '
+            'of the computer. allow_own_ip=true starts it so.'
+        ),
+        example=LOST_PROXY_TEXT.format(profile='shop-1', place='DE Berlin'),
+    ),
+    ErrorCode.OWN_IP_FORBIDDEN: ErrorFact(
+        status_code=409,
+        meaning=(
+            'The profile has no proxy, and the settings of the app never open one with the IP of '
+            'the computer. Only a person can allow it in the window.'
+        ),
+        example=OWN_IP_FORBIDDEN_TEXT.format(profile='shop-1'),
+    ),
     ErrorCode.TASK_NOT_READY: ErrorFact(
         status_code=409,
         meaning=(
@@ -401,6 +422,8 @@ START_ERROR_CODES: tuple[ErrorCode, ...] = (
     ErrorCode.BAD_IDENTITY,
     ErrorCode.OPEN_ELSEWHERE,
     ErrorCode.START_CANCELLED,
+    ErrorCode.LOST_PROXY,
+    ErrorCode.OWN_IP_FORBIDDEN,
     ErrorCode.PROXY_FAILED,
     ErrorCode.PROXY_GONE,
     ErrorCode.PROXY_PORTS_TAKEN,
