@@ -18,9 +18,10 @@ from antidetect.launcher import BrowserSession, Launcher
 from antidetect.manager import ProfileManager
 from antidetect.store import Store
 from antidetect.structures import Extension, ExtensionPlace, Profile, utc_now
+from tests.crx_tools import make_crx
 from tests.test_extensions import make_folder, make_zip, open_wallet
 from tests.test_manager import make_session
-from tests.test_web_store import EXTENSION_ID, make_signed_crx
+from tests.test_web_store import EXTENSION_ID
 
 UPDATE_URL = 'https://clients2.google.com/service/update2/crx'
 ANSWER = """<?xml version="1.0" encoding="UTF-8"?>
@@ -31,7 +32,7 @@ def make_version(version: str, **fields: object) -> bytes:
     """Файл магазина с этой версией."""
     manifest = {'manifest_version': 3, 'name': 'Store Wallet', 'version': version, 'update_url': UPDATE_URL}
 
-    return make_signed_crx(make_zip({'manifest.json': json.dumps(manifest | fields), 'page.js': f'run("{version}")'}))
+    return make_crx(make_zip({'manifest.json': json.dumps(manifest | fields), 'page.js': f'run("{version}")'}))
 
 
 class FakeStore:

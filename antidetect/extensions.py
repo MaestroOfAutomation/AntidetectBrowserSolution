@@ -441,7 +441,11 @@ class ExtensionCatalog:
         if keeps_old and not previous_path.exists():
             old_path = previous_path
         try:
-            package.write_to(folder=new_path, key=old_manifest.key)
+            package.write_to(
+                folder=new_path,
+                key=old_manifest.key,
+                renews_worker=True,
+            )
             self._rename_folder(path=old.path, new_path=old_path)
             try:
                 self._rename_folder(path=new_path, new_path=old.path)

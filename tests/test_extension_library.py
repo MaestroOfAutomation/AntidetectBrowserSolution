@@ -1,10 +1,13 @@
 """Общая библиотека расширений: расширение стоит один раз, а место говорит, в каких профилях оно грузится."""
 
+import json
+import re
 from pathlib import Path
 
 import pytest
 
 from antidetect.browser import ChromeProcess
+from antidetect.extension_files import ExtensionPackage, ExtensionReader
 from antidetect.extension_rights import ExtensionRights
 from antidetect.extensions import ExtensionCatalog
 from antidetect.profile_writer import ProfileWriter
@@ -15,7 +18,7 @@ from antidetect.structures import (
     Profile,
     ProfileFields,
 )
-from tests.test_extensions import MANIFEST, make_folder, open_wallet
+from tests.test_extensions import MANIFEST, make_folder, make_zip, open_wallet
 
 EVERYWHERE = ExtensionPlace(every_profile=True)
 SHOPS = ExtensionPlace(tags=('shop',))
@@ -48,6 +51,18 @@ def catalog(store: Store) -> ExtensionCatalog:
 def wallet(catalog: ExtensionCatalog) -> Extension:
     """Расширение, которое пока не грузит ни один профиль."""
     return catalog.add(package=open_wallet(), is_shared=False)
+
+
+def open_worker(name: str, code: str, **fields: object) -> ExtensionPackage:
+    """Архив расширения с кодом service worker."""
+    return ExtensionReader().read_archive(make_zip({'manifest.json': json.dumps(MANIFEST | fields), name: code}))
+
+
+def read_worker(extension: Extension) -> str:
+    """Файл service worker, который назовёт браузеру манифест."""
+    manifest = json.loads((extension.path / 'manifest.json').read_text(encoding='utf-8'))
+
+    return manifest['background']['service_worker']
 
 
 def list_loaded(store: Store, name: str = 'sample-wallet') -> list[str]:
@@ -243,3 +258,35 @@ def test_icon(icons: object, expected: str):
     """Значок для списка берётся из папки расширения и только из неё."""
     extension = open_wallet(icons=icons).manifest.generate_extension(path=Path('wallet'), is_shared=False)
     assert extension.icon == expected
+
+
+@pytest.mark.parametrize(('worker', 'renewed'), [
+    ('sw.js', r'sw\.renewed-[0-9a-f]{8}\.js'),
+    ('/background/main.worker.js', r'background/main\.worker\.renewed-[0-9a-f]{8}\.js'),
+])
+def test_new_version_gets_new_worker(catalog: ExtensionCatalog, worker: str, renewed: str):
+    """Chrome крутит старый код service worker под новой версией: у каждой новой версии другой адрес файла."""
+    fields = {'background': {'service_worker': worker, 'type': 'module'}}
+    file_name = worker.lstrip('/')
+    old = catalog.add(package=open_worker(name=file_name, code='old()', **fields), is_shared=False)
+    assert read_worker(old) == worker
+    names: set[str] = set()
+    for version in ('1.3.0', '1.4.0'):
+        package = open_worker(name=file_name, code=f'run({version})', version=version, **fields)
+        new = catalog.replace(package=package, old=old)
+        names.add(read_worker(new))
+        assert re.fullmatch(renewed, read_worker(new))
+        assert (new.path / read_worker(new)).read_text() == f'run({version})'
+        assert new.extension_id == old.extension_id
+        assert catalog.is_same(package=package, extension=new)
+        assert catalog.install(package=package, is_shared=False) == new
+    assert len(names) == 2
+
+
+@pytest.mark.parametrize('background', [None, {'scripts': ['a.js']}, {'service_worker': 5}, {'service_worker': 'gone.js'}])
+def test_version_without_worker(catalog: ExtensionCatalog, background: object):
+    """Обновление без service worker или с битым полем ставится как есть."""
+    old = catalog.add(package=open_wallet(), is_shared=False)
+    new = catalog.replace(package=open_wallet(version='1.3.0', background=background), old=old)
+    assert new.version == '1.3.0'
+    assert json.loads((new.path / 'manifest.json').read_text())['background'] == background

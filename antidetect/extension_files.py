@@ -3,6 +3,7 @@ import json
 import lzma
 import os
 import re
+import secrets
 import shutil
 import stat
 import struct
@@ -32,6 +33,7 @@ from antidetect.constants import (
     MANIFEST_FILE,
     NO_MANIFEST_TEXT,
     PAGE_PATTERN,
+    RENEWED_WORKER_PATTERN,
     UNSIGNED_CRX_TEXT,
     WEB_STORE_UPDATE_HOST,
 )
@@ -389,7 +391,41 @@ class ExtensionPackage:
             name
             for name in self.open_by_name
             if not name.startswith('_metadata/')
+            and not re.search(RENEWED_WORKER_PATTERN, name)
         }
+
+    def _find_worker(self) -> str | None:
+        """
+        Find the name of the file with the service worker: 'background/sw.js'.
+        """
+        background: JsonValue = self.manifest.fields.get('background')
+        worker: JsonValue = None
+        if isinstance(background, dict):
+            worker = background.get('service_worker')
+
+        return worker.lstrip('/') if isinstance(worker, str) else None
+
+    def _generate_fields(self, worker: str | None) -> dict[str, JsonValue]:
+        """
+        Generate the manifest with another name of the service worker.
+        """
+        background: JsonValue = self.manifest.fields.get('background')
+        if not worker or not isinstance(background, dict):
+            return self.manifest.fields
+
+        return self.manifest.fields | {
+            'background': background | {'service_worker': worker},
+        }
+
+    def _list_own_fields(self) -> dict[str, JsonValue]:
+        """
+        Return the manifest as its author wrote it, without the key of the id.
+        """
+        worker: str | None = self._find_worker()
+        if worker:
+            worker = re.sub(RENEWED_WORKER_PATTERN, '', worker)
+
+        return self._generate_fields(worker) | {'key': None}
 
     def is_same(self, other: 'ExtensionPackage') -> bool:
         """
@@ -399,8 +435,7 @@ class ExtensionPackage:
         if names != other.list_names():
             return False
 
-        fields: dict[str, JsonValue] = self.manifest.fields | {'key': None}
-        if fields != other.manifest.fields | {'key': None}:
+        if self._list_own_fields() != other._list_own_fields():
             return False
 
         return all(
@@ -408,7 +443,35 @@ class ExtensionPackage:
             for name in names - {MANIFEST_FILE}
         )
 
-    def write_to(self, folder: Path, key: bytes | None):
+    def _renew_worker(self, folder: Path) -> dict[str, JsonValue]:
+        """
+        Write the service worker under a new name and return the manifest that names it.
+        """
+        # Workaround: Chrome 159 and 160 run the first 'sw.js' of an unpacked extension for ever, a
+        # new version changes nothing. A worker with another address runs at once, and
+        # chrome.storage, IndexedDB and the permissions stay.
+        worker: str | None = self._find_worker()
+        if not worker or not (folder / worker).is_file():
+            return self.manifest.fields
+
+        path: PurePosixPath = PurePosixPath(
+            re.sub(RENEWED_WORKER_PATTERN, '', worker),
+        )
+        new_worker: str = str(
+            path.with_name(
+                f'{path.stem}.renewed-{secrets.token_hex(4)}{path.suffix}',
+            ),
+        )
+        shutil.copyfile(folder / worker, folder / new_worker)
+
+        return self._generate_fields(new_worker)
+
+    def write_to(
+        self,
+        folder: Path,
+        key: bytes | None,
+        renews_worker: bool = False,
+    ):
         """
         Write the files into a new folder and the key of the id into its manifest.
         """
@@ -429,10 +492,12 @@ class ExtensionPackage:
             except ARCHIVE_ERRORS:
                 raise ExtensionFormatError(BROKEN_ARCHIVE_TEXT) from None
 
+        fields: dict[str, JsonValue] = self.manifest.fields
+        if renews_worker:
+            fields = self._renew_worker(folder)
         if key and key != self.manifest.key:
-            fields: dict[str, JsonValue] = self.manifest.fields | {
-                'key': base64.b64encode(key).decode(),
-            }
+            fields = fields | {'key': base64.b64encode(key).decode()}
+        if fields != self.manifest.fields:
             (folder / MANIFEST_FILE).write_text(
                 json.dumps(fields, ensure_ascii=False, indent=2),
                 encoding='utf-8',
