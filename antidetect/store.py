@@ -40,6 +40,7 @@ from antidetect.constants import (
     FINGERPRINT_FIELDS,
     FOLDER_LOCK_FILE,
     HOME_DATA_DIR,
+    LOGINS_LOCK_FILE,
     MANIFEST_FILE,
     NEW_EXTENSION_PREFIX,
     OLD_BROWSER_DIR_PREFIX,
@@ -1166,6 +1167,15 @@ class Store:
         """
         self.data_path.mkdir(parents=True, exist_ok=True)
         with self._lock(EXTENSIONS_LOCK_FILE):
+            yield
+
+    @contextmanager
+    def lock_logins(self) -> Iterator[None]:
+        """
+        Hold the vault with the logins for this process.
+        """
+        self.data_path.mkdir(parents=True, exist_ok=True)
+        with self._lock(LOGINS_LOCK_FILE):
             yield
 
     @contextmanager

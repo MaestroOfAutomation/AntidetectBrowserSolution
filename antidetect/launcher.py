@@ -125,6 +125,8 @@ class BrowserSession:
         self.failed_url_by_page: dict[Page, str] = {}
         self.run_id: str | None = None
         self.pages_by_run_id: dict[str, list[Page]] = {}
+        # Accounts that a person has given to each AI task.
+        self.login_ids_by_run_id: dict[str, set[str]] = {}
         self.left_tabs: list[str] | None = None
         context.on('close', lambda _: self.closed.set())
         transport: Any = playwright._impl_obj._connection._transport

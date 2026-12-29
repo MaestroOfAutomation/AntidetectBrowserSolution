@@ -47,7 +47,9 @@ from antidetect.history import ProfileHistory
 from antidetect.launcher import BrowserSession, ExitMovedError, Launcher
 from antidetect.leftovers import Leftovers
 from antidetect.legacy import LegacyConverter
+from antidetect.logins import LoginBook
 from antidetect.metal_cache import MetalCache
+from antidetect.passkey_link import PasskeyDesk
 from antidetect.profile_check import ProfileChecker
 from antidetect.profile_writer import ProfileWriter
 from antidetect.sticky import (
@@ -173,6 +175,8 @@ class ProfileManager:
         self.importing_ids: list[str] = []
         self.warm_up_stop_by_id: dict[str, Callable[[], Awaitable[None]]] = {}
         self.history: ProfileHistory = ProfileHistory(self.store)
+        self.logins: LoginBook = LoginBook(self.store)
+        self.passkeys: PasskeyDesk = PasskeyDesk(self.logins)
         self.state_by_id: dict[str, RuntimeState] = {}
         self.listeners: list[Callable[[ProfileEvent], None]] = []
         self.tab_interval_s: float = 1.0
@@ -771,10 +775,25 @@ class ProfileManager:
             started_at=session.started_at,
         )
 
+    async def turn_passkeys(self, is_on: bool):
+        """
+        Turn the passkeys of the vault on or off, in the open profiles too.
+        """
+        self.store.update_settings({'has_passkeys': is_on})
+        for state in list(self.state_by_id.values()):
+            if not state.session:
+                continue
+
+            if is_on:
+                await self.passkeys.attach(state.session)
+            else:
+                await self.passkeys.detach(state.session)
+
     async def _close_unused(self, session: BrowserSession):
         """
         Close a browser whose start did not come to its end.
         """
+        self.passkeys.forget(session)
         try:
             await Launcher.close(session)
 
@@ -863,6 +882,7 @@ class ProfileManager:
         try:
             self._save_session_facts(session)
             await launcher.keep_session_cookies(session)
+            await self.passkeys.attach(session)
             await launcher.open_pages(
                 session=session,
                 urls=urls,
@@ -984,6 +1004,7 @@ class ProfileManager:
         state: RuntimeState = self.determine_state(profile_id)
         state.session = None
         self.sticky.stop_watch(profile_id)
+        self.passkeys.forget(session)
         try:
             await Launcher.close(session)
 

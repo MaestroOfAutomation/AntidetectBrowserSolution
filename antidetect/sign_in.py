@@ -1,0 +1,268 @@
+import asyncio
+import time
+from urllib.parse import urlsplit
+
+from loguru import logger
+from patchright.async_api import (
+    Error as PlaywrightError,
+    Frame,
+    Locator,
+    Page,
+)
+
+from antidetect.browser import ChromeSetup
+from antidetect.constants import (
+    LOCAL_HOSTS,
+    SIGN_IN_FIELDS,
+    SIGN_IN_PASSWORD_FIELD,
+)
+from antidetect.humanize import attach_humanize
+from antidetect.launcher import BrowserSession, Launcher
+from antidetect.logins import LoginBook
+from antidetect.structures import (
+    BrowserKind,
+    SiteLogin,
+    TwoFactorCode,
+    TypedPart,
+)
+from antidetect.two_factor import TwoFactorMaker
+
+
+class SignInError(RuntimeError):
+    """
+    Page where nothing of an account may be typed.
+    """
+
+
+class SignIn:
+    """
+    Sign-in of a person with one press: the hand of the profile types an account into its site.
+    """
+
+    def __init__(self, session: BrowserSession, book: LoginBook, login: SiteLogin):
+        self.session: BrowserSession = session
+        self.book: LoginBook = book
+        self.login: SiteLogin = login
+        self.maker: TwoFactorMaker = TwoFactorMaker()
+        self.typed: list[TypedPart] = []
+        self.load_timeout_ms: float = 45000.0
+        self.type_timeout_ms: float = 30000.0
+        self.look_interval_s: float = 0.4
+        # A site shows the next field after an answer of its server.
+        self.field_wait_s: float = 12.0
+        self.code_left_s: float = 6.0
+
+    def _attach_hand(self):
+        """
+        Give the pages of the browser the mouse and the keys of a person.
+        """
+        attach_humanize(
+            context=self.session.context,
+            setting=True,
+            os=ChromeSetup.determine_platform(self.session.profile).value,
+            seed=self.session.profile.seed,
+            languages=[
+                self.session.plan.display_language or 'en-US',
+                *self.session.plan.languages,
+            ],
+            is_abs=self.session.profile.browser is BrowserKind.ABS,
+        )
+
+    def _is_own_address(self, url: str) -> bool:
+        """
+        Check if an address belongs to the site of the account and nobody reads it on its way.
+        """
+        try:
+            host: str = urlsplit(url).hostname or ''
+
+        except ValueError:
+            return False
+
+        is_safe: bool = url.startswith('https://') or host in LOCAL_HOSTS
+
+        return is_safe and self.book.is_for_host(site=self.login.site, host=host)
+
+    def _list_wanted(self) -> list[TypedPart]:
+        """
+        Return what the account has and the site has not asked for yet.
+        """
+        text_by_part: dict[TypedPart, object] = {
+            TypedPart.LOGIN: self.login.login,
+            TypedPart.PASSWORD: self.login.password,
+            TypedPart.CODE: self.login.two_factor,
+        }
+
+        return [
+            part
+            for part, text in text_by_part.items()
+            if text and part not in self.typed
+        ]
+
+    async def _find_field(self, page: Page, part: TypedPart) -> Locator | None:
+        """
+        Return the visible field for a part of the account in the frames of the site.
+        """
+        frames: list[Frame] = [
+            frame
+            for frame in page.frames
+            if self._is_own_address(frame.url)
+        ]
+        for frame in frames:
+            fields: Locator = frame.locator(SIGN_IN_FIELDS[part]).filter(visible=True)
+            if part is TypedPart.LOGIN and not await fields.count():
+                # A login field without a name of its own stands in front of the password.
+                fields = frame.locator(
+                    f'form:has({SIGN_IN_PASSWORD_FIELD}) input[type="text"]',
+                ).filter(visible=True)
+            if await fields.count():
+                return fields.first
+
+        return None
+
+    async def _find_fields(self, page: Page) -> dict[TypedPart, Locator]:
+        """
+        Return the visible fields that the account can fill.
+        """
+        field_by_part: dict[TypedPart, Locator] = {}
+        for part in self._list_wanted():
+            field: Locator | None = await self._find_field(page=page, part=part)
+            if field:
+                field_by_part[part] = field
+
+        return field_by_part
+
+    async def _wait_fields(self, page: Page) -> dict[TypedPart, Locator]:
+        """
+        Wait until the site shows a field that the account can fill, nothing when it does not.
+        """
+        started_at: float = time.monotonic()
+        while time.monotonic() - started_at < self.field_wait_s:
+            try:
+                field_by_part: dict[TypedPart, Locator] = await self._find_fields(page)
+
+            except PlaywrightError as error:
+                # 'Execution context was destroyed': the page goes on to the next one.
+                logger.debug('Fields of a form not read', error=error.message)
+                field_by_part = {}
+            if field_by_part:
+                return field_by_part
+
+            await asyncio.sleep(self.look_interval_s)
+
+        return {}
+
+    async def _make_code(self) -> str:
+        """
+        Make a 2FA code that lives long enough to be typed.
+        """
+        code: TwoFactorCode = self.maker.generate_code(
+            key=self.login.two_factor,
+            at_s=time.time(),
+        )
+        if code.left_s < self.code_left_s:
+            await asyncio.sleep(code.left_s + 0.3)
+            code = self.maker.generate_code(
+                key=self.login.two_factor,
+                at_s=time.time(),
+            )
+
+        return code.text
+
+    async def _type(self, page: Page, part: TypedPart, field: Locator):
+        """
+        Type a part of the account into its field.
+        """
+        # The page can be another one since the field was found.
+        if not self._is_own_address(page.url):
+            raise SignInError(
+                f'The page is not {self.login.site} any more, nothing else is typed.',
+            )
+
+        self.typed.append(part)
+        if part is not TypedPart.CODE:
+            text: str = (
+                self.login.login
+                if part is TypedPart.LOGIN
+                else self.login.password
+            )
+            await field.fill(text, timeout=self.type_timeout_ms)
+            return
+
+        # Some sites have a field for each digit and go on to the next one by themselves.
+        code_text: str = await self._make_code()
+        await field.click(timeout=self.type_timeout_ms)
+        await page.keyboard.type(code_text)
+
+    async def _send(self, page: Page, field: Locator):
+        """
+        Press Enter in a filled form that is still there.
+        """
+        await asyncio.sleep(self.look_interval_s)
+        try:
+            if await field.is_visible():
+                await page.keyboard.press('Enter')
+
+        except PlaywrightError as error:
+            logger.debug('Form gone before Enter', error=error.message)
+
+    async def _find_open_page(self) -> Page | None:
+        """
+        Return the tab where the form of the site is open already.
+        """
+        for page in reversed(self.session.context.pages):
+            try:
+                if self._is_own_address(page.url) and await self._find_fields(page):
+                    return page
+
+            except PlaywrightError as error:
+                logger.debug('Tab not read', error=error.message)
+                continue
+
+        return None
+
+    async def _open_page(self) -> Page:
+        """
+        Open the page with the login form in a new tab.
+        """
+        page: Page = await self.session.context.new_page()
+        address: str = self.login.address or self.login.site
+        await page.goto(
+            Launcher.complete_url(address),
+            timeout=self.load_timeout_ms,
+            wait_until='domcontentloaded',
+        )
+        if not self._is_own_address(page.url):
+            host: str = urlsplit(page.url).hostname or page.url
+            raise SignInError(
+                f'The site has opened {host} instead of {self.login.site}, nothing is typed. If '
+                'you sign in there, write this address into the login.',
+            )
+
+        return page
+
+    async def run(self) -> list[TypedPart]:
+        """
+        Type the account where its site asks for it, return what is typed.
+        """
+        self._attach_hand()
+        page: Page = await self._find_open_page() or await self._open_page()
+        await page.bring_to_front()
+        while field_by_part := await self._wait_fields(page):
+            for part, field in field_by_part.items():
+                await self._type(page=page, part=part, field=field)
+            await self._send(page=page, field=field)
+            self.book.mark_used(
+                login_id=self.login.login_id,
+                profile_id=self.session.profile.profile_id,
+            )
+            if not self._list_wanted():
+                break
+
+        logger.info(
+            'Login typed',
+            profile=self.session.profile.name,
+            site=self.login.site,
+            parts=[part.value for part in self.typed],
+        )
+
+        return self.typed

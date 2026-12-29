@@ -770,16 +770,191 @@ class TwoFactorKey(StoredModel):
     algorithm: Literal['SHA1', 'SHA256', 'SHA512'] = 'SHA1'
     digit_count: int = Field(default=6, ge=6, le=8)
     period_s: int = Field(default=30, ge=10, le=300)
-    key_id: str = Field(default_factory=generate_short_id)
     site: str = ''
     account: str = ''
 
 
-class TwoFactorKeys(StoredModel):
+class TypedPart(StrEnum):
     """
-    Keys of 2FA of one profile.
+    Part of an account that goes into a form, in the order in which sites ask for them.
     """
-    keys: list[TwoFactorKey] = Field(default_factory=list)
+    LOGIN = 'login'
+    PASSWORD = 'password'
+    CODE = 'code'
+
+
+class KeyPlace(StrEnum):
+    """
+    Place where a computer keeps the key of the vault.
+    """
+    KEYCHAIN = 'keychain'
+    DPAPI = 'dpapi'
+    SECRET_SERVICE = 'secret_service'
+    FILE = 'file'
+
+
+class VaultState(NamedTuple):
+    """
+    What the window has to know about the vault, 'problem' says why it is closed.
+    """
+    problem: str = ''
+    is_damaged: bool = False
+    has_password: bool = False
+    place: KeyPlace | None = None
+
+
+class Passkey(StoredModel):
+    """
+    Passkey of an account, it opens the account in every profile that may use the account.
+    """
+    # base64url without padding, as sites get them: 'k3J9xQ'.
+    passkey_id: str
+    rp_id: str
+    user_id: str = Field(repr=False)
+    user_name: str = ''
+    display_name: str = ''
+    # PKCS #8 in base64, a P-256 key.
+    private_key: str = Field(repr=False)
+    created_at: datetime = Field(default_factory=utc_now)
+
+
+class PasskeyAction(StrEnum):
+    """
+    What a site asks of a passkey, as WebAuthn calls it.
+    """
+    CREATE = 'create'
+    GET = 'get'
+
+
+class PasskeyRequest(NamedTuple):
+    """
+    Request of a site to create a passkey or to sign in with one.
+    """
+    request_id: int
+    action: PasskeyAction
+    rp_id: str
+    origin: str
+    is_cross_origin: bool
+    challenge: str
+    user_id: str
+    user_name: str
+    display_name: str
+    algorithms: list[int]
+    # Passkeys that the site knows: a new one is not for them, a sign-in takes only them.
+    listed_ids: list[str]
+    extension_names: list[str]
+    needs_other_device: bool
+
+
+class PasskeyEvent(NamedTuple):
+    """
+    News of the extension with passkeys: 'create', 'get', 'choice' or 'end' of a request.
+    """
+    kind: str
+    request_id: int
+    text: str
+
+
+class NewPasskey(NamedTuple):
+    """
+    New passkey with the answer that its site gets.
+    """
+    passkey: Passkey
+    answer: str
+
+
+class SiteLogin(StoredModel):
+    """
+    Account on a site with everything that signs in to it.
+    """
+    login_id: str = Field(default_factory=generate_short_id)
+    site: str
+    # Page with the login form, empty for the first page of the site.
+    address: str = ''
+    login: str = ''
+    # Without 'repr=False' the secrets go into every log line and traceback with the model.
+    password: str = Field(default='', repr=False)
+    two_factor: TwoFactorKey | None = Field(default=None, repr=False)
+    backup_codes: list[str] = Field(default_factory=list, repr=False)
+    used_codes: list[str] = Field(default_factory=list, repr=False)
+    passkeys: list[Passkey] = Field(default_factory=list, repr=False)
+    note: str = Field(default='', repr=False)
+    # Profiles and tags that the account is limited to, every profile without both.
+    profile_ids: list[str] = Field(default_factory=list)
+    tags: list[str] = Field(default_factory=list)
+    used_at_by_profile: dict[str, datetime] = Field(default_factory=dict)
+    created_at: datetime = Field(default_factory=utc_now)
+    changed_at: datetime = Field(default_factory=utc_now)
+
+    @property
+    def title(self) -> str:
+        """
+        Return the account in words: 'ann@mail.example at github.com'.
+        """
+        return f'{self.login} at {self.site}' if self.login else self.site
+
+    @property
+    def is_limited(self) -> bool:
+        """
+        Check if only some profiles may use the account.
+        """
+        return bool(self.profile_ids or self.tags)
+
+
+class LoginRecords(StoredModel):
+    """
+    Accounts of the vault, the disk has them only encrypted.
+    """
+    logins: list[SiteLogin] = Field(default_factory=list, repr=False)
+    is_link_told: bool = False
+
+
+class ComputerSlot(StoredModel):
+    """
+    Way of one computer to the key of the vault, Windows keeps the encrypted key in 'sealed_key'.
+    """
+    place: KeyPlace
+    sealed_key: str = Field(default='', repr=False)
+
+
+class TakenLogins(NamedTuple):
+    """
+    Accounts of a file: new ones and those that were here already.
+    """
+    added_count: int
+    united_count: int
+
+
+class PasswordSlot(StoredModel):
+    """
+    Key of the vault under the recovery password.
+    """
+    salt: str
+    nonce: str
+    sealed_key: str = Field(repr=False)
+
+
+class VaultFile(StoredModel):
+    """
+    File of the vault: accounts under a random key, and the ways to that key.
+    """
+    kind: Literal['abs-logins'] = 'abs-logins'
+    format_number: int = 1
+    vault_id: str
+    computers: list[ComputerSlot] = Field(default_factory=list)
+    password: PasswordSlot | None = None
+    nonce: str
+    sealed: str = Field(repr=False)
+
+
+class TwoFactorBatch(NamedTuple):
+    """
+    Keys of one QR code: an export of Google Authenticator has several and can have several codes.
+    """
+    keys: list[TwoFactorKey]
+    left_count: int = 0
+    part_count: int = 1
+    part_index: int = 0
 
 
 class TwoFactorCode(NamedTuple):
@@ -1302,6 +1477,7 @@ class Settings(StoredModel):
     ai_rules: str = ''
     ai_max_cost_usd: float = 0.5
     five_sim_key: str = Field(default='', repr=False)
+    has_passkeys: bool = False
 
 
 class Proxy(NamedTuple):
@@ -1592,10 +1768,7 @@ class PackedProfile(BaseModel):
     proxy: ProxyEntry | None = None
     # Without 'repr=False' logins go into every traceback with the model.
     cookies: list[SiteCookie] = Field(default_factory=list, repr=False)
-    two_factor_keys: list[TwoFactorKey] = Field(
-        default_factory=list,
-        repr=False,
-    )
+    login_ids: list[str] = Field(default_factory=list)
     preferences: dict[str, JsonValue] = Field(default_factory=dict, repr=False)
 
 

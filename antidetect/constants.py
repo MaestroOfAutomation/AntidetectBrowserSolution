@@ -31,6 +31,7 @@ from antidetect.structures import (
     StickyProvider,
     StickyState,
     StrictSession,
+    TypedPart,
 )
 
 APP_TITLE = 'AntidetectBrowserSolution'
@@ -80,6 +81,72 @@ REOPEN_ENV = 'ANTIDETECT_REOPEN'
 PAGE_ENV = 'ANTIDETECT_PAGE'
 UPDATE_LOG_FILE = 'update.log'
 ICONS_PATH: Path = Path(__file__).resolve().parent / 'icons'
+PASSKEY_EXTENSION_PATH: Path = Path(__file__).resolve().parent / 'passkey_extension'
+SIGN_IN_PASSWORD_FIELD = 'input[type="password"]:not([autocomplete="new-password"])'
+SIGN_IN_FIELDS: dict[TypedPart, str] = {
+    TypedPart.LOGIN: ', '.join((
+        'input[autocomplete~="username"]',
+        'input[autocomplete~="email"]',
+        'input[type="email"]',
+        'input[type="tel"][autocomplete~="tel"]',
+        *(
+            f'input:is([type="text"], :not([type]))[{attribute}*="{word}" i]'
+            for attribute in ('name', 'id')
+            for word in ('user', 'login', 'email')
+        ),
+    )),
+    TypedPart.PASSWORD: SIGN_IN_PASSWORD_FIELD,
+    TypedPart.CODE: ', '.join((
+        'input[autocomplete~="one-time-code"]',
+        *(
+            f'input:is([type="text"], [type="tel"], [type="number"], :not([type]))'
+            f'[{attribute}*="{word}" i]'
+            for attribute in ('name', 'id')
+            for word in ('otp', '2fa', 'mfa', 'twofactor', 'two_factor', 'verificationcode')
+        ),
+    )),
+}
+PASSKEY_WORKER_NAME = '/passkeys.js'
+PASSKEY_CREATE_TITLE = 'Create a passkey for {site}?'
+PASSKEY_CREATE_TEXT = (
+    'Account: {login}. The app keeps the passkey on its page Logins, and all your profiles can '
+    'sign in with it.'
+)
+PASSKEY_KNOWN_TEXT = 'Logins already has a passkey for this account.'
+PASSKEY_KNOWN_CONFIRM = 'OK'
+PASSKEY_CREATE = 'Create'
+PASSKEY_SIGN_IN_TITLE = 'Sign in to {site}'
+PASSKEY_PICK_TEXT = 'Pick an account.'
+PASSKEY_NONE_TEXT = 'Logins has no passkey that this site takes.'
+PASSKEY_OTHER_TEXT = 'This site takes only a phone or a security key.'
+PASSKEY_OTHER = 'Use a phone or a security key'
+PASSKEY_CANCEL = 'Cancel'
+PASSKEY_USED_IN = 'Used in: {names}'
+PASSKEY_UNUSED = 'Not used yet'
+PASSKEY_LINK_NOTE = (
+    'You use this account in another profile. After the sign-in the site knows that both are yours.'
+)
+# Texts of Chrome itself: a site reads them in 'error.message'.
+PASSKEY_REFUSED_ERROR: dict[str, str] = {
+    'name': 'NotAllowedError',
+    'message': (
+        'The operation either timed out or was not allowed. See: '
+        'https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client.'
+    ),
+}
+PASSKEY_KNOWN_ERROR: dict[str, str] = {
+    'name': 'InvalidStateError',
+    'message': (
+        'The user attempted to register an authenticator that contains one of the credentials '
+        'already registered with the relying party.'
+    ),
+}
+PASSKEY_ALGORITHM_ERROR: dict[str, str] = {
+    'name': 'NotSupportedError',
+    'message': (
+        'None of the algorithms specified in `pubKeyCredParams` are supported by this device.'
+    ),
+}
 DESKTOP_ENTRY_FILE = 'antidetect-browser-solution.desktop'
 
 ROOT_PATH: Path = Path(__file__).resolve().parent.parent
@@ -113,7 +180,54 @@ APP_LOCK_FILE = 'app.lock'
 SCHEDULE_LOCK_FILE = 'schedule.lock'
 PROFILE_FILE = 'profile.json'
 HISTORY_FILE = 'history.jsonl'
-TWO_FACTOR_FILE = 'two-factor.json'
+# The copies of 'backups/' take '*.json' of the data folder: the vault has a folder of its own.
+LOGINS_DIR = 'logins'
+LOGINS_FILE = 'vault.json'
+LOGINS_FILE_FORMAT = 1
+LOGINS_KEY_FILE = 'vault.key'
+LOGINS_COPIES_DIR = 'copies'
+LOGINS_LOCK_FILE = 'logins.lock'
+LOGINS_PASSWORD_ENV = 'ANTIDETECT_LOGINS_PASSWORD'
+LOGINS_KEY_SERVICE = 'AntidetectBrowserSolution logins'
+# Numbers of an export of Google Authenticator, it knows MD5 too.
+MIGRATION_ALGORITHMS: dict[int, str] = {0: 'SHA1', 1: 'SHA1', 2: 'SHA256', 3: 'SHA512'}
+MIGRATION_DIGIT_COUNTS: dict[int, int] = {1: 6, 2: 8}
+# Names that sites give themselves in a QR code instead of an address.
+SITE_BY_ISSUER: dict[str, str] = {
+    'adobe': 'adobe.com',
+    'adobe id': 'adobe.com',
+    'airbnb': 'airbnb.com',
+    'amazon': 'amazon.com',
+    'amazon web services': 'aws.amazon.com',
+    'binance': 'binance.com',
+    'bitwarden': 'bitwarden.com',
+    'coinbase': 'coinbase.com',
+    'discord': 'discord.com',
+    'dropbox': 'dropbox.com',
+    'ebay': 'ebay.com',
+    'epic games': 'epicgames.com',
+    'etsy': 'etsy.com',
+    'facebook': 'facebook.com',
+    'github': 'github.com',
+    'gitlab': 'gitlab.com',
+    'google': 'google.com',
+    'instagram': 'instagram.com',
+    'kraken': 'kraken.com',
+    'linkedin': 'linkedin.com',
+    'microsoft': 'microsoft.com',
+    'openai': 'openai.com',
+    'paypal': 'paypal.com',
+    'pinterest': 'pinterest.com',
+    'reddit': 'reddit.com',
+    'shopify': 'shopify.com',
+    'snapchat': 'snapchat.com',
+    'stripe': 'stripe.com',
+    'tiktok': 'tiktok.com',
+    'twitch': 'twitch.tv',
+    'twitter': 'x.com',
+    'x': 'x.com',
+    'yahoo': 'yahoo.com',
+}
 # {"kind": "abs-profiles", "format_number": 1, "version": "6.0.0", "salt": "pB1...", ...}
 SEALED_FILE_KIND = 'abs-profiles'
 SEALED_FILE_FORMAT = 1

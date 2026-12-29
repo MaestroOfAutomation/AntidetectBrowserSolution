@@ -8,6 +8,7 @@ cryptography>=46
 loguru>=0.8,<0.9
 pillow>=12,<14
 myuri>=5.1,<6
+zxing-cpp>=3.1,<4
 # Windows has no time zone database: zoneinfo.available_timezones() is empty there.
 tzdata; sys_platform == 'win32'
 # fastapi 0.165.1 passes arguments to opentelemetry._logs.get_logger that 1.46.0 refuses.
