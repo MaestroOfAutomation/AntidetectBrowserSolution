@@ -27,6 +27,7 @@ from antidetect.gui.api_structures import (
     ProfileSummary,
     ProxySummary,
 )
+from antidetect.gui.language import LANGUAGE
 from antidetect.manager import (
     ProfileAlreadyRunningError,
     ProfileManager,
@@ -409,6 +410,24 @@ def test_put_creates_once_then_changes(client, manager):
     assert (changed.json()['tags'], changed.json()['settings']['notes']) == (['shop'], 'Paid')
     assert changed.json()['seed'] == created.json()['seed']
     assert (len(manager.store.list_profiles()), len(manager.store.list_proxies())) == (1, 1)
+
+
+@pytest.mark.parametrize('path', [
+    '/api/profiles/shop-1',
+    '/api/profiles/shop-1/identity',
+    '/api/profiles/shop-1/history',
+    '/api/profiles/shop-1/sticky',
+    '/api/profiles/shop-1/warm-up',
+    '/api/proxies',
+    '/api/devices',
+    '/api/profiles/missing',
+])
+def test_api_is_english_in_every_window(client, monkeypatch: pytest.MonkeyPatch, path: str):
+    """Скрипты сравнивают ответы: от языка окна они не зависят."""
+    client.put('/api/profiles/shop-1', json=FULL_BODY)
+    english = client.get(path).json()
+    monkeypatch.setattr(LANGUAGE, 'catalog', LANGUAGE.load('ru'))
+    assert client.get(path).json() == english
 
 
 @pytest.mark.parametrize('method', ['POST', 'PUT', 'PATCH'])
@@ -1260,3 +1279,35 @@ async def test_sender_of_file_goes_away(client, pages_path: Path):
     await client.app(scope, receive, send)
     assert send.await_args_list[0].args[0]['status'] == 400
     assert not count_visits(pages_path)
+
+
+def test_deleted_profile_goes_through_trash(client, manager):
+    """DELETE отвечает как раньше, профиль ждёт в корзине и возвращается, причина нового имени названа."""
+    profile = client.put('/api/profiles/shop-1', json={'tags': ['shop'], 'proxy': '203.0.113.10:1080'}).json()
+    deleted = client.delete('/api/profiles/shop-1')
+    assert (deleted.status_code, deleted.json()) == (200, {'deleted': profile['profile_id']})
+    assert client.get('/api/profiles/shop-1').status_code == 404
+    assert client.get('/api/profiles').json() == []
+    [trashed] = client.get('/api/trash').json()
+    assert (trashed['trash_id'], trashed['name']) == (profile['profile_id'], 'shop-1')
+    client.put('/api/profiles/shop-1', json={})
+    restored = client.post('/api/trash/shop-1/restore').json()
+    assert restored['profile'] == {**profile, 'name': 'shop-1 2'}
+    assert restored['changes'] == ['Another profile is called shop-1 now, so this one is shop-1 2.']
+    assert client.get('/api/trash').json() == []
+
+
+def test_deletion_for_good(client):
+    """Навсегда удаляют forever=true, DELETE одного из корзины и её очистка, пустое имя корзину не стирает."""
+    for name in ('shop-1', 'shop-2', 'shop-3', 'shop-4'):
+        client.put(f'/api/profiles/{name}', json={})
+    assert client.delete('/api/profiles/shop-1', params={'forever': 'true'}).status_code == 200
+    for name in ('shop-2', 'shop-3', 'shop-4'):
+        client.delete(f'/api/profiles/{name}')
+    assert [trashed['name'] for trashed in client.get('/api/trash').json()] == ['shop-4', 'shop-3', 'shop-2']
+    assert client.delete('/api/trash/shop-3').status_code == 200
+    assert client.delete('/api/trash/').status_code == 405
+    assert client.post('/api/trash/empty').json() == {'deleted': 2}
+    answer = client.post('/api/trash/shop-2/restore')
+    assert (answer.status_code, answer.json()['code']) == (404, 'trash_not_found')
+    assert answer.json()['detail'] == 'No deleted profile shop-2: GET /api/trash lists all'

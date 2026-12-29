@@ -17,10 +17,12 @@ from antidetect.__main__ import main_gui
 from antidetect.abs_install import AbsInstallation
 from antidetect.browser import ChromeSetup
 from antidetect.cli import Cli
-from antidetect.constants import APP_CONTROL_WARNING
+from antidetect.constants import APP_CONTROL_WARNING, TRANSFER_PASSWORD_ENV
+from antidetect.gui.constants import OTHER_SYSTEM_TEXT
 from antidetect.manager import ProfileManager
 from antidetect.structures import AbsBuild, GoogleParts
 from tests.cookie_browser import SECRET, FakeBrowser, fake_launches, make_cookie
+from tests.transfer_files import PASSWORD, quicken_keys
 from tests.visit_browser import make_visit, read_pages, write_chrome
 
 # Команда start, у которой браузер подменён, а после запуска или во время него приходит SIGTERM.
@@ -678,3 +680,120 @@ def test_app_control_is_named_before_install(
     before, after = run_cli(monkeypatch, tmp_path, 'abs', 'install', str(archive_path)).split('unpacks')
     assert (APP_CONTROL_WARNING in before) is (app_control == 1)
     assert APP_CONTROL_WARNING not in after
+
+
+def test_deleted_profile_comes_back_by_command(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+):
+    """delete пишет, как вернуть профиль, эта команда работает, empty и --forever стирают навсегда."""
+    created = run_cli(monkeypatch, tmp_path, 'create', 'shop-1')
+    profile_id = created.partition('(')[2].partition(')')[0]
+    assert run_cli(monkeypatch, tmp_path, 'delete', 'shop-1') == 'Deleted shop-1\n'
+    assert f'antidetect trash restore {profile_id}' in capsys.readouterr().err
+    assert f'{profile_id}  shop-1 ' in run_cli(monkeypatch, tmp_path, 'trash')
+    run_cli(monkeypatch, tmp_path, 'create', 'shop-1')
+    assert run_cli(monkeypatch, tmp_path, 'trash', 'restore', profile_id) == 'Restored shop-1 2\n'
+    assert 'Another profile is called shop-1 now' in capsys.readouterr().err
+    run_cli(monkeypatch, tmp_path, 'delete', 'shop-1')
+    assert run_cli(monkeypatch, tmp_path, 'trash', 'empty') == 'Deleted for good: 1\n'
+    run_cli(monkeypatch, tmp_path, 'delete', 'shop-1 2', '--forever')
+    assert run_cli(monkeypatch, tmp_path, 'trash') == 'The trash is empty\n'
+
+
+@pytest.mark.parametrize('argv', [('trash',), ('delete', 'shop-2')])
+def test_commands_clean_trash(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, argv: tuple[str, ...]):
+    """Без окна просроченный профиль стирают сами команды."""
+    run_cli(monkeypatch, tmp_path, 'create', 'shop-1')
+    run_cli(monkeypatch, tmp_path, 'create', 'shop-2')
+    run_cli(monkeypatch, tmp_path, 'delete', 'shop-1')
+    [mark_path] = tmp_path.glob('profiles/*/*/trash.json')
+    mark_path.write_text('{"deleted_at": "2020-01-01T00:00:00Z"}', encoding='utf-8')
+    run_cli(monkeypatch, tmp_path, *argv)
+    assert not mark_path.parent.exists()
+
+
+@pytest.mark.parametrize(('argv', 'code'), [(['restore'], 2), (['restore', 'shop-9'], 1)])
+def test_restore_of_unknown_profile(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, argv: list[str], code: int):
+    """Вернуть нечего: код ошибки, а не след в консоли."""
+    with pytest.raises(SystemExit) as stopped:
+        run_cli(monkeypatch, tmp_path, 'trash', *argv)
+    assert stopped.value.code == code
+
+
+@pytest.fixture
+def quick_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, browser: FakeBrowser) -> Path:
+    """Место для файла с профилями, пароль в переменной окружения."""
+    quicken_keys(monkeypatch)
+    monkeypatch.setenv(TRANSFER_PASSWORD_ENV, PASSWORD)
+
+    return tmp_path / 'shops.absprofiles'
+
+
+def test_profiles_move_with_logins(monkeypatch, tmp_path: Path, quick_file: Path, capsys: pytest.CaptureFixture):
+    """Два профиля одной командой уходят в файл и приходят в другую папку данных, пароля в выводе нет."""
+    run_cookies(monkeypatch, tmp_path, 'import', 'shop-1', '-', stdin=json.dumps([make_cookie('sid', value='вход')]).encode())
+    sent = run_cli(monkeypatch, tmp_path, 'profiles', 'export', str(quick_file), 'shop-1', 'shop-2', 'shop-1')
+    taken = run_cli(monkeypatch, tmp_path / 'new', 'profiles', 'import', str(quick_file))
+    assert [line for line in sent.splitlines() if not line.startswith(' ')] == ['shop-1', 'shop-2']
+    assert [line for line in taken.splitlines() if not line.startswith(' ')] == ['shop-1', 'shop-2']
+    assert json.loads(run_cookies(monkeypatch, tmp_path / 'new', 'export', 'shop-1', '-'))[0]['value'] == 'вход'
+    notes = capsys.readouterr().err
+    assert 'one computer at a time' in notes
+    assert OTHER_SYSTEM_TEXT not in notes
+    assert PASSWORD not in sent + taken + notes
+
+
+@pytest.mark.parametrize(('typed', 'problem'), [
+    ([PASSWORD, 'another one'], 'The two passwords are not the same.'),
+    (['short', 'short'], 'Take a password of 8 characters or more'),
+    (None, f'Put the password of the file into {TRANSFER_PASSWORD_ENV}'),
+])
+def test_password_of_file_is_typed_twice(monkeypatch, tmp_path: Path, quick_file: Path, capsys, typed: list[str] | None, problem: str):
+    """Без переменной пароль спрашивают дважды, а без терминала говорят, куда его положить."""
+    monkeypatch.delenv(TRANSFER_PASSWORD_ENV)
+    monkeypatch.setattr('sys.stdin', Mock(isatty=lambda: typed is not None))
+    monkeypatch.setattr('antidetect.cli.getpass.getpass', Mock(side_effect=typed))
+    with pytest.raises(SystemExit):
+        Cli().run(['--data', str(tmp_path), 'profiles', 'export', str(quick_file), 'shop-1'])
+    assert problem in capsys.readouterr().err
+    assert not quick_file.exists()
+
+
+def test_old_file_is_not_overwritten(monkeypatch, tmp_path: Path, quick_file: Path, capsys: pytest.CaptureFixture):
+    """В прежнем файле могут быть единственные входы: команда называет его и не трогает."""
+    quick_file.write_bytes(b'old')
+    with pytest.raises(SystemExit):
+        Cli().run(['--data', str(tmp_path), 'profiles', 'export', str(quick_file), 'shop-1'])
+    assert f'error: {quick_file} is there already' in capsys.readouterr().err
+    assert quick_file.read_bytes() == b'old'
+
+
+@pytest.mark.parametrize(('password', 'content', 'problem'), [
+    ('wrong password', None, 'password'),
+    (PASSWORD, b'{"settings": {}}', 'This is not a file of Export with logins.'),
+    (PASSWORD, None, 'The file is damaged or not whole'),
+])
+def test_wrong_file_of_profiles(monkeypatch, tmp_path: Path, quick_file: Path, capsys, password: str, content: bytes | None, problem: str):
+    """Неверный пароль, чужой или обрезанный файл: одна строка о причине, профилей не прибавилось."""
+    run_cli(monkeypatch, tmp_path, 'profiles', 'export', str(quick_file), 'shop-1')
+    if content:
+        quick_file.write_bytes(content)
+    elif password == PASSWORD:
+        quick_file.write_bytes(quick_file.read_bytes()[:-5])
+    monkeypatch.setenv(TRANSFER_PASSWORD_ENV, password)
+    with pytest.raises(SystemExit):
+        Cli().run(['--data', str(tmp_path / 'new'), 'profiles', 'import', str(quick_file)])
+    [error] = [line for line in capsys.readouterr().err.splitlines() if line.startswith('error: ')]
+    assert problem in error
+    assert not ProfileManager(tmp_path / 'new').store.profile_by_id
+
+
+def test_file_of_other_system_is_named(monkeypatch, tmp_path: Path, quick_file: Path, capsys: pytest.CaptureFixture):
+    """Файл с другой системы: команда предупреждает, что сайт может попросить подтвердить вход."""
+    with monkeypatch.context() as other_system:
+        other_system.setattr('antidetect.profile_export.sys', Mock(platform='haiku'))
+        run_cli(other_system, tmp_path, 'profiles', 'export', str(quick_file), 'shop-1')
+    run_cli(monkeypatch, tmp_path / 'new', 'profiles', 'import', str(quick_file))
+    assert OTHER_SYSTEM_TEXT in capsys.readouterr().err

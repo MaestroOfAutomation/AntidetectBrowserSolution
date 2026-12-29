@@ -27,6 +27,7 @@ from antidetect.gui.constants import (
     WARM_UP_WISHES_HINT,
 )
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say, say_finished
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import StartChange, WarmUpForm
@@ -123,11 +124,11 @@ class WarmUpDialog:
         """
         profile: Profile = self.profiles[0]
         if not profile.proxy_id:
-            return WARM_UP_NO_PROXY_TEXT
+            return say(WARM_UP_NO_PROXY_TEXT)
 
         geo: GeoInfo | None = self._find_geo(profile)
         if not geo:
-            return WARM_UP_NEW_EXIT_TEXT
+            return say(WARM_UP_NEW_EXIT_TEXT)
 
         languages: list[str] = GeoLocator.determine_languages(
             profile=profile,
@@ -145,7 +146,7 @@ class WarmUpDialog:
         ]
         place: str = f'{self.formatter.place(geo)}, {languages[0]}'
 
-        return f'{place}: {", ".join(names)} and others'
+        return say('{place}: {sites} and others', place=place, sites=Formatter.join(names))
 
     def _describe_countries(self) -> str:
         """
@@ -156,7 +157,7 @@ class WarmUpDialog:
             for profile in self.profiles
         )
         if own_count == len(self.profiles):
-            return WARM_UP_NO_PROXIES_TEXT
+            return say(WARM_UP_NO_PROXIES_TEXT)
 
         geos: list[GeoInfo | None] = list(
             map(self._find_geo, self.profiles),
@@ -171,12 +172,12 @@ class WarmUpDialog:
             for country_code, count in count_by_country.most_common()
         ]
         if own_count:
-            parts.append(f'yours {own_count}')
+            parts.append(say('yours {count}', count=own_count))
         unknown_count: int = geos.count(None) - own_count
         if unknown_count:
-            parts.append(f'not known {unknown_count}')
+            parts.append(say('not known {count}', count=unknown_count))
 
-        return WARM_UP_EXITS_TEXT.format(counts=', '.join(parts))
+        return say(WARM_UP_EXITS_TEXT, counts=Formatter.join(parts))
 
     def _describe_traffic(self) -> str:
         """
@@ -189,9 +190,9 @@ class WarmUpDialog:
             len(self.profiles) * self.form.minutes * mb_per_minute
         )
         if size_mb < 1000.0:
-            return f'{size_mb:.0f} MB'
+            return say('{size} MB', size=f'{size_mb:.0f}')
 
-        return f'{round(size_mb / 1000.0, 1):g} GB'
+        return say('{size} GB', size=f'{round(size_mb / 1000.0, 1):g}')
 
     def _describe_costs(self) -> str:
         """
@@ -203,14 +204,18 @@ class WarmUpDialog:
         traffic: str = self._describe_traffic()
         count: int = len(self.profiles)
         if count == 1:
-            return f'About {traffic} of traffic'
+            return say('About {traffic} of traffic', traffic=traffic)
 
         group_count: int = math.ceil(count / self.form.parallel)
         length: str = self.formatter.duration(
             timedelta(minutes=group_count * self.form.minutes),
         )
 
-        return f'About {length} and {traffic} of traffic for all'
+        return say(
+            'About {length} and {traffic} of traffic for all',
+            length=length,
+            traffic=traffic,
+        )
 
     def _show_notes(self):
         """
@@ -241,9 +246,9 @@ class WarmUpDialog:
         if not names or self.login_label.is_deleted:
             return
 
-        text: str = WARM_UP_LOGIN_TEXT
+        text: str = say(WARM_UP_LOGIN_TEXT)
         if len(self.profiles) > 1:
-            text = WARM_UP_LOGINS_TEXT.format(names=self.formatter.names(names))
+            text = say(WARM_UP_LOGINS_TEXT, names=self.formatter.names(names))
         self.login_label.set_text(text)
         self.login_label.set_visibility(True)
 
@@ -253,17 +258,17 @@ class WarmUpDialog:
         Describe a refused field: {'type': 'too_long', …} -> 'At most 50 lines.'.
         """
         if problem['type'] == 'value_error':
-            return str(problem['ctx']['error'])
+            return say_finished(str(problem['ctx']['error']))
 
         if problem['type'] == 'string_too_long':
-            return WARM_UP_LONG_ERROR
+            return say(WARM_UP_LONG_ERROR)
 
         if problem['type'] == 'too_long':
-            return WARM_UP_LINES_ERROR
+            return say(WARM_UP_LINES_ERROR)
 
         limit: int = 120 if problem['loc'][0] == 'minutes' else 50
 
-        return WARM_UP_NUMBER_ERROR.format(limit=limit)
+        return say(WARM_UP_NUMBER_ERROR, limit=limit)
 
     def _show_problems(self, error: ValidationError):
         """
@@ -283,9 +288,10 @@ class WarmUpDialog:
         """
         Show how many proxies of the profiles have been checked.
         """
-        text: str = WARM_UP_CHECK_TEXT
+        text: str = say(WARM_UP_CHECK_TEXT)
         if proxy_count > 1:
-            text = WARM_UP_CHECKS_TEXT.format(
+            text = say(
+                WARM_UP_CHECKS_TEXT,
                 checked_count=checked_count,
                 proxy_count=proxy_count,
             )
@@ -344,13 +350,13 @@ class WarmUpDialog:
         self.wishes_sheet = ui.element('div').classes('sheet')
         with toggle_box:
             self.wishes_toggle = PropertySheet.add_toggle(
-                title='Your own searches and sites',
+                title=say('Your own searches and sites'),
                 sheet=self.wishes_sheet,
                 is_open=bool(self.form.searches or self.form.sites),
             )
         fields: list[tuple[str, str, str]] = [
-            ('searches', 'Searches', 'camping with a dog'),
-            ('sites', 'Sites', 'example.com'),
+            ('searches', say('Searches'), say('camping with a dog')),
+            ('sites', say('Sites'), 'example.com'),
         ]
         with self.wishes_sheet:
             for field_name, title, example in fields:
@@ -363,53 +369,55 @@ class WarmUpDialog:
                         title=title,
                     )
                     self.control_by_field[field_name] = wishes_input
-            ui.label(WARM_UP_WISHES_HINT).classes('hint')
+            ui.label(say(WARM_UP_WISHES_HINT)).classes('hint')
 
     def _show_form(self):
         """
         Show the wishes with the defaults that work without a change.
         """
         is_single: bool = len(self.profiles) == 1
-        subject: str = f'{len(self.profiles)} profiles'
+        subject: str = say('{count} profiles', count=len(self.profiles))
         if is_single:
             subject = self.profiles[0].name
         self.card.clear()
         with self.card:
-            ui.label(f'Warm up {subject}').classes('dialog-title')
-            ui.label(WARM_UP_HINT).classes('hint')
+            ui.label(say('Warm up {subject}', subject=subject)).classes('dialog-title')
+            ui.label(say(WARM_UP_HINT)).classes('hint')
             with ui.element('div').classes('sheet'):
-                with PropertySheet.add_row('Country'):
+                with PropertySheet.add_row(say('Country')):
                     ui.label(
                         self._describe_country()
                         if is_single
                         else self._describe_countries(),
                     ).classes('path')
                 with (
-                    PropertySheet.add_row('Time'),
+                    PropertySheet.add_row(say('Time')),
                     ui.element('div').classes('sheet-line long'),
                 ):
                     self._add_number(
                         field_name='minutes',
-                        title='Minutes',
+                        title=say('Minutes'),
                         limit=120,
                     )
-                    ui.label('minutes')
+                    ui.label(say('minutes'))
                     self.cost_label = ui.label().classes('hint')
-                with PropertySheet.add_row('Videos'):
-                    videos_switch: ui.switch = ui.switch('Watch YouTube').props('dense')
+                with PropertySheet.add_row(say('Videos')):
+                    videos_switch: ui.switch = ui.switch(say('Watch YouTube')).props(
+                        'dense',
+                    )
                     videos_switch.bind_value(self.form, 'videos')
                     videos_switch.on_value_change(self._show_notes)
-                with PropertySheet.add_row('Window'):
-                    window_switch: ui.switch = ui.switch('Show the browser')
+                with PropertySheet.add_row(say('Window')):
+                    window_switch: ui.switch = ui.switch(say('Show the browser'))
                     window_switch.bind_value(self.form, 'shows_browser')
                     window_switch.props('dense')
                     window_switch.on_value_change(self._show_notes)
                     self.window_label = ui.label().classes('hint warn')
                 if not is_single:
-                    with PropertySheet.add_row('At once'):
+                    with PropertySheet.add_row(say('At once')):
                         self._add_number(
                             field_name='parallel',
-                            title='Profiles at once',
+                            title=say('Profiles at once'),
                             limit=50,
                         )
             self._add_wishes()
@@ -418,9 +426,9 @@ class WarmUpDialog:
             self.progress_label = ui.label().classes('hint').props('role=status')
             self.progress_label.set_visibility(False)
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.quiet('Cancel', on_click=self.dialog.close)
+                Buttons.quiet(say('Cancel'), on_click=self.dialog.close)
                 button: ui.button = Buttons.primary(
-                    'Warm up',
+                    say('Warm up'),
                     on_click=lambda: self._confirm(button),
                 )
         self._show_notes()
@@ -440,11 +448,13 @@ class WarmUpDialog:
         Ask to close the browser of the profile.
         """
         with self.card:
-            ui.label(f'{self.profiles[0].name} is open').classes('dialog-title')
-            ui.label(WARM_UP_OPEN_TEXT)
+            ui.label(say('{name} is open', name=self.profiles[0].name)).classes(
+                'dialog-title',
+            )
+            ui.label(say(WARM_UP_OPEN_TEXT))
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.quiet('Cancel', on_click=self.dialog.close)
-                Buttons.primary('Stop the browser', on_click=self._stop_profile)
+                Buttons.quiet(say('Cancel'), on_click=self.dialog.close)
+                Buttons.primary(say('Stop the browser'), on_click=self._stop_profile)
 
     def show(self):
         """

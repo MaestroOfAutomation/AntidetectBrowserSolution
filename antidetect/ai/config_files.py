@@ -2,6 +2,7 @@ import asyncio
 import codecs
 import time
 from base64 import b64encode
+from collections.abc import Collection
 from io import BytesIO
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -82,7 +83,11 @@ class ConfigFiles:
 
         return packed, problems
 
-    def _generate_text(self, extensions: list[ConfigExtension]) -> str:
+    def _generate_text(
+        self,
+        extensions: list[ConfigExtension],
+        left_out_lists: Collection[str] = (),
+    ) -> str:
         """
         Generate a file with what the app has, the profiles and the runs stay out of it.
         """
@@ -100,6 +105,7 @@ class ConfigFiles:
             lines_by_list={
                 list_name: lists.read(list_name)
                 for list_name in lists.list_names()
+                if list_name not in left_out_lists
             },
             site_notes=list(self.service.sites.notes_by_host.values()),
             extensions=extensions,
@@ -120,9 +126,21 @@ class ConfigFiles:
             problem: str | None = lists.find_problem(list_name)
             if problem:
                 problems.append(problem)
+        key_lists: set[str] = {
+            list_name
+            for task in self.service.list_tasks()
+            for list_name in task.two_factor_lists
+        }
+        problems += [
+            f'The list {list_name} is left out: it has 2FA keys and this file has no password.'
+            for list_name in sorted(key_lists)
+        ]
 
         return ConfigExport(
-            text=self._generate_text(extensions),
+            text=self._generate_text(
+                extensions=extensions,
+                left_out_lists=key_lists,
+            ),
             problems=problems,
         )
 

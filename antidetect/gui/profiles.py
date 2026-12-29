@@ -1,6 +1,7 @@
 import asyncio
 import re
 from collections.abc import Callable
+from datetime import datetime
 from functools import partial
 
 from nicegui import ui
@@ -8,6 +9,7 @@ from nicegui.events import GenericEventArguments, ValueChangeEventArguments
 
 from antidetect.ai.structures import AiRun
 from antidetect.browser import ChromeSetup
+from antidetect.constants import TRASH_DAYS
 from antidetect.gui.alike import AlikeDialog
 from antidetect.gui.browser_field import BrowserField
 from antidetect.gui.check import CheckDialog
@@ -17,11 +19,12 @@ from antidetect.gui.constants import (
     BROWSER_TITLE_BY_KIND,
     DELETE_MANY_OPEN_TEXT,
     DELETE_MANY_PLANNED_TEXT,
-    DELETE_ONE_TEXT,
     DELETE_OPEN_TEXT,
     DELETE_PLANNED_TEXT,
-    DELETE_TEXT,
+    DELETE_QUESTION_COUNT,
     SEARCHED_CELLS,
+    TRASH_MANY_TEXT,
+    TRASH_ONE_TEXT,
     WINDOW_NEEDED_TEXT,
 )
 from antidetect.gui.cookies import CookiesDialog
@@ -29,7 +32,10 @@ from antidetect.gui.editor import ProfileEditor
 from antidetect.gui.fingerprint import FingerprintActions
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.history import HistoryDialog
+from antidetect.gui.language import say, say_finished
 from antidetect.gui.launch import ProfileStarter
+from antidetect.gui.moved_profiles import ExportDialog, ProfileUpload
+from antidetect.gui.profile_import import ProfileImportDialog
 from antidetect.gui.proxy_dialog import ProxyDialog
 from antidetect.gui.proxy_field import ProxyActions, ProxyField
 from antidetect.gui.rows import RowGenerator
@@ -50,8 +56,10 @@ from antidetect.gui.sticky_field import (
     SessionStateLine,
     StickyActions,
 )
-from antidetect.gui.structures import PagePlace, ProfileForm
+from antidetect.gui.structures import Deletion, PagePlace, ProfileForm
 from antidetect.gui.table_page import TablePage
+from antidetect.gui.trash import TrashDialog
+from antidetect.gui.two_factor import TwoFactorDialog
 from antidetect.gui.visits import VisitsDialog
 from antidetect.gui.warm_up_bar import WarmUpBar
 from antidetect.gui.warm_up_dialog import WarmUpDialog
@@ -64,6 +72,7 @@ from antidetect.gui.widgets import (
     Toast,
 )
 from antidetect.manager import ProfileAlreadyRunningError
+from antidetect.profile_table import ProfileTable
 from antidetect.store import ProfileNotFoundError, Store
 from antidetect.structures import (
     AlikeProfiles,
@@ -84,11 +93,13 @@ class FirstRun:
         state: GuiState,
         starter: ProfileStarter,
         open_proxies: Callable[[], None],
+        open_import: Callable[[], None],
     ):
         self.state: GuiState = state
         self.store: Store = state.manager.store
         self.starter: ProfileStarter = starter
         self.open_proxies: Callable[[], None] = open_proxies
+        self.open_import: Callable[[], None] = open_import
         self.form: ProfileForm = ProfileForm(
             browser=state.determine_default_browser(),
         )
@@ -146,9 +157,12 @@ class FirstRun:
         )
         self.session_line.show()
         self.browser_field.refresh()
-        title: str = 'Create and start'
+        title: str = say('Create and start')
         if self.state.is_download_needed(self.form.browser):
-            title = f'Download {BROWSER_TITLE_BY_KIND[self.form.browser]}, create and start'
+            title = say(
+                'Download {browser}, create and start',
+                browser=BROWSER_TITLE_BY_KIND[self.form.browser],
+            )
         self.create_button.set_text(title)
 
     async def _create(self):
@@ -174,26 +188,42 @@ class FirstRun:
         """
         with ui.element('div').classes('first-run'):
             with ui.element('div'):
-                ui.label('Create your first profile').classes('page-title')
-                ui.label('Each profile is a separate browser: its own cookies, proxy and device.')
+                ui.label(say('Create your first profile')).classes('page-title')
+                ui.label(
+                    say(
+                        'Each profile is a separate browser: its own cookies, proxy and device.',
+                    ),
+                )
             with ui.element('div').classes('sheet'):
-                with PropertySheet.add_row('Browser'):
+                with PropertySheet.add_row(say('Browser')):
                     self.browser_field.on_pick = self.refresh
                     self.browser_field.render()
                     self.browser_field.add_unsupported_hint()
-                with PropertySheet.add_row('Proxy'):
+                with PropertySheet.add_row(say('Proxy')):
                     self.proxy_field.state_line.empty_text = (
-                        'Optional. Without a proxy sites see your own IP.'
+                        say('Optional. Without a proxy sites see your own IP.')
                     )
                     self.proxy_field.render()
                     self.session_line.render()
-            self.create_button = Buttons.primary('Create and start', on_click=self._create)
+            self.create_button = Buttons.primary(
+                say('Create and start'),
+                on_click=self._create,
+            )
             self.create_button.classes('self-start')
             with ui.element('div').classes('sheet-line hint'):
-                ui.label('Many accounts?')
+                ui.label(say('Many accounts?'))
                 Buttons.link(
-                    'Add a list of proxies and make one profile for each',
+                    say('Add a list of proxies and make one profile for each'),
                     on_click=self.open_proxies,
+                )
+                Buttons.link(
+                    say('Import profiles from a table or AdsPower'),
+                    on_click=self.open_import,
+                )
+            with ui.element('div').classes('sheet-line hint'):
+                ui.label(say('Profiles on another computer?'))
+                ProfileUpload(self.state).add_link(
+                    say('Import them with their logins'),
                 )
         self.refresh()
 
@@ -228,6 +258,8 @@ class ProfilesPage(TablePage):
             open_editor=self.editor.show,
         )
         self.history_dialog: HistoryDialog = HistoryDialog(state)
+        self.trash_dialog: TrashDialog = TrashDialog(state)
+        self.import_dialog: ProfileImportDialog = ProfileImportDialog(state)
         self.warm_up_hint: WarmUpHint = WarmUpHint(
             state=state,
             starter=self.starter,
@@ -240,6 +272,7 @@ class ProfilesPage(TablePage):
             state=state,
             starter=self.starter,
             open_proxies=open_proxies,
+            open_import=self.import_dialog.show,
         )
         self.alike_dialog: AlikeDialog = AlikeDialog(
             state=state,
@@ -372,9 +405,10 @@ class ProfilesPage(TablePage):
             self.store.get_profile(profile_id).browser is not BrowserKind.ABS
             for profile_id in self.alike_by_id
         )
-        self.alike_label.set_text(
-            f'{ALIKE_TEXT} {ALIKE_CHROME_TEXT}' if is_chrome else ALIKE_TEXT,
-        )
+        sentences: list[str] = [say(ALIKE_TEXT)]
+        if is_chrome:
+            sentences.append(say(ALIKE_CHROME_TEXT))
+        self.alike_label.set_text(' '.join(sentences))
         self.devices_button.set_visibility(not is_chrome)
 
     def refresh(self):
@@ -544,54 +578,81 @@ class ProfilesPage(TablePage):
         )
         self.warm_up_hint.show([clone.profile_id])
 
-    async def _delete_profile(self, profile_id: str) -> str:
+    async def _delete_profile(self, profile_id: str) -> Deletion:
         """
-        Stop and delete a profile, the answer is the reason when it stays.
+        Stop a profile and move it into the trash.
         """
         try:
-            await self.state.manager.delete_profile(profile_id)
+            trash_id: str | None = await self.state.manager.delete_profile(
+                profile_id,
+            )
 
         except ProfileAlreadyRunningError as error:
-            return str(error)
+            return Deletion(refusal=say_finished(str(error)))
 
         except ProfileNotFoundError:
-            return ''
+            return Deletion()
 
-        return ''
+        return Deletion(trash_id=trash_id or '')
 
     async def _delete_profiles(self, profile_ids: list[str]):
         """
-        Stop and delete profiles, one that is open in another program stays.
+        Move profiles into the trash, one that is open in another program stays.
         """
+        name: str = ''
+        if len(profile_ids) == 1:
+            name = self.store.get_profile(profile_ids[0]).name
         self.state.cancel_starts(profile_ids)
-        refusals: list[str] = await asyncio.gather(
+        deletions: list[Deletion] = await asyncio.gather(
             *map(self._delete_profile, profile_ids),
         )
         self.state.mark_changed()
-        reasons: list[str] = [refusal for refusal in refusals if refusal]
+        trash_ids: list[str] = [
+            deletion.trash_id
+            for deletion in deletions
+            if deletion.trash_id
+        ]
+        if trash_ids:
+            Toast.show_undo(
+                text=(
+                    say('{name} is in the trash.', name=name)
+                    if name
+                    else say('{count} profiles are in the trash.', count=len(trash_ids))
+                ),
+                on_undo=partial(self.trash_dialog.restore, trash_ids),
+            )
+        reasons: list[str] = [
+            deletion.refusal
+            for deletion in deletions
+            if deletion.refusal
+        ]
         if not reasons:
             return
 
         count_text: str = ''
         if len(reasons) > 1:
-            count_text = f'{len(reasons)} of {len(profile_ids)} profiles were not deleted. '
-        Toast.error(f'{count_text}{reasons[0]}.')
+            count_text = say(
+                '{refused_count} of {count} profiles were not deleted.',
+                refused_count=len(reasons),
+                count=len(profile_ids),
+            )
+        Toast.error(f'{count_text} {Formatter.sentence(reasons[0])}'.lstrip())
 
     def _generate_delete_text(self, profile_ids: list[str]) -> str:
         """
-        Generate what a delete takes away, with the open browsers and the planned AI tasks.
+        Generate the question before a deletion with what it closes and stops, empty for none.
         """
         is_single: bool = len(profile_ids) == 1
         sentences: list[str] = []
         open_count: int = sum(map(self.state.manager.is_open, profile_ids))
         if open_count:
             sentences.append(
-                DELETE_OPEN_TEXT
+                say(DELETE_OPEN_TEXT)
                 if is_single
-                else DELETE_MANY_OPEN_TEXT.format(count=open_count),
+                else say(DELETE_MANY_OPEN_TEXT, count=open_count),
             )
         names: list[str] = [
-            f'“{Formatter.cut(text=task.title, limit=60)}”'
+            say('“{title}”', title=Formatter.cut(text=task.title, limit=60))
             for task in self.state.ai.list_tasks()
             if task.plan.week_days
             and set(task.row_ids).intersection(profile_ids)
@@ -602,22 +663,31 @@ class ProfilesPage(TablePage):
                 if is_single
                 else DELETE_MANY_PLANNED_TEXT
             )
-            sentences.append(planned_text.format(names=Formatter.names(names)))
-        sentences.append(DELETE_ONE_TEXT if is_single else DELETE_TEXT)
+            sentences.append(say(planned_text, names=Formatter.names(names)))
+        if not sentences and len(profile_ids) < DELETE_QUESTION_COUNT:
+            return ''
+
+        trash_text: str = TRASH_ONE_TEXT if is_single else TRASH_MANY_TEXT
+        sentences.append(say(trash_text, days=TRASH_DAYS))
 
         return ' '.join(sentences)
 
-    def _confirm_delete(self, profile_ids: list[str]):
+    async def _confirm_delete(self, profile_ids: list[str]):
         """
-        Ask before deleting profiles with their browser data.
+        Move profiles into the trash, ask first about many or about what goes on in them.
         """
-        title: str = f'Delete {len(profile_ids)} profiles?'
+        text: str = self._generate_delete_text(profile_ids)
+        if not text:
+            await self._delete_profiles(profile_ids)
+            return
+
+        title: str = say('Delete {count} profiles?', count=len(profile_ids))
         if len(profile_ids) == 1:
-            title = f'Delete {self.store.get_profile(profile_ids[0]).name}?'
+            title = say('Delete {name}?', name=self.store.get_profile(profile_ids[0]).name)
         ConfirmDialog.show(
             title=title,
-            text=self._generate_delete_text(profile_ids),
-            button_title='Delete',
+            text=text,
+            button_title=say('Delete'),
             on_confirm=partial(self._delete_profiles, profile_ids),
         )
 
@@ -699,17 +769,16 @@ class ProfilesPage(TablePage):
             for tag in profile.tags
         }
         with ui.dialog() as dialog, ui.card().props('flat').classes('dialog'):
-            count: int = len(self.table.selected)
-            noun: str = 'profile' if count == 1 else 'profiles'
-            ui.label(f'Tag {count} {noun}').classes('dialog-title')
+            title: str = say('Tag {count} profiles', count=len(self.table.selected))
+            ui.label(title).classes('dialog-title')
             tag_input: ui.input = ui.input(autocomplete=sorted(tags)).classes('w-full')
             tag_input.props('autofocus')
-            PropertySheet.name_control(control=tag_input, title='Tag')
+            PropertySheet.name_control(control=tag_input, title=say('Tag'))
             add_tag = partial(self._add_tag, tag_input=tag_input, dialog=dialog)
             tag_input.on('keydown.enter', add_tag)
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.quiet('Cancel', on_click=dialog.close)
-                Buttons.primary('Add tag', on_click=add_tag)
+                Buttons.quiet(say('Cancel'), on_click=dialog.close)
+                Buttons.primary(say('Add tag'), on_click=add_tag)
         dialog.open()
 
     async def _start_selected(self):
@@ -728,9 +797,7 @@ class ProfilesPage(TablePage):
         ))
         if len(profiles) < len(profile_ids):
             Toast.show(
-                WINDOW_NEEDED_TEXT.format(
-                    count=len(profile_ids) - len(profiles),
-                ),
+                say(WINDOW_NEEDED_TEXT, count=len(profile_ids) - len(profiles)),
             )
         await self.starter.start_many(
             profile_ids=[profile.profile_id for profile in profiles],
@@ -782,12 +849,19 @@ class ProfilesPage(TablePage):
                 starter=self.starter,
                 profile=self.store.get_profile(profile_id),
             ).show()
+        elif event_name == 'two_factor':
+            TwoFactorDialog(
+                state=self.state,
+                profile=self.store.get_profile(profile_id),
+            ).show()
         elif event_name == 'visits':
             VisitsDialog(
                 state=self.state,
                 starter=self.starter,
                 profile=self.store.get_profile(profile_id),
             ).show()
+        elif event_name == 'export':
+            ExportDialog(state=self.state, profile_ids=[profile_id]).show()
         elif event_name == 'warm_up':
             self._open_warm_up([profile_id])
         elif event_name == 'warm_up_journal':
@@ -801,49 +875,74 @@ class ProfilesPage(TablePage):
         elif event_name == 'clone':
             self._clone_profile(profile_id)
         elif event_name == 'delete':
-            self._confirm_delete([profile_id])
+            await self._confirm_delete([profile_id])
 
     def _filter_by_tags(self, event: ValueChangeEventArguments):
         """
         Filter the table by the picked tags.
         """
         self.tag_filter = event.value or []
-        self.tag_select.props['display-value'] = ', '.join(self.tag_filter) or 'Tags'
+        self.tag_select.props['display-value'] = ', '.join(self.tag_filter) or say('Tags')
         self.tag_select.classes(toggle='used' if self.tag_filter else None)
         self.refresh()
+
+    def _save_table(self):
+        """
+        Give a table of all profiles to the browser of the user, Excel needs the mark of UTF-8.
+        """
+        ui.download.content(
+            ProfileTable(self.store).write().encode('utf-8-sig'),
+            filename=f'profiles-{datetime.now():%Y-%m-%d}.csv',
+            media_type='text/csv',
+        )
 
     def _add_header(self):
         """
         Add the title, the filters, the search and the main button.
         """
         with ui.element('div').classes('page-header') as self.header:
-            ui.label('Profiles').classes('page-title')
+            ui.label(say('Profiles')).classes('page-title')
             with ui.element('div') as filter_box:
                 self.add_filters({
-                    'all': 'All',
-                    'running': 'Running',
-                    'problems': 'Problems',
-                    'alike': 'Alike',
+                    'all': say('All'),
+                    'running': say('profiles|Running'),
+                    'problems': say('Problems'),
+                    'alike': say('Alike'),
                 })
-            self.add_search('Search name, tag, IP, country')
+            self.add_search(say('Search name, tag, IP, country'))
             self.tag_select = ui.select(
                 [],
                 multiple=True,
                 on_change=self._filter_by_tags,
             )
-            self.tag_select.props('display-value=Tags')
+            self.tag_select.props['display-value'] = say('Tags')
             self.tag_select.classes('tags')
-            PropertySheet.name_control(control=self.tag_select, title='Filter by tags')
+            PropertySheet.name_control(control=self.tag_select, title=say('Filter by tags'))
             ui.element('div').classes('space')
             new_button: ui.button = Buttons.primary(
-                'New profile',
+                say('New profile'),
                 on_click=lambda: self.editor.show(None),
                 icon='add',
             )
             new_button.classes('page-main-action')
-            new_button.props['aria-label'] = 'New profile'
-            new_button.props['title'] = 'New profile, shortcut N'
-        self.header_tools = [filter_box, self.search_input, new_button]
+            new_button.props['aria-label'] = say('New profile')
+            new_button.props['title'] = say('New profile, shortcut N')
+            with Buttons.icon(icon='more_vert', label=say('More')), ui.menu():
+                ui.menu_item(
+                    say('Import profiles…'),
+                    on_click=self.import_dialog.show,
+                )
+                table_item: ui.menu_item = ui.menu_item(
+                    say('Save the list as CSV'),
+                    on_click=self._save_table,
+                )
+                ui.menu_item(say('Trash'), on_click=self.trash_dialog.show)
+        self.header_tools = [
+            filter_box,
+            self.search_input,
+            new_button,
+            table_item,
+        ]
 
     def _add_alike_bar(self):
         """
@@ -852,43 +951,55 @@ class ProfilesPage(TablePage):
         with ui.element('div').classes('page-notice') as self.alike_bar:
             self.alike_label = ui.label()
             self.devices_button = Buttons.link(
-                'New devices…',
+                say('New devices…'),
                 on_click=lambda: self.alike_dialog.show(self.alike_by_id),
             )
+
+    def _export_selected(self):
+        """
+        Ask for the password of a file with the selected profiles.
+        """
+        profile_ids: list[str] = self.list_selected_ids()
+        if profile_ids:
+            ExportDialog(state=self.state, profile_ids=profile_ids).show()
 
     def _add_bulk_bar(self):
         """
         Add the bar of actions on selected profiles.
         """
         more_place: ui.element = self.add_bulk_bar([
-            ('Start', self._start_selected),
-            ('Stop', self._stop_selected),
-            ('Proxy…', lambda: self._open_proxy_dialog(self.list_selected_ids())),
-            ('Tag…', self._open_tag_dialog),
+            (say('Start'), self._start_selected),
+            (say('Stop'), self._stop_selected),
+            (say('Proxy…'), lambda: self._open_proxy_dialog(self.list_selected_ids())),
+            (say('Tag…'), self._open_tag_dialog),
         ])
-        with more_place, Buttons.quiet('More'), ui.menu():
+        with more_place, Buttons.quiet(say('More')), ui.menu():
             self.headless_item = ui.menu_item(
-                'Start without a window',
+                say('Start without a window'),
                 on_click=lambda: self._start_headless(self.list_selected_ids()),
             )
             ui.menu_item(
-                'Warm up…',
+                say('Warm up…'),
                 on_click=lambda: self._open_warm_up(self.list_selected_ids()),
             )
             ui.menu_item(
-                'New fingerprint…',
+                say('Export with logins…'),
+                on_click=self._export_selected,
+            )
+            ui.menu_item(
+                say('New fingerprint…'),
                 on_click=lambda: self.fingerprint.show_renew(
                     self.list_selected_ids(),
                 ),
             )
             ui.menu_item(
-                'Reset browser data…',
+                say('Reset browser data…'),
                 on_click=lambda: self.fingerprint.show_reset(
                     self.list_selected_ids(),
                 ),
             )
             ui.menu_item(
-                'Delete…',
+                say('Delete'),
                 on_click=lambda: self._confirm_delete(self.list_selected_ids()),
             ).classes('bad')
 
@@ -909,10 +1020,16 @@ class ProfilesPage(TablePage):
 
         with ui.element('div').classes('page-notice') as notice:
             ui.label(
-                f'{converted} profiles were converted from version 1.x with their cookies, logins '
-                'and tabs. Their proxies are on the Proxies page.',
+                say(
+                    '{count} profiles were converted from version 1.x with their cookies, '
+                    'logins and tabs. Their proxies are on the Proxies page.',
+                    count=converted,
+                ),
             )
-            Buttons.link('Got it', on_click=lambda: self._dismiss_legacy_notice(notice))
+            Buttons.link(
+                say('Got it'),
+                on_click=lambda: self._dismiss_legacy_notice(notice),
+            )
 
     def render(self):
         """
@@ -950,7 +1067,9 @@ class ProfilesPage(TablePage):
             'proxy',
             'connect',
             'cookies',
+            'two_factor',
             'visits',
+            'export',
             'warm_up',
             'warm_up_journal',
             'renew_ip',

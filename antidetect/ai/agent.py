@@ -76,6 +76,7 @@ from antidetect.ai.structures import (
     Verdict,
     VerdictAnswer,
 )
+from antidetect.ai.two_factor_values import TwoFactorValues
 from antidetect.ai.value_book import PLACEHOLDER_PATTERN, ValueBook
 from antidetect.structures import replace_half_emoji
 
@@ -110,6 +111,7 @@ class Agent:
         check_exit: Callable[[], Awaitable[None]],
         wait_proxy: Callable[[], Awaitable[None]],
         on_change: Callable[[], None],
+        two_factor: TwoFactorValues | None = None,
     ):
         self.run: AiRun = run
         self.notes: str = task.notes
@@ -124,6 +126,7 @@ class Agent:
             phone=phone,
             ask_person=self.ask_person,
             find_given_text=self._find_given_text,
+            two_factor=two_factor,
         )
         # A run that goes on has given the site a login of its own before.
         self.actions.origin.typed_texts.update(run.result_by_name.values())

@@ -37,6 +37,7 @@ from antidetect.gui.api_structures import (
     UpdateProfileRequest,
 )
 from antidetect.gui.fingerprint import FingerprintSummarizer
+from antidetect.gui.language import LANGUAGE
 from antidetect.gui.structures import FingerprintSummary
 from antidetect.launcher import BrowserSession
 from antidetect.manager import ProfileManager, RuntimeState
@@ -267,6 +268,15 @@ class ProfileRoutes:
             HeadlessMode,
             Query(description='true: no window. virtual: a window on Xvfb, Linux only.'),
         ] = False,
+        allow_older_browser: Annotated[
+            bool,
+            Query(
+                description=(
+                    'Start also when a newer browser has written the data of the profile. An older '
+                    'one can delete its cookies and logins.'
+                ),
+            ),
+        ] = False,
     ) -> ProfileSummary:
         """
         Start a profile with CDP on, or return it running already.
@@ -276,6 +286,7 @@ class ProfileRoutes:
             profile_id=profile.profile_id,
             headless=headless,
             restore_tabs=True,
+            allow_older_browser=allow_older_browser,
         )
 
         return self.generate_summary(
@@ -434,7 +445,8 @@ class ProfileRoutes:
                 for key, value in setup.generate_fingerprint(plan).items()
                 if key not in FONT_TABLE_KEYS
             }
-        summary: FingerprintSummary = self.summarizer.summarize(profile)
+        with LANGUAGE.speak_english():
+            summary: FingerprintSummary = self.summarizer.summarize(profile)
 
         return ProfileIdentity(
             fingerprint=fingerprint,
@@ -462,12 +474,19 @@ class ProfileRoutes:
     async def delete_profile(
         self,
         reference: ProfileReference,
+        forever: Annotated[
+            bool,
+            Query(description='Delete it at once with its data, past the trash.'),
+        ] = False,
     ) -> DeletedProfile:
         """
-        Close the browser of a profile and delete the profile with its cookies and settings.
+        Close the browser of a profile and move the profile into the trash.
         """
         profile: Profile = self.store.get_profile(reference)
-        await self.manager.delete_profile(profile.profile_id)
+        await self.manager.delete_profile(
+            profile_id=profile.profile_id,
+            is_forever=forever,
+        )
 
         return DeletedProfile(deleted=profile.profile_id)
 
@@ -680,8 +699,9 @@ class ProfileRoutes:
             methods=['DELETE'],
             summary='Delete a profile',
             description=(
-                'Close the browser of a profile and delete the profile with its cookies, logins '
-                'and settings. This cannot be undone.'
+                'Close the browser of a profile and move the profile into the trash. POST '
+                '/api/trash/{reference}/restore takes it back with its cookies, logins and '
+                'settings, 30 days later it is gone for good.'
             ),
             response_description='Id of the deleted profile.',
             operation_id='deleteProfile',

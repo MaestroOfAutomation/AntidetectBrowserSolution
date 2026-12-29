@@ -118,6 +118,18 @@ def test_delete_removes_folder(profiles, tmp_path):
         profiles.delete('shop-1')
 
 
+def test_deleted_profile_restored_by_script(profiles):
+    """Скрипт видит удалённый профиль, возвращает его, а удаление навсегда следа не оставляет."""
+    profile = profiles.save('shop-1', tags=['shop'])
+    profiles.delete('shop-1')
+    assert [deleted.name for deleted in profiles.list_deleted()] == ['shop-1']
+
+    restored = profiles.restore('shop-1')
+    assert (restored.profile, restored.changes) == (profile, [])
+    profiles.delete('shop-1', forever=True)
+    assert profiles.list_deleted() == list(profiles) == []
+
+
 def test_cookies_from_any_source(profiles, tmp_path, monkeypatch: pytest.MonkeyPatch):
     """Файл путём и строкой, текст, список и storage_state дают профилю одну и ту же cookie."""
     fake_launches(monkeypatch)

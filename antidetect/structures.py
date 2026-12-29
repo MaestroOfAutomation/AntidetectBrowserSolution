@@ -478,7 +478,7 @@ class GivenSession(NamedTuple):
 
 class OldFingerprint(StoredModel):
     """
-    Fingerprint that sites saw of a profile before a new one.
+    Fingerprint that a profile had before a new one.
     """
     seed: int
     device: str | None
@@ -753,6 +753,33 @@ class Profile(StoredModel):
     old_fingerprint: OldFingerprint | None = None
 
 
+class TrashMark(StoredModel):
+    """
+    When a profile went into the trash and how much it takes there, None until that is counted.
+    """
+    deleted_at: datetime = Field(default_factory=utc_now)
+    size_bytes: int | None = None
+
+
+class TrashedProfile(NamedTuple):
+    """
+    Deleted profile that can still come back.
+    """
+    trash_id: str
+    name: str
+    deleted_at: datetime
+    expires_at: datetime
+    size_bytes: int | None
+
+
+class RestoredProfile(NamedTuple):
+    """
+    Profile that came back from the trash and what it could not keep.
+    """
+    profile: Profile
+    changes: list[str]
+
+
 class Extension(NamedTuple):
     """
     Unpacked extension of the app, 'problem' says why no browser loads it.
@@ -767,6 +794,36 @@ class Extension(NamedTuple):
     permissions: tuple[str, ...] = ()
     pages: tuple[str, ...] = ()
     problem: str = ''
+
+
+class TwoFactorKey(StoredModel):
+    """
+    Key of an authenticator app, the codes of 2FA come from it and from the time.
+    """
+    # Without 'repr=False' the key goes into every log line and traceback with the model.
+    secret: str = Field(repr=False)
+    algorithm: Literal['SHA1', 'SHA256', 'SHA512'] = 'SHA1'
+    digit_count: int = Field(default=6, ge=6, le=8)
+    period_s: int = Field(default=30, ge=10, le=300)
+    key_id: str = Field(default_factory=generate_short_id)
+    site: str = ''
+    account: str = ''
+
+
+class TwoFactorKeys(StoredModel):
+    """
+    Keys of 2FA of one profile.
+    """
+    keys: list[TwoFactorKey] = Field(default_factory=list)
+
+
+class TwoFactorCode(NamedTuple):
+    """
+    Code of an authenticator app, the period it belongs to and the seconds that it still lives.
+    """
+    text: str
+    period_index: int
+    left_s: float
 
 
 class FindingCode(StrEnum):
@@ -1551,6 +1608,67 @@ class ParsedCookies(NamedTuple):
     storage_count: int = 0
 
 
+class TableLine(NamedTuple):
+    """
+    Cells of a profile in a table, a column without a title has one by what its cells have.
+    """
+    line: int
+    text_by_title: dict[str, str]
+    has_titles: bool = True
+    warnings: tuple[str, ...] = ()
+
+
+class PackedAccount(NamedTuple):
+    """
+    Login and proxy of a line with several values in one cell.
+    """
+    name: str
+    proxy: str
+    has_rest: bool
+
+
+class ListedProfile(NamedTuple):
+    """
+    Profile of a table or of another program that can be added, 'warnings' say what it loses.
+    """
+    line: int
+    name: str
+    fields: ProfileFields
+    proxy: str
+    cookies: ParsedCookies | None
+    warnings: list[str]
+
+
+class LeftOutProfile(NamedTuple):
+    """
+    Profile of a table that cannot be added.
+    """
+    line: int
+    name: str
+    reason: str
+    has_taken_name: bool = False
+
+
+class ProfileList(NamedTuple):
+    """
+    Profiles of a table and the columns that profiles have no place for.
+    """
+    profiles: list[ListedProfile]
+    left_out: list[LeftOutProfile]
+    unknown_columns: list[str]
+
+
+class AddedProfile(NamedTuple):
+    """
+    New profile of a table and what it lost.
+    """
+    line: int
+    profile_id: str
+    name: str
+    warnings: list[str]
+    cookie_count: int = 0
+
+
 class ProfileCookies(NamedTuple):
     """
     Cookies that the browser of a profile returned.
@@ -1558,6 +1676,88 @@ class ProfileCookies(NamedTuple):
     cookies: list[SiteCookie]
     bound_sites: list[str]
     unreadable_count: int = 0
+
+
+class SealedFileHead(BaseModel):
+    """
+    First line of a file under a password, the only one that everybody can read.
+    """
+    kind: str
+    format_number: int
+    version: str
+    salt: str
+    password_mark: str
+
+
+class ShownIdentity(BaseModel):
+    """
+    Device that ABS shows sites in a profile on this computer.
+    """
+    platform: FingerprintPlatform
+    keys: dict[str, JsonValue]
+
+
+class PackedProfile(BaseModel):
+    """
+    Profile on its way to another computer, its files and extensions follow it in the file.
+    """
+    profile: Profile
+    identity: ShownIdentity | None = None
+    proxy: ProxyEntry | None = None
+    # Without 'repr=False' logins go into every traceback with the model.
+    cookies: list[SiteCookie] = Field(default_factory=list, repr=False)
+    two_factor_keys: list[TwoFactorKey] = Field(
+        default_factory=list,
+        repr=False,
+    )
+    preferences: dict[str, JsonValue] = Field(default_factory=dict, repr=False)
+
+
+class PackedTitle(BaseModel):
+    """
+    Name and browser of a profile at the start of a file with profiles.
+    """
+    name: str
+    browser: BrowserKind
+    browser_version: str = ''
+
+
+class PackedContents(BaseModel):
+    """
+    First record of a file with profiles.
+    """
+    titles: list[PackedTitle]
+    # System of the other computer as Python calls it: 'darwin', 'win32', 'linux'.
+    system: str = ''
+
+
+class PartKind(StrEnum):
+    """
+    Kind of a record in a file with profiles.
+    """
+    CONTENTS = 'contents'
+    PROFILE = 'profile'
+    EXTENSION = 'extension'
+    FILE = 'file'
+
+
+class PackedPart(BaseModel):
+    """
+    Head of a record in a file with profiles, its bytes follow.
+    """
+    kind: PartKind
+    size: int = Field(ge=0)
+    name: str = ''
+
+
+class TransferredProfile(NamedTuple):
+    """
+    Profile that went into a file or came out of it, with what the person has to know.
+    """
+    name: str
+    notes: list[str]
+    profile_id: str = ''
+    is_from_other_system: bool = False
 
 
 class SiteVisit(NamedTuple):

@@ -19,6 +19,7 @@ from antidetect.gui.constants import (
     ONE_RUN_CELLS_HINT,
 )
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say, say_columns, say_template
 from antidetect.gui.slots import (
     VALUE_BODY_SLOT,
     VALUE_HEADER_SLOT,
@@ -85,7 +86,7 @@ class ValueTable:
         Generate a column for the profile and for each value.
         """
         return [
-            VALUE_PROFILE_COLUMN,
+            *say_columns([VALUE_PROFILE_COLUMN]),
             *(
                 {
                     'name': f'value_{index}',
@@ -104,9 +105,9 @@ class ValueTable:
         """
         count: int = len(self.list_row_ids())
         if not count:
-            return NO_RUN_CELLS_HINT
+            return say(NO_RUN_CELLS_HINT)
 
-        return ONE_RUN_CELLS_HINT if count == 1 else CELLS_HINT
+        return say(ONE_RUN_CELLS_HINT) if count == 1 else say(CELLS_HINT)
 
     def _show_empty(self):
         """
@@ -117,7 +118,7 @@ class ValueTable:
             for row in self.table.rows
             for text in row['text_by_name'].values()
         )
-        self.empty_button.set_text('1 empty cell' if count == 1 else f'{count} empty cells')
+        self.empty_button.set_text(say('{count} empty cells', count=count))
         self.empty_button.set_visibility(count > 0)
 
     def refresh(self):
@@ -170,7 +171,9 @@ class ValueTable:
         row_ids: list[str] = self.list_row_ids()
         text: str = self.task.get_typed_text(row_id=row_ids[0], name=name)
         if not text:
-            Toast.show(f'Type the first {name}, then it goes into all lines.')
+            Toast.show(
+                say('Type the first {name}, then it goes into all lines.', name=name),
+            )
             return
 
         before: AiTask = self.task.model_copy(deep=True)
@@ -178,7 +181,11 @@ class ValueTable:
             self.task.set_typed_text(row_id=row_id, name=name, text=text)
         self.refresh()
         Toast.show_undo(
-            text=f'All {len(row_ids)} lines have the same {name}.',
+            text=say(
+                'All {count} lines have the same {name}.',
+                count=len(row_ids),
+                name=name,
+            ),
             on_undo=partial(self._undo, task=self.task, before=before),
         )
 
@@ -192,17 +199,29 @@ class ValueTable:
         """
         Generate what became of the cells: '9 lines are filled. No profile for 3 more: …'.
         """
-        count: int = len(report.row_ids)
-        parts: list[str] = ['1 line is filled.' if count == 1 else f'{count} lines are filled.']
+        parts: list[str] = [say('{count} lines are filled.', count=len(report.row_ids))]
         if report.left_line_count:
-            advice: str = 'choose more profiles'
+            advice: str = say('choose more profiles')
             if self.task.uses_new_profiles:
-                advice = f'a start creates up to {NEW_PROFILE_LIMIT}'
-            parts.append(f'No profile for {report.left_line_count} more: {advice}.')
+                advice = say('a start creates up to {count}', count=NEW_PROFILE_LIMIT)
+            parts.append(
+                say(
+                    'No profile for {count} more: {advice}.',
+                    count=report.left_line_count,
+                    advice=advice,
+                ),
+            )
         if report.unknown_profiles:
-            parts.append(f'No such profile: {Formatter.names(report.unknown_profiles)}.')
+            parts.append(
+                say(
+                    'No such profile: {names}.',
+                    names=Formatter.names(report.unknown_profiles),
+                ),
+            )
         if report.left_columns:
-            parts.append(f'Left out: {Formatter.names(report.left_columns)}.')
+            parts.append(
+                say('Left out: {names}.', names=Formatter.names(report.left_columns)),
+            )
 
         return ' '.join(parts)
 
@@ -283,23 +302,23 @@ class ValueTable:
                 pagination={'rowsPerPage': 0},
             )
             self.table.props('flat hide-bottom').classes('ledger values')
-            self.table.add_slot('header', VALUE_HEADER_SLOT)
-            self.table.add_slot('body', VALUE_BODY_SLOT)
+            self.table.add_slot('header', say_template(VALUE_HEADER_SLOT))
+            self.table.add_slot('body', say_template(VALUE_BODY_SLOT))
             self.table.on('text', self._take_text)
             self.table.on('cells', self._paste)
             self.table.on('fill', self._fill_down)
             self.table.on('reveal', self._reveal)
-            PropertySheet.name_control(self.table, 'Values of each run')
+            PropertySheet.name_control(self.table, say('Values of each run'))
             upload: ui.upload = ui.upload(
                 max_file_size=CELLS_FILE_SIZE_LIMIT,
                 on_upload=self._take_file,
-                on_rejected=partial(Toast.error, CELLS_FILE_ERROR),
+                on_rejected=partial(Toast.error, say(CELLS_FILE_ERROR)),
                 auto_upload=True,
             )
-            upload.props('accept=".csv,.tsv,.txt"').classes('hidden')
+            upload.props('accept=".csv,.tsv,.txt,.xlsx"').classes('hidden')
             with ui.element('div').classes('sheet-line'):
                 self.hint_label = ui.label().classes('hint')
-                file_button: ui.button = Buttons.link('open a CSV…')
+                file_button: ui.button = Buttons.link(say('open a CSV…'))
                 file_button.on(
                     'click',
                     js_handler=FILE_PICK_HANDLER.replace('UPLOAD_ID', str(upload.id)),

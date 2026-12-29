@@ -1,5 +1,6 @@
 import errno
 import re
+from collections.abc import Iterable
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
@@ -14,13 +15,17 @@ from antidetect.gui.constants import (
     DRIVER_CALL_PATTERN,
     IDENTITY_REFUSED_PREFIX,
     IDENTITY_REFUSED_TEXT,
+    LONG_MONTH_TITLES,
     MODEL_ADVICE_STARTS,
+    MONTH_TITLES,
     NEAR_DAY_TITLE_BY_SHIFT,
     PROXY_DELETED_TEXT,
     PROXY_FAILED_TEXT,
     SESSION_LOGIN_REFUSED_TEXT,
     SYSTEM_ERROR_PATTERN,
+    WEEK_DAY_TITLES,
 )
+from antidetect.gui.language import LANGUAGE, say, say_finished
 from antidetect.network import NetworkCatalog
 from antidetect.structures import (
     GeoInfo,
@@ -29,6 +34,7 @@ from antidetect.structures import (
     ProxyEntry,
     utc_now,
 )
+from antidetect.warm_up.structures import DeedCounts
 
 
 class Formatter:
@@ -37,38 +43,123 @@ class Formatter:
     """
 
     @staticmethod
+    def number(count: int) -> str:
+        """
+        Return a number that is easy to read: 4120 -> '4,120', in Russian '4 120'.
+        """
+        return f'{count:,}'.replace(',', say('thousands separator|,'))
+
+    @staticmethod
+    def lower_start(text: str) -> str:
+        """
+        Return a text for the middle of a sentence: 'Just now' -> 'just now'.
+        """
+        # German nouns keep their capital, Python makes two letters of the Turkish 'İ'.
+        if not text or LANGUAGE.catalog.code == 'de':
+            return text
+
+        first_letter: str = 'i' if text[0] == 'İ' else text[0].lower()
+
+        return first_letter + text[1:]
+
+    @staticmethod
+    def upper_start(text: str) -> str:
+        """
+        Return a text for the start of a sentence: 'today at 09:00' -> 'Today at 09:00'.
+        """
+        if text.startswith('i') and LANGUAGE.catalog.code == 'tr':
+            return f'İ{text[1:]}'
+
+        return text[:1].upper() + text[1:]
+
+    @staticmethod
+    def sentence(text: str) -> str:
+        """
+        Return a text with one full stop of the language at its end: 'No answer' -> 'No answer.'.
+        """
+        return f'{text.rstrip(".。")}{say("full stop|.")}'
+
+    @staticmethod
+    def join(parts: Iterable[str]) -> str:
+        """
+        Return the parts of a list in one line: '4 searches, 1 site', in Japanese with '、'.
+        """
+        return say('list|, ').join(parts)
+
+    @staticmethod
+    def visits(count: int) -> str:
+        """
+        Return a number of visits: '1 visit', '4,120 visits'.
+        """
+        return say('{number} visits', number=Formatter.number(count), count=count)
+
+    @staticmethod
+    def deeds(counts: DeedCounts, cookie_count: int = 0) -> str:
+        """
+        Return what a warm-up has done: '4 searches, 1 site, 2 videos, 143 new cookies'.
+        """
+        count_by_text: dict[str, int] = {
+            '{count} searches': counts.searches,
+            '{count} sites': counts.sites,
+            '{count} videos': counts.videos,
+            '{count} new cookies': cookie_count,
+        }
+
+        return Formatter.join(
+            say(text, count=count)
+            for text, count in count_by_text.items()
+            if count
+        )
+
+    @staticmethod
+    def calendar_day(day: date, month_titles: tuple[str, ...]) -> str:
+        """
+        Return a day with its month, another year too: '18 Nov', '18 November 2025'.
+        """
+        month: str = say(month_titles[day.month - 1])
+        if day.year == utc_now().astimezone().year:
+            return say('{day} {month}', day=day.day, month=month)
+
+        return say('{day} {month} {year}', day=day.day, month=month, year=day.year)
+
+    @staticmethod
     def age(moment: datetime) -> str:
         """
         Return the age of a moment in a narrow column: 'now', '5 min', '3 h', '18 Nov 2025'.
         """
-        now: datetime = utc_now()
-        seconds: float = (now - moment).total_seconds()
+        seconds: float = (utc_now() - moment).total_seconds()
         if seconds < 60:
-            return 'now'
+            return say('now')
 
         if seconds < 60 * 60:  # 1 hour
-            return f'{int(seconds // 60)} min'
+            return say('{count} min', count=int(seconds // 60))
 
         if seconds < 60 * 60 * 24:  # 1 day
-            return f'{int(seconds // (60 * 60))} h'  # 1 hour
+            return say('{count} h', count=int(seconds // (60 * 60)))  # 1 hour
 
-        local_moment: datetime = moment.astimezone()
-        year: str = f' {local_moment.year}' if local_moment.year != now.year else ''
-
-        return f'{local_moment.day} {local_moment:%b}{year}'
+        return Formatter.calendar_day(
+            day=moment.astimezone().date(),
+            month_titles=MONTH_TITLES,
+        )
 
     def ago(self, moment: datetime | None) -> str:
         """
         Return how long ago a moment was: '5 min ago', '18 Nov', '18 Nov 2025'.
         """
         if not moment:
-            return 'Never'
+            return say('Never')
 
-        age: str = self.age(moment)
-        if age == 'now':
-            return 'Just now'
+        seconds: float = (utc_now() - moment).total_seconds()
+        if seconds < 60:
+            return say('Just now')
 
-        return f'{age} ago' if age.endswith((' min', ' h')) else age
+        if seconds < 60 * 60:  # 1 hour
+            return say('{count} min ago', count=int(seconds // 60))
+
+        if seconds < 60 * 60 * 24:  # 1 day
+            return say('{count} h ago', count=int(seconds // (60 * 60)))  # 1 hour
+
+        return self.age(moment)
 
     @staticmethod
     def day(moment: datetime) -> str:
@@ -78,14 +169,15 @@ class Formatter:
         local_day: date = moment.astimezone().date()
         today: date = utc_now().astimezone().date()
         if local_day == today:
-            return 'Today'
+            return say('Today')
 
         if local_day == today - timedelta(days=1):
-            return 'Yesterday'
+            return say('Yesterday')
 
-        year: str = f' {local_day.year}' if local_day.year != today.year else ''
-
-        return f'{local_day.day} {local_day:%B}{year}'
+        return Formatter.calendar_day(
+            day=local_day,
+            month_titles=LONG_MONTH_TITLES,
+        )
 
     @staticmethod
     def at(moment: datetime) -> str:
@@ -94,13 +186,24 @@ class Formatter:
         """
         local_moment: datetime = moment.astimezone()
         days: int = (local_moment.date() - utc_now().astimezone().date()).days
-        day: str = f'{local_moment.day} {local_moment:%b}'
+        day: str = say(
+            '{day} {month}',
+            day=local_moment.day,
+            month=say(MONTH_TITLES[local_moment.month - 1]),
+        )
         if days in NEAR_DAY_TITLE_BY_SHIFT:
-            day = NEAR_DAY_TITLE_BY_SHIFT[days]
+            day = say(NEAR_DAY_TITLE_BY_SHIFT[days])
         elif 1 < days < 7:
-            day = f'{local_moment:%a}'
+            day = say(WEEK_DAY_TITLES[local_moment.weekday()])
 
-        return f'{day} at {local_moment:%H:%M}'
+        return say('{day} at {time}', day=day, time=f'{local_moment:%H:%M}')
+
+    @staticmethod
+    def full_date(moment: datetime) -> str:
+        """
+        Return the date and the time of a moment: '23.12.2026 09:00'.
+        """
+        return moment.astimezone().strftime(say('date and time|%d.%m.%Y %H:%M'))
 
     @staticmethod
     def duration(length: timedelta) -> str:
@@ -109,28 +212,44 @@ class Formatter:
         """
         minutes: int = int(length.total_seconds() // 60)
         if minutes < 1:
-            return 'Under 1 min'
+            return say('Under 1 min')
 
         if minutes < 60:
-            return f'{minutes} min'
+            return say('{count} min', count=minutes)
 
         hours, minutes = divmod(minutes, 60)
         if hours < 24:
-            return f'{hours} h {minutes} min'
+            return say('{hours} h {minutes} min', hours=hours, minutes=minutes)
 
         days, hours = divmod(hours, 24)
 
-        return f'{days} d {hours} h'
+        return say('{days} d {hours} h', days=days, hours=hours)
+
+    @staticmethod
+    def size(size_bytes: int) -> str:
+        """
+        Return the size of files: 'Under 1 MB', '18 MB', '1.2 GB'.
+        """
+        size_mb: float = size_bytes / 1_000_000
+        if size_mb < 1.0:
+            return say('Under 1 MB')
+
+        if size_mb < 999.5:
+            return say('{size} MB', size=round(size_mb))
+
+        return say('{size} GB', size=round(size_mb / 1000.0, 1))
 
     def about(self, seconds: float) -> str:
         """
         Return about how long something takes: 'under 1 min', 'about 5 min'.
         """
-        text: str = self.duration(timedelta(seconds=seconds))
-        if text.startswith('Under'):
-            return text.lower()
+        if seconds < 60:
+            return say('under 1 min')
 
-        return f'about {text}'
+        return say(
+            'about {duration}',
+            duration=self.duration(timedelta(seconds=seconds)),
+        )
 
     def uptime(self, started_at: datetime) -> str:
         """
@@ -138,7 +257,7 @@ class Formatter:
         """
         length: timedelta = utc_now() - started_at
         if length < timedelta(minutes=1):
-            return 'Just now'
+            return say('Just now')
 
         return self.duration(length)
 
@@ -157,9 +276,11 @@ class Formatter:
         """
         Return the first names of a list: 'Shop DE, Ads US, Shop 3 and 7 more'.
         """
-        rest: str = f' and {len(names) - 3} more' if len(names) > 3 else ''
+        first_names: str = Formatter.join(names[:3])
+        if len(names) <= 3:
+            return first_names
 
-        return f'{", ".join(names[:3])}{rest}'
+        return say('{names} and {count} more', names=first_names, count=len(names) - 3)
 
     @staticmethod
     def cut(text: str, limit: int) -> str:
@@ -214,6 +335,13 @@ class Formatter:
         return f'…{text[start:]}'
 
     @staticmethod
+    def device(title: str) -> str:
+        """
+        Return a device in the language of the window: 'Laptop · RTX 3050' -> 'Ноутбук · RTX 3050'.
+        """
+        return ' · '.join(say_finished(part) for part in title.split(' · '))
+
+    @staticmethod
     def mac_label(label: str) -> str:
         """
         Return the label of a Mac: 'iMac 24 · M4' -> 'iMac 24″ · M4'.
@@ -238,14 +366,14 @@ class Formatter:
         """
         Return the reason of a failed check: 'Proxy http://… does not work: timeout' -> 'timeout'.
         """
-        reason: str = error.rsplit(' does not work: ', 1)[-1].strip().rstrip('.') or 'no answer'
+        reason: str = error.rsplit(' does not work: ', 1)[-1].strip().rstrip('.')
 
-        return reason[0].lower() + reason[1:]
+        return Formatter.lower_start(say_finished(reason or 'no answer'))
 
     @staticmethod
-    def save_error(error: Exception) -> str:
+    def error_text(error: Exception) -> str:
         """
-        Return why a change is not saved: "[Errno 13] Denied: '/data/.tmp-x'" -> 'Denied: /data'.
+        Return the English text of an error: "[Errno 13] Denied: '/data/.tmp-x'" -> 'Denied: /data'.
         """
         if not isinstance(error, OSError) or not error.strerror:
             return str(error)
@@ -256,6 +384,13 @@ class Formatter:
         folder: str = f': {Path(error.filename).parent}' if error.filename else ''
 
         return f'{error.strerror}{folder}'
+
+    @staticmethod
+    def save_error(error: Exception) -> str:
+        """
+        Return why a change is not saved, in the language of the window.
+        """
+        return say_finished(Formatter.error_text(error))
 
     @staticmethod
     def hide_advice(outcome: str) -> str:
@@ -280,11 +415,11 @@ class Formatter:
         """
         lines: list[str] = re.findall(BROWSER_OUTPUT_PATTERN, error)
         if not lines:
-            return BROWSER_ENDED_TEXT
+            return say(BROWSER_ENDED_TEXT)
 
         words: str = self.cut(text=lines[-1], limit=160).rstrip('.')
 
-        return BROWSER_ENDED_WORDS_TEXT.format(words=words)
+        return say(BROWSER_ENDED_WORDS_TEXT, words=words)
 
     def start_error(self, error: str) -> str:
         """
@@ -295,21 +430,17 @@ class Formatter:
 
         if error.endswith(SESSION_LOGIN_REFUSED):
             reason: str = error.removesuffix(SESSION_LOGIN_REFUSED)
-            return SESSION_LOGIN_REFUSED_TEXT.format(
-                provider=reason.rsplit('. ', 1)[-1],
-            )
+            return say(SESSION_LOGIN_REFUSED_TEXT, provider=reason.rsplit('. ', 1)[-1])
 
         if error.startswith('Proxy ') and ' does not work: ' in error:
-            return PROXY_FAILED_TEXT.format(reason=self.proxy_error(error))
+            return say(PROXY_FAILED_TEXT, reason=self.proxy_error(error))
 
         if error.startswith(IDENTITY_REFUSED_PREFIX):
             refusal: str = error.removeprefix(IDENTITY_REFUSED_PREFIX)
-            return IDENTITY_REFUSED_TEXT.format(
-                reason=refusal.rsplit('. Fix ', 1)[0],
-            )
+            return say(IDENTITY_REFUSED_TEXT, reason=refusal.rsplit('. Fix ', 1)[0])
 
         if error.startswith('The saved proxy '):
-            return PROXY_DELETED_TEXT
+            return say(PROXY_DELETED_TEXT)
 
         system_error: re.Match[str] | None = re.fullmatch(
             SYSTEM_ERROR_PATTERN,
@@ -325,27 +456,31 @@ class Formatter:
 
         driver_text: str = re.sub(rf'^{DRIVER_CALL_PATTERN}', '', error.strip())
 
-        return self.hide_command(
-            next(iter(driver_text.splitlines()), 'Unknown error, see Logs.'),
-        )
+        first_line: str = next(iter(driver_text.splitlines()), 'Unknown error, see Logs.')
+
+        return say_finished(self.hide_command(first_line))
 
     def describe_check(self, check: ProxyCheck | None) -> str:
         """
         Return the last check of a proxy: 'Works · 180 ms · checked 5 min ago'.
         """
         if not check:
-            return 'Not checked yet.'
+            return say('Not checked yet.')
 
-        checked: str = self.ago(check.checked_at).lower()
+        ago: str = self.lower_start(self.ago(check.checked_at))
         if not check.is_ok:
-            return f'Failed: {self.proxy_error(check.error)} · {checked}'
+            return say(
+                'Failed: {reason} · {ago}',
+                reason=self.proxy_error(check.error),
+                ago=ago,
+            )
 
-        parts: list[str] = ['Works']
+        parts: list[str] = [say('Works')]
         if check.latency_ms:
-            parts.append(f'{check.latency_ms} ms')
-        parts.append(f'checked {checked}')
+            parts.append(say('{latency_ms} ms', latency_ms=check.latency_ms))
+        parts.append(say('checked {ago}', ago=ago))
         if NetworkCatalog().is_data_center(check.geo):
-            parts.append(DATA_CENTER_TEXT)
+            parts.append(say(DATA_CENTER_TEXT))
 
         return ' · '.join(parts)
 
@@ -369,6 +504,6 @@ class Formatter:
         if exits_text:
             parts.append(exits_text)
         if entry.check and not entry.check.is_ok:
-            parts.append('failed')
+            parts.append(say('failed'))
 
         return '  ·  '.join(parts) + f'\n{self.address(proxy)}'

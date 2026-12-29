@@ -147,6 +147,7 @@ class LibraryLaunch:
         new_ip: bool = False,
         extension_names: list[str] | None = None,
         abs_version: str | None = None,
+        allow_older_browser: bool = False,
     ):
         if profile and not profile.strip():
             raise ValueError('profile is a name, not a space')
@@ -202,6 +203,7 @@ class LibraryLaunch:
             self.sticky_session = bool(sticky_session)
         self.new_ip: bool = new_ip
         self.extension_names: list[str] | None = extension_names
+        self.allow_older_browser: bool = allow_older_browser
         self.sticky: StickySessions | None = None
         if HumanizeOptions.is_enabled(humanize):
             HumanizeOptions(humanize)
@@ -829,6 +831,7 @@ class AsyncAntidetect(LibraryLaunch):
                 extension_paths=target.extension_paths,
                 real_focus=self.real_focus,
                 keeps_ip=target.keeps_ip,
+                allow_older_browser=self.allow_older_browser,
             )
 
         except BaseException:
@@ -958,6 +961,11 @@ class Antidetect(LibraryLaunch):
         """
         Check the proxy, start the relay and generate the plan in the loop thread.
         """
+        if not self.allow_older_browser:
+            setup.check_data_version(
+                profile=target.profile,
+                user_data_dir=target.user_data_dir,
+            )
         route: ProxyRoute = self.loop_thread.run(
             Launcher(self.settings).open_route(
                 profile=target.profile,

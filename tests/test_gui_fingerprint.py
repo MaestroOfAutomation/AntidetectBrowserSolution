@@ -13,7 +13,7 @@ from nicegui.testing.user_simulation import user_simulation
 
 from antidetect.abs_install import AbsInstallation
 from antidetect.browser import ChromeSetup
-from antidetect.constants import COOKIE_FILES
+from antidetect.constants import COOKIE_FILES, DEVICE_BOUND_KEYS
 from antidetect.device import HostDevice
 from antidetect.gui.constants import (
     CANVAS_HOST_TEXT,
@@ -30,6 +30,7 @@ from antidetect.gui.constants import (
     RENEW_RUNNING_TEXT,
     RENEW_TEXT,
     RENEW_USED_TEXT,
+    RENEWED_KEYS_BY_TITLE,
     RESET_TEXT,
     SEED_OFF_NOTE,
     UNCHECKED_PLACE_NOTE,
@@ -239,7 +240,7 @@ async def test_reset_takes_new_ip(manager: ProfileManager, toasts: list[str]):
     actions = FingerprintActions(GuiState(manager))
     async with user_simulation(lambda: actions.show_reset([profile.profile_id])) as user:
         await user.open('/')
-        await user.should_see('Settings, proxy, tags and history stay.')
+        await user.should_see('Settings, proxy, tags and the history of starts stay.')
         await user.should_see('New exit IP at the next start: a new session of')
         user.find('Delete data').click()
         await wait_until(lambda: toasts, 'Данные не удалились')
@@ -305,6 +306,33 @@ async def test_new_fingerprint_asks_about_ip(
     assert (saved.sticky_key != profile.sticky_key) is (is_reset and is_ip_renewed)
     assert renewed_ids == expected_ids
     assert manager.store.has_browser_data(saved) is not is_reset
+
+
+@pytest.mark.parametrize(('config', 'text'), [
+    ({'screen_width': 2560, 'screen_height': 1440, 'battery': '0.82,charging', 'fonts': 'all'}, 'Also goes back to Auto: screen, battery.'),
+    ({'hardware_concurrency': 8, 'webgl_parameters': None}, 'Also goes back to Auto: graphics card, CPU cores.'),
+    ({'fonts': 'all'}, None),
+])
+async def test_lost_values_are_named(manager: ProfileManager, config: dict, text: str | None):
+    """Новый отпечаток стирает свой экран и батарею: окно называет только то, что задано и уйдёт, потом всё можно вернуть."""
+    profile = manager.store.save_profile(Profile(name='Shop', browser=BrowserKind.ABS, fingerprint_config=config))
+    actions = FingerprintActions(GuiState(manager))
+    async with user_simulation(lambda: actions.show_renew([profile.profile_id])) as user:
+        await user.open('/')
+        await user.should_see('New fingerprint for Shop?')
+        await (user.should_see(text) if text else user.should_not_see('Also goes back to Auto'))
+    manager.store.renew_fingerprint(profile_id=profile.profile_id, seed=42)
+    async with user_simulation(lambda: actions.show_renew([profile.profile_id])) as user:
+        await user.open('/')
+        await user.should_not_see('Also goes back to Auto')
+        if text:
+            user.find('Bring it back').click()
+            await wait_until(lambda: manager.store.get_profile(profile.profile_id) == profile, 'Отпечаток не вернулся')
+
+
+def test_every_lost_key_has_name():
+    """Новый ключ устройства, который стирает новый отпечаток, получает и имя для окна."""
+    assert frozenset().union(*RENEWED_KEYS_BY_TITLE.values()) == DEVICE_BOUND_KEYS - {'seed'}
 
 
 @needs_posix

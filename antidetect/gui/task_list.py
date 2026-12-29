@@ -7,6 +7,7 @@ from nicegui.events import ValueChangeEventArguments
 from antidetect.ai.service import AiService
 from antidetect.ai.structures import AiRun, AiTask
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say
 from antidetect.gui.run_words import RunWords
 from antidetect.gui.structures import TaskLine
 
@@ -34,10 +35,13 @@ class TaskList:
         Generate the next start by the plan or the missed one: 'Starts tomorrow at 09:00'.
         """
         if task.planned.missed_at:
-            return f'Did not start {self.formatter.at(task.planned.missed_at)}'
+            return say(
+                'Did not start {moment}',
+                moment=self.formatter.at(task.planned.missed_at),
+            )
 
         if task.planned.next_at:
-            return f'Starts {self.formatter.at(task.planned.next_at)}'
+            return say('Starts {moment}', moment=self.formatter.at(task.planned.next_at))
 
         return ''
 
@@ -57,7 +61,7 @@ class TaskList:
             text = self.words.describe(runs[0])[0]
         waiting_count: int = len(self.service.list_waiting_rows(runs[0]))
         if waiting_count:
-            text = f'{text} · {waiting_count} more wait'
+            text = f'{text} · {say("{count} more wait", count=waiting_count)}'
 
         return f'{text} · {self.formatter.ago(runs[0].created_at)}', look
 
@@ -65,7 +69,7 @@ class TaskList:
         """
         Generate the line of a task.
         """
-        text, look = self._describe_runs(runs) if runs else ('Not started', '')
+        text, look = self._describe_runs(runs) if runs else (say('Not started'), '')
 
         return TaskLine(
             task_id=task.task_id,
@@ -93,9 +97,15 @@ class TaskList:
                     ui.label(line.plan_text).classes('hint warn' if line.is_missed else 'hint')
             hidden_count: int = len(self.lines) - self.line_limit
             if hidden_count > 0:
-                ui.label(f'{hidden_count} more: search for them.').classes('hint')
+                ui.label(
+                    say('{count} more: search for them.', count=hidden_count),
+                ).classes('hint')
             if not self.lines:
-                empty_text: str = 'Nothing found.' if self.search else 'Your tasks stay here.'
+                empty_text: str = (
+                    say('Nothing found.')
+                    if self.search
+                    else say('Your tasks stay here.')
+                )
                 ui.label(empty_text).classes('hint')
 
     def show(self, task_id: str | None):
@@ -135,7 +145,10 @@ class TaskList:
         """
         self.lines = None
         with ui.element('div').classes('task-side'):
-            self.search_input = ui.input(placeholder='Search', on_change=self._set_search)
+            self.search_input = ui.input(
+                placeholder=say('Search'),
+                on_change=self._set_search,
+            )
             self.search_input.props('outlined dense clearable debounce=200')
-            self.search_input.props['aria-label'] = 'Search the tasks'
+            self.search_input.props['aria-label'] = say('Search the tasks')
             self.box = ui.element('div').classes('task-list')

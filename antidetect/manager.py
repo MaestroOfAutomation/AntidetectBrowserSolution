@@ -9,9 +9,10 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Iterator
 from contextlib import asynccontextmanager, contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
+from functools import partial
 from pathlib import Path
 from time import monotonic
-from typing import NamedTuple
+from typing import NamedTuple, TypeVar
 
 import aiohttp
 from loguru import logger
@@ -32,10 +33,12 @@ from antidetect.constants import (
     EXIT_TEXT_BY_FAILURE,
     OFFLINE_ERROR_PATTERN,
     OPEN_ELSEWHERE_TEXT,
+    OPEN_PROFILE_EXPORT_TEXT,
     OPEN_PROFILE_VISITS_TEXT,
     RESTART_FIELDS,
     SESSION_LOGIN_REFUSED,
     SINGLE_EXIT_TEXT,
+    TRASHED_FOLDER_BUSY_TEXT,
 )
 from antidetect.cookie_files import CookieFileParser
 from antidetect.cookie_jar import CookieJar, CookiesLockedError, SiteFilter
@@ -75,14 +78,19 @@ from antidetect.structures import (
     Proxy,
     ProxyCheck,
     ProxyEntry,
+    RestoredProfile,
     SavedCookies,
     SavedVisits,
     Settings,
     StickyLogin,
     StickyState,
     StickyStatus,
+    TrashedProfile,
     utc_now,
 )
+from antidetect.trash import Trash
+
+Moved = TypeVar('Moved')
 
 
 class ProfileAlreadyRunningError(RuntimeError):
@@ -168,6 +176,7 @@ class ProfileManager:
         self.browsing_history: BrowsingHistory = BrowsingHistory(self.store)
         self.writer: ProfileWriter = ProfileWriter(self.store)
         self.leftovers: Leftovers = Leftovers(self.store)
+        self.trash: Trash = Trash(self.store)
         self.jobs: set[asyncio.Task[object]] = set()
         self.importing_ids: list[str] = []
         self.warm_up_stop_by_id: dict[str, Callable[[], Awaitable[None]]] = {}
@@ -183,6 +192,8 @@ class ProfileManager:
         self.rotation_lock_by_proxy: dict[str, asyncio.Lock] = {}
         self.throwaway_idle_s: float = 600.0
         self.throwaway_interval_s: float = 60.0
+        self.trash_interval_s: float = 3600.0
+        self.folder_wait_s: float = 0.2
 
     def _choose_default_browser(self):
         """
@@ -792,6 +803,7 @@ class ProfileManager:
         opens_pages: bool,
         known_geo: GeoInfo | None,
         muted: bool,
+        allow_older_browser: bool,
     ) -> BrowserSession:
         """
         Start the browser of a profile and open its tabs or its start pages.
@@ -817,6 +829,7 @@ class ProfileManager:
                 known_geo=known_geo,
                 keeps_ip=self.sticky.keeps_ip(profile),
                 muted=muted,
+                allow_older_browser=allow_older_browser,
             )
 
         except GeoLookupError as error:
@@ -925,6 +938,41 @@ class ProfileManager:
         await asyncio.to_thread(shutil.rmtree, profile_path, ignore_errors=True)
         self.state_by_id.pop(profile.profile_id, None)
 
+    async def _move_folder(self, name: str, move: Callable[[], Moved]) -> Moved:
+        """
+        Move the folder of a profile, on Windows wait until other programs let its files go.
+        """
+        if sys.platform != 'win32':
+            return move()
+
+        # Windows answers 'Access is denied' while Chrome ends or a virus scanner reads a file.
+        for _ in range(50):
+            try:
+                return move()
+
+            except PermissionError:
+                await asyncio.sleep(self.folder_wait_s)
+
+        raise ProfileOpenElsewhereError(
+            TRASHED_FOLDER_BUSY_TEXT.format(profile=name),
+        )
+
+    async def _move_to_trash(self, profile: Profile) -> str:
+        """
+        Move a profile whose browser is closed into the trash, delete its caches there.
+        """
+        profile_path: Path = self.store.determine_profile_path(profile)
+        # Trap: the name of this folder comes from the path of the profile, gone after the move.
+        await asyncio.to_thread(MetalCache(profile_path / BROWSER_DIR).delete)
+        trash_id: str = await self._move_folder(
+            name=profile.name,
+            move=partial(self.trash.put, profile),
+        )
+        await asyncio.to_thread(self.trash.shrink, trash_id)
+        self.state_by_id.pop(profile.profile_id, None)
+
+        return trash_id
+
     async def _delete_throwaway(self, profile: Profile):
         """
         Delete a throwaway profile, but not one that got a name since its start.
@@ -1032,6 +1080,7 @@ class ProfileManager:
         opens_pages: bool = True,
         known_geo: GeoInfo | None = None,
         is_warm_up: bool = False,
+        allow_older_browser: bool = False,
     ) -> BrowserSession:
         """
         Start the browser of a profile, with its tabs or without, in the country of `known_geo`.
@@ -1074,6 +1123,7 @@ class ProfileManager:
                     opens_pages=opens_pages,
                     known_geo=known_geo,
                     muted=is_warm_up,
+                    allow_older_browser=allow_older_browser,
                 ),
             )
             try:
@@ -1140,6 +1190,7 @@ class ProfileManager:
         profile_id: str,
         headless: HeadlessMode,
         restore_tabs: bool,
+        allow_older_browser: bool = False,
     ) -> OpenedSession:
         """
         Return the running browser of a profile, starting it with a CDP port when it is closed.
@@ -1150,6 +1201,7 @@ class ProfileManager:
                 headless=headless,
                 cdp=True,
                 restore_tabs=restore_tabs,
+                allow_older_browser=allow_older_browser,
             )
 
         except ProfileOpenElsewhereError:
@@ -1267,6 +1319,20 @@ class ProfileManager:
 
                 except (CookiesLockedError, VisitsLockedError) as error:
                     raise ProfileOpenElsewhereError(str(error)) from error
+
+    @asynccontextmanager
+    async def hold_closed(self, profile_id: str) -> AsyncIterator[Profile]:
+        """
+        Keep a closed profile closed while its files leave for another computer.
+        """
+        async with self._hold_browser(profile_id) as session:
+            profile: Profile = self.store.get_profile(profile_id)
+            if session:
+                raise ProfileOpenError(
+                    OPEN_PROFILE_EXPORT_TEXT.format(profile=profile.name),
+                )
+
+            yield profile
 
     async def read_cookies(
         self,
@@ -1423,9 +1489,14 @@ class ProfileManager:
 
         return exit_change
 
-    async def delete_profile(self, profile_id: str, is_cleanup: bool = False):
+    async def delete_profile(
+        self,
+        profile_id: str,
+        is_cleanup: bool = False,
+        is_forever: bool = False,
+    ) -> str | None:
         """
-        Close the browser of a profile and delete it with its folder, a cleanup leaves a named one.
+        Close the browser of a profile and move it into the trash, None when it is gone for good.
         """
         profile: Profile = self.store.get_profile(profile_id)
         state: RuntimeState = self.determine_state(profile.profile_id)
@@ -1437,13 +1508,31 @@ class ProfileManager:
                 browser_path=self.store.determine_browser_path(profile),
                 was_open=was_open,
             )
-            is_left: bool = profile.profile_id in self.store.profile_by_id
-            if is_left and is_cleanup:
-                is_left = self.store.reload_profile(
-                    profile.profile_id,
-                ).throwaway
-            if is_left:
-                await self._delete_files(profile)
+            if profile.profile_id not in self.store.profile_by_id:
+                return None
+
+            if is_cleanup:
+                profile = self.store.reload_profile(profile.profile_id)
+            if is_cleanup and not profile.throwaway:
+                return None
+
+            if not profile.throwaway and not is_forever:
+                return await self._move_to_trash(profile)
+
+            await self._delete_files(profile)
+
+            return None
+
+    async def restore_profile(self, reference: str) -> RestoredProfile:
+        """
+        Take a deleted profile back from the trash.
+        """
+        trashed: TrashedProfile = self.trash.get_profile(reference)
+        async with self.determine_state(trashed.trash_id).lock:
+            return await self._move_folder(
+                name=trashed.name,
+                move=partial(self.trash.restore, trashed.trash_id),
+            )
 
     def _is_idle(self, profile: Profile) -> bool:
         """
@@ -1509,6 +1598,21 @@ class ProfileManager:
                 logger.exception('Failed to delete throwaway profiles')
 
             await asyncio.sleep(self.throwaway_interval_s)
+
+    async def trash_worker(self):
+        """
+        Delete the profiles for good whose days in the trash are over.
+        """
+        while True:
+            try:
+                count: int = await asyncio.to_thread(self.trash.clean)
+                if count:
+                    logger.info('Old deleted profiles are gone for good', count=count)
+
+            except Exception:
+                logger.exception('Failed to clean the trash')
+
+            await asyncio.sleep(self.trash_interval_s)
 
     async def stop_all(self):
         """
