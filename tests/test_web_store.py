@@ -16,6 +16,7 @@ from antidetect.gui.state import GuiState
 from antidetect.manager import ProfileManager
 from antidetect.profiles import Profiles
 from antidetect.web_store import WebStore
+from tests.conftest import wait_until
 from tests.crx_tools import KEY, make_crx
 from tests.test_extensions import make_zip
 from tests.test_gui_extensions import press, type_path
@@ -131,6 +132,7 @@ async def test_window_adds_by_link(asked_ids: list[str], tmp_path: Path, is_loca
         await user.should_see('Add Store Wallet 2.0.0?')
         press(user, 'Add')
         await user.should_not_see('Add Store Wallet 2.0.0?')
+        await wait_until(ExtensionCatalog(manager.store).list_extensions, 'The extension is not added')
     [extension] = ExtensionCatalog(manager.store).list_extensions()
     assert extension.extension_id == EXTENSION_ID
 

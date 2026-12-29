@@ -539,7 +539,7 @@ async def test_cancelled_call_stops(monkeypatch: pytest.MonkeyPatch):
 
 @pytest.fixture
 def slow_tools(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
-    """Инструмент, который работает, пока его не отпустят, и новости о нём каждую сотую секунды."""
+    """Инструмент, который работает, пока его не отпустят, и новости о нём двадцать раз в секунду."""
     state = SimpleNamespace(is_released=asyncio.Event(), is_cancelled=False)
 
     async def work(_: AgentTools, name: str, raw_arguments: dict) -> ToolAnswer:
@@ -556,7 +556,8 @@ def slow_tools(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
 
     def create_fast(server: McpServer, tools: AgentTools):
         create(server, tools)
-        server.progress_interval_s = 0.01
+        # Часы Windows до Python 3.13 ходят по 15,6 мс: за 10 мс число в новостях не выросло бы.
+        server.progress_interval_s = 0.05
 
     monkeypatch.setattr(AgentTools, 'call', work)
     monkeypatch.setattr(McpServer, '__init__', create_fast)

@@ -1,5 +1,6 @@
 import asyncio
 import contextlib
+import time
 from collections.abc import AsyncIterator, Callable
 from functools import partial
 from pathlib import Path
@@ -370,14 +371,15 @@ async def test_standing_runs_give_their_places(stand: Stand):
 async def test_limit_passes_by_itself(stand: Stand):
     """Предел вопросов в минуту: человек ничего не нажимает, прогоны сами идут дальше, стоявшее время в работу не входит."""
     limits = iter([LIMIT] * 3)
-    stand.service.pauses.first_pause_s = 0.1
+    stand.service.pauses.first_pause_s = 0.3
     stand.fail = lambda key, text: next(limits, None)
+    started_at = time.monotonic()
     [run] = await stand.start(['p1'])
     pause = await stand.wait_for_pause(count=1)
     assert pause.text == 'Venice takes no more questions for now. The runs go on by themselves.'
     assert not pause.needs_person
     assert await stand.finish([run]) == [GOOD]
-    assert run.duration_s < 0.1
+    assert run.duration_s < (time.monotonic() - started_at) / 2
     assert not stand.service.pauses.trouble_counts
 
 

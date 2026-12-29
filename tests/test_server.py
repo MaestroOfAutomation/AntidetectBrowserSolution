@@ -206,8 +206,11 @@ async def test_forgotten_session_closes(
     await ask(client)
     await client.close()
     await wait_until(lambda: not server.relay.session_by_id, 'The session is still open')
-    profiles = server.manager.store.list_profiles()
-    assert [profile.name for profile in profiles] == ([body['profile']] if body else [])
+    names = [body['profile']] if body else []
+    await wait_until(
+        lambda: [profile.name for profile in server.manager.store.list_profiles()] == names,
+        'The profiles are left',
+    )
 
 
 async def test_time_limit_closes_busy_session(make_server, chrome, http: ClientSession):  # noqa: F811
