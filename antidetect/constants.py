@@ -1971,6 +1971,10 @@ PERSON_EXTENSION_LOCATIONS: frozenset[int] = frozenset({1, 4})
 # "creation_flags" of an extension that came with Extensions.loadUnpacked, its "location" is 4 too.
 DEVTOOLS_EXTENSION_FLAG: int = 1 << 15
 EXTENSIONS_EXCEPT_FEATURE = 'DisableDisableExtensionsExceptCommandLineSwitch'
+# {"pmpfpnafgoajehacekmnpibboiphcaml": {"version": "1.2.0", "urls": ["https://wallet.example/hi"]}}
+INSTALL_PAGES_FILE = 'install-pages.json'
+INSTALL_PAGE_PREFIXES: tuple[str, ...] = ('http://', 'https://', 'chrome-extension://')
+INSTALL_PAGE_FILE_SUFFIXES: frozenset[str] = frozenset({'.html', '.js', '.json', '.mjs'})
 # With this feature VideoFrame.timestamp of a camera or a WebRTC track is the uptime of the
 # computer, in microseconds: every profile gives a site the same time of the last boot.
 UPTIME_FEATURE = 'BreakoutBoxPreferCaptureTimestampInVideoFrames'

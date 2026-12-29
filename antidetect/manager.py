@@ -45,6 +45,7 @@ from antidetect.display import VirtualDisplay
 from antidetect.exit_renewal import ExitRenewal
 from antidetect.geo import GeoLocator, GeoLookupError
 from antidetect.history import ProfileHistory
+from antidetect.install_pages import InstallPageGuard
 from antidetect.launcher import BrowserSession, ExitMovedError, Launcher
 from antidetect.leftovers import Leftovers
 from antidetect.legacy import LegacyConverter
@@ -864,6 +865,11 @@ class ProfileManager:
                 profile=profile.name,
                 warning=warning,
             )
+        InstallPageGuard(
+            context=session.context,
+            user_data_dir=browser_path,
+            extension_paths=session.plan.extension_paths,
+        ).attach()
         tabs: list[str] = []
         if restore_tabs and self.store.settings.restore_tabs:
             tabs = profile.tabs

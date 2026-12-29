@@ -788,6 +788,14 @@ class Extension(NamedTuple):
     problem: str = ''
 
 
+class InstallPages(StoredModel):
+    """
+    Pages that an extension has opened in a profile after its installation, without their queries.
+    """
+    version: str
+    urls: list[str] = Field(default_factory=list)
+
+
 class FindingCode(StrEnum):
     """
     Problem that a check of a profile finds.
