@@ -32,7 +32,7 @@ work in every profile. Developers get ABS in their own code with five lines.
   off at first. The next ABS, 160, will have it on, as sites do not see it there. The app warns you when a sign-in tells
   the site that two profiles are yours. Everything is encrypted on your computer, a recovery password brings it back on
   another one, and a deleted login waits in the trash for 30 days. Lists from shops, such as `login:password:2FA`, come
-  in as they are.
+  in as they are, 2FA keys also from a picture of a QR code or all at once from Google Authenticator.
 - **AI tasks type 2FA codes** too. The AI sees neither the code nor the key.
 - **Profiles with their logins move to your other computer**, also from a Mac to Windows and back: **Export with
   logins…** writes one file under a password. Passwords saved in the browser itself stay behind.
@@ -86,8 +86,9 @@ work in every profile. Developers get ABS in their own code with five lines.
 
 ### Fixed
 
-- **An AI task could type a password into a frame of another site without a question**, when that frame had one more
-  frame inside without an address of its own. Now the app asks you before it types a password into such a place.
+- **An AI task could give a password to another site without a question**: when a frame of that site had one more frame
+  inside without an address of its own, or opened a window that asks for a text. Now the app asks you before it types
+  there.
 - **An extension kept running its old background code after Replace.** Extensions that you replaced in earlier versions
   run their new code from the next start.
 - An extension showed its "Thank you for installing" page at every start.
