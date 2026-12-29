@@ -534,6 +534,12 @@ class GuiState:
 
         return None
 
+    def find_agent_text(self, profile_id: str) -> str:
+        """
+        Return which AI agent works in a running profile: 'Claude Code works here'.
+        """
+        return ''
+
     def find_warm_up(self, profile_id: str) -> WarmUpRun | None:
         """
         Return the warm-up of a profile that goes on or is the last thing that it has done.

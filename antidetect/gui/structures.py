@@ -4,12 +4,12 @@ from datetime import date, datetime
 from enum import StrEnum
 from typing import NamedTuple, TypedDict
 
-from patchright.async_api import CDPSession, Page
-
 from antidetect.ai.structures import ValueKind
 from antidetect.constants import DEVICE_TABLE
+from antidetect.launcher import BrowserSession
 from antidetect.structures import (
     BrowserKind,
+    GuiTheme,
     StartPageKind,
     WebRtcPolicy,
 )
@@ -312,6 +312,19 @@ class TaskLine(NamedTuple):
     is_missed: bool
 
 
+class ScheduleLine(NamedTuple):
+    """
+    Planned warm-up in the list of all, with the traffic of a week.
+    """
+    schedule_id: str
+    profile_ids: list[str]
+    names: str
+    times_text: str
+    next_text: str
+    week_mb: float
+    is_on: bool
+
+
 class LivePicture(NamedTuple):
     """
     Picture of the page that a running profile shows.
@@ -324,11 +337,11 @@ class LivePicture(NamedTuple):
 
 class Worker(NamedTuple):
     """
-    Who works in a running profile, 'text' says what it does now.
+    Who works in a running profile in place of the person, 'text' says what it does now.
     """
     icon: str
-    title: str
     text: str
+    needs_person: bool = False
 
 
 class Command(NamedTuple):
@@ -342,8 +355,19 @@ class Command(NamedTuple):
     run: Callable[[], object] | None = None
     hint: str = ''
     color: str = ''
-    is_main: bool = False
+    bonus: float = 0.0
     copied_path: str = ''
+
+
+class SideMenu(NamedTuple):
+    """
+    Actions of the left side of the window for the palette, a server has no 'quit_app'.
+    """
+    open_help: Callable[[], None]
+    show_news: Callable[[], None]
+    show_config: Callable[[], None]
+    choose_theme: Callable[[GuiTheme], None]
+    quit_app: Callable[[], None] | None
 
 
 class FirstWay(NamedTuple):
@@ -378,10 +402,10 @@ class OpenWindow(NamedTuple):
     """
     Window of a running profile that can move.
     """
-    page: Page
-    devtools: CDPSession
+    session: BrowserSession
     window_id: int
     size: tuple[int, int]
+    screen: WindowPlace
 
 
 class PagePlace(TypedDict, total=False):

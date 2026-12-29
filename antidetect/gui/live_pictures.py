@@ -1,13 +1,11 @@
 import asyncio
 import base64
-import contextlib
 import io
 from pathlib import Path
 from time import monotonic
 
 from fastapi import FastAPI
 from patchright.async_api import (
-    CDPSession,
     Error as PlaywrightError,
     Page,
 )
@@ -19,6 +17,7 @@ from antidetect.constants import FOCUS_HIDDEN_STATE, FOCUS_VISIBILITY_SCRIPT
 from antidetect.gui.run_pictures import RunPictures
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import LivePicture
+from antidetect.gui.tab_devtools import TabDevtools
 from antidetect.launcher import BrowserSession
 
 
@@ -34,6 +33,8 @@ class LivePictures:
         self.slots: asyncio.Semaphore = asyncio.Semaphore(2)
         self.fresh_time_s: float = 3.0
         self.busy_time_s: float = 20.0
+        self.silent_at_by_id: dict[str, float] = {}
+        self.silent_time_s: float = 15.0
         self.answer_timeout_s: float = 5.0
         self.small_side: int = 720
 
@@ -81,18 +82,13 @@ class LivePictures:
         """
         Take a picture of a tab over CDP, page.screenshot() brings the tab to the front.
         """
-        devtools: CDPSession = await page.context.new_cdp_session(page)
-        try:
+        async with TabDevtools.attach(page) as devtools:
             # Trap: with 'clip' a tab in the background reads the size of the picture in outerWidth,
             # 504 instead of 1600, and another screenY after each one.
             answer: dict = await devtools.send(
                 'Page.captureScreenshot',
                 {'format': 'jpeg', 'quality': 60, 'optimizeForSpeed': True},
             )
-
-        finally:
-            with contextlib.suppress(PlaywrightError):
-                await devtools.detach()
 
         return base64.b64decode(answer['data'])
 
@@ -107,7 +103,11 @@ class LivePictures:
                     # Trap: an open alert() holds the answer of 'Page.captureScreenshot'.
                     full: bytes = await self._shoot(page) if page else b''
 
-            except (PlaywrightError, TimeoutError):
+            except TimeoutError:
+                self.silent_at_by_id[profile_id] = monotonic()
+                return
+
+            except PlaywrightError:
                 return
 
             if not full:
@@ -128,8 +128,12 @@ class LivePictures:
 
     def _is_fresh(self, profile_id: str) -> bool:
         """
-        Check if a picture is new enough, a warm-up is disturbed less often than a person.
+        Check if a picture is new enough, a warm-up and a silent page are asked less often.
         """
+        silent_at: float | None = self.silent_at_by_id.get(profile_id)
+        if silent_at and monotonic() - silent_at < self.silent_time_s:
+            return True
+
         picture: LivePicture | None = self.picture_by_id.get(profile_id)
         if not picture:
             return False

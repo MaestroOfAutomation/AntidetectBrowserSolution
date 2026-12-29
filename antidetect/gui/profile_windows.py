@@ -1,3 +1,4 @@
+import asyncio
 from math import ceil
 
 from loguru import logger
@@ -10,6 +11,7 @@ from patchright.async_api import (
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import OpenWindow, WindowLayout, WindowPlace
+from antidetect.gui.tab_devtools import TabDevtools
 from antidetect.launcher import BrowserSession
 
 
@@ -130,6 +132,7 @@ class ProfileWindows:
 
     def __init__(self, state: GuiState):
         self.state: GuiState = state
+        self.answer_timeout_s: float = 3.0
 
     @staticmethod
     def has_window(session: BrowserSession) -> bool:
@@ -168,6 +171,9 @@ class ProfileWindows:
         page: Page | None = session.last_page
         if page and not page.is_closed():
             return page
+
+        if not session.context.pages:
+            raise PlaywrightError('The browser has no tab')
 
         return session.context.pages[-1]
 
@@ -210,60 +216,98 @@ class ProfileWindows:
         Bring the window of a profile over the others.
         """
         page: Page = self._find_page(session)
-        devtools: CDPSession = await page.context.new_cdp_session(page)
-        window_id, _, window_state = await self._read_window(devtools)
-        if window_state == 'minimized':
-            await devtools.send(
-                'Browser.setWindowBounds',
-                {'windowId': window_id, 'bounds': {'windowState': 'normal'}},
+        async with (
+            asyncio.timeout(self.answer_timeout_s),
+            TabDevtools.attach(page) as devtools,
+        ):
+            window_id, _, window_state = await self._read_window(devtools)
+            if window_state == 'minimized':
+                await devtools.send(
+                    'Browser.setWindowBounds',
+                    {'windowId': window_id, 'bounds': {'windowState': 'normal'}},
+                )
+            await page.bring_to_front()
+
+    async def _find_window(self, session: BrowserSession) -> OpenWindow | None:
+        """
+        Return the window of a profile with its screen, None for one that cannot move.
+        """
+        try:
+            async with (
+                asyncio.timeout(self.answer_timeout_s),
+                TabDevtools.attach(self._find_page(session)) as devtools,
+            ):
+                window_id, place, window_state = (
+                    await self._read_window(devtools)
+                )
+                screen: WindowPlace = await self._read_screen(devtools)
+
+        except (PlaywrightError, TimeoutError) as error:
+            logger.warning(
+                'Window not found',
+                profile=session.profile.name,
+                error=str(error),
             )
-        await devtools.detach()
-        await page.bring_to_front()
+            return None
+
+        # Trap: Chrome opens a minimized window again when 'Browser.setWindowBounds' moves it.
+        if window_state != 'normal':
+            return None
+
+        return OpenWindow(
+            session=session,
+            window_id=window_id,
+            size=(place.width, place.height),
+            screen=screen,
+        )
+
+    async def _move(self, window: OpenWindow, left: int, top: int) -> bool:
+        """
+        Move a window and bring it over the others, return whether it has moved.
+        """
+        try:
+            page: Page = self._find_page(window.session)
+            async with (
+                asyncio.timeout(self.answer_timeout_s),
+                TabDevtools.attach(page) as devtools,
+            ):
+                await devtools.send(
+                    'Browser.setWindowBounds',
+                    {
+                        'windowId': window.window_id,
+                        'bounds': {'left': left, 'top': top},
+                    },
+                )
+                await page.bring_to_front()
+
+        except (PlaywrightError, TimeoutError) as error:
+            logger.warning(
+                'Window not moved',
+                profile=window.session.profile.name,
+                error=str(error),
+            )
+            return False
+
+        return True
 
     async def arrange(self, layout: WindowLayout) -> int:
         """
         Move the windows of the running profiles next to each other, return how many have moved.
         """
-        opened: list[OpenWindow] = []
-        screen: WindowPlace | None = None
-        for session in self.list_sessions():
-            page: Page = self._find_page(session)
-            try:
-                devtools: CDPSession = await page.context.new_cdp_session(page)
-                window_id, place, window_state = (
-                    await self._read_window(devtools)
-                )
-                screen = screen or await self._read_screen(devtools)
-
-            except PlaywrightError as error:
-                logger.warning(
-                    'Window not found',
-                    profile=session.profile.name,
-                    error=error.message,
-                )
-                continue
-
-            # Trap: Chrome opens a minimized window again when 'Browser.setWindowBounds' moves it.
-            if window_state == 'normal':
-                opened.append(OpenWindow(
-                    page=page,
-                    devtools=devtools,
-                    window_id=window_id,
-                    size=(place.width, place.height),
-                ))
+        opened: list[OpenWindow] = [
+            window
+            for session in self.list_sessions()
+            if (window := await self._find_window(session))
+        ]
         if not opened:
             return 0
 
-        corners: list[tuple[int, int]] = WindowPlanner(screen).plan(
+        corners: list[tuple[int, int]] = WindowPlanner(opened[0].screen).plan(
             sizes=[window.size for window in opened],
             layout=layout,
         )
-        for window, (left, top) in zip(opened, corners, strict=True):
-            await window.devtools.send(
-                'Browser.setWindowBounds',
-                {'windowId': window.window_id, 'bounds': {'left': left, 'top': top}},
-            )
-            await window.devtools.detach()
-            await window.page.bring_to_front()
 
-        return len(opened)
+        return sum([
+            await self._move(window=window, left=left, top=top)
+            for window, (left, top) in zip(opened, corners, strict=True)
+        ])

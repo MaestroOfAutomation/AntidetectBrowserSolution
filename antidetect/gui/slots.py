@@ -34,6 +34,8 @@ PROFILE_COLUMNS: list[dict] = [
         'field': 'location_sort',
         'align': 'left',
         'sortable': True,
+        'classes': 'col-location',
+        'headerClasses': 'col-location',
         'headerStyle': 'width: 266px',
     },
     {
@@ -367,6 +369,9 @@ PROFILE_NAME_SLOT = """
             @click="() => $parent.$emit('open_run', props.row)">{{ props.row.run_title }}</button>
     <button v-else-if="props.row.has_warm_up" type="button" class="text-button link"
             @click="() => $parent.$emit('warm_up_journal', props.row)">Show</button>
+    <button v-else-if="props.row.schedule_title" type="button" class="text-button link"
+            @click="() => $parent.$emit('warm_up', props.row)">
+      {{ props.row.schedule_title }}</button>
   </div>
 </q-td>
 """

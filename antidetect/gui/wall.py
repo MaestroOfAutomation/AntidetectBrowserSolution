@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 from nicegui import ui
 from patchright.async_api import Error as PlaywrightError
 
-from antidetect.ai.structures import AiRun
+from antidetect.ai.structures import AiRun, RunStatus
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_finished
 from antidetect.gui.launch import ProfileStarter
@@ -100,16 +100,34 @@ class WallCard:
         self.box: ui.element | None = None
         self.picture_button: ui.element | None = None
         self.wait_label: ui.label | None = None
-        self.name_button: ui.element | None = None
-        self.site_label: ui.label | None = None
+        self.look_label: ui.label | None = None
         self.worker_box: ui.element | None = None
+        self.name_button: ui.element | None = None
+        self.stop_button: ui.button | None = None
+        self.site_label: ui.label | None = None
+
+    def _show_worker(self, worker: Worker | None):
+        """
+        Show who works in the profile, nothing while it is the person.
+        """
+        self.box.classes(remove='works asks')
+        self.worker_box.clear()
+        if not worker:
+            return
+
+        self.box.classes(add='works asks' if worker.needs_person else 'works')
+        self.worker_box.props['title'] = worker.text
+        with self.worker_box:
+            ui.icon(worker.icon)
+            ui.label(worker.text).classes('cut')
 
     def refresh(
         self,
         profile: Profile,
         site: str,
         wait_text: str,
-        worker: Worker,
+        look_text: str,
+        worker: Worker | None,
     ):
         """
         Show what has changed in the profile.
@@ -119,6 +137,7 @@ class WallCard:
             profile.color,
             site,
             wait_text,
+            look_text,
             worker,
         )
         if shown_state == self.shown_state:
@@ -129,16 +148,14 @@ class WallCard:
         self.box.style(f'--profile-color: {color}')
         self.picture_button.props['aria-label'] = say('Show {name}', name=profile.name)
         self.wait_label.set_text(wait_text)
+        self.look_label.set_text(look_text)
+        self._show_worker(worker)
         self.name_button.props['title'] = profile.name
         self.name_button.clear()
         with self.name_button:
             ui.label(profile.name).classes('cut')
+        self.stop_button.props['aria-label'] = say('Stop {name}', name=profile.name)
         self.site_label.set_text(site)
-        self.worker_box.props['title'] = worker.text
-        self.worker_box.clear()
-        with self.worker_box:
-            ui.icon(worker.icon)
-            ui.label(worker.title)
 
     def render(self):
         """
@@ -155,15 +172,19 @@ class WallCard:
                     profile_id=self.profile_id,
                     size='small',
                 )
+                self.look_label = ui.label().classes('wall-look')
+                self.worker_box = ui.element('div').classes('wall-worker')
             with ui.element('div').classes('wall-line'):
                 ui.element('span').classes('profile-color')
                 self.name_button = ui.element('button').classes('text-button name cut')
                 self.name_button.props('type=button')
                 self.name_button.on('click', partial(self.on_edit, self.profile_id))
-                self.worker_box = ui.element('div').classes('wall-worker')
-            with ui.element('div').classes('wall-line'):
-                self.site_label = ui.label().classes('hint cut')
-                Buttons.link(say('Stop'), on_click=partial(self.on_stop, self.profile_id))
+                self.stop_button = Buttons.default(
+                    say('Stop'),
+                    on_click=partial(self.on_stop, self.profile_id),
+                )
+                self.stop_button.classes('btn-row')
+            self.site_label = ui.label().classes('hint cut')
 
 
 class WallView:
@@ -191,6 +212,10 @@ class WallView:
         self.grid: ui.element | None = None
         self.empty_box: ui.element | None = None
         self.empty_label: ui.label | None = None
+        self.empty_hint: ui.label | None = None
+        self.offer_box: ui.element | None = None
+        self.offered: list[tuple[str, str]] | None = None
+        self.offer_limit: int = 3
         self.arrange_button: ui.button | None = None
 
     def is_on_wall(self, profile: Profile) -> bool:
@@ -211,40 +236,38 @@ class WallView:
 
         return host.removeprefix('www.') or say('Empty tab')
 
-    def _describe_worker(
-        self,
-        session: BrowserSession | None,
-        profile_id: str,
-    ) -> Worker:
+    def _find_worker(self, profile_id: str) -> Worker | None:
         """
-        Describe who works in a profile, the AI, a warm-up or the person at its window.
+        Return the AI, the agent or the warm-up that works in a profile, None for the person.
         """
         run: AiRun | None = self.state.find_working_run(profile_id)
         if run:
             return Worker(
                 icon='sym_o_auto_awesome',
-                title=say('AI'),
                 text=say_finished(self.rows.generate_run_text(run)),
+                needs_person=run.status is RunStatus.ASKING,
             )
+
+        agent_text: str = self.state.find_agent_text(profile_id)
+        if agent_text:
+            return Worker(icon='sym_o_cable', text=agent_text)
 
         warm_up: WarmUpRun | None = self.state.find_warm_up(profile_id)
         if warm_up and self.state.warm_up.is_busy(profile_id):
             return Worker(
                 icon='sym_o_travel_explore',
-                title=say('Warm-up'),
                 text=say_finished(
                     self.rows.warm_up_words.generate_text(warm_up),
                 ),
             )
 
-        if session and not self.windows.has_window(session):
-            return Worker(
-                icon='sym_o_visibility_off',
-                title=say('No window'),
-                text=say('Runs without a window'),
-            )
+        return None
 
-        return Worker(icon='sym_o_person', title=say('You'), text=say('Open on your screen'))
+    def _has_window(self, session: BrowserSession) -> bool:
+        """
+        Check if the window of a profile is on the screen of this person.
+        """
+        return self.state.is_local and self.windows.has_window(session)
 
     def _refresh_card(self, profile: Profile):
         """
@@ -260,14 +283,15 @@ class WallView:
         site: str = ''
         if session and session.last_page:
             site = self._describe_site(session.last_page.url)
+        look_text: str = say('Look closer')
+        if session and self._has_window(session):
+            look_text = say('Bring to front')
         self.card_by_id[profile_id].refresh(
             profile=profile,
             site=site,
             wait_text=wait_text,
-            worker=self._describe_worker(
-                session=session,
-                profile_id=profile_id,
-            ),
+            look_text=look_text,
+            worker=self._find_worker(profile_id),
         )
 
     def refresh_cards(self):
@@ -291,14 +315,14 @@ class WallView:
         if not session:
             return
 
-        if not self.state.is_local or not self.windows.has_window(session):
+        if not self._has_window(session):
             PictureDialog.show(self.state.manager.store.get_profile(profile_id))
             return
 
         try:
             await self.windows.show(session)
 
-        except PlaywrightError:
+        except (PlaywrightError, TimeoutError):
             Toast.error(say('The window of {name} does not answer.', name=session.profile.name))
 
     def _place_cards(self, profile_ids: list[str]):
@@ -324,6 +348,32 @@ class WallView:
             card.box.move(self.grid, target_index=index)
             self.card_by_id[profile_id] = card
 
+    def _offer_starts(self, profiles: list[Profile]):
+        """
+        Offer to start the profiles that a person has used last.
+        """
+        used: list[Profile] = sorted(
+            profiles,
+            key=lambda profile: profile.last_started_at or profile.created_at,
+            reverse=True,
+        )
+        offered: list[tuple[str, str]] = [
+            (profile.profile_id, profile.name)
+            for profile in used[:self.offer_limit]
+        ]
+        if offered == self.offered:
+            return
+
+        self.offered = offered
+        self.offer_box.clear()
+        with self.offer_box:
+            for profile_id, name in offered:
+                Buttons.default(
+                    say('Start {name}', name=Formatter.cut(text=name, limit=40)),
+                    on_click=partial(self.starter.start, profile_id),
+                    icon='play_arrow',
+                )
+
     def hide(self):
         """
         Hide the wall and the button for its windows.
@@ -346,7 +396,10 @@ class WallView:
             if has_filter
             else say('No profile is running'),
         )
+        self.empty_hint.set_visibility(not has_filter)
         self.empty_box.set_visibility(not self.profiles)
+        if not self.profiles:
+            self._offer_starts(profiles)
         window_count: int = len(self.windows.list_sessions())
         self.arrange_button.set_visibility(window_count > 1)
         self.refresh_cards()
@@ -379,6 +432,10 @@ class WallView:
         with ui.element('div').classes('page-body') as self.box:
             self.grid = ui.element('div').classes('wall')
             with ui.element('div').classes('empty') as self.empty_box:
-                self.empty_label = ui.label()
-                Buttons.default(say('Show the list'), on_click=self.show_list)
+                self.empty_label = ui.label().classes('section-title')
+                self.empty_hint = ui.label(
+                    say('Start a profile and its page shows up here, live.'),
+                )
+                self.offer_box = ui.element('div').classes('wall-offers')
+                Buttons.link(say('Show the list'), on_click=self.show_list)
         ui.timer(1.0, self.refresh_cards)

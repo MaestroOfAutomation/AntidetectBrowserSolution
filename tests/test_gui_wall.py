@@ -1,10 +1,13 @@
 """Стена запущенных профилей: карточки, живые картинки, окна на экране."""
+import asyncio
 import base64
 import io
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 from nicegui.testing import User, UserInteraction, user_simulation
@@ -12,6 +15,7 @@ from patchright.async_api import Error as PlaywrightError
 from PIL import Image
 
 from antidetect.ai.structures import AiRun, RunStatus
+from antidetect.gui.constants import AI_ASKS_TEXT, AI_WORKS_TEXT
 from antidetect.gui.live_pictures import LivePictures
 from antidetect.gui.profile_windows import ProfileWindows, WindowPlanner
 from antidetect.gui.profiles import ProfilesPage
@@ -19,7 +23,8 @@ from antidetect.gui.state import GuiState
 from antidetect.gui.structures import PagePlace, WindowLayout, WindowPlace
 from antidetect.launcher import BrowserSession
 from antidetect.manager import ProfileManager
-from antidetect.structures import Profile, ProfileStatus
+from antidetect.structures import Profile, ProfileStatus, utc_now
+from tests.conftest import wait_until
 from tests.test_manager import FakePage, make_session
 
 SCREEN = WindowPlace(left=0, top=30, width=2560, height=1318)
@@ -51,6 +56,7 @@ class SitePage(FakePage):
         self.error: Exception | None = None
         self.is_front = False
         self.is_gone = False
+        self.silent_methods: set[str] = set()
 
     def is_closed(self) -> bool:
         """Закрыли ли вкладку."""
@@ -61,7 +67,9 @@ class SitePage(FakePage):
         return page
 
     async def detach(self):
-        """Отпускать нечего."""
+        """Страница с открытым alert() не отпускает, пока человек его не закроет."""
+        if self.silent_methods:
+            await asyncio.Event().wait()
 
     async def evaluate(self, _script: str) -> str:
         """Видна ли вкладка."""
@@ -76,6 +84,9 @@ class SitePage(FakePage):
         self.commands.append((method, options or {}))
         if self.error:
             raise self.error
+
+        if method in self.silent_methods:
+            await asyncio.Event().wait()
 
         if method == 'Page.captureScreenshot':
             return {'data': base64.b64encode(make_picture()).decode()}
@@ -130,7 +141,7 @@ async def open_wall(state: GuiState) -> AsyncIterator[tuple[User, ProfilesPage]]
 
 
 async def test_wall_shows_running_profiles(state: GuiState, run: Callable):
-    """На стене только запущенные, по имени. Карточка называет сайт и того, кто там работает."""
+    """На стене только запущенные, по имени. Карточка называет сайт и что сделает нажатие, об обычном молчит."""
     state.manager.store.save_profile(Profile(name='Closed'))
     shop, _ = run('Shop', SitePage('https://www.shop.example/cart'), headless=False)
     mail, _ = run('Mail', SitePage('about:blank'))
@@ -138,8 +149,9 @@ async def test_wall_shows_running_profiles(state: GuiState, run: Callable):
         assert list(page.wall.card_by_id) == [mail.profile_id, shop.profile_id]
         await user.should_see('shop.example')
         await user.should_see('Empty tab')
-        await user.should_see('You')
-        await user.should_see('No window')
+        looks = [card.look_label.text for card in page.wall.card_by_id.values()]
+        assert looks == ['Look closer', 'Bring to front']
+        assert not any(list(card.worker_box) for card in page.wall.card_by_id.values())
         await user.should_not_see('Closed')
         assert page.read_place()['view'] == 'wall'
         del state.manager.state_by_id[mail.profile_id]
@@ -148,15 +160,62 @@ async def test_wall_shows_running_profiles(state: GuiState, run: Callable):
         assert list(page.wall.card_by_id) == [shop.profile_id]
 
 
+@pytest.mark.parametrize(
+    ('status', 'agent_text', 'text', 'looks'),
+    [
+        (RunStatus.RUNNING, 'Claude Code works here', AI_WORKS_TEXT, {'works'}),
+        (RunStatus.ASKING, '', AI_ASKS_TEXT, {'works', 'asks'}),
+        (None, 'Claude Code works here', 'Claude Code works here', {'works'}),
+    ],
+)
+async def test_card_names_worker(
+    state: GuiState, run: Callable, monkeypatch: pytest.MonkeyPatch, status: RunStatus | None, agent_text: str, text: str, looks: set[str],
+):
+    """В профиле работает не человек: плашка называет кто, вопрос к человеку другого цвета. Ушёл - карточка снова молчит."""
+    profile, _ = run('Shop', SitePage('https://shop.example/'))
+    ai_run = AiRun(run_id='r1', task_id='t1', profile_id=profile.profile_id, profile_name='Shop', model='cheap', status=status or RunStatus.DONE)
+    monkeypatch.setattr(state, 'find_working_run', lambda profile_id: ai_run if status else None)
+    monkeypatch.setattr(state, 'find_agent_text', lambda profile_id: agent_text)
+    async with open_wall(state) as (user, page):
+        await user.should_see(text)
+        card = page.wall.card_by_id[profile.profile_id]
+        assert {'works', 'asks'} & set(card.box.classes) == looks
+        monkeypatch.undo()
+        with user:
+            page.refresh()
+        await user.should_not_see(text)
+        assert not {'works', 'asks'} & set(card.box.classes)
+
+
+async def test_empty_wall_offers_start(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Никто не запущен: стена объясняет, что здесь будет, и запускает те профили, которыми пользовались последними."""
+    now = utc_now()
+    profiles = [
+        state.manager.store.save_profile(Profile(name=f'Shop {hours}', last_started_at=now - timedelta(hours=hours)))
+        for hours in (4, 1, 3, 2)
+    ]
+    async with open_wall(state) as (user, page):
+        await user.should_see('Start a profile and its page shows up here, live.')
+        assert [name for _, name in page.wall.offered] == ['Shop 1', 'Shop 2', 'Shop 3']
+        started = AsyncMock()
+        monkeypatch.setattr(page.starter, '_launch', started)
+        user.find('Start Shop 1').click()
+        await wait_until(lambda: started.await_count, message='The profile has not started')
+        assert started.await_args.kwargs['profile_id'] == profiles[1].profile_id
+
+
 async def test_wall_follows_search(state: GuiState, run: Callable):
-    """Поиск прячет карточки, пустая стена говорит почему и ведёт к списку."""
+    """Поиск прячет карточки, пустая стена говорит почему, запускает найденный остановленный профиль и ведёт к списку."""
     run('Shop', SitePage('https://shop.example/'))
+    state.manager.store.save_profile(Profile(name='Mail Anna'))
     async with open_wall(state) as (user, page):
         page.search_input.set_value('mail')
         with user:
             page.refresh()
         assert not page.wall.card_by_id
         await user.should_see('No running profile matches your search')
+        await user.should_see('Start Mail Anna')
+        await user.should_not_see('shows up here, live')
         user.find('Show the list').click()
         assert page.view == 'list'
 
@@ -201,6 +260,23 @@ async def test_no_picture_without_answer(state: GuiState, run: Callable):
     assert (await pictures.serve(profile_id=profile.profile_id, size='small')).status_code == 200
     page.error = PlaywrightError('Target closed')
     assert (await pictures.serve(profile_id=profile.profile_id, size='small')).status_code == 200
+
+
+async def test_silent_pages_do_not_stop_wall(state: GuiState, run: Callable):
+    """Две страницы стоят на alert() и не отвечают даже на отсоединение: у остальных картинки есть, молчащих не дёргают зря."""
+    silent = [SitePage('https://shop.example/') for _ in range(2)]
+    ids = []
+    for index, page in enumerate(silent):
+        page.silent_methods = {'Page.captureScreenshot'}
+        ids.append(run(f'Shop {index}', page)[0].profile_id)
+    ids.append(run('Mail', SitePage('https://mail.example/'))[0].profile_id)
+    pictures = LivePictures(state)
+    pictures.answer_timeout_s = 0.05
+    async with asyncio.timeout(3.0):
+        for _ in range(2):
+            answers = await asyncio.gather(*(pictures.serve(profile_id=profile_id, size='small') for profile_id in ids))
+            assert [answer.status_code for answer in answers] == [204, 204, 200]
+    assert [len(page.list_methods('Page.captureScreenshot')) for page in silent] == [1, 1]
 
 
 async def test_hidden_tab_is_not_drawn(state: GuiState, run: Callable):
@@ -266,6 +342,34 @@ async def test_arrange_keeps_sizes(state: GuiState, run: Callable):
         [],
         [],
     ]
+
+
+async def test_arrange_goes_past_bad_windows(state: GuiState, run: Callable):
+    """Одно окно закрыли посреди расстановки, другое не отвечает: остальные всё равно встают по местам."""
+    closed, silent, shop, asking = [SitePage(name) for name in 'abcd']
+    silent.silent_methods = {'Browser.getWindowForTarget'}
+    # Открытый alert() держит только снимок и отсоединение, само окно двигается.
+    asking.silent_methods = {'Page.captureScreenshot'}
+    for name, page in zip('ABCD', (closed, silent, shop, asking), strict=True):
+        _, session = run(name, page, headless=False)
+    send = closed.send
+
+    async def close_window(method: str, options: dict | None = None) -> dict | None:
+        """Окно закрыли, когда места уже посчитаны."""
+        if method == 'Browser.setWindowBounds':
+            raise PlaywrightError('Target closed')
+
+        return await send(method, options)
+
+    closed.send = close_window
+    windows = ProfileWindows(state)
+    windows.answer_timeout_s = 0.05
+    async with asyncio.timeout(3.0):
+        assert await windows.arrange(WindowLayout.ROW) == 2
+        assert [page.is_front for page in (closed, silent, shop, asking)] == [False, False, True, True]
+        asking.is_front = False
+        await windows.show(session)
+    assert asking.is_front
 
 
 def test_last_page_is_remembered(tmp_path: Path):
