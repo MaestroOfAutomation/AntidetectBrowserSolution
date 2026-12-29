@@ -45,6 +45,9 @@ class WarmPage:
         self.url = url
         context.pages.append(self)
 
+    def on(self, event: str, handler):
+        """Кто следит за страницами вкладки, прогреву не важно."""
+
     def is_closed(self) -> bool:
         """Закрытой вкладки в окне нет."""
         return self not in self.context.pages

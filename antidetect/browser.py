@@ -108,6 +108,7 @@ from antidetect.constants import (
     PERSON_EXTENSION_LOCATIONS,
     PLATFORM_TITLE_BY_NAME,
     PLAYREADY_FEATURE,
+    PROFILE_COLORS,
     PROXY_PORTS_REFUSED_BY_CHROME,
     REMOVED_DEFAULT_ARGS,
     RESOLVER_RULES_ARG,
@@ -142,6 +143,7 @@ from antidetect.extension_files import (
     ExtensionReader,
 )
 from antidetect.geo import GeoLocator
+from antidetect.profile_color import ProfileColors
 from antidetect.store import Store
 from antidetect.structures import (
     AbsBuild,
@@ -2322,6 +2324,32 @@ class ChromeSetup:
         state.setdefault('profile', {}).update(OTHER_PROFILES_OFF)
         Store.write_atomic(path=state_path, text=json.dumps(state))
 
+    @staticmethod
+    def _write_look(preferences: dict, profile: Profile):
+        """
+        Write the name and the color of a profile into the frame of the browser, a theme that a
+        person chose there stays.
+        """
+        profile_preferences: dict = preferences.setdefault('profile', {})
+        profile_preferences['name'] = profile.name
+        profile_preferences['using_default_name'] = False
+        browser_preferences: dict = preferences.setdefault('browser', {})
+        theme_preferences: dict = browser_preferences.setdefault('theme', {})
+        own_colors: set[int] = {
+            ProfileColors.parse_chrome_color(color)
+            for color in PROFILE_COLORS.values()
+        }
+        chosen_color: int | None = theme_preferences.get('user_color2')
+        store_theme: dict = preferences.get('extensions', {}).get('theme', {})
+        # A theme of the Web Store has its id here: 'aghfnjkcakhmadgdomlmlhhaocbkloab'.
+        if store_theme.get('id') or chosen_color not in {None, *own_colors}:
+            return
+
+        theme_preferences.pop('user_color2', None)
+        color: str = ProfileColors().determine_hex(profile)
+        if color:
+            theme_preferences['user_color2'] = ProfileColors.parse_chrome_color(color)
+
     def write_preferences(self, plan: LaunchPlan):
         """
         Write languages and the WebRTC policy into Default/Preferences the way Chrome keeps them.
@@ -2388,6 +2416,7 @@ class ChromeSetup:
         profile_preferences: dict = preferences.setdefault('profile', {})
         profile_preferences['exit_type'] = 'Normal'
         profile_preferences['exited_cleanly'] = True
+        self._write_look(preferences=preferences, profile=plan.profile)
         Store.write_atomic(path=preferences_path, text=json.dumps(preferences))
         self._write_local_state(plan.user_data_dir)
 

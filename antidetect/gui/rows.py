@@ -24,6 +24,7 @@ from antidetect.gui.state import GuiState
 from antidetect.gui.structures import ChildCounts, ExitNotice
 from antidetect.gui.warm_up_words import WarmUpWords
 from antidetect.launcher import BrowserSession
+from antidetect.profile_color import ProfileColors
 from antidetect.proxy_family import ProxyFamilies
 from antidetect.sticky import StickySessions
 from antidetect.store import Store
@@ -42,7 +43,11 @@ from antidetect.structures import (
     StickyState,
     StickyStatus,
 )
-from antidetect.warm_up.structures import WarmUpRun, WarmUpStatus
+from antidetect.warm_up.structures import (
+    WarmUpRun,
+    WarmUpSchedule,
+    WarmUpStatus,
+)
 
 
 class RowGenerator:
@@ -497,6 +502,22 @@ class RowGenerator:
             'run_title': say('Answer') if is_asking else say('Show'),
         }
 
+    def _generate_schedule_cells(self, profile_id: str) -> dict:
+        """
+        Generate the second line of a profile that warms up by itself.
+        """
+        schedule: WarmUpSchedule | None = self.state.warm_up_planner.find(
+            profile_id,
+        )
+        if not schedule or not schedule.next_at:
+            return {}
+
+        return {
+            'reason': say('Warms up {moment}', moment=self.formatter.at(schedule.next_at)),
+            'reason_class': 'muted',
+            'schedule_title': say('Change'),
+        }
+
     def generate_profile_row(
         self,
         profile: Profile,
@@ -514,6 +535,7 @@ class RowGenerator:
             'profile_id': profile.profile_id,
             'name': profile.name,
             'name_sort': self.formatter.sort_name(profile.name),
+            'color': ProfileColors().determine_hex(profile),
             'notes': notes,
             'browser_title': self._generate_browser_title(profile),
             'can_renew': profile.browser is BrowserKind.ABS,
@@ -538,6 +560,8 @@ class RowGenerator:
             row |= self._generate_update_cells(profile.profile_id)
         if is_windowless and not row['reason']:
             row |= {'reason': row['status_text'], 'reason_class': 'muted'}
+        if not row['reason']:
+            row |= self._generate_schedule_cells(profile.profile_id)
         row_classes: list[str] = []
         if row['reason']:
             row_classes.append('row-tall')

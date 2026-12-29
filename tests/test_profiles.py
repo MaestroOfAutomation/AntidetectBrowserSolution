@@ -31,10 +31,10 @@ def add_cookies(profiles: Profiles, profile: Profile) -> Path:
 
 def test_save_creates_then_changes_given_fields(profiles, tmp_path):
     """Повторный вызов меняет только названные поля, новый скрипт видит тот же профиль."""
-    created = profiles.save('shop-1', os='windows', proxy=PROXY, tags=['shop'])
+    created = profiles.save('shop-1', os='windows', proxy=PROXY, tags=['shop'], color='red')
     changed = profiles.save('shop-1', timezone='Europe/Paris')
 
-    assert created.fingerprint_platform is FingerprintPlatform.WINDOWS
+    assert (created.fingerprint_platform, created.color) == (FingerprintPlatform.WINDOWS, 'red')
     assert changed == created.model_copy(update={'timezone': 'Europe/Paris'})
     assert list(Profiles(data_path=tmp_path)) == [changed]
 

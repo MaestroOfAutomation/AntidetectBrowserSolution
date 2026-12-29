@@ -26,6 +26,7 @@ from antidetect.structures import (
     FingerprintPlatform,
     GeoInfo,
     HeadlessMode,
+    ProfileColor,
     ProfileFields,
     ProfileStatus,
     RequestBody,
@@ -334,6 +335,10 @@ class ProfileSummary(BaseModel):
     name: str = Field(examples=['shop-1'])
     browser: BrowserKind
     tags: list[str] = Field(examples=[['shop']])
+    color: ProfileColor = Field(
+        description='Color of the profile in the app and of the frame of its browser.',
+        examples=['teal'],
+    )
     os: FingerprintPlatform | None = Field(
         description='OS that sites see on ABS. Null: the OS of the computer.',
         examples=['windows'],
