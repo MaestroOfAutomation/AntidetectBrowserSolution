@@ -8,12 +8,49 @@ The app serves it at `http://127.0.0.1:8188/llms.txt`.
 
 | Situation | Use |
 |---|---|
+| You are an agent such as Claude Code, Codex or Cursor | The tools of the app: [Tools for agents](#tools-for-agents) |
 | The app runs. Any language | Playwright or Puppeteer over the app: [Connect](#connect) |
 | A task in plain words, done by the AI of the app | `POST /api/runs`: [AI tasks](#ai-tasks) |
 | Python, and the app does not run | The library `antidetect`: [Python library](#python-library) |
 
 `GET http://127.0.0.1:8188/api/info` answers when the app runs. It names the browsers that are ready
 and the one that new profiles get. `antidetect gui --no-show` starts the app without its window.
+
+## Tools for agents
+
+The app is an MCP server with 13 tools. If you have `list_profiles` and `do_steps`, use them and skip the rest of this
+page. If not, ask the person to press **Connect an AI agent** in the app, or to run the command, and to start you again:
+
+```bash
+antidetect connect          # Claude Code, Codex and Cursor of this computer
+antidetect connect codex    # only one of them: claude, codex or cursor
+antidetect connect --show   # settings for any other program with MCP
+antidetect disconnect       # take it back
+```
+
+The app has to run: `antidetect gui --no-show`. From another computer take the address `http://192.0.2.5:8188/mcp` with the
+header `X-Token`.
+
+| Task | Tools |
+|---|---|
+| Profiles | `list_profiles`, `save_profile`, `start_profile`, `stop_profile`, `delete_profile` |
+| The open page | `do_steps`, `read_page`, `read_text`, `take_screenshot` |
+| The AI of the app does it, in many profiles too | `start_task`, `check_task`, `answer_task` |
+| Cookies and history for a new profile | `warm_up` |
+
+`start_profile` with a `url` shows the page, each element has a number: `[4] textbox "Name"`. `do_steps` takes all steps
+for it at once and answers with what is new on the page:
+
+```json
+{"profile": "shop-1", "steps": [
+  {"do": "type", "on": 4, "text": "Ann Lee"},
+  {"do": "select", "on": 5, "text": "Madrid"},
+  {"do": "click", "on": "Send order"}
+]}
+```
+
+The mouse and the keyboard are those of a person, so ten letters take about 2 s. A script gets the same without MCP:
+`GET /api/profiles/shop-1/page` and `POST /api/profiles/shop-1/page/steps` with the `steps` above.
 
 ## Connect
 
@@ -277,7 +314,8 @@ whole message.
 |---|---|
 | `proxy_failed` | Try again after a pause, then take another proxy |
 | `profile_not_found` | Make the profile with `PUT` |
-| `profile_not_running` | Add `start=true` |
+| `profile_not_running` | Add `start=true`, for `/page` call `POST /api/profiles/shop-1/start` first |
+| `element_not_found` | The page has changed: read it again with `GET /api/profiles/shop-1/page` |
 | `task_not_ready` | `detail` says what the AI task lacks: an AI, a value, a browser |
 | `needs_restart` | The browser is open with its old proxy: stop the profile, connect again |
 | `invalid_request` | `detail` names the wrong field or parameter |

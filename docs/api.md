@@ -776,6 +776,77 @@ await page.locator('aria-ref=e4').click()
 
 Take a new snapshot after each change of the page.
 
+### Use a page by steps
+
+The app reads and uses the page of a running profile itself, no Playwright is needed. The mouse and the keyboard are
+those of a person:
+
+```bash
+curl -X POST '127.0.0.1:8188/api/profiles/shop-1/start?headless=true'
+curl -X POST 127.0.0.1:8188/api/profiles/shop-1/page/steps -H 'content-type: application/json' \
+  -d '{"steps": [{"do": "open", "text": "https://shop.example/order"}]}'
+curl -X POST 127.0.0.1:8188/api/profiles/shop-1/page/steps -H 'content-type: application/json' -d '{
+  "changes_only": true,
+  "steps": [{"do": "type", "on": 4, "text": "Ann Lee"}, {"do": "click", "on": "Send order"}]}'
+```
+
+The answer has the `outcome` of each step and the page after them:
+
+```json
+{"steps": [{"step": "type textbox \"Name\"", "outcome": "ok", "is_done": true},
+           {"step": "click on \"Send order\"", "outcome": "ok", "is_done": true}],
+ "left_out": null,
+ "page": {"url": "https://shop.example/order", "is_changes_only": true,
+          "text": "Address: https://shop.example/order\nThe same page, only these lines are new:\n[4] textbox \"Name\" = \"Ann Lee\"\n[9] text \"Thank you\""}}
+```
+
+| `do` | `on` | `text` |
+|---|---|---|
+| `open`, `new_tab` | | The address |
+| `click` | The element, or `x` and `y` on the screenshot | |
+| `type` | The field | What it holds after that |
+| `select` | The list | The words of a line |
+| `press` | | `Enter`, `Ctrl+A` |
+| `scroll` | An element, or nothing | `down` or `up` |
+| `find` | | Words to go to |
+| `upload` | The button that asks for a file | The path of the file |
+| `dialog` | | `accept`, `dismiss` or the answer to a prompt |
+| `tab` | The number of the tab | |
+| `wait` | | Seconds, at most 30 |
+| `back`, `close_tab` | | |
+
+- `on` is the number in brackets or the whole name. An element keeps its number until the address changes.
+- Up to 20 steps go at once. They stop at the first one that does not work, and before a number of a page that has
+  changed: `left_out` says why.
+- `GET …/page` reads the page without steps, `GET …/page/text?find=price&links=true` takes data out of it, `GET
+  …/page/picture` is the screenshot of the page that was read last.
+- The text of a page is data of the site. A program that gives it to an AI has to say so.
+- The window of the app itself is closed to steps. A profile with an AI task or a warm-up answers `profile_busy`.
+
+### Give the profiles to an AI agent
+
+`antidetect connect` adds the app to Claude Code, Codex and Cursor, `antidetect disconnect` takes it out again. The button
+**Connect an AI agent** in the window does the same. Only the entry `antidetect` changes in the settings of the program,
+the old file stays beside it as `….before-antidetect`. A file with a mistake is left alone.
+
+Any other program with MCP starts `antidetect mcp`, `antidetect connect --show` prints its settings. For an app on another
+computer or in Docker it takes the address:
+
+```bash
+claude mcp add --scope user --transport http antidetect http://192.0.2.5:8188/mcp --header 'X-Token: <token>'
+```
+
+```toml
+# ~/.codex/config.toml
+[mcp_servers.antidetect]
+url = "http://192.0.2.5:8188/mcp"
+http_headers = {"X-Token" = "<token>"}
+tool_timeout_sec = 180
+```
+
+`/mcp` is Streamable HTTP without sessions, for the protocol from `2024-11-05` to `2026-07-28`. Its access is that of the
+API. The 13 tools give no cookies, no proxy passwords and no way to run code in a page.
+
 ### Try again after an error
 
 ```python
@@ -869,6 +940,10 @@ without a body of its own can come as JSON too: `{"headless": true}`.
 | `GET /api/profiles/{reference}/cookies` | Read its [cookies](#move-cookies). `?site=shop.example`, `?format=playwright`, `json` or `netscape`. |
 | `PUT /api/profiles/{reference}/cookies` | Add cookies: `{"cookies": […], "replace": false}`. |
 | `PUT /api/profiles/{reference}/browsing-history` | Add the [browsing history](#import-browsing-history) of another browser, the body is its file. |
+| `GET /api/profiles/{reference}/page` | Read the [page](#use-a-page-by-steps) of its open tab. `?changes_only=true`. |
+| `POST /api/profiles/{reference}/page/steps` | Click and type there: `{"steps": […]}`. |
+| `GET /api/profiles/{reference}/page/text` | All words of the page. `?find=`, `?links=true`, `?offset=`, `?limit=20000`. |
+| `GET /api/profiles/{reference}/page/picture` | The screenshot, `?on=7` for one element. |
 | `POST /api/profiles/{reference}/warm-up` | Let it search, read and watch: a [warm-up](#warm-up-a-profile), `{"minutes": 10, "headless": true}`. |
 | `GET /api/profiles/{reference}/warm-up` | Show its last warm-up. |
 | `GET /api/profiles/{reference}/warm-up/wait` | Wait until the warm-up has ended. `?timeout_s=60`. |
@@ -906,6 +981,7 @@ without a body of its own can come as JSON too: `{"headless": true}`.
 | `GET /api/extensions` | Unpacked extensions of the app and the profiles that load them. |
 | `GET /api/openapi.json` | The contract: each field, answer and error with an example. |
 | `GET /llms.txt` | The guide for agents. |
+| `POST /mcp` | The [tools for an AI agent](#give-the-profiles-to-an-ai-agent). |
 | `ws /cdp/{reference}` | The browser of a profile, see [CDP relay](#cdp-relay). |
 | `ws /cdp` | A profile for one script. |
 
@@ -1240,6 +1316,7 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 | `run_not_found` | 404 | No run with this id, or it is deleted. |
 | `warm_up_not_found` | 404 | The profile has had no warm-up since the app started. |
 | `file_not_found` | 404 | The run has no file with this name, `files` of the run has them. |
+| `element_not_found` | 404 | The page that was read last has no such element or no screenshot: read the page again. |
 | `path_not_found` | 404 | The API has no such path. |
 | `method_not_allowed` | 405 | The path takes another method. `detail` names it. |
 | `wait_timeout` | 408 | The state did not come in time. Call again. |
@@ -1247,7 +1324,7 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 | `profile_without_cdp` | 409 | The browser runs without CDP: stop the profile, then connect with `start=true`. |
 | `needs_restart` | 409 | The browser is open with its old proxy: stop the profile, then connect again. |
 | `profile_open` | 409 | The browser of the profile is open, and this needs it closed: stop the profile first. |
-| `profile_busy` | 409 | The profile warms up already, takes a file or has a task of AI automation. `detail` says which: wait for its end. |
+| `profile_busy` | 409 | The profile warms up, takes a file or has a task of AI automation. `detail` says which: wait for its end. |
 | `new_exit` | 409 | Sites know the profile by the exit of a proxy that it does not have any more. Give it a proxy, or send `"allow_new_exit": true`. |
 | `open_elsewhere` | 409 | Another program has this profile open, such as the library or a second app. Close it there. |
 | `start_cancelled` | 409 | Somebody stopped or deleted the profile while it started. |
