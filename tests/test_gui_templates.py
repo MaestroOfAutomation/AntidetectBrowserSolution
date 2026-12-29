@@ -219,6 +219,7 @@ async def test_import_offers_template(state: GuiState):
         await user.open('/')
         with user:
             dialog.show()
+        user.find('Paste a table…').click()
         user.find(kind=ui.textarea).type('name\nAnna\nBob\n')
         user.find('Next').click()
         await user.should_see('2 profiles will be added')

@@ -14,6 +14,8 @@ from antidetect.constants import (
     IMPORT_TAKEN_TEXT,
     PACKED_LINE_TEXT,
     PACKED_REST_TEXT,
+    PACKED_WORDS_TEXT,
+    UNTITLED_PROXY_TEXT,
 )
 from antidetect.manager import ProfileManager
 from antidetect.profile_list import ProfileImporter, ProfileListParser
@@ -227,7 +229,7 @@ def test_parse_account_without_proxy(parser, line):
     'https://shop.example/login:ann:secret:203.0.113.5:80:bob:secret',
     'https://shop.example/login,ann,secret',
     'ann secret ann@mail.example',
-    'ann secret',
+    'ann secret1',
     'ann secret,203.0.113.5:80:bob:secret',
     'secret#1:ann',
     'secret!',
@@ -254,6 +256,28 @@ def test_parse_other_line_among_accounts(parser):
 
     assert [listed.name for listed in profile_list.profiles] == ['ann', 'eva']
     assert profile_list.left_out == [(3, '', PACKED_LINE_TEXT, False)]
+    assert 'secret' not in str(profile_list)
+
+
+@pytest.mark.parametrize('line', ['Shop Berlin', 'Shop 2', 'Магазин Москва 3'])
+def test_parse_words_without_title(parser, line):
+    """Имена из нескольких слов просят одну строку «Name», с ней они входят."""
+    assert parser.parse_text(line).left_out == [(1, '', PACKED_WORDS_TEXT, False)]
+    assert [listed.name for listed in parser.parse_text(f'Name\n{line}').profiles] == [line]
+
+
+@pytest.mark.parametrize(('titles', 'column'), [
+    ('Name', 'column 2'),
+    ('Name,', 'column 2'),
+    ('Name,Exit', 'Exit'),
+])
+def test_parse_proxy_without_title(parser, titles, column):
+    """Прокси в столбце без знакомого заголовка не теряется молча: профиль вышел бы со своим IP."""
+    profile_list = parser.parse_text(f'{titles}\nShop,203.0.113.5:80:bob:secret\nMail,https://shop.example\n')
+
+    assert [listed.name for listed in profile_list.profiles] == ['Mail']
+    assert profile_list.left_out == [(2, 'Shop', UNTITLED_PROXY_TEXT.format(title=column), False)]
+    assert profile_list.unknown_columns == [column]
     assert 'secret' not in str(profile_list)
 
 

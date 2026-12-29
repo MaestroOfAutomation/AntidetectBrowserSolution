@@ -766,6 +766,7 @@ class Profile(StoredModel):
     lean: bool = False
     data_dir: str | None = None
     legacy: LegacyInfo | None = None
+    moved_from: str = ''
     throwaway: bool = False
     created_at: datetime = Field(default_factory=utc_now)
     last_started_at: datetime | None = None
@@ -1706,6 +1707,16 @@ class ListedProfile(NamedTuple):
     proxy: str
     cookies: ParsedCookies | None
     warnings: list[str]
+    moved_from: str = ''
+    needs_proxy: bool = False
+
+
+class ImportFile(NamedTuple):
+    """
+    File that a person gives to the import of profiles.
+    """
+    name: str
+    content: bytes
 
 
 class LeftOutProfile(NamedTuple):
@@ -1725,6 +1736,7 @@ class ProfileList(NamedTuple):
     profiles: list[ListedProfile]
     left_out: list[LeftOutProfile]
     unknown_columns: list[str]
+    has_lines: bool = True
 
 
 class AddedProfile(NamedTuple):

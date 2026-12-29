@@ -15,7 +15,6 @@ from antidetect.gui.constants import (
     FILE_PICK_HANDLER,
     IMPORT_FILE_SIZE_ERROR,
     IMPORT_FILE_SIZE_LIMIT,
-    IMPORT_FOLDER_ERROR,
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say
@@ -214,7 +213,10 @@ class SharedBookmarksDialog:
         FileDrop.attach(
             dialog=dialog,
             upload=self.upload,
-            on_folder=partial(Toast.error, say(IMPORT_FOLDER_ERROR)),
+            on_folder=partial(
+                Toast.error,
+                say('This is a folder: choose the file in it.'),
+            ),
         )
         dialog.on('hide', dialog.delete)
         dialog.open()

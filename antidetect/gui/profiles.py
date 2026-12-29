@@ -37,7 +37,7 @@ from antidetect.gui.history import HistoryDialog
 from antidetect.gui.language import say, say_finished
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.missed_warm_ups import MissedWarmUps
-from antidetect.gui.moved_profiles import ExportDialog, ProfileUpload
+from antidetect.gui.moved_profiles import ExportDialog
 from antidetect.gui.one_time import OneTimeProfile
 from antidetect.gui.profile_import import ProfileImportDialog
 from antidetect.gui.proxy_dialog import ProxyDialog
@@ -110,7 +110,9 @@ class FirstRun:
         self.ways: list[FirstWay] = [
             FirstWay(
                 title=say('Bring your profiles'),
-                text=say('From Excel, a table or AdsPower, with their proxies and cookies.'),
+                text=say(
+                    'From Dolphin, AdsPower, Octo and others, from Excel or your other computer.',
+                ),
                 icon='sym_o_move_to_inbox',
                 open_way=open_import,
             ),
@@ -255,11 +257,6 @@ class FirstRun:
             )
             self.create_button.classes('self-start')
             self._add_ways()
-            with ui.element('div').classes('sheet-line hint'):
-                ui.label(say('Profiles on another computer?'))
-                ProfileUpload(self.state).add_link(
-                    say('Import them with their logins'),
-                )
         self.refresh()
 
 
