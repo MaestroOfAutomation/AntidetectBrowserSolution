@@ -51,6 +51,10 @@
     "one": "{count} start page",
     "other": "{count} start pages"
   },
+  "{names} vanish with everything in them.": {
+    "one": "{names} vanishes with everything in it.",
+    "other": "{names} vanish with everything in them."
+  },
   "Create {count} profiles": {
     "one": "Create {count} profile",
     "other": "Create {count} profiles"

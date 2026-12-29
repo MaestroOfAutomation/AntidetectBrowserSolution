@@ -351,9 +351,9 @@ PROFILE_NAME_SLOT = """
     <span v-if="props.row.match" class="hint cut match" :class="props.row.match_class"
           :title="props.row.match_title">{{ props.row.match }}</span>
   </div>
-  <div v-if="props.row.reason" class="row-reason" :class="props.row.reason_class"
-       :title="props.row.reason_title">
-    <span class="cut">{{ props.row.reason }}</span>
+  <div v-if="props.row.reason || props.row.vanish_text" class="row-reason"
+       :class="props.row.reason_class" :title="props.row.reason_title">
+    <span v-if="props.row.reason" class="cut">{{ props.row.reason }}</span>
     <button v-if="props.row.is_restart_offered" type="button" class="text-button link"
             @click="() => $parent.$emit('restart', props.row)">
       {{ props.row.restart_title || 'Restart' }}</button>
@@ -365,7 +365,8 @@ PROFILE_NAME_SLOT = """
             @click="() => $parent.$emit('open_run', props.row)">{{ props.row.run_title }}</button>
     <button v-else-if="props.row.has_warm_up" type="button" class="text-button link"
             @click="() => $parent.$emit('warm_up_journal', props.row)">Show</button>
-    <button v-else-if="props.row.is_throwaway" type="button" class="text-button link"
+    <span v-if="props.row.vanish_text" class="vanish muted">{{ props.row.vanish_text }}</span>
+    <button v-if="props.row.vanish_text" type="button" class="text-button link"
             title="Keep this profile with its cookies and logins"
             @click="() => $parent.$emit('keep', props.row)">Keep</button>
   </div>

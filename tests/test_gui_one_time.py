@@ -6,7 +6,11 @@ from pathlib import Path
 import pytest
 from nicegui.testing import user_simulation
 
-from antidetect.gui.constants import ONE_TIME_TEXT, THROWAWAY_NOTE
+from antidetect.gui.constants import (
+    ONE_TIME_PROXY_LOST_TEXT,
+    ONE_TIME_TEXT,
+    THROWAWAY_NOTE,
+)
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.one_time import OneTimeProfile
 from antidetect.gui.profiles import ProfilesPage
@@ -120,9 +124,11 @@ async def wait_started(button: OneTimeProfile):
         await asyncio.sleep(0.01)
 
 
-async def test_deleted_proxy_asks_again(state: GuiState):
-    """Запомненный прокси удалили: свой IP вместо него сам не включается."""
-    add_proxy(state, 'socks5://203.0.113.10:1080')
+@pytest.mark.parametrize('has_other_proxy', [True, False])
+async def test_deleted_proxy_asks_again(state: GuiState, has_other_proxy: bool):
+    """Запомненный прокси удалили, хоть бы и последний: свой IP вместо него сам не включается."""
+    if has_other_proxy:
+        add_proxy(state, 'socks5://203.0.113.10:1080')
     state.manager.store.update_settings({'one_time': OneTimeChoice(proxy_id='gone')})
     button = make_button(state)
     async with user_simulation(root=button.render) as user:
@@ -130,7 +136,12 @@ async def test_deleted_proxy_asks_again(state: GuiState):
         with user:
             await button.start()
         await user.should_see(ONE_TIME_TEXT)
-    assert button.starter.started == []
+        await user.should_see(ONE_TIME_PROXY_LOST_TEXT)
+        assert 'your own IP' not in button.button.props['title']
+        assert button.starter.started == []
+        user.find('Start').click()
+        await asyncio.wait_for(wait_started(button), timeout=10.0)
+    assert button.starter.started[0].proxy_id is None
 
 
 async def test_deleted_template_is_no_obstacle(state: GuiState):
@@ -155,7 +166,7 @@ async def test_kept_profile(state: GuiState):
     )
     async with user_simulation(root=page.render) as user:
         await user.open('/')
-        assert page.table.rows[0]['reason'] == THROWAWAY_NOTE
+        assert page.table.rows[0]['vanish_text'] == THROWAWAY_NOTE
         with user:
             page._keep_profile(profile.profile_id)
         await user.should_see('One-time 1 stays after you close it.')

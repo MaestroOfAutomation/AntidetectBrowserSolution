@@ -493,7 +493,6 @@ class RowGenerator:
             'name': profile.name,
             'name_sort': self.formatter.sort_name(profile.name),
             'notes': profile.notes,
-            'is_throwaway': profile.throwaway,
             'browser_title': self._generate_browser_title(profile),
             'can_renew': profile.browser is BrowserKind.ABS,
             **self._generate_tag_cells(tags=profile.tags, limit=2),
@@ -517,10 +516,10 @@ class RowGenerator:
             row |= self._generate_update_cells(profile.profile_id)
         if is_windowless and not row['reason']:
             row |= {'reason': RUNNING_HEADLESS_TEXT, 'reason_class': 'muted'}
-        if profile.throwaway and not row['reason']:
-            row |= {'reason': say(THROWAWAY_NOTE), 'reason_class': 'muted'}
+        if profile.throwaway:
+            row['vanish_text'] = say(THROWAWAY_NOTE)
         row_classes: list[str] = []
-        if row['reason']:
+        if row['reason'] or profile.throwaway:
             row_classes.append('row-tall')
         if profile.profile_id == new_profile_id:
             row_classes.append('row-new')

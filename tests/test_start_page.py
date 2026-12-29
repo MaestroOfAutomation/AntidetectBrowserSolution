@@ -581,6 +581,17 @@ def test_clock_is_set(manager: ProfileManager, clock_shift: timedelta):
     assert list_titles(make_facts(manager=manager, session=session))[0] == 'New IP'
 
 
+def test_throwaway_warns_first(manager: ProfileManager):
+    """Одноразовый профиль говорит, что исчезнет и как его оставить, а оставленный уже нет."""
+    session = make_session(manager, check=ALIVE, throwaway=True)
+    facts = make_facts(manager=manager, session=session)
+    assert facts['alerts'][0]['title'] == 'This profile vanishes when you close it'
+    assert 'press Keep' in facts['alerts'][0]['text']
+    manager.store.update_profile(profile_id='shop', changes={'throwaway': False})
+    facts = make_facts(manager=manager, session=session)
+    assert 'This profile vanishes when you close it' not in list_titles(facts)
+
+
 def test_first_start_is_told(manager: ProfileManager):
     """У нового профиля сравнивать не с чем."""
     facts = make_facts(manager=manager, session=make_session(manager, check=ALIVE))

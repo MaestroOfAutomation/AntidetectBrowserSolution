@@ -69,7 +69,7 @@ from antidetect.gui.constants import (
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.guard import ChangeMarker
-from antidetect.gui.language import LANGUAGE, Language
+from antidetect.gui.language import LANGUAGE, Language, say
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.proxies import ProxiesPage
@@ -222,6 +222,24 @@ class GuiShell:
             title=names[0] if len(names) == 1 else f'{len(names)} profiles',
         )
 
+    def _generate_vanishing_text(self) -> str:
+        """
+        Generate which one-time profiles a quit deletes.
+        """
+        names: list[str] = [
+            profile.name
+            for profile in self.store.list_profiles()
+            if profile.throwaway and self.state.manager.is_open(profile.profile_id)
+        ]
+        if not names:
+            return ''
+
+        return say(
+            '{names} vanish with everything in them.',
+            names=Formatter.names(names),
+            count=len(names),
+        )
+
     def _generate_running_text(self) -> str:
         """
         Generate what a quit closes: '3 open browsers will close.'.
@@ -231,6 +249,9 @@ class GuiShell:
         if browser_count:
             noun: str = 'browser' if browser_count == 1 else 'browsers'
             sentences.append(f'{browser_count} open {noun} will close.')
+        vanishing_text: str = self._generate_vanishing_text()
+        if vanishing_text:
+            sentences.append(vanishing_text)
         run_count: int = self.state.ai.count_busy()
         if run_count:
             runs: str = '1 run. Quitting stops it.'

@@ -4,7 +4,7 @@ from functools import partial
 
 from nicegui import ui
 
-from antidetect.gui.constants import ONE_TIME_TEXT
+from antidetect.gui.constants import ONE_TIME_PROXY_LOST_TEXT, ONE_TIME_TEXT
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say
 from antidetect.gui.launch import ProfileStarter
@@ -40,17 +40,27 @@ class OneTimeProfile:
         self.on_created: Callable[[str], None] = on_created
         self.button: ui.button | None = None
 
+    def _is_proxy_lost(self) -> bool:
+        """
+        Check if the proxy of the last time is deleted.
+        """
+        choice: OneTimeChoice | None = self.store.settings.one_time
+
+        return bool(
+            choice
+            and choice.proxy_id
+            and choice.proxy_id not in self.store.proxy_by_id,
+        )
+
     def _find_choice(self) -> OneTimeChoice | None:
         """
         Return the proxy and the template of the last time, None while a person has to choose.
         """
         choice: OneTimeChoice | None = self.store.settings.one_time
-        if not self.store.proxy_by_id:
-            return OneTimeChoice(template=choice.template if choice else '')
+        if not choice and not self.store.proxy_by_id:
+            return OneTimeChoice()
 
-        proxy_ids: set[str | None] = {None, *self.store.proxy_by_id}
-
-        return choice if choice and choice.proxy_id in proxy_ids else None
+        return None if self._is_proxy_lost() else choice
 
     def _generate_draft(self, choice: OneTimeChoice) -> Profile:
         """
@@ -155,16 +165,19 @@ class OneTimeProfile:
         """
         Ask for the proxy and the template.
         """
-        choice: OneTimeChoice = self._find_choice() or OneTimeChoice()
+        choice: OneTimeChoice = self.store.settings.one_time or OneTimeChoice()
+        is_proxy_lost: bool = self._is_proxy_lost()
         form: ProfileForm = ProfileForm(
             browser=self.state.determine_default_browser(),
-            proxy_id=choice.proxy_id or '',
+            proxy_id='' if is_proxy_lost else choice.proxy_id or '',
         )
         proxy_field: ProxyField = ProxyField(state=self.state, form=form)
         template_field: TemplateField = TemplateField(state=self.state)
         with ui.dialog() as dialog, ui.card().props('flat').classes('dialog'):
             ui.label(say('One-time profile')).classes('dialog-title')
             ui.label(say(ONE_TIME_TEXT))
+            if is_proxy_lost:
+                ui.label(say(ONE_TIME_PROXY_LOST_TEXT)).classes('warn')
             with ui.element('div').classes('sheet'):
                 with PropertySheet.add_row(say('Proxy')):
                     proxy_field.render()

@@ -544,6 +544,9 @@ WINDOWLESS_PROFILES_TEXT = (
 )
 THROWAWAY_NOTE = 'Vanishes when it closes'
 ONE_TIME_TEXT = 'It opens now and vanishes with everything in it when you close it.'
+ONE_TIME_PROXY_LOST_TEXT = (
+    'The proxy of the last time is deleted. Without another one sites see your own IP.'
+)
 BROWSER_PATH_FIELDS: frozenset[str] = frozenset({'chrome_path', 'abs_path'})
 TYPED_SETTINGS_FIELDS: frozenset[str] = BROWSER_PATH_FIELDS | {'start_urls'}
 TYPED_PROXY_FIELDS: frozenset[str] = frozenset({
@@ -1278,13 +1281,13 @@ WEBHOOK_IP_HINT = (
     'It goes from this computer with your own IP, not through the proxy of the profile.'
 )
 WEBHOOK_ADDRESS_ERROR = 'The address starts with https:// or http://.'
-WEBHOOK_SILENCE_ERROR = 'No answer from this address.'
-WEBHOOK_STATUS_ERROR = 'The address answered with the error {status}.'
-WEBHOOK_CHECK_TEXT = 'ABS writes here when an AI task ends or waits for you.'
 WEBHOOK_MOVED_ERROR = (
     'Not delivered: this address only leads to another one. Often the right one is the same with '
     'https:// at its start.'
 )
+WEBHOOK_SILENCE_ERROR = 'No answer from this address.'
+WEBHOOK_STATUS_ERROR = 'The address answered with the error {status}.'
+WEBHOOK_CHECK_TEXT = 'ABS writes here when an AI task ends or waits for you.'
 NOTICE_COMMAND_BY_PLATFORM: dict[str, tuple[str, ...]] = {
     'darwin': (
         'osascript',
@@ -1363,6 +1366,10 @@ START_FIRST_TEXT = 'This is the first start of this profile.'
 START_OWN_NOTE = SummaryNote(
     title='Ready to use, without a proxy',
     text='Sites see your real IP and place, as in your usual browser.',
+)
+START_VANISH_NOTE = SummaryNote(
+    title='This profile vanishes when you close it',
+    text='To keep it, press Keep beside its name in the ABS app.',
 )
 START_DEAD_NOTE = SummaryNote(
     title='The proxy does not work',
