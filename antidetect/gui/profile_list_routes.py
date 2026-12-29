@@ -96,6 +96,7 @@ class ProfileListRoutes:
                 for left_out in plan.left_out
             ],
             unknown_columns=plan.unknown_columns,
+            without_proxy_count=plan.without_proxy_count,
         )
 
     def generate_router(self) -> APIRouter:

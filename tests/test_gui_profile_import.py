@@ -40,13 +40,13 @@ def pick_tile(user: User, title: str):
     UserInteraction(user=user, elements={tile}, target=None).click()
 
 
-async def show_plan(user: User, dialog: ProfileImportDialog):
+async def show_plan(user: User, dialog: ProfileImportDialog, text: str = TABLE):
     """Открывает импорт и читает вставленную таблицу."""
     await user.open('/')
     with user:
         dialog.show()
     user.find('Paste a table…').click()
-    user.find(kind=ui.textarea).type(TABLE)
+    user.find(kind=ui.textarea).type(text)
     user.find('Next').click()
     await user.should_see(kind=ui.table)
 
@@ -71,6 +71,27 @@ async def test_import_shows_plan_first(state: GuiState):
         user.find(kind=ui.switch).click()
         await user.should_see('2 profiles will be added')
         assert list_rows(user) == [('Bad', True), ('Shop 2', False), ('New', False)]
+
+
+@pytest.mark.parametrize(('text', 'count', 'color'), [
+    ('Name,Server,P\nDesk,gateway,8000\nMail,gateway,8001\n', 2, 'warn'),
+    ('Name,Proxy\nDesk,203.0.113.5:80\nMail,\n', 1, 'warn'),
+    ('Name,Proxy\nDesk,gateway\nMail,\n', 1, 'warn'),
+    ('Name\nDesk\nMail\n', 2, 'hint'),
+    ('Name,Proxy\nDesk,203.0.113.5:80\n', 0, ''),
+])
+async def test_plan_counts_own_ip(state: GuiState, text: str, count: int, color: str):
+    """План до кнопки говорит, сколько профилей придёт без прокси: жёлтым, когда прокси мог потеряться."""
+    dialog = ProfileImportDialog(state)
+    async with user_simulation(lambda: None) as user:
+        await show_plan(user, dialog, text)
+        if not count:
+            await user.should_not_see('Sites see your own IP')
+            return
+
+        await user.should_see(f'No proxy: {count} · Sites see your own IP and location.')
+        [label] = user.find(kind=ui.label, content='Sites see your own IP').elements
+        assert color in label.classes
 
 
 async def test_import_adds_and_reports(state: GuiState, monkeypatch: pytest.MonkeyPatch):

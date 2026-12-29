@@ -26,6 +26,7 @@ from antidetect.gui.constants import (
     IMPORT_READING_HANDLER,
     IMPORT_TEXT,
     IMPORT_TITLES_TEXT,
+    NO_PROXY_TEXT,
     REFRESH_INTERVAL_S,
 )
 from antidetect.gui.import_run import ProfileImportRun
@@ -208,6 +209,19 @@ class ProfileImportDialog:
         self.renames_taken = is_renamed
         self._show_plan()
 
+    def _add_own_ip_line(self, count: int):
+        """
+        Add how many profiles have no proxy, in yellow when the table can have more to say.
+        """
+        has_doubts: bool = bool(
+            self.found.unknown_columns
+            or self.found.left_out
+            or self.found.without_proxy_count < len(self.found.profiles),
+        )
+        ui.label(
+            f'{say("No proxy")}: {count} · {say(NO_PROXY_TEXT)}',
+        ).classes('warn' if has_doubts else 'hint')
+
     def _show_plan(self):
         """
         Show what the import adds and what it leaves out.
@@ -228,6 +242,8 @@ class ProfileImportDialog:
                 ui.label(
                     say('{count} profiles stay out', count=len(plan.left_out)),
                 ).classes('bad')
+            if plan.without_proxy_count:
+                self._add_own_ip_line(plan.without_proxy_count)
             self._add_table(
                 lines=[*plan.left_out, *plan.profiles],
                 column_names=('name', 'proxy', 'cookies', 'note'),
