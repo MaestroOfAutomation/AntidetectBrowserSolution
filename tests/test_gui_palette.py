@@ -101,6 +101,56 @@ def test_exact_title_goes_first():
     assert [command.key for command in found] == ['page', 'move']
 
 
+def test_whole_word_beats_part_of_title():
+    """«порт» это слово раздела про API, а в «Импорте» только середина слова, даже если строка важнее."""
+    commands = [
+        Command(key='import', title='Импорт профилей', icon='', words='импорт', bonus=1.2),
+        Command(key='export', title='Сохранить список', icon='', words='экспорт', bonus=1.3),
+        Command(key='api', title='Скрипты и API', icon='', words='скрипты токен порт'),
+    ]
+    found = CommandSearch(commands=commands, recent_keys=[]).find('порт')
+    assert [command.key for command in found] == ['api', 'export', 'import']
+
+
+JOINED_COMMANDS = [
+    Command(key='import', title='导入环境', icon='', words='导入 添加 账号 表格'),
+    Command(key='cookies', title='Shop 的 Cookies', icon='', words='导入 导出 登录状态'),
+    Command(key='shop-2', title='启动 店铺2', icon='', words='启动 打开'),
+    Command(key='shop-12', title='启动 店铺12', icon='', words='启动 打开'),
+    Command(key='delete', title='プロファイルを削除', icon='', words='削除 消去 表'),
+    Command(key='korean', title='창 정렬', icon='', words='창 정렬'),
+]
+
+
+@pytest.mark.parametrize(('query', 'keys'), [
+    ('导入环境', ['import']),
+    # Слова стоят в списке порознь или в другом порядке.
+    ('添加账号', ['import']),
+    ('环境导入', ['import']),
+    ('导入cookie', ['cookies']),
+    ('启动店铺2', ['shop-2']),
+    ('店铺2', ['shop-2', 'shop-12']),
+    ('プロファイルの削除', ['delete']),
+    ('表を消去', ['delete']),
+    # Часть слова незнакома: не находится и целое.
+    ('导入熊猫', []),
+    ('熊猫饭店', []),
+    # В корейском между словами пробел, без него слово другое.
+    ('정렬창', []),
+])
+def test_search_takes_joined_words_apart(query: str, keys: list[str]):
+    """По-китайски и по-японски пробелов нет: запрос разбирается на куски из названия и слов команды."""
+    found = CommandSearch(commands=JOINED_COMMANDS, recent_keys=[]).find(query)
+    assert [command.key for command in found] == keys
+
+
+@pytest.mark.parametrize(('query', 'note'), [('全部停止', '没有运行中的环境'), ('停止', '没有运行中的环境'), ('熊猫', '')])
+def test_note_fits_joined_query(query: str, note: str):
+    """Причина, почему ничего не нашлось, видна и на слитный запрос."""
+    commands = [Command(key='', title='没有运行中的环境', icon='', words='停止 关闭', is_note=True)]
+    assert CommandSearch(commands=commands, recent_keys=[]).find_note(query) == note
+
+
 def test_number_is_whole_word():
     """Цифра из имени профиля сильнее той же цифры внутри другого слова: «2» и «2FA»."""
     commands = [
@@ -112,11 +162,12 @@ def test_number_is_whole_word():
     assert [command.key for command in found] == ['codes-2', 'edit-2', 'codes-1']
 
 
-def test_search_is_fast():
+@pytest.mark.parametrize('query', ['a' * 17 + 'b', '新' * 23 + '旧', '新' * 5000])
+def test_search_is_fast(query: str):
     """Длинное имя из одной буквы не заставляет поиск перебирать всё подряд."""
-    commands = [Command(key='start', title=f'Start {"a" * 40}', icon='', words='')]
+    commands = [Command(key='start', title=f'Start {"a" * 40} {"新" * 40}', icon='', words='')]
     started_at = monotonic()
-    assert not CommandSearch(commands=commands, recent_keys=[]).find('a' * 17 + 'b')
+    assert not CommandSearch(commands=commands, recent_keys=[]).find(query)
     assert monotonic() - started_at < 0.5
 
 

@@ -6,11 +6,13 @@ from pathlib import Path
 
 from antidetect.gui.constants import (
     ACCENTS_PATTERN,
+    JOINED_PARTICLES,
+    JOINED_PARTS_PATTERN,
+    JOINED_SIGN_PATTERN,
     PLAIN_LETTERS,
     RECENT_COMMANDS_FILE,
 )
 from antidetect.gui.structures import Command
-from antidetect.gui.table_page import TablePage
 from antidetect.store import Store
 
 
@@ -62,6 +64,7 @@ class CommandSearch:
         ]
         self.recent_keys: list[str] = recent_keys
         self.fuzzy_lengths: range = range(3, 13)
+        self.joined_lengths: range = range(2, 25)
 
     @staticmethod
     @lru_cache(maxsize=32768)
@@ -80,12 +83,62 @@ class CommandSearch:
         return unicodedata.normalize('NFC', plain)
 
     @staticmethod
+    @lru_cache(maxsize=256)
     def _generate_fuzzy_pattern(word: str) -> re.Pattern[str]:
         """
         Generate the pattern of a word with missing letters: 'shp' fits 'shop' and not 's 4 h p'.
         """
         # Trap: 17 letters 'a' and a 'b' take 8 seconds on a name of 40 letters 'a'.
         return re.compile(r'\w{0,2}?'.join(map(re.escape, word)))
+
+    @staticmethod
+    def _is_word_start(word: str, text: str) -> bool:
+        """
+        Check that a word of a text starts so: 'sh' of 'open shop', not 'op' of 'shop'.
+        """
+        # A regular expression is seven times slower, 500 profiles have 7000 commands.
+        place: int = text.find(word)
+        while place > 0 and word[0].isalnum() and text[place - 1].isalnum():
+            place = text.find(word, place + 1)
+
+        return place >= 0
+
+    @staticmethod
+    @lru_cache(maxsize=256)
+    def _split_joined(word: str) -> tuple[str, ...]:
+        """
+        Return the signs of a Chinese or Japanese word: '导入cookie' -> ('导', '入', 'cookie').
+        """
+        if not re.search(JOINED_SIGN_PATTERN, word):
+            return ()
+
+        return tuple(re.findall(JOINED_PARTS_PATTERN, word))
+
+    def _is_made_of_pieces(self, parts: tuple[str, ...], text: str) -> bool:
+        """
+        Check that a word without spaces is made of pieces of a text: '导入cookie', '导入 Cookies'.
+        """
+        if len(parts) not in self.joined_lengths:
+            return False
+
+        ends: set[int] = {0}
+        for start in range(len(parts)):
+            if start not in ends:
+                continue
+
+            for end in range(start + 1, len(parts) + 1):
+                piece: str = ''.join(parts[start:end])
+                if len(piece) == 1:
+                    if piece in JOINED_PARTICLES or f' {piece} ' in f' {text} ':
+                        ends.add(end)
+                    continue
+
+                if piece not in text:
+                    break
+
+                ends.add(end)
+
+        return len(parts) in ends
 
     def _rank_word(self, word: str, title: str, words: str) -> float:
         """
@@ -95,14 +148,27 @@ class CommandSearch:
         if word.isdigit() and word in title.split():
             return 4.0
 
-        if word in title:
-            return 3.0 if TablePage.find_word(word, title) else 1.5
+        is_in_title: bool = word in title
+        if is_in_title and self._is_word_start(word=word, text=title):
+            return 3.0
 
-        if word in words.split():
+        is_in_words: bool = word in words
+        if is_in_words and word in words.split():
             return 2.0
 
-        if word in words:
-            return 1.5 if TablePage.find_word(word, words) else 1.0
+        if is_in_words and self._is_word_start(word=word, text=words):
+            return 1.5
+
+        # The middle of a word is a weak sign: 'порт' is a word of the API and a part of 'Импорт'.
+        parts: tuple[str, ...] = self._split_joined(word)
+        if is_in_title:
+            return 1.5 if parts else 0.6
+
+        if is_in_words:
+            return 1.0 if parts else 0.55
+
+        if parts and self._is_made_of_pieces(parts=parts, text=f'{title} {words}'):
+            return 0.8
 
         if len(word) not in self.fuzzy_lengths:
             return 0.0
@@ -148,10 +214,13 @@ class CommandSearch:
         """
         Return why a query finds nothing, '' when no note has one of its words.
         """
-        query_words: set[str] = set(self._simplify(query).split())
+        simple_query: str = self._simplify(query)
+        query_words: list[str] = simple_query.split()
         for note in self.notes:
-            if query_words.intersection(self._simplify(note.words).split()):
-                return note.title
+            for word in self._simplify(note.words).split():
+                is_piece: bool = len(self._split_joined(word)) > 1 and word in simple_query
+                if is_piece or word in query_words:
+                    return note.title
 
         return ''
 
