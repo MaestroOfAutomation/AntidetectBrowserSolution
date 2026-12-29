@@ -1216,7 +1216,8 @@ LOST_PROXIES_TEXT = (
     'not ticked.'
 )
 MISSING_EXTENSIONS_TEXT = (
-    'These extensions are not here yet. Install them from their pages in the browser of a profile:'
+    'These extensions are not here yet. To add one, copy its link and paste it into More settings '
+    '→ Extensions of a profile:'
 )
 IMPORT_COLUMNS: tuple[dict[str, str], ...] = (
     {

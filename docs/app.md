@@ -155,7 +155,8 @@ three steps on the screen:
   again. The system of a profile comes along when you use ABS. A profile of a phone becomes a computer.
 - A proxy that works only inside the other browser cannot come: one that it rents to you, SSH, SOCKS4. Such a profile is
   not ticked, as it would show your own IP.
-- Extensions do not come. The end of the import lists those that you do not have here, with their pages.
+- Extensions do not come. The end of the import lists those that you do not have here, with the links for
+  [**Add extension…**](#extensions).
 - The token goes only to that browser, over its official API. The app forgets it with the window.
 - After a stop or a break run the import again: profiles that are here already are left alone, also under a new name.
 
