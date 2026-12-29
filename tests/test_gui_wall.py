@@ -300,17 +300,21 @@ async def test_silent_pages_have_own_queue(state: GuiState, run: Callable):
     assert len(live.list_methods('Page.captureScreenshot')) == 2
 
 
-async def test_silent_page_comes_back(state: GuiState, run: Callable):
-    """Страница снова отвечает или профиль запущен заново: картинка появляется."""
+@pytest.mark.parametrize('is_restarted', [False, True])
+async def test_silent_page_comes_back(state: GuiState, run: Callable, is_restarted: bool):
+    """Страница снова отвечает: картинка появляется после паузы, а у запущенного заново профиля сразу."""
     page = SitePage('https://shop.example/')
     page.silent_methods = {'Page.captureScreenshot'}
-    profile, _ = run('Shop', page)
+    profile, session = run('Shop', page)
     pictures = LivePictures(state)
     pictures.slot_time_s = pictures.answer_timeout_s = 0.02
     assert not await pictures.find(profile.profile_id)
     page.silent_methods = set()
     assert not await pictures.find(profile.profile_id)
-    pictures.silent_time_s = 0.0
+    if is_restarted:
+        session.started_at += timedelta(minutes=1)
+    else:
+        pictures.silent_time_s = 0.0
     await pictures.find(profile.profile_id)
     await wait_until(lambda: pictures.picture_by_id, 'Картинка не вернулась')
     assert not pictures.silent_page_by_id
