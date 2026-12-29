@@ -100,7 +100,7 @@ class PlaceDialog:
         self.count_label.set_text(
             say('It loads in {count} profiles.', count=len(users)),
         )
-        self.change_label.set_text(' '.join(changes))
+        self.change_label.set_text(Formatter.sentences(changes))
         is_shared: bool = self.kind == 'all'
         self.shared_label.set_visibility(is_shared)
         self.visible_warning.set_visibility(

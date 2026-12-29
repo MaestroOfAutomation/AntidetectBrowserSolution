@@ -21,7 +21,13 @@ from antidetect.gui.constants import (
     NUMBER_LIMITS_TEXT,
 )
 from antidetect.gui.formatter import Formatter
-from antidetect.gui.language import say, say_columns, say_finished, say_template
+from antidetect.gui.language import (
+    say,
+    say_columns,
+    say_decimal,
+    say_finished,
+    say_template,
+)
 from antidetect.gui.slots import (
     COUNTRY_COLUMNS,
     OFFER_BODY_SLOT,
@@ -227,7 +233,7 @@ class NumberPanel:
         """
         Return the part of the numbers that get their message: 38.09 -> '38 %', 1.54 -> '1.5 %'.
         """
-        return '' if rate is None else f'{rate:.2g} %'
+        return '' if rate is None else say_decimal(f'{rate:.2g} %')
 
     @staticmethod
     def format_count(count: int) -> str:
@@ -355,7 +361,7 @@ class NumberPanel:
             'rate': offer.rate or 0.0,
             'rate_text': self.format_rate(offer.rate),
             'rate_hint': ', '.join(
-                f'{period}: {rate:g} %'
+                f'{period}: {say_decimal(f"{rate:g}")} %'
                 for period, rate in offer.rate_by_period.items()
             ),
             'count': offer.count,
@@ -400,8 +406,8 @@ class NumberPanel:
             say(
                 NUMBER_LIMITS_TEXT,
                 price=f'{self.choice.max_price:g}',
-                resend=f'{self.choice.resend_s / 60:g}',
-                wait=f'{self.choice.wait_s / 60:g}',
+                resend=say_decimal(f'{self.choice.resend_s / 60:g}'),
+                wait=say_decimal(f'{self.choice.wait_s / 60:g}'),
                 count=self.choice.max_numbers,
             ),
         )

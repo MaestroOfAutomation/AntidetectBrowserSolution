@@ -6,6 +6,7 @@ from antidetect.gui.constants import (
     WARM_UP_MB_PER_MINUTE,
     WARM_UP_MB_WITHOUT_VIDEOS,
 )
+from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say
 from antidetect.gui.structures import WarmUpForm
 from antidetect.warm_up.structures import WarmUpRequest
@@ -56,4 +57,4 @@ class WarmUpCosts:
         if size_mb < 1000.0:
             return say('{size} MB', size=f'{size_mb:.0f}')
 
-        return say('{size} GB', size=f'{round(size_mb / 1000.0, 1):g}')
+        return say('{size} GB', size=Formatter.decimal(size_mb / 1000.0))

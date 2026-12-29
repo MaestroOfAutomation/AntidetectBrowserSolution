@@ -423,7 +423,7 @@ class RunResults:
             text = DELETE_BIG_RUNS_TEXT if is_big else DELETE_RUNS_TEXT
         text = say(text, size=size)
         if any(self.service.is_busy(run) for run in runs):
-            text = f'{say("What still works is stopped first.")} {text}'
+            text = Formatter.sentences([say('What still works is stopped first.'), text])
         ConfirmDialog.show(
             title=title,
             text=text,

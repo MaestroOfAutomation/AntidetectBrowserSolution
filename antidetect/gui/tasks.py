@@ -313,7 +313,7 @@ class TasksPage:
             'Its runs, results, screenshots and notes go too. The profiles stay.',
         )
         if task.plan.week_days:
-            text = f'{say("It does not start by itself any more.")} {text}'
+            text = Formatter.sentences([say('It does not start by itself any more.'), text])
         ConfirmDialog.show(
             title=say('Delete this task?'),
             text=text,

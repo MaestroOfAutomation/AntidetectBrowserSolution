@@ -150,9 +150,9 @@ class LoginValues:
             )
             part: TypedPart = self.determine_part(source)
             if not login.has_part(part):
+                part_title: str = PART_TITLES[part]
                 raise LoginVaultError(
-                    f'{{{name}}}: {login.title} has no {PART_TITLES[part]}, add it on the page '
-                    'Logins.',
+                    f'{{{name}}}: {login.title} has no {part_title}, add it on the page Logins.',
                 )
 
             login_by_name[name] = login

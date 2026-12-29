@@ -25,7 +25,7 @@ from antidetect.gui.constants import (
     SYSTEM_ERROR_PATTERN,
     WEEK_DAY_TITLES,
 )
-from antidetect.gui.language import LANGUAGE, say, say_finished
+from antidetect.gui.language import LANGUAGE, say, say_decimal, say_finished
 from antidetect.network import NetworkCatalog
 from antidetect.structures import (
     GeoInfo,
@@ -49,6 +49,13 @@ class Formatter:
         Return a number that is easy to read: 4120 -> '4,120', in Russian '4 120'.
         """
         return f'{count:,}'.replace(',', say('thousands separator|,'))
+
+    @staticmethod
+    def decimal(number: float) -> str:
+        """
+        Return a number with one digit after the point: 2.24 -> '2.2', in German '2,2'.
+        """
+        return say_decimal(f'{round(number, 1):g}')
 
     @staticmethod
     def lower_start(text: str) -> str:
@@ -83,9 +90,18 @@ class Formatter:
     @staticmethod
     def sentences(texts: Iterable[str]) -> str:
         """
-        Return sentences in one line, Chinese and Japanese have no space after '。'.
+        Return sentences in one line, the empty ones left out: 'It is open. Close it first.'.
         """
-        return ' '.join(texts).replace('。 ', '。')
+        return LANGUAGE.join_sentences(texts)
+
+    @staticmethod
+    def column(title: str) -> str:
+        """
+        Return the title of a column, the program calls one without a title 'column 3'.
+        """
+        found: re.Match[str] | None = re.fullmatch(r'column (\d+)', title)
+
+        return say('column {number}', number=found[1]) if found else title
 
     @staticmethod
     def join(parts: Iterable[str]) -> str:
@@ -252,7 +268,7 @@ class Formatter:
         if size_mb < 999.5:
             return say('{size} MB', size=round(size_mb))
 
-        return say('{size} GB', size=round(size_mb / 1000.0, 1))
+        return say('{size} GB', size=Formatter.decimal(size_mb / 1000.0))
 
     def about(self, seconds: float) -> str:
         """

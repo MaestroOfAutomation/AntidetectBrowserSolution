@@ -2,6 +2,7 @@ import asyncio
 
 from loguru import logger
 
+from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_finished
 from antidetect.gui.rows import RowGenerator
 from antidetect.gui.state import GuiState
@@ -157,7 +158,7 @@ class ChildActions:
                     failed_count=len(reasons),
                     count=len(free_ids),
                 )
-                text = f'{count_text} {text}'
+                text = Formatter.sentences([count_text, text])
             Toast.error(text)
             return
 

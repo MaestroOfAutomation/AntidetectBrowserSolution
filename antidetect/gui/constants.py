@@ -693,13 +693,18 @@ LANGUAGES_WITHOUT_PLURAL: frozenset[str] = frozenset({
 SLAVIC_LANGUAGES: frozenset[str] = frozenset({'ru', 'uk'})
 # '0 profil' and '1 profil', but '2 profils'.
 ZERO_IS_ONE_LANGUAGES: frozenset[str] = frozenset({'fr', 'pt-BR'})
+# '2,2 GB', the window has '2.2 GB' in all others.
+COMMA_LANGUAGES: frozenset[str] = frozenset({'de', 'es', 'fr', 'pt-BR', 'ru', 'tr', 'uk', 'vi'})
+WIDE_SENTENCE_ENDS: tuple[str, ...] = ('。', '！', '？')
 # 'verb|Open' and 'state|Open' are two keys of one English text: 'Открыть' and 'Открыт'.
 TEXT_HINT_MARK = '|'
 MESSAGE_HINT = 'message|'
 # Values of a message that are words of the program, all others can be names of a person.
 SAID_VALUES: frozenset[str] = frozenset({
-    'change', 'error', 'lifetime', 'problem', 'reason', 'text', 'values',
+    'change', 'error', 'lifetime', 'part_title', 'problem', 'reason', 'text', 'values',
 })
+# Fractions in a message of the core, a version and an IP address have points too.
+DECIMAL_VALUES: frozenset[str] = frozenset({'lacking_gb'})
 # 'DE Berlin' in a message of the core.
 PLACE_VALUES: frozenset[str] = frozenset({'new_place', 'old_place', 'place'})
 # '[[Stop {name}]]' in the HTML and the JavaScript of the window, not 'items[[0]]'.

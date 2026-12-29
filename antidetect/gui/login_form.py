@@ -257,7 +257,9 @@ class LoginForm:
         Leave the account without its 2FA key once the form is saved.
         """
         self.has_key = False
-        self.key_input.props['placeholder'] = say('The key goes when you press Save')
+        self.key_input.props['placeholder'] = say(
+            'The key is deleted when you press Save',
+        )
         button.set_visibility(False)
 
     def _add_key(self):

@@ -116,7 +116,10 @@ class ProxyPaste:
             self.page.store.parser.parse_line(line)
 
         except ProxyPartError as error:
-            return f'{Formatter.sentence(text)} {Formatter.sentence(say_finished(str(error)))}'
+            return Formatter.sentences([
+                Formatter.sentence(text),
+                Formatter.sentence(say_finished(str(error))),
+            ])
 
         except ProxyFormatError:
             return text
@@ -642,7 +645,7 @@ class ProxiesPage(TablePage):
                 SERVERS_LEFT_TEXT,
                 names=self.rows.formatter.names(names),
             )
-            text = f'{text} {left_text}'
+            text = Formatter.sentences([text, left_text])
         Toast.show(text)
         await self.check_proxies(added_ids + changed_ids)
 

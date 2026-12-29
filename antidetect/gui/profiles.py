@@ -773,7 +773,7 @@ class ProfilesPage(TablePage):
                 refused_count=len(reasons),
                 count=len(profile_ids),
             )
-        Toast.error(f'{count_text} {Formatter.sentence(reasons[0])}'.lstrip())
+        Toast.error(Formatter.sentences([count_text, Formatter.sentence(reasons[0])]))
 
     def _generate_delete_text(
         self,

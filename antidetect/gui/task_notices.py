@@ -179,7 +179,7 @@ class PauseLine:
 
         ago: str = Formatter.lower_start(self.formatter.ago(self.tried_at))
 
-        return f'{say("Tried {ago}.", ago=ago)} {reason}'
+        return Formatter.sentences([say('Tried {ago}.', ago=ago), reason])
 
     def show(self, pause: SourcePause):
         """

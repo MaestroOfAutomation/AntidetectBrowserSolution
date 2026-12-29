@@ -10,6 +10,7 @@
 ### Free antidetect browser with AI automation
 
 Run as many accounts as you need. Sites see a separate computer in each profile, and AI does the routine work in all of them.
+No sign-up, no subscription, no telemetry.
 
 <p>
 <img alt="An animated story: five Instagram accounts on one computer look like one computer. With ABS each account has its own profile and looks like another computer, and one sentence makes the AI reply to every comment in all five" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/media/five.webp">
@@ -17,7 +18,7 @@ Run as many accounts as you need. Sites see a separate computer in each profile,
 
 <sub>An animated story with accounts that we made up, not a test at Instagram, which has nothing to do with this project.</sub>
 
-[Install](#install) · [Detectors](#tests-against-detectors) · [AI automation](#ai-automation) · [Proxies](#proxies) · [Scripts](#playwright-puppeteer-and-python) · [Everything](#everything-in-it) · [Limits](#limits) · [Telegram](https://t.me/maestroofautomation)
+[Install](#install) · [Move in](#move-in-from-another-browser) · [Detectors](#tests-against-detectors) · [AI automation](#ai-automation) · [Claude Code](#claude-code-in-your-profiles) · [Logins](#logins-2fa-codes-and-passkeys) · [Proxies](#proxies) · [Scripts](#playwright-puppeteer-and-python) · [Everything](#everything-in-it) · [Limits](#limits) · [Telegram](https://t.me/maestroofautomation)
 
 [![ABS](https://img.shields.io/github/v/release/MaestroOfAutomation/AntidetectBrowserSolution?filter=abs*&display_name=release&label=engine&style=flat-square&labelColor=566067&color=0f5c7a)](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/abs.md)
 [![PyPI](https://img.shields.io/pypi/v/antidetect?label=pypi&style=flat-square&labelColor=566067&color=0f5c7a)](https://pypi.org/project/antidetect/)
@@ -54,6 +55,14 @@ docker run -d --name antidetect -p 127.0.0.1:8188:8188 --shm-size 2g -v antidete
 
 ABS, our own build of Chromium, runs on Macs with Apple silicon, on Windows 11 and on x64 Linux. Ubuntu needs
 [one file](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/abs.md#install-on-linux) first. [Servers and other ways](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#install)
+
+## Move in from another browser
+
+Profiles come from Dolphin{anty}, AdsPower, Octo Browser, GoLogin, Multilogin, MoreLogin, Vision and Undetectable, with
+their names, folders, tags, proxies and cookies. Excel, CSV and files with cookies work too. You see every profile before it
+is made, and a second import adds only the new ones.
+
+<sub>Beta: made by the documentation of these browsers, not tried with real accounts yet. [How to import](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#import-profiles)</sub>
 
 ## A separate PC for every account
 
@@ -128,11 +137,42 @@ Find a new iPhone 17 with 256 GB at {shop} and write down its price.
 
 [More about AI automation](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#ai-automation)
 
+## Claude Code in your profiles
+
+Press **For Claude Code…**, then **Connect**. Claude Code, Codex, Cursor or Claude Desktop opens your profiles, reads pages,
+clicks and types.
+
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-agents-dark.png">
+  <img width="760" alt="Programs with an AI agent on this computer, each with the button Connect" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-agents-light.png">
+</picture>
+</p>
+
+- **You see who works where:** the name of the agent stands on the profile.
+- **A captcha or a code?** The agent gives you the page and goes on after **Done, go on**.
+- **Your files stay yours:** sites get files only out of folders that you have opened to the agent.
+- **Disconnect** works at once.
+
+[More about AI agents](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#use-with-claude-code-codex-or-cursor)
+
+## Logins, 2FA codes and passkeys
+
+- **Sign in** types the login, the password and the 2FA code in any profile, and only on the site that they belong to.
+- **One passkey** signs you in from every profile.
+- **Move to another computer** with all logins, also from a Mac to Windows: one file under a password.
+- **Trash:** a deleted profile or login waits 30 days.
+
+[More about logins](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#logins)
+
 ## Proxies
 
 - **Sticky IPs from one login:** paste the proxy once, and each profile gets its own port or session. Sessions are experimental.
 - **36 providers** built in. HTTP, HTTPS and SOCKS5, with or without a password.
+- **Your own VPN server is a proxy too:** paste a `vless://`, `vmess://`, `trojan://`, `ss://` or `hysteria2://` link, a WireGuard
+  file or a subscription.
 - **A new IP on demand:** one click, cookies stay.
+- **Never your own IP:** one switch for the window, scripts and AI tasks.
 - **No leaks:** DNS goes through the proxy, and WebRTC never shows your address.
 
 [More about proxies](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#proxies)
@@ -151,8 +191,13 @@ Find a new iPhone 17 with 256 GB at {shop} and write down its price.
 - **Check** shows what sites see and links to the setting that fixes a problem.
 - **History** names what changed for sites since the last start.
 - **Cookies:** import and export as a file. **Browsing history:** import from another browser.
-- **Extensions:** a `.crx`, a `.zip` or a folder.
+- **One library of extensions** for all profiles, also from the Chrome Web Store. They update by themselves.
+- **One-time profile:** a clean browser that vanishes when you close it.
+- **Templates, shared bookmarks, a color for every profile, a wall of live screens** and **Ctrl+K** to find anything.
 - **Headless** profiles show sites the same screen as profiles with a window.
+
+The window speaks English, Russian, Ukrainian, Chinese, Spanish, Portuguese, French, German, Vietnamese, Turkish, Japanese and
+Korean.
 
 [More about profiles](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#profiles)
 
@@ -167,7 +212,7 @@ browser = await playwright.chromium.connect_over_cdp(
 page = await browser.contexts[0].new_page()
 ```
 
-The Python library needs no app: `pip install antidetect`, then `antidetect abs install`.
+The Python library needs no app: `pip install antidetect`. The first start downloads ABS.
 
 ```python
 from antidetect import AsyncAntidetect
@@ -180,21 +225,33 @@ async with AsyncAntidetect(
     await page.goto('https://example.com')
 ```
 
+Node.js, Go, C#? One container gives a new computer to every connection:
+
+```bash
+docker run -d --name browsers -p 127.0.0.1:9222:9222 -e ANTIDETECT_TOKEN=change-me \
+  ghcr.io/maestroofautomation/antidetect-browser-solution:server
+```
+
+Scripts connect to `http://127.0.0.1:9222?os=windows&token=change-me`. [ABS in your code, also after Camoufox](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/code.md)
+
 Does an AI agent write your scripts? Give it `http://127.0.0.1:8188/llms.txt`.
 
 ## Everything in it
 
 | Profiles | AI automation | Proxies | Scripts |
 |---|---|---|---|
-| [Warm-up](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#warm-up-a-profile) | [Connect an AI](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#connect-an-ai) | [Formats](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#proxy-formats) | [Python library](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/library.md) |
+| [Import](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#import-profiles) | [Claude Code, Codex, Cursor](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#use-with-claude-code-codex-or-cursor) | [Formats](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#proxy-formats) | [ABS in your code](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/code.md) |
+| [Warm-up](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#warm-up-a-profile) | [Connect an AI](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#connect-an-ai) | [VPN links](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#links-of-your-own-vpn-server) | [Python library](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/library.md) |
 | [Devices](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/abs.md#devices), [same devices](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#profiles-with-the-same-device) | [Write a task](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#write-a-task) | [One proxy, many profiles](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#one-proxy-for-many-profiles) | [Local API](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/api.md) |
-| [The first tab](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#the-first-tab) | [Values from Excel](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#values-for-many-runs) | [Keep one IP](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#keep-one-ip) | [AI tasks from a script](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/library.md#ai-tasks) |
-| [Check](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#check-a-profile) | [Schedule](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#start-by-a-schedule) | [New IP](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#new-ip) | [Input like a person](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/library.md#input-like-a-person) |
-| [History](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#history-of-a-profile) | [Watch and answer](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#watch-and-answer) | [Start over](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#start-over-with-a-profile) | [HTTP requests](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/library.md#http-requests-with-the-identity-of-the-browser) |
-| [Cookies](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#move-cookies), [browsing history](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#import-browsing-history) | [SMS codes](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#codes-by-sms) | | [Content scripts](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/library.md#content-scripts) |
-| [Extensions](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#extensions) | [Results](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#compare-the-results) | | [Command line](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#command-line) |
-| [Without a window](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#start-without-a-window) | [What it learns](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#what-it-learns) | | [For AI agents](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/agents.md) |
-| [A new computer](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#move-to-another-computer) | [Share a task](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#share-an-automation) | | [Examples](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/tree/main/examples) |
+| [Logins](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#logins), [passkeys](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#passkeys) | [Values from Excel](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#values-for-many-runs) | [Keep one IP](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#keep-one-ip) | [AI tasks from a script](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/library.md#ai-tasks) |
+| [Cookies](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#move-cookies), [browsing history](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#import-browsing-history) | [Schedule](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#start-by-a-schedule) | [New IP](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#new-ip) | [Input like a person](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/library.md#input-like-a-person) |
+| [Extensions](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#extensions) | [Watch and answer](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#watch-and-answer) | [Never your own IP](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#never-your-own-ip) | [HTTP requests](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/library.md#http-requests-with-the-identity-of-the-browser) |
+| [Templates](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#templates), [bookmarks](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#shared-bookmarks) | [SMS codes](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#codes-by-sms) | [Start over](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#start-over-with-a-profile) | [Content scripts](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/library.md#content-scripts) |
+| [One-time profile](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#one-time-profile) | [Results](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#compare-the-results) |  | [Without a window](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#start-without-a-window) |
+| [Wall of screens](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#wall-of-running-profiles) | [What it learns](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#what-it-learns) |  | [Command line](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#command-line) |
+| [Check](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#check-a-profile), [history](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#history-of-a-profile) | [Share a task](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#share-an-automation) |  | [For AI agents](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/agents.md) |
+| [Trash](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#deleted-profiles) |  |  | [Examples](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/tree/main/examples) |
+| [A new computer](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#move-to-another-computer) |  |  |  |
 
 ## Limits
 
@@ -204,6 +261,7 @@ Does an AI agent write your scripts? Give it `http://127.0.0.1:8188/llms.txt`.
 - **On Windows** all profiles show your real screen, and we tested ABS on one PC with an NVIDIA card.
 - **Google can tell ABS from Google Chrome** by five headers that Chrome sends only to Google.
 - **Keep payment cards out of AI tasks**, and look at the first runs before you start many: the AI makes mistakes.
+- **Passkeys of the app:** on ABS 159 sites can notice them, so they are off there. ABS 160 has them on.
 - **Many sites forbid automation**, Instagram among them, and can close an account for it. What you do there is your decision.
 - **The app and ABS have no signature.** Windows 11 with Smart App Control can refuse to start them.
 
