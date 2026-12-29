@@ -630,6 +630,7 @@ WEB_STORE_CHECK_URL = (
     '&prodversion={version}'
 )
 # "update_url" of an extension that comes from the Chrome Web Store.
+WEB_STORE_PAGE_URL = 'https://chromewebstore.google.com/category/extensions'
 WEB_STORE_UPDATE_HOST = 'clients2.google.com'
 WEB_STORE_FAILED_TEXT = (
     'The Chrome Web Store does not answer: {reason}. Try again, or download the .crx yourself.'

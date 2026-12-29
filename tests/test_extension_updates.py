@@ -125,7 +125,7 @@ async def test_update_installs_itself(shop: FakeStore, updater: ExtensionUpdater
     assert updated == wallet._replace(version='2.10.0', is_shared=True)
     assert updated.extension_id == EXTENSION_ID
     assert shop.questions == [f'id={EXTENSION_ID}&v=2.0.0&uc']
-    assert not updater.determine_file(wallet).exists()
+    assert not updater.catalog.determine_update_file(wallet).exists()
     await updater.check()
     assert (shop.downloads, updater.install_ready()) == (1, False)
 
@@ -223,9 +223,9 @@ async def test_file_changed_on_disk_is_refused(shop: FakeStore, updater: Extensi
     """Скачанный файл поменяли на диске до установки: подпись проверяют ещё раз, файл выброшен."""
     shop.publish('2.1.0')
     await updater.check()
-    updater.determine_file(wallet).write_bytes(make_version('2.1.0')[:-1] + b'!')
+    updater.catalog.determine_update_file(wallet).write_bytes(make_version('2.1.0')[:-1] + b'!')
     assert not updater.install_ready()
-    assert not updater.determine_file(wallet).exists()
+    assert not updater.catalog.determine_update_file(wallet).exists()
     assert read_version(updater.catalog) == '2.0.0'
 
 

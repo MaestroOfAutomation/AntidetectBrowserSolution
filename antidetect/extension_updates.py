@@ -4,7 +4,6 @@ from pathlib import Path
 
 from loguru import logger
 
-from antidetect.constants import EXTENSION_UPDATES_DIR
 from antidetect.extension_files import (
     ExtensionFormatError,
     ExtensionManifest,
@@ -35,14 +34,6 @@ class ExtensionUpdater:
         self.web_store: WebStore = WebStore()
         self.check_interval: timedelta = timedelta(days=1)
 
-    def determine_file(self, extension: Extension) -> Path:
-        """
-        Return where the file of a new version waits for its installation.
-        """
-        folder: Path = self.store.data_path / EXTENSION_UPDATES_DIR
-
-        return folder / f'{extension.name}.crx'
-
     def list_updatable(self) -> list[Extension]:
         """
         Return the extensions that the store may have a new version of.
@@ -67,7 +58,7 @@ class ExtensionUpdater:
         )
 
     @staticmethod
-    def _is_newer(version: str, extension: Extension) -> bool:
+    def is_newer(version: str, extension: Extension) -> bool:
         """
         Check if a version is newer than the one of the app.
         """
@@ -89,10 +80,10 @@ class ExtensionUpdater:
             path=extension.path,
             is_shared=extension.is_shared,
         )
-        if not self._is_newer(version=new.version, extension=extension):
+        if not self.is_newer(version=new.version, extension=extension):
             return
 
-        path: Path = self.determine_file(extension)
+        path: Path = self.catalog.determine_update_file(extension)
         path.parent.mkdir(parents=True, exist_ok=True)
         await asyncio.to_thread(path.write_bytes, content)
         self.catalog.change_record(
@@ -112,7 +103,7 @@ class ExtensionUpdater:
         """
         record: ExtensionRecord = self.catalog.find_record(extension.name)
         is_new: bool = (
-            self._is_newer(version=found.version, extension=extension)
+            self.is_newer(version=found.version, extension=extension)
             and found.version != record.refused_version
         )
         changes: dict[str, object] = {
@@ -126,7 +117,7 @@ class ExtensionUpdater:
         self.catalog.change_record(name=extension.name, changes=changes)
         is_known: bool = (
             found.version == record.new_version
-            and self.determine_file(extension).exists()
+            and self.catalog.determine_update_file(extension).exists()
         )
         if is_new and record.updates_itself and not is_known:
             await self.download(extension)
@@ -167,7 +158,7 @@ class ExtensionUpdater:
         """
         Install the downloaded version of an extension, False when it has to wait.
         """
-        path: Path = self.determine_file(extension)
+        path: Path = self.catalog.determine_update_file(extension)
         record: ExtensionRecord = self.catalog.find_record(extension.name)
         if record.new_rights or not path.exists():
             return False
@@ -231,7 +222,7 @@ class ExtensionUpdater:
         """
         Stay with the version of the app until the store has another one.
         """
-        self.determine_file(extension).unlink(missing_ok=True)
+        self.catalog.determine_update_file(extension).unlink(missing_ok=True)
         self.catalog.change_record(
             name=extension.name,
             changes={

@@ -9,6 +9,7 @@ from pathlib import Path
 from antidetect.browser import ChromeProcess
 from antidetect.constants import (
     EXTENSION_IN_USE_TEXT,
+    EXTENSION_UPDATES_DIR,
     MISSING_EXTENSION_TEXT,
     NEW_EXTENSION_PREFIX,
     PREVIOUS_EXTENSION_PREFIX,
@@ -401,6 +402,14 @@ class ExtensionCatalog:
 
         return self._describe(path)
 
+    def determine_update_file(self, extension: Extension) -> Path:
+        """
+        Return where the file of a new version waits for its installation.
+        """
+        folder: Path = self.store.data_path / EXTENSION_UPDATES_DIR
+
+        return folder / f'{extension.name}.crx'
+
     @staticmethod
     def determine_previous_path(extension: Extension) -> Path:
         """
@@ -541,32 +550,44 @@ class ExtensionCatalog:
                     ),
                 )
 
+    def list_place(self, place: ExtensionPlace) -> list[Profile]:
+        """
+        Return the profiles that would load an extension of a place.
+        """
+        # A person has turned all extensions of such a profile off, only its own tick turns them on.
+        return [
+            profile
+            for profile in self.store.list_profiles()
+            if profile.profile_id in place.profile_ids
+            or (
+                profile.extensions
+                and (
+                    place.every_profile
+                    or not set(place.tags).isdisjoint(profile.tags)
+                )
+            )
+        ]
+
     def place(self, extension: Extension, place: ExtensionPlace):
         """
         Load an extension in the profiles of a place and in no other ones, from their next start.
         """
         with self.store.lock_extensions():
             extensions: list[Extension] = self.list_extensions()
+            placed_ids: set[str] = {
+                profile.profile_id
+                for profile in self.list_place(place)
+            }
             names_by_id: dict[str, set[str]] = {}
             for profile in self.store.list_profiles():
-                is_chosen: bool = profile.profile_id in place.profile_ids
-                if not profile.extensions and not is_chosen:
-                    continue
-
                 names: set[str] = self.list_names(
                     profile=profile,
                     extensions=extensions,
                 )
-                is_loaded: bool = (
-                    is_chosen
-                    or place.every_profile
-                    or not set(place.tags).isdisjoint(profile.tags)
-                )
-                names_by_id[profile.profile_id] = (
-                    names | {extension.name}
-                    if is_loaded
-                    else names - {extension.name}
-                )
+                if profile.profile_id in placed_ids:
+                    names_by_id[profile.profile_id] = names | {extension.name}
+                elif profile.extensions:
+                    names_by_id[profile.profile_id] = names - {extension.name}
             self._change_record(
                 name=extension.name,
                 changes={
@@ -621,6 +642,7 @@ class ExtensionCatalog:
             self.check_closed(extension)
             self._delete_folder(extension.path)
             self.forget_previous(extension)
+            self.determine_update_file(extension).unlink(missing_ok=True)
             self._forget_record(extension.name)
             for profile in self.store.list_profiles():
                 names: list[str] = [

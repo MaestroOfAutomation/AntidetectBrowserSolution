@@ -8,6 +8,8 @@ from antidetect.ai.structures import ValueKind
 from antidetect.constants import DEVICE_TABLE
 from antidetect.structures import (
     BrowserKind,
+    Extension,
+    ExtensionRecord,
     StartPageKind,
     WebRtcPolicy,
 )
@@ -66,6 +68,27 @@ class TaskExample(NamedTuple):
     kind_by_name: dict[str, ValueKind]
     text_by_name: dict[str, str]
     needs_own_profiles: bool = False
+
+
+class ShelfEntry(NamedTuple):
+    """
+    Known extension of the Chrome Web Store, its icon says what it is for.
+    """
+    extension_id: str
+    title: str
+    text: str
+    icon: str
+
+
+class ExtensionRow(NamedTuple):
+    """
+    Extension on its page with what the app keeps about it.
+    """
+    extension: Extension
+    record: ExtensionRecord
+    place_text: str
+    user_names: tuple[str, ...]
+    waiting_names: tuple[str, ...]
 
 
 class RunNotice(NamedTuple):
