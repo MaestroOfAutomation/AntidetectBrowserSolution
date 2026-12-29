@@ -315,9 +315,10 @@ def test_archive_known_for_every_system():
 
 
 @pytest.mark.skipif(not (REPO_PATH / 'Dockerfile').is_file(), reason='an image has no Dockerfile')
-def test_image_has_same_abs():
+@pytest.mark.parametrize('name', ['Dockerfile', 'server.Dockerfile'])
+def test_image_has_same_abs(name: str):
     """Образы Docker ставят ту же сборку, что и пакет."""
-    text = (REPO_PATH / 'Dockerfile').read_text(encoding='utf-8')
+    text = (REPO_PATH / name).read_text(encoding='utf-8')
     assert re.findall(r'^ARG ABS_VERSION=(\S+)$', text, flags=re.MULTILINE) == [ABS_VERSION]
 
 

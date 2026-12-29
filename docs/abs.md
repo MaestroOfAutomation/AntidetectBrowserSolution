@@ -29,7 +29,10 @@ The app offers ABS first and downloads it with the first profile. From a termina
 ```bash
 antidetect abs install   # the newest build
 antidetect abs           # the build in use, a newer one
+antidetect fetch         # for scripts: the build that fits the package, prints its path
 ```
+
+A script of the [library](code.md) downloads ABS by itself.
 
 Builds go to `~/.antidetect-browser-solution/abs/`. Every four hours the app asks GitHub for a new
 build and downloads it by itself. Profiles start on the new build, and the ones that still run keep
