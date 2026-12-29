@@ -123,7 +123,12 @@ class LoginLines:
                 for profile_id in login.profile_ids
                 if profile_id in profile_by_id
             ]
-            details.append(say('only {names}', names=Formatter.join([*names, *login.tags]) or '—'))
+            shown: str = Formatter.join([*names, *login.tags])
+            details.append(
+                say('only {names}', names=shown)
+                if shown
+                else say('only a deleted profile'),
+            )
 
         return ' · '.join(details)
 

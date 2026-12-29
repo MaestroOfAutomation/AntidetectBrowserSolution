@@ -102,7 +102,8 @@ class PasskeyLink:
                 rp_id=request.rp_id,
                 profile=self._get_profile(),
             )
-            if not request.listed_ids or passkey.passkey_id in request.listed_ids
+            if not request.listed_ids
+            or passkey.passkey_id in request.listed_ids
         ]
 
     def _is_known(self, request: PasskeyRequest) -> bool:
@@ -173,7 +174,11 @@ class PasskeyLink:
             elif is_new:
                 view['text'] = self.translate(
                     PASSKEY_CREATE_TEXT,
-                    login=request.user_name or request.display_name or request.rp_id,
+                    login=(
+                        request.user_name
+                        or request.display_name
+                        or request.rp_id
+                    ),
                 )
                 view['confirm'] = self.translate(PASSKEY_CREATE)
                 view['note'] = self.translate(PASSKEY_CREATE_NOTE)
@@ -247,7 +252,8 @@ class PasskeyLink:
         Free a site from a request that the app cannot handle, else it waits for minutes.
         """
         known: PasskeyRequest | None = self.request_by_id.get(event.request_id)
-        if not known and event.kind not in PasskeyAction:
+        # Trap: `'end' in PasskeyAction` raises TypeError before Python 3.12.
+        if not known and event.kind not in set(PasskeyAction):
             return
 
         await self._send_answer(
@@ -350,7 +356,8 @@ class PasskeyLink:
             details=event.text,
         )
         self.request_by_id[request.request_id] = request
-        if action is PasskeyAction.CREATE and not self.maker.is_supported(request):
+        is_new: bool = action is PasskeyAction.CREATE
+        if is_new and not self.maker.is_supported(request):
             await self._answer(request=request, error=PASSKEY_ALGORITHM_ERROR)
             return
 
@@ -432,7 +439,9 @@ class PasskeyLink:
             await self._take_request(event)
             return
 
-        request: PasskeyRequest | None = self.request_by_id.get(event.request_id)
+        request: PasskeyRequest | None = self.request_by_id.get(
+            event.request_id,
+        )
         if not request:
             return
 
@@ -442,6 +451,22 @@ class PasskeyLink:
         except VAULT_ERRORS as error:
             logger.warning('Passkey not used', error=str(error))
             await self._answer(request=request, error=PASSKEY_REFUSED_ERROR)
+
+    async def _answer_event(self, raw_event: dict[str, JsonValue]):
+        """
+        Handle an event of the extension, a site gets an answer also when that fails.
+        """
+        event: PasskeyEvent = PasskeyEvent(
+            kind=raw_event['kind'],
+            request_id=raw_event['requestId'],
+            text=raw_event['text'],
+        )
+        try:
+            await self._take_event(event)
+
+        except Exception:
+            await self._refuse(event)
+            raise
 
     async def _listen_worker(self):
         """
@@ -457,22 +482,15 @@ class PasskeyLink:
                 logger.debug('Passkeys of a browser end', error=error.message)
                 return
 
-            event: PasskeyEvent = PasskeyEvent(
-                kind=raw_event['kind'],
-                request_id=raw_event['requestId'],
-                text=raw_event['text'],
-            )
             try:
-                await self._take_event(event)
+                await self._answer_event(raw_event)
 
             except (PasskeyRequestError, PlaywrightError) as error:
                 logger.warning('Request of a passkey failed', error=str(error))
-                await self._refuse(event)
                 continue
 
             except Exception:
                 logger.exception('Failed to handle a passkey')
-                await self._refuse(event)
                 continue
 
     async def _attach(self):
@@ -491,7 +509,9 @@ class PasskeyLink:
         try:
             async with context.expect_event(
                 'serviceworker',
-                predicate=lambda worker: worker.url.endswith(PASSKEY_WORKER_NAME),
+                predicate=lambda worker: (
+                    worker.url.endswith(PASSKEY_WORKER_NAME)
+                ),
                 timeout=self.worker_wait_ms,
             ) as started:
                 loaded: dict[str, str] = await devtools.send(
@@ -533,7 +553,6 @@ class PasskeyDesk:
     def __init__(self, book: LoginBook):
         self.book: LoginBook = book
         self.link_by_session: dict[BrowserSession, PasskeyLink] = {}
-        # The window puts the translation here, the core knows only English.
         self.translate: Callable[..., str] = self._fill
 
     @staticmethod

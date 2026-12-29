@@ -14,24 +14,29 @@ from antidetect.humanize import watch_keys
 
 class TypingStoppedError(ValueError):
     """
-    The field of a secret text, its page or its focus is gone, the rest of the text is not typed.
+    Field, page or focus of a secret text is gone, the rest of the text is not typed.
+    """
+
+
+class FocusTakenError(TypingStoppedError):
+    """
+    Another frame has the focus of a secret text, it can have got a letter of it.
     """
 
 
 class TypingGuard:
     """
-    Guard of a secret text: each key goes only into the document and the field that were checked.
+    Guard that lets each key of a secret text only into the checked field of the checked document.
     """
 
     def __init__(
         self,
-        field: ElementHandle,
+        text_field: ElementHandle,
         is_allowed: Callable[[str], bool],
         is_row: bool = False,
     ):
-        self.field: ElementHandle = field
+        self.text_field: ElementHandle = text_field
         self.is_allowed: Callable[[str], bool] = is_allowed
-        # A code can have a field for each digit, the page moves the focus along them.
         self.is_row: bool = is_row
         self.frame_elements: list[ElementHandle] = []
         self.answer_limit_s: float = 10.0
@@ -40,25 +45,26 @@ class TypingGuard:
         """
         Find the elements of the frames around the field.
         """
-        frame: Frame | None = await self.field.owner_frame()
+        frame: Frame | None = await self.text_field.owner_frame()
         while frame and frame.parent_frame:
             self.frame_elements.append(await frame.frame_element())
             frame = frame.parent_frame
 
     async def _is_in_place(self) -> bool:
         """
-        Check the address of the document with the field and where the next key goes.
+        Check the site of the document with the field and where the next key goes.
         """
-        # The element belongs to its document: after a navigation it answers with an error.
-        address, is_focused = await self.field.evaluate(TYPING_PLACE_JS, self.is_row)
-        if not is_focused or not self.is_allowed(address):
-            return False
-
+        # After a navigation it raises 'Execution context was destroyed'.
+        origin, is_focused, is_taken = await self.text_field.evaluate(
+            TYPING_PLACE_JS,
+            self.is_row,
+        )
         for element in self.frame_elements:
-            if not await element.evaluate(FOCUSED_FRAME_JS):
-                return False
+            is_taken = is_taken or not await element.evaluate(FOCUSED_FRAME_JS)
+        if is_taken:
+            raise FocusTakenError('Another frame of the page has the focus.')
 
-        return True
+        return is_focused and self.is_allowed(origin)
 
     async def check(self):
         """

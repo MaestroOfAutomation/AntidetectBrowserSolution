@@ -125,7 +125,9 @@ class LoginBook:
 
         return sorted(
             allowed,
-            key=lambda login: profile.profile_id not in login.used_at_by_profile,
+            key=lambda login: (
+                profile.profile_id not in login.used_at_by_profile
+            ),
         )
 
     def search(self, text: str) -> list[SiteLogin]:
@@ -135,9 +137,10 @@ class LoginBook:
         words: list[str] = text.casefold().split()
         found: list[SiteLogin] = []
         for login in self.list_logins():
+            profile_ids: set[str] = {*login.profile_ids, *login.used_at_by_profile}
             names: list[str] = [
                 self.store.profile_by_id[profile_id].name
-                for profile_id in {*login.profile_ids, *login.used_at_by_profile}
+                for profile_id in profile_ids
                 if profile_id in self.store.profile_by_id
             ]
             known: str = '\n'.join([
@@ -261,7 +264,10 @@ class LoginBook:
         )
 
     @staticmethod
-    def generate_deleted_passkey(login: SiteLogin, passkey: Passkey) -> DeletedLogin:
+    def generate_deleted_passkey(
+        login: SiteLogin,
+        passkey: Passkey,
+    ) -> DeletedLogin:
         """
         Generate the record of the trash for a passkey, without the password of its account.
         """
@@ -310,7 +316,8 @@ class LoginBook:
             replaced: list[Passkey] = [
                 known
                 for known in owner.passkeys
-                if (known.rp_id, known.user_id) == (passkey.rp_id, passkey.user_id)
+                if known.rp_id == passkey.rp_id
+                and known.user_id == passkey.user_id
             ]
             # A site can refuse the new one after that, then the old one still signs in.
             records.deleted += [
@@ -431,7 +438,7 @@ class LoginBook:
         Return an account with the ids that its profiles have on this computer.
         """
         return login.model_copy(update={
-            # An id without a profile here stays: without it all profiles get the account.
+            # Trap: without the id of a missing profile '[]' would mean every profile.
             'profile_ids': [
                 id_by_id.get(profile_id, profile_id)
                 for profile_id in login.profile_ids
@@ -477,7 +484,6 @@ class LoginBook:
                 known.site == row.site
                 and known.login.casefold() == row.login.casefold()
             )
-            # A password without a login is an account of its own.
             if is_same and (row.login or known.password == row.password):
                 return known
 
@@ -536,9 +542,13 @@ class LoginBook:
                     records.logins.append(row)
                     continue
 
-                changes: dict[str, object] = self._list_changes(known=known, row=row)
+                changes: dict[str, object] = self._list_changes(
+                    known=known,
+                    row=row,
+                )
                 if changes:
-                    records.logins[records.logins.index(known)] = known.model_copy(
+                    index: int = records.logins.index(known)
+                    records.logins[index] = known.model_copy(
                         update=changes | {'changed_at': utc_now()},
                     )
 
@@ -546,7 +556,10 @@ class LoginBook:
         """
         Add the accounts of an exported file.
         """
-        records: LoginRecords = self.vault.open_file(path=path, password=password)
+        records: LoginRecords = self.vault.open_file(
+            path=path,
+            password=password,
+        )
         profile_ids: dict[str, str] = {
             profile_id: profile_id
             for profile_id in self.store.profile_by_id

@@ -17,7 +17,11 @@ from antidetect.gui.login_card import LoginCard
 from antidetect.gui.login_form import LoginForm
 from antidetect.gui.login_import import LoginImport
 from antidetect.gui.login_lines import LoginLines
-from antidetect.gui.login_safety import CopiesDialog, LoginExport, RecoveryDialog
+from antidetect.gui.login_safety import (
+    CopiesDialog,
+    LoginExport,
+    RecoveryDialog,
+)
 from antidetect.gui.login_sign_in import SignInDialog
 from antidetect.gui.login_texts import (
     CLOCK_LIMIT_S,
@@ -116,7 +120,7 @@ class PasskeySwitch:
         """
         Take what the person has pressed.
         """
-        # A value that refresh() shows is no choice of the person.
+        # Trap: `set_value()` of refresh() raises the event of a switch too.
         if event.value == self.is_on:
             return
 
@@ -159,7 +163,10 @@ class ClosedLogins:
     def __init__(self, state: GuiState, on_change: Callable[[], object]):
         self.book: LoginBook = state.manager.logins
         self.on_change: Callable[[], object] = on_change
-        self.copies: CopiesDialog = CopiesDialog(state=state, on_change=on_change)
+        self.copies: CopiesDialog = CopiesDialog(
+            state=state,
+            on_change=on_change,
+        )
         self.box: ui.element | None = None
         self.button: ui.button | None = None
         self.password_input: ui.input | None = None
@@ -177,7 +184,9 @@ class ClosedLogins:
             )
 
         except VAULT_ERRORS as error:
-            self.password_input.error = say_finished(Formatter.save_error(error))
+            self.password_input.error = say_finished(
+                Formatter.save_error(error),
+            )
             return
 
         finally:
@@ -228,7 +237,9 @@ class ClosedLogins:
 
         with self.box, ui.element('div').classes('first-run'):
             ui.label(
-                say(DAMAGED_TITLE) if vault_state.is_damaged else say(CLOSED_TITLE),
+                say(DAMAGED_TITLE)
+                if vault_state.is_damaged
+                else say(CLOSED_TITLE),
             ).classes('page-title')
             ui.label(say_finished(vault_state.problem))
             if vault_state.has_password:
@@ -315,7 +326,7 @@ class LoginsPage:
         """
         Show the card of an account.
         """
-        # A dialog that another one opens would be deleted with it.
+        # Trap: NiceGUI deletes a 'ui.dialog' together with the one that has opened it.
         with self.dialog_place:
             LoginCard(
                 state=self.state,
@@ -372,7 +383,9 @@ class LoginsPage:
         """
         shift_s: float = self.state.installation.clock_shift_s
         has_codes: bool = any(login.two_factor for login in self.lines.logins)
-        self.clock_line.set_visibility(has_codes and abs(shift_s) > CLOCK_LIMIT_S)
+        self.clock_line.set_visibility(
+            has_codes and abs(shift_s) > CLOCK_LIMIT_S,
+        )
         self.clock_label.set_text(
             say(LOGINS_CLOCK_TEXT, count=max(1, round(abs(shift_s) / 60))),
         )
@@ -396,7 +409,9 @@ class LoginsPage:
                     for login in logins
                     if self.book.is_allowed(login=login, profile=profile)
                 ),
-                key=lambda login: profile.profile_id not in login.used_at_by_profile,
+                key=lambda login: (
+                    profile.profile_id not in login.used_at_by_profile
+                ),
             )
         self.profile_chip.set_visibility(bool(profile))
         self.body.set_visibility(is_open)

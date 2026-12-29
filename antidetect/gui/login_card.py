@@ -76,7 +76,9 @@ class LoginCard:
         Show the password, or hide it again.
         """
         is_hidden: bool = self.password_label.text == SECRET_DOTS
-        self.password_label.set_text(self.login.password if is_hidden else SECRET_DOTS)
+        self.password_label.set_text(
+            self.login.password if is_hidden else SECRET_DOTS,
+        )
         self.eye_button.props(
             f'icon=sym_o_{"visibility_off" if is_hidden else "visibility"}',
         )
@@ -127,7 +129,11 @@ class LoginCard:
         """
         Remember if a backup code is used, a site takes each one once.
         """
-        used: list[str] = [used for used in self.login.used_codes if used != code]
+        used: list[str] = [
+            used
+            for used in self.login.used_codes
+            if used != code
+        ]
         if event.value:
             used.append(code)
         self._change({'used_codes': used})
@@ -237,7 +243,9 @@ class LoginCard:
         """
         Generate who can use the account and who has: 'Used in One, Two. Every profile can use it.'.
         """
-        profile_by_id: dict[str, Profile] = self.state.manager.store.profile_by_id
+        profile_by_id: dict[str, Profile] = (
+            self.state.manager.store.profile_by_id
+        )
         used_names: list[str] = [
             profile_by_id[profile_id].name
             for profile_id in self.login.used_at_by_profile
@@ -255,8 +263,12 @@ class LoginCard:
             for profile_id in self.login.profile_ids
             if profile_id in profile_by_id
         ]
-        names: str = Formatter.names([*allowed_names, *self.login.tags]) or '—'
-        sentences.append(say('Only for {names}.', names=names))
+        names: str = Formatter.names([*allowed_names, *self.login.tags])
+        sentences.append(
+            say('Only for {names}.', names=names)
+            if names
+            else say('Only for a deleted profile.'),
+        )
 
         return Formatter.sentences(sentences)
 
@@ -290,7 +302,9 @@ class LoginCard:
             ui.label(self.login.site).classes('dialog-title')
             self._add_main()
             toggles: ui.element = ui.element('div').classes('sheet-line toggles')
-            toggles.set_visibility(bool(self.login.backup_codes or self.login.passkeys))
+            toggles.set_visibility(
+                bool(self.login.backup_codes or self.login.passkeys),
+            )
             if self.login.backup_codes:
                 self._add_backup_codes(toggles)
             if self.login.passkeys:

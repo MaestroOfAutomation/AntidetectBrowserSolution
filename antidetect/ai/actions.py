@@ -22,8 +22,12 @@ from antidetect.ai.constants import (
     ADDRESS_ANSWERS,
     ASK_ADDRESS_TEXT,
     ASK_FILE_TEXT,
+    ASK_FOCUS_TEXT,
+    ASK_FRAME_FILE_TEXT,
+    ASK_FRAME_SECRET_TEXT,
     ASK_SECRET_TEXT,
     ASK_SITE_SECRET_TEXT,
+    ASK_WINDOW_SECRET_TEXT,
     CLICK_POINT_JS,
     DRAWN_ROLES,
     ERROR_PAGE_URL,
@@ -69,9 +73,17 @@ from antidetect.ai.structures import (
 from antidetect.ai.two_factor_values import TwoFactorValues
 from antidetect.ai.typing_check import TypingCheck
 from antidetect.ai.value_book import ValueBook
-from antidetect.constants import DIALOG_ANSWER_MAX_S, DIALOG_ANSWER_MIN_S
+from antidetect.constants import (
+    DIALOG_ANSWER_MAX_S,
+    DIALOG_ANSWER_MIN_S,
+    FIELD_ORIGIN_JS,
+)
 from antidetect.network import NetworkCatalog
-from antidetect.typing_guard import TypingGuard, TypingStoppedError
+from antidetect.typing_guard import (
+    FocusTakenError,
+    TypingGuard,
+    TypingStoppedError,
+)
 
 
 class ActionError(RuntimeError):
@@ -124,6 +136,7 @@ class ActionRunner:
     ):
         self.task_text: str = task_text
         self.is_allowed_by_place: dict[str, bool] = {}
+        self.focus_loss_count: int = 0
         self.reader: PageReader = reader
         self.book: ValueBook = reader.book
         self.guard: SecretGuard = guard
@@ -264,6 +277,13 @@ class ActionRunner:
         finally:
             self.is_page_idle = False
 
+    @staticmethod
+    def _list_shown(names: list[str]) -> str:
+        """
+        Return names of values as a prompt has them: '{login}, {password}'.
+        """
+        return ', '.join(f'{{{name}}}' for name in names)
+
     async def _ask_leave(self, place: str, question: str, answers: tuple[str, ...], refusal: str):
         """
         Ask the person about a step that the task does not name, a no holds to the end of the run.
@@ -313,17 +333,28 @@ class ActionRunner:
 
         return page.locator(same.selector)
 
-    async def _read_host(self, page: Page, target: Locator) -> str:
+    @staticmethod
+    def _name_page(page: Page) -> str:
         """
-        Return the site of an element, a frame with a payment or an ad has its own.
+        Return the site of a tab for the person, 'about:blank' without one.
         """
-        # 'about:blank' has no host, a site can fill such a frame by itself.
-        host: str = await target.evaluate(
-            '() => location.hostname',
+        return urlsplit(page.url).hostname or page.url[:TEXT_LENGTH]
+
+    async def _read_origin(self, target: Locator) -> str:
+        """
+        Return the origin of an element, a frame with a payment or an ad has its own.
+        """
+        return await target.evaluate(
+            FIELD_ORIGIN_JS,
             timeout=self.action_timeout_ms,
         )
 
-        return host or urlsplit(page.url).hostname or ''
+    @staticmethod
+    def _determine_host(origin: str) -> str:
+        """
+        Return the site of an origin, nothing for 'null 1798516824698.7' of a sandbox.
+        """
+        return urlsplit(origin).hostname or ''
 
     @asynccontextmanager
     async def _follow_press(
@@ -497,7 +528,10 @@ class ActionRunner:
             action=action,
             view=view,
         )
-        host: str = await self._read_host(page=page, target=target)
+        origin: str = await self._read_origin(target)
+        # The requests of a sandbox go to the site around it.
+        press_url: str = origin if self._determine_host(origin) else page.url
+        host: str = self._determine_host(press_url)
         element: PageElement = self._get_element(action=action, view=view)
         async with self._follow_press(action=action, view=view, host=host):
             await self._click_element(page=page, target=target, element=element)
@@ -518,7 +552,7 @@ class ActionRunner:
             '({width: window.innerWidth, height: window.innerHeight})',
         )
         scale: float = max(size['width'], size['height']) / PICTURE_SIDE
-        host: str = urlsplit(page.url).hostname or ''
+        host: str = self._determine_host(page.url)
         async with self._follow_press(action=action, view=view, host=host):
             await page.mouse.click(action.x * scale, action.y * scale)
 
@@ -546,10 +580,34 @@ class ActionRunner:
 
         return 'ok'
 
-    async def _ask_secret(self, text: str, host: str):
+    @staticmethod
+    def _name_place(origin: str) -> str:
+        """
+        Name what a yes for secret values holds for: a site, or one document without a site.
+        """
+        return f'secrets of {urlsplit(origin).hostname or origin}'
+
+    async def _ask_focus(self, page: Page, text: str):
+        """
+        Ask the person before a text goes on in a page that has taken its focus away.
+        """
+        if not self.focus_loss_count:
+            return
+
+        host: str = self._name_page(page)
+        names: str = self._list_shown(self.guard.list_secrets(text))
+        await self._ask_leave(
+            place=f'focus {self.focus_loss_count} at {host}',
+            question=ASK_FOCUS_TEXT.format(host=host, names=names),
+            answers=SECRET_ANSWERS,
+            refusal=f'the person does not type {names} at {host} again',
+        )
+
+    async def _ask_secret(self, page: Page, text: str, origin: str):
         """
         Ask the person before a site that the task does not name gets a secret value.
         """
+        host: str = self._determine_host(origin)
         foreign: list[str] = self.guard.list_foreign(
             text=text,
             host=host,
@@ -558,24 +616,34 @@ class ActionRunner:
         if not foreign:
             return
 
-        names: str = ', '.join(f'{{{name}}}' for name in foreign)
+        names: str = self._list_shown(foreign)
         site: str | None = self.guard.site_by_name.get(foreign[0])
         question: str = ASK_SECRET_TEXT.format(host=host, names=names)
-        if site:
-            question = ASK_SITE_SECRET_TEXT.format(host=host, names=names, site=site)
+        if not host:
+            question = ASK_FRAME_SECRET_TEXT.format(
+                host=self._name_page(page),
+                names=names,
+            )
+        elif site:
+            question = ASK_SITE_SECRET_TEXT.format(
+                host=host,
+                names=names,
+                site=site,
+            )
         await self._ask_leave(
-            place=f'secrets of {host}',
+            place=self._name_place(origin),
             question=question,
             answers=SECRET_ANSWERS,
-            refusal=f'the person does not give {names} to {host}',
+            refusal=f'the person does not give {names} to {host or "this frame"}',
         )
-        self.guard.on_trust(host, question)
+        if host:
+            self.guard.on_trust(host, question)
 
-    async def _prepare_secrets(self, text: str, host: str):
+    async def _prepare_secrets(self, page: Page, text: str, origin: str):
         """
         Make the 2FA codes of a text once its site may have them.
         """
-        await self._ask_secret(text=text, host=host)
+        await self._ask_secret(page=page, text=text, origin=origin)
         if not self.two_factor:
             return
 
@@ -856,24 +924,25 @@ class ActionRunner:
             'form'
         )
 
-    def _is_secret_place(self, page: Page, text: str, address: str) -> bool:
+    def _is_secret_place(self, text: str, origin: str) -> bool:
         """
         Check that a document may get the secret values of a text without a question.
         """
-        # 'about:blank' has no host, a site can fill such a frame by itself.
-        host: str = urlsplit(address).hostname or urlsplit(page.url).hostname or ''
-
-        return not self.guard.list_foreign(
+        foreign: list[str] = self.guard.list_foreign(
             text=text,
-            host=host,
+            host=self._determine_host(origin),
             task_text=self.task_text,
+        )
+
+        return not foreign or self.is_allowed_by_place.get(
+            self._name_place(origin),
+            False,
         )
 
     @asynccontextmanager
     async def _keep_secret(
         self,
-        page: Page,
-        field: Locator,
+        text_field: Locator,
         action: AgentAction,
         is_row: bool,
     ) -> AsyncIterator[None]:
@@ -886,12 +955,21 @@ class ActionRunner:
 
         try:
             guard: TypingGuard = TypingGuard(
-                field=await field.element_handle(timeout=self.action_timeout_ms),
-                is_allowed=partial(self._is_secret_place, page, action.text),
+                text_field=await text_field.element_handle(
+                    timeout=self.action_timeout_ms,
+                ),
+                is_allowed=partial(self._is_secret_place, action.text),
                 is_row=is_row,
             )
             async with guard.watch():
                 yield
+
+        except FocusTakenError:
+            self.focus_loss_count += 1
+            raise ActionError(
+                'another frame of the page has taken the focus, nothing else is typed. The person '
+                'decides when you type it once more',
+            ) from None
 
         except TypingStoppedError:
             raise ActionError(
@@ -929,8 +1007,7 @@ class ActionRunner:
         state: FieldState | None
         is_row: bool = traits.max_length == 1 and len(text) > 1
         async with self._keep_secret(
-            page=page,
-            field=field,
+            text_field=field,
             action=action,
             is_row=is_row,
         ):
@@ -942,7 +1019,11 @@ class ActionRunner:
                 )
                 if self.guard.list_secrets(action.text):
                     self.reader.password_refs |= {element.ref, *row_refs}
-                state = await self._type_digits(page=page, field=field, text=text)
+                state = await self._type_digits(
+                    page=page,
+                    field=field,
+                    text=text,
+                )
                 if not state:
                     self.row_view = view
                     self.row_refs = row_refs
@@ -1037,9 +1118,11 @@ class ActionRunner:
 
         if self.guard.list_secrets(action.text):
             self.used_secrets.update(self.guard.list_secrets(action.text))
+            await self._ask_focus(page=page, text=action.text)
             await self._prepare_secrets(
+                page=page,
                 text=action.text,
-                host=await self._read_host(page=page, target=field),
+                origin=await self._read_origin(field),
             )
         if traits.kind == 'range':
             amount: str = self.book.fill(action.text)
@@ -1283,6 +1366,24 @@ class ActionRunner:
 
         return 'ok'
 
+    async def _ask_file(self, page: Page, path: Path, origin: str):
+        """
+        Ask the person before a site gets a file that the task does not name.
+        """
+        host: str = self._determine_host(origin)
+        question: str = ASK_FILE_TEXT.format(host=host, path=path)
+        if not host:
+            question = ASK_FRAME_FILE_TEXT.format(
+                host=self._name_page(page),
+                path=path,
+            )
+        await self._ask_leave(
+            place=f'{path} for {host or origin}',
+            question=question,
+            answers=FILE_ANSWERS,
+            refusal=f'the person does not give {path}',
+        )
+
     async def _upload(self, page: Page, action: AgentAction, view: PageView):
         """
         Give a site a file that the task names, as a value or in its words, another after a yes.
@@ -1303,12 +1404,12 @@ class ActionRunner:
         # A page can ask for any file of this computer.
         is_value: bool = path_text in self.book.text_by_name.values()
         if not is_value and (len(name) < 4 or name not in self.task_text):
-            host: str = urlsplit(page.url).hostname or ''
-            await self._ask_leave(
-                place=f'{path} for {host}',
-                question=ASK_FILE_TEXT.format(host=host, path=path),
-                answers=FILE_ANSWERS,
-                refusal=f'the person does not give {path}',
+            await self._ask_file(
+                page=page,
+                path=path,
+                origin=await self._read_origin(
+                    await self._locate(page=page, action=action, view=view),
+                ),
             )
         button: Locator = await self._locate(page=page, action=action, view=view)
         element: PageElement = self._get_element(action=action, view=view)
@@ -1515,7 +1616,7 @@ class ActionRunner:
             await page.keyboard.press(keys)
             return
 
-        host: str = urlsplit(page.url).hostname or ''
+        host: str = self._determine_host(page.url)
         async with self._follow_press(action=action, view=view, host=host):
             await page.keyboard.press(keys)
 
@@ -1529,6 +1630,33 @@ class ActionRunner:
 
         return pages[action.on - 1]
 
+    async def _ask_window(self, page: Page, dialog: Dialog, text: str):
+        """
+        Ask the person before a window of a page with frames of other sites gets a secret value.
+        """
+        # Trap: Chrome opens prompt() of any frame, Playwright does not tell which one has asked. An
+        # ad can move its own frame to 'blob:', 'data:' or 'about:blank' and ask from there.
+        is_doubtful: bool = any(
+            self.guard.list_foreign(
+                text=text,
+                host=self._determine_host(frame.url),
+                task_text=self.task_text,
+            )
+            for frame in page.frames
+            if frame.parent_frame
+        )
+        if not is_doubtful:
+            return
+
+        host: str = self._name_page(page)
+        names: str = self._list_shown(self.guard.list_secrets(text))
+        await self._ask_leave(
+            place=f'window of {host}: {dialog.message}',
+            question=ASK_WINDOW_SECRET_TEXT.format(host=host, names=names),
+            answers=SECRET_ANSWERS,
+            refusal=f'the person does not give {names} to this window',
+        )
+
     async def _answer_dialog(self, page: Page, action: AgentAction):
         """
         Answer an alert(), confirm() or prompt() after the time a person needs to read it.
@@ -1537,9 +1665,11 @@ class ActionRunner:
         if not dialog:
             raise ActionError('there is no such window')
 
+        await self._ask_window(page=page, dialog=dialog, text=action.text)
         await self._prepare_secrets(
+            page=page,
             text=action.text,
-            host=urlsplit(page.url).hostname or '',
+            origin=page.url,
         )
         await asyncio.sleep(random.uniform(DIALOG_ANSWER_MIN_S, DIALOG_ANSWER_MAX_S))
         self.reader.dialog = None

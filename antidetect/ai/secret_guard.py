@@ -21,7 +21,6 @@ class SecretGuard:
         self.book: ValueBook = book
         self.find_trusted_hosts: Callable[[], list[str]] = find_trusted_hosts
         self.on_trust: Callable[[str, str], None] = on_trust
-        # Sites of the values that come from accounts: {'password': 'shop.example'}.
         self.site_by_name: dict[str, str] = site_by_name
 
     @staticmethod
@@ -84,6 +83,9 @@ class SecretGuard:
         """
         Return the secret values of a text that a site gets only after a yes of the person.
         """
+        if not host:
+            return self.list_secrets(text)
+
         foreign: list[str] = []
         for name in self.list_secrets(text):
             site: str | None = self.site_by_name.get(name)
