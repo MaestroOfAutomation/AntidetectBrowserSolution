@@ -10,6 +10,7 @@ from patchright.async_api import (
 )
 from pydantic import JsonValue
 
+from antidetect.gui.language import say_template
 from antidetect.gui.start_facts import StartFactsGenerator
 from antidetect.gui.structures import StartFacts
 from antidetect.launcher import BrowserSession, Launcher
@@ -29,8 +30,10 @@ class StartTab:
 
     def __init__(self, page: Page):
         self.page: Page = page
-        self.script: str = Path(__file__).with_name('start_page.js').read_text(encoding='utf-8')
-        self.markup: str = Path(__file__).with_name('start_page.html').read_text(encoding='utf-8')
+        script_path: Path = Path(__file__).with_name('start_page.js')
+        markup_path: Path = script_path.with_suffix('.html')
+        self.script: str = say_template(script_path.read_text(encoding='utf-8'))
+        self.markup: str = say_template(markup_path.read_text(encoding='utf-8'))
         self.devtools: CDPSession | None = None
         self.entry_id: int | None = None
         self.view: JSHandle | None = None

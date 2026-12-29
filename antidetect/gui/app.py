@@ -15,7 +15,6 @@ from pathlib import Path
 from urllib.parse import urlencode, urljoin
 
 import aiohttp
-from fastapi import Request
 from loguru import logger
 from nicegui import Client, app, background_tasks, ui
 from nicegui.events import GenericEventArguments
@@ -52,6 +51,7 @@ from antidetect.gui.constants import (
     DOUBLE_CLICK_SCRIPT,
     HELP_LINKS,
     IMPORT_STOPS_TEXT,
+    IMPORTS_STOP_TEXT,
     LIGHT_ACCENT_COLOR,
     LIGHT_BAD_COLOR,
     LIGHT_OK_COLOR,
@@ -62,6 +62,7 @@ from antidetect.gui.constants import (
     OLD_LOGS_TEXT,
     PAGE_CLOSED_SCRIPT,
     PALETTE_SCRIPT,
+    QUASAR_LANGUAGE_BY_CODE,
     REFRESH_INTERVAL_S,
     SHORTCUTS_SCRIPT,
     START_CSS_BY_THEME,
@@ -72,7 +73,7 @@ from antidetect.gui.constants import (
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.guard import ChangeMarker
-from antidetect.gui.language import LANGUAGE, Language, say
+from antidetect.gui.language import LANGUAGE, Language, say, say_template
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.live_pictures import LivePictures
 from antidetect.gui.palette import CommandPalette
@@ -225,9 +226,10 @@ class GuiShell:
         if not names:
             return ''
 
-        return IMPORT_STOPS_TEXT.format(
-            title=names[0] if len(names) == 1 else f'{len(names)} profiles',
-        )
+        if len(names) > 1:
+            return say(IMPORTS_STOP_TEXT, count=len(names))
+
+        return say(IMPORT_STOPS_TEXT, title=names[0])
 
     def _generate_running_text(self) -> str:
         """
@@ -236,21 +238,24 @@ class GuiShell:
         sentences: list[str] = []
         browser_count: int = self.state.count_open_browsers()
         if browser_count:
-            noun: str = 'browser' if browser_count == 1 else 'browsers'
-            sentences.append(f'{browser_count} open {noun} will close.')
+            sentences.append(
+                say('{count} open browsers will close.', count=browser_count),
+            )
         run_count: int = self.state.ai.count_busy()
         if run_count:
-            runs: str = '1 run. Quitting stops it.'
-            if run_count > 1:
-                runs = f'{run_count} runs. Quitting stops them.'
-            sentences.append(f'AI automation works on {runs}')
+            sentences.append(
+                say(
+                    'AI automation works on {count} runs. Quitting stops them.',
+                    count=run_count,
+                ),
+            )
         import_text: str = self._generate_import_text()
         if import_text:
             sentences.append(import_text)
         warm_ups: list[WarmUpRun] = self.state.warm_up.list_busy_runs()
         if warm_ups:
             names: str = Formatter.names([run.profile_name for run in warm_ups])
-            sentences.append(WARM_UPS_STOP_TEXT.format(names=names))
+            sentences.append(say(WARM_UPS_STOP_TEXT, names=names))
 
         return ' '.join(sentences)
 
@@ -258,9 +263,12 @@ class GuiShell:
         """
         Show how many browsers a quit still waits for.
         """
-        browser_count: int = self.state.count_open_browsers()
-        noun: str = 'browser' if browser_count == 1 else 'browsers'
-        label.set_text(f'Waiting for {browser_count} {noun} to save cookies and close.')
+        label.set_text(
+            say(
+                'Waiting for {count} browsers to save cookies and close.',
+                count=self.state.count_open_browsers(),
+            ),
+        )
 
     def _show_quitting(self):
         """
@@ -268,7 +276,7 @@ class GuiShell:
         """
         dialog: ui.dialog = ui.dialog().props('persistent')
         with dialog, ui.card().props('flat').classes('dialog'):
-            ui.label('Quitting').classes('dialog-title')
+            ui.label(say('Quitting')).classes('dialog-title')
             label: ui.label = ui.label()
             ui.timer(0.25, partial(self._show_closing, label))
         self._show_closing(label)
@@ -278,7 +286,7 @@ class GuiShell:
         """
         Cover the page of every open tab with the last word of the app.
         """
-        script: str = APP_END_SCRIPT.format(text=json.dumps(self.end_text))
+        script: str = APP_END_SCRIPT.format(text=json.dumps(say(self.end_text)))
         for client in list(Client.instances.values()):
             client.run_javascript(script)
         # Trap: 'run_javascript()' only queues the script, the server has to live until it is sent.
@@ -315,9 +323,9 @@ class GuiShell:
         Ask before the app stops every profile and quits.
         """
         ConfirmDialog.show(
-            title='Quit?',
+            title=say('Quit?'),
             text=self._generate_running_text(),
-            button_title='Quit',
+            button_title=say('Quit'),
             on_confirm=self._quit,
             is_danger=False,
         )
@@ -354,10 +362,15 @@ class GuiShell:
             )
 
         except OSError as error:
-            Toast.error(f'The update did not start: {Formatter.save_error(error)}.')
+            Toast.error(
+                say(
+                    'The update did not start: {reason}.',
+                    reason=Formatter.save_error(error),
+                ),
+            )
             return
 
-        Toast.show('Updating. The app opens again by itself.')
+        Toast.show(say('Updating. The app opens again by itself.'))
         self.end_text = APP_UPDATES_TEXT
         self._quit(pause_s=self.update_pause_s)
 
@@ -370,25 +383,30 @@ class GuiShell:
         can_update: bool = self.state.is_local and update_argv is not None
         running_text: str = self._generate_running_text()
         with ui.dialog() as dialog, ui.card().props('flat').classes('dialog update'):
-            ui.label(f'Update to {version}').classes('dialog-title')
+            ui.label(say('Update to {version}', version=version)).classes('dialog-title')
             ChangelogView(state=self.state, after=__version__).render()
             if can_update:
-                ui.label('The app quits, runs this command and opens again.')
+                ui.label(say('The app quits, runs this command and opens again.'))
             else:
-                ui.label('Quit the app, then run this command.')
+                ui.label(say('Quit the app, then run this command.'))
             CodeBlock.add(self.state.installation.update_command, language='bash')
             if self.state.installation.arm_package:
                 ui.label(
-                    'The app runs on a Python for Intel and gets one for Apple silicon. '
-                    'The app and its browsers then start faster.',
+                    say(
+                        'The app runs on a Python for Intel and gets one for Apple silicon. '
+                        'The app and its browsers then start faster.',
+                    ),
                 )
             if can_update and running_text:
-                ui.label(f'{running_text} Profiles with a window start again after the update.')
+                again_text: str = say(
+                    'Profiles with a window start again after the update.',
+                )
+                ui.label(f'{running_text} {again_text}')
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.quiet('Close', on_click=dialog.close)
+                Buttons.quiet(say('Close'), on_click=dialog.close)
                 if can_update:
                     Buttons.primary(
-                        'Update and restart',
+                        say('Update and restart'),
                         on_click=partial(
                             self._update_and_restart,
                             dialog,
@@ -409,24 +427,29 @@ class GuiShell:
 
         if self.state.installation.is_newer(version):
             Toast.error(
-                f'Version {version} did not install, the app is still {__version__}. '
-                f'Wait a few minutes and press Update to {version} on the left again. '
-                'If that does not help, quit the app and run this in a terminal: '
-                f'{self.state.installation.update_command}. '
-                f'The output of the update is in {self.state.update_log_path}.',
+                say(
+                    'Version {version} did not install, the app is still {old_version}. Wait a '
+                    'few minutes and press Update to {version} on the left again. If that does '
+                    'not help, quit the app and run this in a terminal: {command}. The output of '
+                    'the update is in {path}.',
+                    version=version,
+                    old_version=__version__,
+                    command=self.state.installation.update_command,
+                    path=self.state.update_log_path,
+                ),
             )
             return
 
         self.store.forget_update()
         Toast.show_button(
-            text=f'Updated to {__version__}.',
-            button_title=CHANGELOG_BUTTON_TITLE,
+            text=say('Updated to {version}.', version=__version__),
+            button_title=say(CHANGELOG_BUTTON_TITLE),
             on_click=self.changelog_dialog.show,
         )
         if self.state.list_old_logs():
             Toast.show_button(
-                text=OLD_LOGS_TEXT,
-                button_title=DELETE_LOGS_TITLE,
+                text=say(OLD_LOGS_TEXT),
+                button_title=say(DELETE_LOGS_TITLE),
                 on_click=self.logs_page.ask_delete,
             )
 
@@ -438,8 +461,12 @@ class GuiShell:
         self.state.newer_version = None
         if version:
             Toast.error(
-                f'Version {version} has opened this data folder, this app is {__version__}. '
-                'Update the app: it ignores settings that it does not know.',
+                say(
+                    'Version {version} has opened this data folder, this app is {old_version}. '
+                    'Update the app: it ignores settings that it does not know.',
+                    version=version,
+                    old_version=__version__,
+                ),
             )
 
     def _show_broken_files(self):
@@ -452,7 +479,7 @@ class GuiShell:
         )
         self.store.broken_paths.clear()
         if names:
-            Toast.error(BROKEN_FILES_TEXT.format(names=Formatter.names(names)))
+            Toast.error(say(BROKEN_FILES_TEXT, names=Formatter.names(names)))
 
     def _reopen_profiles(self):
         """
@@ -476,7 +503,7 @@ class GuiShell:
         """
         theme: GuiTheme = self.store.settings.theme
         self.dark.set_value(DARK_MODE_BY_THEME[theme])
-        self.theme_item.show_title(THEME_TITLE_BY_NAME[theme])
+        self.theme_item.show_title(say(THEME_TITLE_BY_NAME[theme]))
 
     @staticmethod
     def _generate_address(place: PagePlace) -> str:
@@ -529,7 +556,9 @@ class GuiShell:
         """
         self._show_theme()
         running_count: int = self._count_running()
-        self.running_label.set_text(f'{running_count} running' if running_count else '')
+        self.running_label.set_text(
+            say('{count} running', count=running_count) if running_count else '',
+        )
         asking_count: int = self.run_news.count()
         self.asking_label.set_text(str(asking_count) if asking_count else '')
         if asking_count != self.shown_asking_count:
@@ -538,7 +567,9 @@ class GuiShell:
         self.run_news.show()
         self.warm_up_news.show()
         self.update_item.set_visibility(bool(self.state.latest_version))
-        self.update_item.show_title(f'Update to {self.state.latest_version}')
+        self.update_item.show_title(
+            say('Update to {version}', version=self.state.latest_version),
+        )
         self._keep_place()
 
     def _open_page(self, page: str):
@@ -587,11 +618,11 @@ class GuiShell:
         Add the navigation with the update, the theme, the help and the quit.
         """
         pages: list[tuple[str, str, str]] = [
-            ('profiles', 'Profiles', 'group'),
-            ('proxies', 'Proxies', 'dns'),
-            ('tasks', 'AI automation', 'smart_toy'),
-            ('settings', 'Settings', 'settings'),
-            ('logs', 'Logs', 'article'),
+            ('profiles', say('Profiles'), 'group'),
+            ('proxies', say('Proxies'), 'dns'),
+            ('tasks', say('AI automation'), 'smart_toy'),
+            ('settings', say('Settings'), 'settings'),
+            ('logs', say('Logs'), 'article'),
         ]
         with ui.element('nav').classes('side'):
             with ui.element('div').classes('side-title'):
@@ -609,10 +640,10 @@ class GuiShell:
                 self.running_label = ui.label().classes('side-count')
             with self.item_by_page['tasks']:
                 self.asking_label = ui.label().classes('side-count warn')
-                self.asking_label.props('title="What waits for you"')
+                self.asking_label.props['title'] = say('What waits for you')
             ui.element('div').classes('space')
             self.update_item = SideItem(
-                title='Update',
+                title=say('Update'),
                 icon='download',
                 on_click=self._show_update,
             )
@@ -623,29 +654,34 @@ class GuiShell:
                 on_click=lambda: self.palette.toggle(),
             ):
                 is_mac: bool = 'Mac' in ui.context.client.request.headers.get('user-agent', '')
-                ui.label('⌘K' if is_mac else 'Ctrl+K').classes('side-count side-keys')
+                ui.label('⌘K' if is_mac else say('Ctrl+K')).classes('side-count side-keys')
             self.dark = ui.dark_mode(
                 DARK_MODE_BY_THEME[self.store.settings.theme],
             )
             self.theme_item = SideItem(
-                title=THEME_TITLE_BY_NAME[self.store.settings.theme],
+                title=say(THEME_TITLE_BY_NAME[self.store.settings.theme]),
                 icon='dark_mode',
                 on_click=self._switch_theme,
             )
-            with SideItem(title='Help', icon='help', on_click=None), ui.menu() as self.help_menu:
+            help_item: SideItem = SideItem(
+                title=say('Help'),
+                icon='help',
+                on_click=None,
+            )
+            with help_item, ui.menu() as self.help_menu:
                 ui.menu_item(
-                    CHANGELOG_BUTTON_TITLE,
+                    say(CHANGELOG_BUTTON_TITLE),
                     on_click=self.changelog_dialog.show,
                 )
                 for title, url in HELP_LINKS:
                     # Trap: the app window on macOS opens a link that is clicked, never
                     # 'window.open()'.
-                    link_item: ui.menu_item = ui.menu_item(title)
+                    link_item: ui.menu_item = ui.menu_item(say(title))
                     link_item.props['href'] = url
                     link_item.props['target'] = '_blank'
             if self.state.is_local:
                 SideItem(
-                    title='Quit',
+                    title=say('Quit'),
                     icon='power_settings_new',
                     on_click=self._confirm_quit,
                 )
@@ -761,7 +797,7 @@ class GuiShell:
         Show whether the copy script of the page put the text on the clipboard.
         """
         if not event.args['ok']:
-            Toast.error('The copy failed. Select the text and press Ctrl+C.')
+            Toast.error(say('The copy failed. Select the text and press Ctrl+C.'))
             return
 
         Toast.show(event.args['note'])
@@ -772,11 +808,13 @@ class GuiShell:
         Say why a press did nothing when the disk or another tab has stopped it.
         """
         if isinstance(error, OSError) and error.errno in DISK_ERROR_CODES:
-            Toast.error(f'This did not work. {Formatter.save_error(error)}.')
+            Toast.error(
+                say('This did not work. {reason}.', reason=Formatter.save_error(error)),
+            )
         elif isinstance(error, ProfileNotFoundError):
-            Toast.error('This profile is deleted already.')
+            Toast.error(say('This profile is deleted already.'))
         elif isinstance(error, ProxyNotFoundError):
-            Toast.error('This proxy is deleted already.')
+            Toast.error(say('This proxy is deleted already.'))
 
     def render(self):
         """
@@ -798,6 +836,8 @@ class GuiShell:
         ui.on('system_notice', self._show_system_notice)
         ui.on('page_closed', self._forget_page)
         ui.on('toggle_palette', lambda: self.palette.toggle())
+        ui.add_body_html(say_template(COPY_SCRIPT))
+        ui.add_body_html(say_template(NOTICE_SCRIPT))
         with ui.element('div').classes('shell'):
             self._add_sidebar()
             self._add_pages()
@@ -836,9 +876,16 @@ class GuiServer:
         """
         Render the GUI for a new browser tab.
         """
-        request: Request = ui.context.client.request
-        code: str = Language.find_code(request.headers.get('accept-language', ''))
-        LANGUAGE.choose(self.manager.store.settings.language or code)
+        client: Client = ui.context.client
+        # 'curl /' accepts no language: the open tabs go on in theirs.
+        accepted: str | None = client.request.headers.get('accept-language')
+        code: str = self.manager.store.settings.language
+        if not code and accepted:
+            code = Language.find_code(accepted)
+        if code:
+            LANGUAGE.choose(code)
+        code = LANGUAGE.catalog.code
+        client.page.language = QUASAR_LANGUAGE_BY_CODE.get(code, code)
         GuiShell(
             state=self.state,
             api_port=self.api_port,
@@ -1080,8 +1127,6 @@ class GuiServer:
         ui.add_body_html(LIVE_PICTURES_SCRIPT, shared=True)
         ui.add_body_html(PALETTE_SCRIPT, shared=True)
         ui.add_body_html(DOUBLE_CLICK_SCRIPT, shared=True)
-        ui.add_body_html(COPY_SCRIPT, shared=True)
-        ui.add_body_html(NOTICE_SCRIPT, shared=True)
         ui.add_body_html(PAGE_CLOSED_SCRIPT, shared=True)
         ui.add_body_html(CONNECTION_LOST_SCRIPT, shared=True)
         # A window that is minimized for 5 minutes sleeps on macOS, a tab in the background in

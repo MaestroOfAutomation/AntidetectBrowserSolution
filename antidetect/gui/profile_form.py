@@ -9,6 +9,7 @@ from antidetect.gui.constants import (
     FORM_FIELDS_BY_PROFILE_FIELD,
 )
 from antidetect.gui.device import DeviceFields
+from antidetect.gui.language import say, say_finished
 from antidetect.gui.structures import FormValues, ProfileForm
 from antidetect.store import Store
 from antidetect.structures import BrowserKind, Profile
@@ -124,11 +125,11 @@ class ProfileFormMapper:
         """
         name: str = self.form.name.strip()
         if not name:
-            return 'Give the profile a name.'
+            return say('Give the profile a name.')
 
         namesake: Profile | None = self.store.find_profile(name)
         if namesake and namesake.profile_id != self.profile_id:
-            return 'This name is taken.'
+            return say('This name is taken.')
 
         return ''
 
@@ -140,7 +141,7 @@ class ProfileFormMapper:
             self.parse_config_text(self.form.fingerprint_config)
 
         except FingerprintConfigError as error:
-            return str(error)
+            return say_finished(str(error))
 
         return ''
 
@@ -151,7 +152,7 @@ class ProfileFormMapper:
         if self.form.seed and 1 <= int(self.form.seed) <= 2 ** 32 - 1:
             return ''
 
-        return 'Write a number from 1 to 4294967295.'
+        return say('Write a number from 1 to 4294967295.')
 
     def find_window_problem(self) -> str:
         """
@@ -167,7 +168,7 @@ class ProfileFormMapper:
         if all(200 <= (size or 0) <= 10000 for size in sizes):
             return ''
 
-        return 'Set a width and a height from 200 to 10000.'
+        return say('Set a width and a height from 200 to 10000.')
 
     def _generate_identity(self, config_problem: str) -> dict[str, object]:
         """

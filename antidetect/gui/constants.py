@@ -14,6 +14,7 @@ from antidetect.constants import (
     EXTENSION_WEBRTC_PERMISSION,
     NEW_PROFILE_ID,
     PLATFORM_TITLE_BY_NAME,
+    SCREEN_KEYS,
 )
 from antidetect.gui.structures import (
     NumberRow,
@@ -34,6 +35,7 @@ from antidetect.structures import (
     GuiTheme,
     HistoryChangeCode,
     HistoryEventKind,
+    ProfileStatus,
     StartPageKind,
     WebRtcPolicy,
 )
@@ -94,6 +96,14 @@ LIGHT_WARN_COLOR = '#8a5a00'
 DARK_SURFACE_COLOR = '#1b1f21'
 DARK_PAGE_COLOR = '#141718'
 CHROME_DOWNLOAD_URL = 'https://www.google.com/chrome/'
+NO_ROW_FOUND_TEXT_BY_NOUN: dict[str, str] = {
+    'profile': 'No profile matches "{search}".',
+    'proxy': 'No proxy matches "{search}".',
+}
+NO_ROW_FILTERED_TEXT_BY_NOUN: dict[str, str] = {
+    'profile': 'No profile matches these filters.',
+    'proxy': 'No proxy matches these filters.',
+}
 REFRESH_INTERVAL_S = 0.5
 AI_PROVIDER_TITLES: dict[str, str] = {
     'venice': 'Venice',
@@ -215,6 +225,7 @@ VALUE_KIND_TITLES: dict[str, str] = {
     ValueKind.PASSWORD.value: 'Random password',
     ValueKind.NUMBER.value: '5sim number',
     ValueKind.CODE.value: '5sim code',
+    ValueKind.TWO_FACTOR.value: '2FA code',
 }
 CELLS_HINT = 'Paste cells from Excel or Google Sheets into any cell, or'
 ONE_RUN_CELLS_HINT = 'Several runs? Paste rows of a spreadsheet into a field, or'
@@ -375,18 +386,32 @@ RUN_LOOK_BY_STATUS: dict[RunStatus, str] = {
     RunStatus.STOPPED: 'muted',
 }
 OPENING_RUN_TITLE = 'Opening the browser'
+DELETE_RUN_TEXT = 'Its result and screenshots go too. The task and the profile stay.'
+DELETE_BIG_RUN_TEXT = (
+    'Its result and screenshots go too, {size} on the disk. The task and the profile stay.'
+)
+DELETE_RUNS_TEXT = 'Their results and screenshots go too. The tasks and the profiles stay.'
+DELETE_BIG_RUNS_TEXT = (
+    'Their results and screenshots go too, {size} on the disk. The tasks and the profiles stay.'
+)
 SECRET_DOTS = '••••••••'
 TRIAL_HINT = 'Starts the first run alone, the others wait until you have seen how it goes'
 TRIAL_FAILED_TEXT = (
     'The first run did not succeed. Change the task with “Repeat…”, or start the others as it is.'
 )
 RUN_GROUP_TITLES: dict[str, str] = {
-    'all': 'All',
+    'all': 'runs|All',
     'asking': 'Needs you',
     'working': 'Working',
     'waiting': 'Waiting',
     **VERDICT_TITLES,
     'stopped': 'Stopped',
+}
+RUN_COUNT_TEXT_BY_GROUP: dict[str, str] = {
+    Verdict.SUCCESS.value: '{count} success',
+    Verdict.FAILED.value: 'runs|{count} failed',
+    Verdict.UNCLEAR.value: '{count} unclear',
+    'stopped': '{count} stopped',
 }
 RUN_GROUP_BY_STATUS: dict[RunStatus, str] = {
     RunStatus.WAITING: 'waiting',
@@ -452,6 +477,10 @@ FIVE_SIM_TEXT = (
     '{code} there and choose “5sim number” and “5sim code” for them. The money is yours.'
 )
 CODE_HINT = 'The code that the site sends to {{{number}}}.'
+TWO_FACTOR_HINT = (
+    'The app makes the code when it is typed. The AI sees neither the code nor the key.'
+)
+TWO_FACTOR_NEW_HINT = 'New profiles have no 2FA keys: take the keys from a list.'
 NUMBER_RUNS_HINT = 'Several profiles: each run asks you before it rents a number.'
 PASSWORD_HINT = (
     'Letters, digits and these symbols. A new one for each run, you find it in the results.'
@@ -507,6 +536,12 @@ SILENT_FAILURES: frozenset[ExitFailure | None] = frozenset({
 })
 DEAD_PROXY_TEXT = 'The proxy did not answer: pages will not load until it does.'
 RUNNING_HEADLESS_TEXT = 'Running, no window'
+STATUS_TITLE_BY_NAME: dict[ProfileStatus, str] = {
+    ProfileStatus.STOPPED: '',
+    ProfileStatus.STARTING: 'Starting',
+    ProfileStatus.RUNNING: 'Running',
+    ProfileStatus.FAILED: 'Failed',
+}
 AI_WORKS_TEXT = 'AI works here'
 AI_ASKS_TEXT = 'The AI asks you something'
 STOP_RUN_TEXT = (
@@ -570,13 +605,41 @@ FORM_FIELDS_BY_PROFILE_FIELD: dict[str, tuple[str, ...]] = {
 
 LANGUAGE_TITLE_BY_CODE: dict[str, str] = {
     'en': 'English',
+    'de': 'Deutsch',
+    'es': 'Español',
+    'fr': 'Français',
+    'pt-BR': 'Português (Brasil)',
+    'tr': 'Türkçe',
+    'vi': 'Tiếng Việt',
     'ru': 'Русский',
+    'uk': 'Українська',
     'zh-CN': '简体中文',
+    'zh-TW': '繁體中文',
+    'ja': '日本語',
+    'ko': '한국어',
 }
-LANGUAGES_WITHOUT_PLURAL: frozenset[str] = frozenset({'zh-CN'})
-SLAVIC_LANGUAGES: frozenset[str] = frozenset({'ru'})
+# Quasar has 'ko-KR.umd.prod.js' and no 'ko.umd.prod.js'.
+QUASAR_LANGUAGE_BY_CODE: dict[str, str] = {'en': 'en-US', 'ko': 'ko-KR'}
+TRADITIONAL_CHINESE_TAGS: tuple[str, ...] = ('zh-hant', 'zh-tw', 'zh-hk', 'zh-mo')
+# Turkish has a plural, but not after a number: '1 profil', '5 profil'.
+LANGUAGES_WITHOUT_PLURAL: frozenset[str] = frozenset({
+    'ja', 'ko', 'tr', 'vi', 'zh-CN', 'zh-TW',
+})
+SLAVIC_LANGUAGES: frozenset[str] = frozenset({'ru', 'uk'})
+# '0 profil' and '1 profil', but '2 profils'.
+ZERO_IS_ONE_LANGUAGES: frozenset[str] = frozenset({'fr', 'pt-BR'})
 # 'verb|Open' and 'state|Open' are two keys of one English text: 'Открыть' and 'Открыт'.
 TEXT_HINT_MARK = '|'
+MESSAGE_HINT = 'message|'
+# '[[Stop {name}]]' in the HTML and the JavaScript of the window, not 'items[[0]]'.
+TEMPLATE_TEXT_PATTERN = r'\[\[(?P<text>[^\[\]]*[^\W\d][^\[\]]*)\]\]'
+MONTH_TITLES: tuple[str, ...] = (
+    'Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec',
+)
+LONG_MONTH_TITLES: tuple[str, ...] = (
+    'January', 'February', 'March', 'April', 'long month|May', 'June', 'July', 'August',
+    'September', 'October', 'November', 'December',
+)
 THEME_TITLE_BY_NAME: dict[GuiTheme, str] = {
     GuiTheme.SYSTEM: 'Theme: system',
     GuiTheme.LIGHT: 'Theme: light',
@@ -666,7 +729,7 @@ OTHER_CHIP_HINT = (
     'safer.'
 )
 OTHER_CHIPS_TITLE = 'Other chips, less safe'
-DEVICE_OPTION_DISABLE = f'(option) => option.label === "{OTHER_CHIPS_TITLE}"'
+DEVICE_OPTION_DISABLE = f'(option) => option.label === "[[{OTHER_CHIPS_TITLE}]]"'
 PICKER_LEFT_HANDLER = """(event) => {
   const next = event.relatedTarget;
   if (next?.closest('.q-menu') || event.target.closest('.q-field').contains(next)) return;
@@ -898,7 +961,25 @@ RENEW_DELETED_TEXT = (
     'Deleted cookies and logins do not come back, nor does what extensions keep, such as a wallet.'
 )
 RENEW_RUNNING_TEXT = 'Deleting them closes a running browser.'
-OLD_FINGERPRINT_TEXT = 'Sites saw another fingerprint of this profile before.'
+OLD_FINGERPRINT_TEXT = 'This profile had another fingerprint before.'
+RENEW_OWN_VALUES_TEXT = 'Also goes back to Auto: {names}.'
+RENEWED_KEYS_BY_TITLE: dict[str, frozenset[str]] = {
+    'graphics card': frozenset({
+        'gpu_renderer',
+        'gpu_vendor',
+        'webgl_extensions',
+        'webgl_parameters',
+        'webgpu_architecture',
+        'webgpu_vendor',
+    }),
+    'CPU cores': frozenset({'hardware_concurrency'}),
+    'memory': frozenset({'device_memory'}),
+    'screen': SCREEN_KEYS,
+    'battery': frozenset({'battery'}),
+    'camera and microphone': frozenset({'media_devices'}),
+    'system version': frozenset({'platform_version'}),
+    'taskbar or Dock': frozenset({'dock_height', 'taskbar_height'}),
+}
 RENEW_NOTHING_TEXT = 'Sites see no change: the fingerprint keys of the profile turn it off.'
 RENEW_NOISE_TEXT = (
     'Only the noise of canvas and WebGL changes, the device stays the real one. Sites can still '
@@ -950,6 +1031,7 @@ DRIVER_CALL_PATTERN = r'BrowserType\.\w+: '
 BROWSER_ENDED_ERROR = 'browser has been closed'
 # '[pid=7526][err] libnss3.so: cannot open shared object file'
 BROWSER_OUTPUT_PATTERN = r'(?m)^\[pid=\d+\]\[err\] (.+)$'
+BROWSER_NOT_DOWNLOADED_TEXT = '{title} did not download: {reason}'
 BROWSER_ENDED_TEXT = 'The browser closed as soon as it started. Its output is in Logs.'
 BROWSER_ENDED_WORDS_TEXT = (
     'The browser closed as soon as it started: {words}. Its whole output is in Logs.'
@@ -977,7 +1059,8 @@ PROXY_CHILD_EVENTS: tuple[str, ...] = (
     'open_child',
     'renew_child',
 )
-KEPT_IP_TEXT = '{provider} keeps the IP of this profile{lifetime}.'
+KEPT_IP_TEXT = '{provider} keeps the IP of this profile.'
+KEPT_IP_LIFETIME_TEXT = '{provider} keeps the IP of this profile for {lifetime}.'
 PROVIDER_CHANGES_TEXT = '{provider} changes the IP by itself.'
 PROVIDER_CHANGES_IPS_TEXT = '{provider} changes the IPs by itself.'
 SESSION_REFUSED_TEXT = (
@@ -988,7 +1071,8 @@ SESSION_LOGIN_REFUSED_TEXT = (
     '{provider} refused the login with a session id. Turn Keep one IP off.'
 )
 SESSIONS_REFUSED_TEXT = (
-    '{provider} refused the login with a session id. {count} use the address as it is saved.'
+    '{provider} refused the login with a session id. {count} profiles use the address as it is '
+    'saved.'
 )
 IP_STILL_CHANGES_TEXT = (
     'The IP still changes. Paste an address with a sticky session from the dashboard of '
@@ -1011,8 +1095,18 @@ SHARED_IP_TEXT_BY_KIND: dict[FamilyKind, str] = {
     FamilyKind.SINGLE: 'All {count} profiles get the same IP.',
 }
 NO_PORT_TEXT = 'Every port of this proxy has another profile. Add ports or pick another proxy.'
-REPLACED_PROXY_TEXT = '{subject} another proxy now, it is replaced.'
-SAME_EXIT_TEXT = '{count} of these proxies have {exits}: sites can link their profiles.'
+USED_PROXY_TEXT = '{count} profiles use it. They will not start until you pick another one.'
+USED_PROXIES_TEXT = (
+    '{count} profiles use these proxies. They will not start until you pick another one.'
+)
+REPLACED_PROXY_TEXT = '{count} of them have another proxy now, it is replaced.'
+REPLACED_PROXIES_TEXT = 'All of them have another proxy now, it is replaced.'
+SAME_EXIT_TEXT = (
+    '{count} of these proxies have the same exit IP: sites can link their profiles.'
+)
+SAME_EXITS_TEXT = (
+    '{count} of these proxies have only {exit_count} exit IPs: sites can link their profiles.'
+)
 PORTS_SHORT_TEXT = (
     'No free port for {left_count} of {count} profiles. Add ports or pick fewer profiles.'
 )
@@ -1036,7 +1130,7 @@ document.addEventListener('click', (event) => {
   if (source.dataset.copyOrigin === 'ws') text = location.origin.replace(/^http/, 'ws') + text;
   const report = (isCopied) => emitEvent('clipboard', {
     ok: isCopied,
-    note: source.dataset.copyNote || 'Copied',
+    note: source.dataset.copyNote || '[[Copied]]',
   });
   const copyByCommand = () => {
     const area = document.createElement('textarea');
@@ -1136,13 +1230,13 @@ function showNotice(notice) {
 function offerNotices() {
   if (window.Notification?.permission !== 'default' || localStorage.getItem('notices')) return;
   Quasar.Notify.create({
-    message: 'Get a message when a run needs you or all of them have ended?',
+    message: '[[Get a message when a run needs you or all of them have ended?]]',
     position: 'bottom-left',
     timeout: 20000,
     group: 'notices',
     actions: [
-      {label: 'Turn on', noCaps: true, handler: () => Notification.requestPermission()},
-      {label: 'No', noCaps: true, handler: () => localStorage.setItem('notices', 'no')},
+      {label: '[[Turn on]]', noCaps: true, handler: () => Notification.requestPermission()},
+      {label: '[[No]]', noCaps: true, handler: () => localStorage.setItem('notices', 'no')},
     ],
   });
 }
@@ -1234,7 +1328,9 @@ PALETTE_WORDS: dict[str, str] = {
     'renew_ip': 'ip change rotate another address',
     'connect': 'connect script code api playwright python automation agent',
     'cookies': 'cookies import export session login accounts',
+    'two_factor': '2fa code two factor authenticator otp login',
     'visits': 'import browsing history visits',
+    'export': 'export save move backup file logins cookies computer',
     'fingerprint': 'fingerprint device identity new change',
     'reset': 'reset clear clean wipe delete cookies cache',
     'clone': 'clone copy duplicate',
@@ -1344,6 +1440,8 @@ START_PAGE_HINT_BY_KIND: dict[StartPageKind, str] = {
     StartPageKind.NEW_TAB: 'The new tab page of the browser.',
     StartPageKind.ADDRESSES: 'One address on each line. Without one the profile page opens.',
 }
+API_LOCAL_TEXT = 'The local API runs on port {port}, only for programs on this computer.'
+API_TOKEN_TEXT = 'The local API runs on port {port}, with the X-Token header.'
 START_PAGE_ORDER_HINT = 'Saved tabs and the start pages of a profile come first.'
 START_NOTE_TONES: tuple[str, ...] = ('bad', 'warn', 'ok', 'hint')
 START_READY_TITLE = 'Ready to use'
@@ -1451,6 +1549,7 @@ COOKIE_FORMAT_HINT_BY_NAME: dict[CookieFormat, str] = {
 }
 PROFILE_COUNT_ERROR = 'Write a number from 1 to 500.'
 IMPORT_STOPS_TEXT = 'An import into {title} is not finished. Quitting stops it.'
+IMPORTS_STOP_TEXT = 'An import into {count} profiles is not finished. Quitting stops it.'
 COOKIE_SITE_ERROR = 'The profile has no cookies of this site.'
 COOKIE_FILE_SIZE_LIMIT = 50_000_000
 COOKIE_FILE_SIZE_ERROR = 'The file is over 50 MB. Export only the sites that you need.'
@@ -1502,9 +1601,9 @@ VISITS_HINT = (
     'read them: they know you by your cookies.'
 )
 VISITS_OPEN_TEXT = 'An open browser keeps its history file to itself. Close it for the import.'
-OLD_VISITS_TEXT = 'Left out: {count} older than 90 days. The browser keeps nothing older.'
-WRONG_VISITS_TEXT = 'Left out: {count} without a web address or a right time.'
-KNOWN_VISITS_TEXT = 'Already there: {count}.'
+OLD_VISITS_TEXT = 'Left out: {number} older than 90 days. The browser keeps nothing older.'
+WRONG_VISITS_TEXT = 'Left out: {number} without a web address or a right time.'
+KNOWN_VISITS_TEXT = 'Already there: {visits}.'
 FILE_PICK_HANDLER = '() => getElement(UPLOAD_ID).$refs.qRef.pickFiles()'
 UPLOAD_RESET_HANDLER = '() => getElement(UPLOAD_ID).$refs.qRef.reset()'
 
@@ -1523,6 +1622,11 @@ WARM_UP_OPEN_TEXT = (
 # 115 and 135 MB to two without videos.
 WARM_UP_MB_PER_MINUTE = 25
 WARM_UP_MB_WITHOUT_VIDEOS = 13
+DEED_TEXT_BY_VERB: dict[str, str] = {
+    'Searched': 'Searched {text}',
+    'Read': 'Read {text}',
+    'Watched': 'Watched {text}',
+}
 WARM_UP_NO_PROXY_TEXT = 'Yours: the profile has no proxy'
 WARM_UP_NO_PROXIES_TEXT = 'Yours: these profiles have no proxy'
 WARM_UP_NEW_EXIT_TEXT = 'Known after the first check of the proxy'
@@ -1548,15 +1652,56 @@ WARM_UP_BLOCKED_TEXT = 'Warm-up waits: close the browser first'
 WARM_UP_STARTS_TEXT = 'Warm-up starts'
 WARM_UPS_STOP_TEXT = 'Quitting ends the warm-up of {names}.'
 
+TWO_FACTOR_TEXT = (
+    'Add the key that a site shows next to its QR code when you turn on 2FA. The codes for this '
+    'account are here then, and an AI task can type them for you.'
+)
+TWO_FACTOR_CLOCK_TEXT = 'A site refuses the codes when the clock of this computer is wrong.'
+TWO_FACTOR_FILE_TEXT = (
+    'The keys are in the folder of the profile on this computer, readable for your user only. The '
+    'AI never gets them. Only Export with logins… takes them along.'
+)
+TWO_FACTOR_SITE_ERROR = 'Write the site of this key, such as github.com.'
+TWO_FACTOR_DELETE_TEXT = (
+    'If you have no other copy of this key, you can lose the way into the account. Turn 2FA off on '
+    'the site first, or keep its backup codes.'
+)
 CONFIG_TEXT = (
     'Export the settings, AIs, proxies, AI tasks, lists and extensions into one file and import it '
     'in the app on another computer. The profiles and the runs of the tasks stay here.'
+)
+CONFIG_LOGINS_TEXT = (
+    'Profiles with their logins go into a file of their own: select them on the Profiles page and '
+    'choose Export with logins… under More. Import… here takes that file too.'
 )
 CONFIG_SECRET_TEXT = (
     'The file has your passwords and keys in plain text: delete it after the import.'
 )
 CONFIG_FILE_SIZE_LIMIT = 500_000_000
 CONFIG_FILE_SIZE_ERROR = 'The file is over 500 MB: this is no export of the app.'
+TRANSFER_FILE_SIZE_LIMIT = 100_000_000_000
+EXPORT_LOGINS_TEXT = (
+    'Take the file to another computer with Windows, macOS or Linux. It has the cookies, the data '
+    'of sites, extensions, history, tabs, proxy, device and 2FA keys.'
+)
+EXPORT_LOGINS_SITES_TEXT = (
+    'Sites can notice another system or graphics card and ask you to confirm the login.'
+)
+EXPORT_LOGINS_SECRET_TEXT = 'Whoever has the file and its password gets into your accounts.'
+EXPORT_PASSWORD_HINT = 'Nobody can open the file without the password, and nobody can restore it.'
+EXPORT_READY_TEXT = (
+    'On the other computer open Settings, choose Import… under Another computer and pick this file.'
+)
+EXPORT_OPEN_TEXT = 'Close these profiles first: {names}'
+IMPORT_LOGINS_TEXT = (
+    'The profiles of the file come with their logins, those that are here stay as they are. Import '
+    'only a file that you trust: its extensions see every page.'
+)
+OTHER_SYSTEM_TEXT = (
+    'The file comes from a computer with another system. Sites can notice the change and ask you '
+    'to confirm the login.'
+)
+TWO_COMPUTERS_TEXT = 'Use a profile on one computer at a time: sites see two at once.'
 CONFIG_IMPORT_TEXT = (
     'Import only a file that you have exported yourself. Its settings replace those here, the rest '
     'is added. Proxies and tasks that you have imported from the same computer before are replaced.'

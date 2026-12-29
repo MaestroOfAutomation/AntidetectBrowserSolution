@@ -44,7 +44,7 @@ class WarmUpSchedules:
         if len(plan.week_days) == len(WEEK_DAY_TITLES):
             return say('Every day at {time}', time=clock_time)
 
-        days: str = ', '.join(
+        days: str = Formatter.join(
             say(WEEK_DAY_TITLES[week_day])
             for week_day in plan.week_days
         )

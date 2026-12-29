@@ -17,6 +17,7 @@ from antidetect.gui.constants import (
     TYPED_PROXY_FIELDS,
 )
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say, say_finished
 from antidetect.gui.rows import RowGenerator
 from antidetect.gui.session_text import SessionText
 from antidetect.gui.slots import PROXY_OPTION_LABEL, PROXY_OPTION_SLOT
@@ -84,9 +85,10 @@ class ProxyActions:
             if not entry:
                 continue
 
-            text: str = SESSIONS_REFUSED_TEXT.format(
+            text: str = say(
+                SESSIONS_REFUSED_TEXT,
                 provider=self.texts.name_provider(entry),
-                count='1 profile' if count == 1 else f'{count} profiles',
+                count=count,
             )
             with client:
                 Toast.error(text)
@@ -134,7 +136,7 @@ class ProxyActions:
         finally:
             self.state.checking_proxy_ids.discard(proxy_id)
             self.state.mark_changed()
-        Toast.show(f'New exit IP {entry.check.geo.ip}.')
+        Toast.show(say('New exit IP {ip}.', ip=entry.check.geo.ip))
 
     async def rotate(self, proxy_id: str):
         """
@@ -148,11 +150,14 @@ class ProxyActions:
             await self._rotate(proxy_id=proxy_id, with_open_profiles=False)
             return
 
-        noun: str = 'open profile' if len(names) == 1 else 'open profiles'
         ConfirmDialog.show(
-            title='Change the IP now?',
-            text=f'{len(names)} {noun} will get the new IP: {self.formatter.names(names)}.',
-            button_title='New IP',
+            title=say('Change the IP now?'),
+            text=say(
+                '{count} open profiles will get the new IP: {names}.',
+                count=len(names),
+                names=self.formatter.names(names),
+            ),
+            button_title=say('New IP'),
             on_confirm=partial(
                 self._rotate,
                 proxy_id=proxy_id,
@@ -165,7 +170,7 @@ class ProxyActions:
         """
         Generate the proxy picker: no proxy first, a deleted proxy that is picked last.
         """
-        options: dict[str, str] = {'': 'No proxy'}
+        options: dict[str, str] = {'': say('No proxy')}
         entries: list[ProxyEntry] = sorted(
             self.store.list_proxies(),
             key=lambda entry: (
@@ -179,7 +184,7 @@ class ProxyActions:
                 exits_text=self.texts.describe_option(entry),
             )
         # ui.select turns a value missing from its options into None: the profile lost its proxy.
-        options.setdefault(proxy_id, 'Deleted proxy')
+        options.setdefault(proxy_id, say('Deleted proxy'))
 
         return options
 
@@ -229,7 +234,7 @@ class ProxyEditDialog:
             proxy: Proxy = self.store.parser.parse(self.address)
 
         except ProxyFormatError:
-            return PROXY_FORMAT_ERROR
+            return say(PROXY_FORMAT_ERROR)
 
         is_taken: bool = any(
             self.store.parse_proxy(entry) == proxy
@@ -237,7 +242,7 @@ class ProxyEditDialog:
             if entry.proxy_id != self.proxy_id
         )
 
-        return 'Another saved proxy has this address.' if is_taken else ''
+        return say('Another saved proxy has this address.') if is_taken else ''
 
     def _find_template_problem(self) -> str:
         """
@@ -249,7 +254,7 @@ class ProxyEditDialog:
                 self.state.manager.sticky.check_template(template)
 
         except StickyTemplateError as error:
-            return f'{error}.'
+            return say_finished(f'{error}.')
 
         return ''
 
@@ -269,7 +274,9 @@ class ProxyEditDialog:
         else:
             values['url'] = self.store.parser.parse(self.address).url
         if rotate_url and not rotate_url.startswith(('http://', 'https://')):
-            problems['rotate_url'] = 'The rotation link starts with http:// or https://.'
+            problems['rotate_url'] = say(
+                'The rotation link starts with http:// or https://.',
+            )
         else:
             values['rotate_url'] = rotate_url or None
         template_problem: str = self._find_template_problem()
@@ -325,11 +332,7 @@ class ProxyEditDialog:
         if not count:
             return ''
 
-        return (
-            '1 profile gets a new IP at its next start.'
-            if count == 1
-            else f'{count} profiles get a new IP at their next start.'
-        )
+        return say('{count} profiles get a new IP at their next start.', count=count)
 
     def _show_problems(self):
         """
@@ -406,15 +409,19 @@ class ProxyEditDialog:
             )
         ]
 
-        return f'Used by {self.formatter.names(names)}.' if names else 'No profile uses it.'
+        return (
+            say('Used by {names}.', names=self.formatter.names(names))
+            if names
+            else say('No profile uses it.')
+        )
 
     def _add_fields(self):
         """
         Add the fields of the proxy.
         """
-        with PropertySheet.add_row('Address'):
+        with PropertySheet.add_row(say('Address')):
             self.address_input = ui.input().bind_value(self.form, 'text').classes('mono')
-            PropertySheet.name_control(control=self.address_input, title='Address')
+            PropertySheet.name_control(control=self.address_input, title=say('Address'))
             self.address_input.on('blur', self._accept_address)
             self.address_input.on('keydown.enter', self._accept_address)
             self.state_line = ProxyStateLine(
@@ -423,17 +430,22 @@ class ProxyEditDialog:
             )
             self.state_line.render()
             self.exits_label = ui.label().classes('hint')
-        with PropertySheet.add_row('Label'):
-            label_input: ui.input = ui.input(placeholder='Mobile DE #3')
+        with PropertySheet.add_row(say('Label')):
+            label_input: ui.input = ui.input(placeholder=say('Mobile DE #3'))
             label_input.bind_value(self.form, 'label')
-            PropertySheet.name_control(control=label_input, title='Label')
-        with PropertySheet.add_row('Tags'):
+            PropertySheet.name_control(control=label_input, title=say('Label'))
+        with PropertySheet.add_row(say('Tags')):
             self.tags_field.render()
-        with PropertySheet.add_row('Rotation link'):
+        with PropertySheet.add_row(say('Rotation link')):
             self.rotate_input = ui.input(placeholder='https://provider.example/rotate?key=…')
             self.rotate_input.bind_value(self.form, 'rotate_url')
-            PropertySheet.name_control(control=self.rotate_input, title='Rotation link')
-            ui.label('A link of a mobile proxy that changes its exit IP.').classes('hint')
+            PropertySheet.name_control(
+                control=self.rotate_input,
+                title=say('Rotation link'),
+            )
+            ui.label(say('A link of a mobile proxy that changes its exit IP.')).classes(
+                'hint',
+            )
 
     def _add_template(self):
         """
@@ -441,18 +453,21 @@ class ProxyEditDialog:
         """
         toggle_line: ui.element = ui.element('div').classes('sheet-line')
         with ui.element('div').classes('sheet') as template_sheet:
-            with PropertySheet.add_row('Session template'):
+            with PropertySheet.add_row(say('Session template')):
                 self.template_input = ui.input(
-                    placeholder=STICKY_TEMPLATE_PLACEHOLDER,
+                    placeholder=say(STICKY_TEMPLATE_PLACEHOLDER),
                 )
                 self.template_input.bind_value(self.form, 'sticky_template').classes('mono')
-                PropertySheet.name_control(control=self.template_input, title='Session template')
+                PropertySheet.name_control(
+                    control=self.template_input,
+                    title=say('Session template'),
+                )
                 self.template_input.on('blur', self._save)
-                ui.label(STICKY_TEMPLATE_HINT).classes('hint')
+                ui.label(say(STICKY_TEMPLATE_HINT)).classes('hint')
                 self.renewed_label = ui.label().classes('hint warn').props('role=status')
         with toggle_line:
             PropertySheet.add_toggle(
-                title='Session template',
+                title=say('Session template'),
                 sheet=template_sheet,
                 is_open=bool(self.saved_template),
             )
@@ -466,14 +481,14 @@ class ProxyEditDialog:
         self.saved_template = self.form.sticky_template
         with ui.dialog() as self.dialog, ui.card().props('flat').classes('dialog'):
             with ui.element('div').classes('sheet-line w-full'):
-                ui.label('Proxy').classes('dialog-title')
+                ui.label(say('Proxy')).classes('dialog-title')
                 self.save_status.render()
             with ui.element('div').classes('sheet'):
                 self._add_fields()
                 self._add_template()
             ui.label(self._describe_users()).classes('hint')
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.default('Close', on_click=self.dialog.close)
+                Buttons.default(say('Close'), on_click=self.dialog.close)
             self.timer = ui.timer(0.25, self._save_if_due)
         self.autosave.accept()
         self._show_problems()
@@ -542,15 +557,15 @@ class ProxyStateLine:
         is_checking: bool = self.is_checking()
         self.check_button.set_visibility(bool(entry) and not is_checking)
         if not proxy_id:
-            self._show_text(text=self.empty_text, tone='hint')
+            self._show_text(text=say(self.empty_text), tone='hint')
             return
 
         if not entry:
-            self._show_text(text=PROXY_DELETED_TEXT, tone='bad')
+            self._show_text(text=say(PROXY_DELETED_TEXT), tone='bad')
             return
 
         if is_checking:
-            self._show_text(text='Checking…', tone='hint')
+            self._show_text(text=say('Checking…'), tone='hint')
             return
 
         check: ProxyCheck | None = self.find_check(entry)
@@ -559,7 +574,7 @@ class ProxyStateLine:
         if self.note:
             text = f'{self.note} {text}'
         self._show_text(text=text, tone='bad' if is_failed else 'hint')
-        self.check_button.set_text('Check again' if is_failed else 'Check')
+        self.check_button.set_text(say('Check again') if is_failed else say('verb|Check'))
 
     async def check(self):
         """
@@ -580,7 +595,7 @@ class ProxyStateLine:
         """
         with ui.element('div').classes('sheet-line'):
             self.label = ui.label()
-            self.check_button = Buttons.link('Check', on_click=self.check)
+            self.check_button = Buttons.link(say('verb|Check'), on_click=self.check)
         self.show()
 
 
@@ -674,15 +689,15 @@ class ProxyField:
             pasted: PastedProxy = self.store.parser.parse_line(self.typed_text)
 
         except ProxyListError:
-            self.paste_input.error = PROXY_LIST_ERROR
+            self.paste_input.error = say(PROXY_LIST_ERROR)
             return False
 
         except ProxyPartError as error:
-            self.paste_input.error = f'{error}.'
+            self.paste_input.error = say_finished(f'{error}.')
             return False
 
         except ProxyFormatError:
-            self.paste_input.error = PROXY_FORMAT_ERROR
+            self.paste_input.error = say(PROXY_FORMAT_ERROR)
             return False
 
         known_ids: set[str] = set(self.store.proxy_by_id)
@@ -695,7 +710,7 @@ class ProxyField:
         self.refresh()
         is_known: bool = entry.proxy_id in known_ids
         if is_known:
-            self.state_line.note = 'Already saved, picked it.'
+            self.state_line.note = say('Already saved, picked it.')
             self.state_line.show()
         if not is_known or (is_session_new and self.state_line.profile_id):
             background_tasks.create(self.state_line.try_session())
@@ -719,7 +734,7 @@ class ProxyField:
         """
         self.is_pasted = line_count == 1
         if line_count > 1:
-            self.paste_input.error = PROXY_LIST_ERROR
+            self.paste_input.error = say(PROXY_LIST_ERROR)
 
     def _add_after_paste(self):
         """
@@ -750,12 +765,15 @@ class ProxyField:
 
         proxy: Proxy = self.store.parse_proxy(entry)
         with self.menu:
-            copy_item: ui.menu_item = ui.menu_item('Copy')
+            copy_item: ui.menu_item = ui.menu_item(say('Copy'))
             copy_item.props['data-copy'] = proxy.url
-            copy_item.props['data-copy-note'] = f'Copied {proxy.masked}'
-            ui.menu_item('Edit…', on_click=self._open_editor)
+            copy_item.props['data-copy-note'] = say('Copied {masked}', masked=proxy.masked)
+            ui.menu_item(say('Edit…'), on_click=self._open_editor)
             if entry.rotate_url:
-                ui.menu_item('New IP', on_click=partial(self.actions.rotate, entry.proxy_id))
+                ui.menu_item(
+                    say('New IP'),
+                    on_click=partial(self.actions.rotate, entry.proxy_id),
+                )
 
     def _add_picker(self):
         """
@@ -767,8 +785,11 @@ class ProxyField:
             self.select.bind_value(self.form, 'proxy_id')
             self.select.classes('col').props[':option-label'] = PROXY_OPTION_LABEL
             self.select.add_slot('option', PROXY_OPTION_SLOT)
-            PropertySheet.name_control(control=self.select, title='Proxy')
-            self.menu_button = Buttons.icon(icon='more_vert', label='Actions of the proxy')
+            PropertySheet.name_control(control=self.select, title=say('Proxy'))
+            self.menu_button = Buttons.icon(
+                icon='more_vert',
+                label=say('Actions of the proxy'),
+            )
             self.menu_button.on_click(self._show_menu)
             with self.menu_button:
                 self.menu = ui.menu()
@@ -778,8 +799,12 @@ class ProxyField:
         """
         Add the field that takes a new proxy and the last check under it.
         """
-        self.paste_input = ui.input(placeholder=PROXY_PASTE_PLACEHOLDER).classes('mono w-full')
-        PropertySheet.name_control(control=self.paste_input, title='New proxy')
+        self.paste_input = ui.input(
+            placeholder=say(PROXY_PASTE_PLACEHOLDER),
+        ).classes(
+            'mono w-full',
+        )
+        PropertySheet.name_control(control=self.paste_input, title=say('New proxy'))
         self.paste_input.on(
             'paste',
             lambda event: self._mark_paste(event.args),

@@ -115,6 +115,23 @@ SCHEDULE_LOCK_FILE = 'schedule.lock'
 WARM_UP_SCHEDULES_FILE = 'warm-up-schedules.json'
 PROFILE_FILE = 'profile.json'
 HISTORY_FILE = 'history.jsonl'
+TWO_FACTOR_FILE = 'two-factor.json'
+# {"kind": "abs-profiles", "format_number": 1, "version": "6.0.0", "salt": "pB1...", ...}
+SEALED_FILE_KIND = 'abs-profiles'
+SEALED_FILE_FORMAT = 1
+SEALED_FILE_SUFFIX = '.absprofiles'
+PASSWORDS_DIFFER_TEXT = 'The two passwords are not the same.'
+TRANSFER_PASSWORD_ENV = 'ANTIDETECT_FILE_PASSWORD'
+TRANSFERS_DIR = 'transfers'
+NEWER_FILE_TEXT = (
+    'The file is from version {version}: update the app on this computer first.'
+)
+NEWER_BROWSER_TEXT = (
+    '{profile} comes from {browser} {version}, and this computer has {version_here}: update '
+    '{browser} here first.'
+)
+IMPORT_MARK_FILE = 'importing'
+CUT_IMPORT_PREFIX = 'cut-'
 PROFILES_LOCK_FILE = 'profiles.lock'
 EXTENSIONS_LOCK_FILE = 'extensions.lock'
 PROXIES_FILE = 'proxies.json'
@@ -152,7 +169,8 @@ wrong with the profiles after the update:
 Cookies and other data of the browsers and the runs of tasks are not in this copy. They stay in
 their folders. The lists in ai/lists have the lines again that tasks took after the update.
 
-This copy has the passwords of your proxies, the keys of your AIs and the values of your tasks.
+This copy has the passwords of your proxies, the keys of your AIs, the values of your tasks and
+the 2FA keys of your profiles.
 The app does not need this folder: delete it when everything works.
 """
 # Version 2.10 writes 'profile.json' and the other files again with only these fields.
@@ -261,6 +279,45 @@ BOUND_LOGIN_FILES: tuple[str, ...] = (
     'Default/Device Bound Sessions',
 )
 VISITS_FILE = 'Default/History'
+PASSWORDS_FILE = 'Default/Login Data'
+PASSWORD_COUNT_QUERY = 'SELECT COUNT(*) FROM logins WHERE blacklisted_by_user = 0'
+# Chrome encrypts 'Cookies' and 'Login Data' with a key of the computer, and on Windows and macOS it
+# resets 'Secure Preferences' with the signature of another one.
+MOVED_BROWSER_FILES: tuple[str, ...] = (
+    'Last Version',
+    'Default/Bookmarks',
+    'Default/Favicons',
+    'Default/History',
+    'Default/MediaDeviceSalts',
+    'Default/Top Sites',
+)
+MOVED_BROWSER_FOLDERS: tuple[str, ...] = (
+    'Default/File System',
+    'Default/IndexedDB',
+    'Default/Local Extension Settings',
+    'Default/Local Storage',
+    'Default/Sync Extension Settings',
+    'Default/WebStorage',
+)
+# 'WebStorage/1/CacheStorage' has what a service worker has loaded: it loads that again.
+CACHE_FOLDER_NAMES: frozenset[str] = frozenset({'CacheStorage'})
+# LevelDB makes 'LOCK' and 'LOG' again at every start.
+LEVELDB_SERVICE_FILES: frozenset[str] = frozenset({'LOCK', 'LOG', 'LOG.old'})
+SQLITE_FILE_SUFFIXES: tuple[str, ...] = ('', '-journal', '-wal')
+MOVED_PREFERENCES: tuple[tuple[str, ...], ...] = (
+    ('bookmark_bar',),
+    ('extensions', 'block_external_extensions'),
+    ('partition',),
+    ('profile', 'content_settings'),
+    ('profile', 'default_content_setting_values'),
+)
+# Windows cannot have the file 'a:b', 'con' or 'a.'.
+MOVED_NAME_PATTERN: re.Pattern[str] = re.compile(
+    r'(?!(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$))[^\\/:*?"<>|\x00-\x1f]{0,254}[^\\/:*?"<>|\x00-\x20.]',
+    re.IGNORECASE,
+)
+SHORT_ID_PATTERN: re.Pattern[str] = re.compile(r'[0-9a-f]{8}')
+OPEN_PROFILE_EXPORT_TEXT = '{profile} is open: close it before the export'
 # Chrome deletes visits older than 90 days a moment after its start.
 VISIT_AGE_LIMIT_US = 90 * 24 * 60 * 60 * 1_000_000  # 90 days
 VISIT_FILE_SIZE_LIMIT = 500_000_000
@@ -1590,6 +1647,7 @@ ABS_PATHS_BY_PLATFORM: dict[str, tuple[str, ...]] = {
     ),
 }
 ABS_BUNDLE_ID = 'io.github.maestroofautomation.abs'
+ABS_PROCESS_PATTERN = r'abs\.app/Contents/MacOS/abs( |$)'
 ABS_COMMAND_HINT = ' or run antidetect abs install'
 ABS_MISSING_HINT = f'ABS is not downloaded: get it in Settings{ABS_COMMAND_HINT}'
 ABS_NO_BUILD_HINT = (
@@ -2181,18 +2239,29 @@ DEVICE_KEYS: tuple[str, ...] = (
     'screen_width',
     'screen_height',
 )
+SCREEN_KEYS: frozenset[str] = frozenset({
+    'color_depth',
+    'color_gamut',
+    'force_device_scale_factor',
+    'hdr',
+    'menu_bar_height',
+    'screen_height',
+    'screen_label',
+    'screen_refresh_rate',
+    'screen_width',
+})
 # Keys bound to the old device: sites catch the WebGL of an old graphics card under the name of a
 # new one, and a seed key wins over Profile.seed in the identity file.
 DEVICE_BOUND_KEYS: frozenset[str] = frozenset({
     *DEVICE_KEYS,
+    *SCREEN_KEYS,
+    'battery',
     'dock_height',
-    'force_device_scale_factor',
     'gpu_vendor',
-    'menu_bar_height',
+    'media_devices',
     'platform_version',
-    'screen_label',
-    'screen_refresh_rate',
     'seed',
+    'taskbar_height',
     'webgl_extensions',
     'webgl_parameters',
     'webgpu_architecture',

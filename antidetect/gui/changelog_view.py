@@ -18,6 +18,7 @@ from antidetect.gui.constants import (
     RELEASES_URL,
 )
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import LANGUAGE, say, say_finished
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import ChangelogNote, ChangelogRelease
 from antidetect.gui.widgets import Buttons
@@ -56,7 +57,7 @@ class ChangeWriter:
         # Trap: pywebview opens only a link with '_blank' in the browser of the user.
         attributes: str = f'title="{url}" target="_blank" rel="noopener noreferrer"'
 
-        return f'<a href="{url}" {attributes}>{title_html or "Picture"}</a>'
+        return f'<a href="{url}" {attributes}>{title_html or say("Picture")}</a>'
 
     def _write_part(self, part: re.Match[str], inner_html: str) -> str:
         """
@@ -276,12 +277,16 @@ class ReleaseEntry:
                 )
                 ui.label(Formatter.day(midnight)).classes('hint')
             if version == __version__:
-                ui.label('Installed').classes('tag')
+                ui.label(say('Installed')).classes('tag')
             if not self.is_short:
-                title: str = f'All {self.release.change_count} changes'
+                title: str = say('All {count} changes', count=self.release.change_count)
                 self.button = Buttons.link(title, on_click=self._toggle)
                 self.button.props('icon=sym_o_chevron_right').classes('btn-toggle')
-                self.button.props['aria-label'] = f'{title} of {version}'
+                self.button.props['aria-label'] = say(
+                    'All {count} changes of {version}',
+                    count=self.release.change_count,
+                    version=version,
+                )
 
     def render(self):
         """
@@ -315,21 +320,24 @@ class ChangelogView:
         Generate where the text comes from, in the window of an update what it is about.
         """
         if self.after:
-            return f'New since {self.after}, the version that you have.'
+            return say('New since {after}, the version that you have.', after=self.after)
 
         if not self.changelog.fetched_at:
-            return f'This text came with version {__version__}.'
+            return say('This text came with version {version}.', version=__version__)
 
-        return f'This text came from GitHub {Formatter.at(self.changelog.fetched_at)}.'
+        return say(
+            'This text came from GitHub {moment}.',
+            moment=Formatter.at(self.changelog.fetched_at),
+        )
 
     def _generate_status(self) -> str:
         """
         Generate the line above the versions: 'GitHub answered 404. This text came with …'.
         """
         if self.state.is_changelog_loading:
-            return 'Asking GitHub for the newest changes…'
+            return say('Asking GitHub for the newest changes…')
 
-        error: str = self.changelog.error
+        error: str = say_finished(self.changelog.error)
         newest_version: str = self.state.newest_version
         if self.changelog.names(newest_version):
             source: str = self._generate_source()
@@ -337,9 +345,16 @@ class ChangelogView:
             return f'{error}. {source}' if error else source
 
         if error:
-            return f'The changes of {newest_version} did not load: {error}.'
+            return say(
+                'The changes of {newest_version} did not load: {error}.',
+                newest_version=newest_version,
+                error=error,
+            )
 
-        return f'GitHub has no text about {newest_version} yet.'
+        return say(
+            'GitHub has no text about {newest_version} yet.',
+            newest_version=newest_version,
+        )
 
     def _count_new(self) -> int:
         """
@@ -362,7 +377,12 @@ class ChangelogView:
         with self.box:
             for index, release in enumerate(self.releases):
                 if index and index == new_count:
-                    ui.label(f'You had {self.old_version} before the update').classes(
+                    ui.label(
+                        say(
+                            'You had {old_version} before the update',
+                            old_version=self.old_version,
+                        ),
+                    ).classes(
                         'release-mark',
                     )
                 ReleaseEntry(
@@ -386,7 +406,7 @@ class ChangelogView:
         is_outdated: bool = self.changelog.is_outdated(newest_version)
         self.status_label.set_text(self._generate_status())
         self.load_button.set_text(
-            'Try again' if self.changelog.error else 'Load from GitHub',
+            say('Try again') if self.changelog.error else say('Load from GitHub'),
         )
         self.load_button.set_visibility(
             is_outdated and not self.state.is_changelog_loading,
@@ -401,9 +421,11 @@ class ChangelogView:
         with ui.element('div').classes('sheet-line'):
             self.status_label = ui.label().classes('hint').props('role=status')
             self.load_button = Buttons.link('', on_click=self.state.load_changelog)
+        if LANGUAGE.catalog.code != 'en':
+            ui.label(say('The changes themselves are in English.')).classes('hint')
         self.box = ui.element('div').classes('releases')
         self.box.props('tabindex=0 role=region')
-        self.box.props['aria-label'] = 'Changes by version'
+        self.box.props['aria-label'] = say('Changes by version')
         self.box.set_visibility(False)
         self._refresh()
         # Trap: Quasar gives the focus of a dialog to a hidden 'data-autofocus' too, and it is lost.
@@ -425,13 +447,13 @@ class ChangelogDialog:
         Show the changes, the newest version on top.
         """
         with ui.dialog() as dialog, ui.card().props('flat').classes('dialog news'):
-            ui.label(CHANGELOG_TITLE).classes('dialog-title')
+            ui.label(say(CHANGELOG_TITLE)).classes('dialog-title')
             ChangelogView(self.state).render()
             with ui.element('div').classes('dialog-buttons'):
                 with ui.element('div').classes('sheet-line'):
-                    ui.link('Releases on GitHub', RELEASES_URL, new_tab=True)
+                    ui.link(say('Releases on GitHub'), RELEASES_URL, new_tab=True)
                 ui.element('div').classes('space')
-                Buttons.primary('Close', on_click=dialog.close)
-        dialog.props['aria-label'] = CHANGELOG_TITLE
+                Buttons.primary(say('Close'), on_click=dialog.close)
+        dialog.props['aria-label'] = say(CHANGELOG_TITLE)
         dialog.on('hide', dialog.delete)
         dialog.open()

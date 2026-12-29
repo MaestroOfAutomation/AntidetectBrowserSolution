@@ -165,7 +165,9 @@ class CommandBook:
             ('check', say('Check {name}', name=name), 'fact_check'),
             ('history', say('History of {name}', name=name), 'history'),
             ('connect', say('Connect a script to {name}', name=name), 'terminal'),
+            ('two_factor', say('2FA codes of {name}', name=name), 'password'),
             ('visits', say('Import browsing history into {name}', name=name), 'input'),
+            ('export', say('Export {name} with its logins', name=name), 'ios_share'),
             ('clone', say('Clone {name}', name=name), 'content_copy'),
             ('delete', say('Delete {name}', name=name), 'delete'),
         ]

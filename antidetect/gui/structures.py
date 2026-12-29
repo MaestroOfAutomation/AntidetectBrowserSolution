@@ -281,6 +281,7 @@ class StartFacts(TypedDict):
     tags: list[str]
     notes: str
     theme: str
+    language: str
     computer_offset_min: int
     alerts: list[dict[str, str]]
     known_city: str | None

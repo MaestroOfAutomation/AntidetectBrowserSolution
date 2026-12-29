@@ -145,7 +145,8 @@ async def test_palette_runs_commands(shell: GuiShell):
         ('rename shop', 'Settings of Shop DE'),
         ('duplicate mail', 'Clone Mail Anna'),
         ('playwright shop', 'Connect a script to Shop DE'),
-        ('export mail', 'Cookies of Mail Anna'),
+        ('export mail', 'Export Mail Anna with its logins'),
+        ('authenticator shop', '2FA codes of Shop DE'),
         # Ничего похожего: вместо тупика справка.
         ('zebra', 'Help'),
     ],
