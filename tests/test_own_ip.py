@@ -27,6 +27,7 @@ from antidetect.gui.state import GuiState
 from antidetect.launcher import Launcher
 from antidetect.manager import ProfileManager
 from antidetect.own_ip import LostProxyError, OwnIpForbiddenError
+from antidetect.sticky import StickySessions
 from antidetect.store import ProxyNotFoundError
 from antidetect.structures import BrowserKind, GeoInfo, Profile, ProfileStatus, StickyExit
 from antidetect.warm_up.service import NewExitError, WarmUpService
@@ -110,6 +111,38 @@ async def test_manager_start(
         await stand.manager.start(profile.profile_id, allow_own_ip=is_allowed)
     assert stand.manager.determine_status(profile.profile_id) is ProfileStatus.FAILED
     assert Launcher.open_route.await_count == (error is WentOnError)
+
+
+@pytest.mark.parametrize('is_library', [False, True])
+async def test_proxy_taken_while_home_is_searched(
+    stand: SimpleNamespace,
+    monkeypatch: pytest.MonkeyPatch,
+    is_library: bool,
+):
+    """Прокси убрали, пока старт ищет дом новой сессии: браузер не открывается со своим IP."""
+    stand.forbid()
+    [entry] = stand.manager.store.add_proxies(
+        proxies=[stand.manager.store.parser.parse('http://bob-session-abc:secret@203.0.113.10:8080')],
+        tags=[],
+    )
+    profile = stand.manager.store.update_profile('fresh', {'proxy_id': entry.proxy_id})
+
+    async def lose_proxy(sessions: StickySessions, draft: Profile) -> Profile:
+        sessions.store.update_profile(profile.profile_id, {'proxy_id': None})
+
+        return draft
+
+    monkeypatch.setattr(StickySessions, 'find_steady_session', lose_proxy)
+    if is_library:
+        browser = AsyncAntidetect('fresh', data_path=stand.path)
+        browser.target = browser.resolve_target()
+        with pytest.raises(OwnIpForbiddenError):
+            await browser.settle_session()
+        return
+
+    with pytest.raises(OwnIpForbiddenError):
+        await stand.manager.start(profile.profile_id)
+    assert not Launcher.open_route.await_count
 
 
 @pytest.mark.parametrize('library', [AsyncAntidetect, Antidetect])
