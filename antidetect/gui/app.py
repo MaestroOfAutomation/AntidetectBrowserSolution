@@ -29,6 +29,7 @@ from antidetect.constants import (
     REOPEN_ENV,
     UPDATED_TO_ENV,
 )
+from antidetect.gui.agents_dialog import AgentsDialog
 from antidetect.gui.api import LocalApi
 from antidetect.gui.changelog_view import ChangelogDialog, ChangelogView
 from antidetect.gui.commands import CommandBook
@@ -73,6 +74,7 @@ from antidetect.gui.constants import (
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.guard import ChangeMarker
+from antidetect.gui.handover_bar import HandoverBar
 from antidetect.gui.language import LANGUAGE, say, say_template
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.live_pictures import LivePictures
@@ -177,9 +179,18 @@ class GuiShell:
             state=state,
             has_token=bool(api_token),
         )
+        self.agents_dialog: AgentsDialog = AgentsDialog(
+            state=state,
+            api_port=api_port,
+            api_token=api_token,
+        )
         self.panels: ui.tab_panels | None = None
         self.proxies_page: ProxiesPage | None = None
-        self.tasks_page: TasksPage = TasksPage(state)
+        self.handover_bar: HandoverBar = HandoverBar(state)
+        self.tasks_page: TasksPage = TasksPage(
+            state=state,
+            on_connect_agent=self.agents_dialog.show,
+        )
         self.settings_page: SettingsPage = SettingsPage(
             state=state,
             api_port=api_port,
@@ -567,6 +578,7 @@ class GuiShell:
             ui.page_title(f'({asking_count}) {BRAND_NAME}' if asking_count else BRAND_NAME)
         self.run_news.show()
         self.warm_up_news.show()
+        self.handover_bar.show()
         self.update_item.set_visibility(bool(self.state.latest_version))
         self.update_item.show_title(
             say('Update to {version}', version=self.state.latest_version),
@@ -656,6 +668,11 @@ class GuiShell:
             ):
                 is_mac: bool = 'Mac' in ui.context.client.request.headers.get('user-agent', '')
                 ui.label('⌘K' if is_mac else say('Ctrl+K')).classes('side-count side-keys')
+            SideItem(
+                title=say('For Claude Code…'),
+                icon='cable',
+                on_click=self.agents_dialog.show,
+            )
             self.dark = ui.dark_mode(
                 DARK_MODE_BY_THEME[self.store.settings.theme],
             )
@@ -710,6 +727,7 @@ class GuiShell:
             open_proxies=self._open_proxy_list,
             connect_script=self.connect_dialog.show,
             open_run=self._open_run,
+            open_agent_connection=self.agents_dialog.show,
         )
         self.proxies_page = ProxiesPage(
             state=self.state,
@@ -721,6 +739,7 @@ class GuiShell:
             'tasks': self.tasks_page,
         }
         with ui.element('main').classes('main'):
+            self.handover_bar.render()
             self.panels = ui.tab_panels(value='profiles', animated=False, keep_alive=True)
         with self.panels:
             with ui.tab_panel('profiles').props('tabindex=-1'):
@@ -745,6 +764,7 @@ class GuiShell:
                     open_help=self.help_menu.open,
                     show_news=self.changelog_dialog.show,
                     show_config=self._show_config,
+                    show_agents=self.agents_dialog.show,
                     choose_theme=self._choose_theme,
                     quit_app=(
                         self._confirm_quit

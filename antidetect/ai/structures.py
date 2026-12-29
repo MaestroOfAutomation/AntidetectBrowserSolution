@@ -260,6 +260,7 @@ class PageElement(NamedTuple):
     box: Box
     placeholder: str = ''
     is_framed: bool = False
+    url: str = ''
 
     @property
     def title(self) -> str:

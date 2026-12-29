@@ -390,6 +390,12 @@ class CommandBook:
                 self.menu.show_config,
             ),
             (
+                'agents',
+                say('Use with Claude Code, Codex or Cursor'),
+                'cable',
+                self.menu.show_agents,
+            ),
+            (
                 'import-task',
                 say('Import an automation'),
                 'file_open',

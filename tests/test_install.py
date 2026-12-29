@@ -308,6 +308,30 @@ def test_uvx_gets_no_shortcut(monkeypatch: pytest.MonkeyPatch, gui_script: Path)
         Installation().create_shortcuts()
 
 
+@pytest.mark.parametrize(('kind', 'has_script', 'command'), [
+    (InstallKind.CHECKOUT, False, ['python', str(Path(__file__).parents[1] / 'main.py')]),
+    (InstallKind.PIPX, True, ['antidetect']),
+    (InstallKind.PIP, False, None),
+    # uv может удалить свой кэш, а с ним и программу.
+    (InstallKind.UVX, True, None),
+])
+def test_command_for_agent_stays(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, kind: InstallKind, has_script: bool, command: list[str] | None):
+    """Агент запускает программу по полному пути: PATH у него свой, а путь в его настройках живёт долго."""
+    monkeypatch.setattr(sys, 'executable', str(tmp_path / 'python'))
+    monkeypatch.setattr(Installation, 'determine_kind', staticmethod(lambda: kind))
+    script_path = tmp_path / ('antidetect.exe' if sys.platform == 'win32' else 'antidetect')
+    if has_script:
+        script_path.touch()
+    if command is None:
+        with pytest.raises(ShortcutError, match='uv tool install'):
+            Installation().determine_command()
+        return
+
+    found = Installation().determine_command()
+    assert found[1:] == command[1:]
+    assert found[0] == str(tmp_path / 'python' if kind is InstallKind.CHECKOUT else script_path)
+
+
 def wait_for_file(path: Path) -> str:
     """Ждёт файл, который пишет отвязанный процесс, и возвращает его текст."""
     deadline = time.monotonic() + 15.0

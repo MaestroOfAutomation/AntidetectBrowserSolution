@@ -151,6 +151,7 @@ async def test_palette_runs_commands(shell: GuiShell):
         ('playwright shop', 'Connect a script to Shop DE'),
         ('export mail', 'Export Mail Anna with its logins'),
         ('authenticator shop', '2FA codes of Shop DE'),
+        ('codex', 'Use with Claude Code, Codex or Cursor'),
         # Ничего похожего: вместо тупика справка.
         ('zebra', 'Help'),
     ],

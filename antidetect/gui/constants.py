@@ -128,6 +128,7 @@ AI_STEP_TEXT = (
     'put a few dollars on the account there: the list of models shows what a task costs, often '
     'less than a cent. A model on this computer needs no key.'
 )
+OWN_AGENT_TEXT = 'Have Claude Code, Codex or Cursor? It can do this too, no key needed.'
 TASK_EXAMPLES: tuple[TaskExample, ...] = (
     TaskExample(
         title='Read a page',
@@ -499,6 +500,11 @@ LOG_LINES_LIMIT = 500
 NATIVE_WINDOW_SIZE: tuple[int, int] = (1280, 860)
 FOLDER_OPENER_BY_PLATFORM: dict[str, str] = {
     'darwin': 'open',
+}
+# '.toml' and a file that begins with a dot have no program of their own on macOS and Windows.
+TEXT_OPENER_BY_PLATFORM: dict[str, tuple[str, ...]] = {
+    'darwin': ('open', '-t'),
+    'win32': ('notepad',),
 }
 SYSTEM_TITLE_BY_PLATFORM: dict[str, str] = {
     'darwin': 'macOS',
@@ -878,6 +884,34 @@ CDP_ADDRESS_HINT = (
 )
 CONNECT_STOP_TEXT = 'The profile is open without a CDP port, no script can connect to it now.'
 CONNECT_TOKEN_TEXT = 'This app has a token: set ANTIDETECT_TOKEN before you run the script.'
+AGENTS_TEXT = (
+    'These are programs where you write to an AI what you want. Connected, it opens your profiles, '
+    'reads sites, fills in forms and collects data there by itself.'
+)
+AGENTS_FOUND_TEXT = 'Press Connect, then close the program and start it again.'
+NO_AGENT_FOUND_TEXT = 'None of them is on this computer yet. Get one, it shows up here by itself.'
+AGENT_PHRASE = (
+    'Make a profile "Test", open google.com in it and find the weather in Berlin.'
+)
+AGENT_OTHER_TEXT = (
+    'Any other program with MCP: put this into its settings. To disconnect it, take these lines '
+    'out again.'
+)
+AGENT_AWAY_TEXT = (
+    'The app runs on another computer or in a container. For Claude Code run this command on the '
+    'computer with the agent:'
+)
+AGENT_ACCESS_TEXT = (
+    'A connected agent can do in your profiles what you can, also where you are logged in. It '
+    'does not see cookies and proxy passwords. Disconnect works at once.'
+)
+AGENT_FILES_TEXT = (
+    'Sites get files from an AI agent only from here, from the folder where you have started the '
+    'agent and from the downloads of the same profile. Those are deleted with the profile.'
+)
+AGENT_NETWORK_TEXT = (
+    'Such as a router or a disk at home. Without this they open only websites and localhost.'
+)
 NO_WINDOW_TEXT = (
     'In a window sites see the screen of this computer, without one a drawn screen. Use one way '
     'for one account, or ABS: it shows one screen in both.'
@@ -1617,6 +1651,7 @@ PALETTE_WORDS: dict[str, str] = {
     'arrange-windows': 'arrange order tile grid windows',
     'help': 'help support guide manual question how docs telegram contact',
     'news': 'news what is new changelog version release update',
+    'agents': 'ai agent claude code codex cursor gemini desktop vs code mcp connect automation',
     'quit': 'quit exit close app',
     'theme': 'theme dark light night black white colors look',
     'profiles': 'profiles accounts browsers',
