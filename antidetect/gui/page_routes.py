@@ -1,4 +1,6 @@
 import asyncio
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
 from ipaddress import ip_address
 from pathlib import Path
 from typing import Annotated
@@ -17,7 +19,7 @@ from antidetect.ai.api_structures import (
     PageDetail,
     PageText,
 )
-from antidetect.ai.handover import Handover
+from antidetect.ai.handover import HandedOverError, Handover
 from antidetect.ai.page_desk import PageDesk
 from antidetect.ai.service import AiService
 from antidetect.gui.api_constants import (
@@ -61,6 +63,19 @@ class PageRoutes:
             del self.desk_by_profile[profile_id]
             self.ai.handovers.give_back(profile_id)
 
+    @staticmethod
+    def _refuse(handover: Handover) -> ApiError:
+        """
+        Return the refusal for a page that the person has now.
+        """
+        return ApiError(
+            code=ErrorCode.PERSON_HAS_PAGE,
+            detail=(
+                f'The person has {handover.profile_name} now: "{handover.text}". They press Done '
+                'in the window of the app, until then ask again'
+            ),
+        )
+
     async def _wait_person(self, reference: str):
         """
         Wait until the person gives the page of a profile back, or refuse after some time.
@@ -71,13 +86,7 @@ class PageRoutes:
             timeout_s=self.person_wait_s,
         )
         if handover:
-            raise ApiError(
-                code=ErrorCode.PERSON_HAS_PAGE,
-                detail=(
-                    f'The person has {profile.name} now: "{handover.text}". They press Done in '
-                    'the window of the app, until then ask again'
-                ),
-            )
+            raise self._refuse(handover)
 
     def _get_desk(self, reference: str, request: Request) -> PageDesk:
         """
@@ -134,6 +143,26 @@ class PageRoutes:
             detail=f'The browser of {desk.session.profile.name} was closed meanwhile',
         )
 
+    @asynccontextmanager
+    async def _use_desk(
+        self,
+        reference: str,
+        request: Request,
+    ) -> AsyncIterator[PageDesk]:
+        """
+        Give the page of a running profile and translate what goes wrong with it.
+        """
+        await self._wait_person(reference)
+        desk: PageDesk = self._get_desk(reference=reference, request=request)
+        try:
+            yield desk
+
+        except HandedOverError as error:
+            raise self._refuse(error.handover) from error
+
+        except PlaywrightError as error:
+            raise self._translate(error=error, desk=desk) from error
+
     @staticmethod
     async def _wait_until_gone(request: Request):
         """
@@ -164,13 +193,8 @@ class PageRoutes:
         """
         Return the page of a running profile as text.
         """
-        await self._wait_person(reference)
-        desk: PageDesk = self._get_desk(reference=reference, request=request)
-        try:
+        async with self._use_desk(reference=reference, request=request) as desk:
             return await desk.read(detail)
-
-        except PlaywrightError as error:
-            raise self._translate(error=error, desk=desk) from error
 
     async def do_steps(
         self,
@@ -181,24 +205,20 @@ class PageRoutes:
         """
         Do steps on the page of a running profile and return the page after them.
         """
-        await self._wait_person(reference)
-        desk: PageDesk = self._get_desk(reference=reference, request=request)
-        departure: asyncio.Task[None] = asyncio.create_task(
-            self._wait_until_gone(request),
-        )
-        try:
-            return await desk.do_steps(
-                steps=body.steps,
-                detail=body.detail,
-                client_path=self._find_client_path(request),
-                is_cancelled=departure.done,
+        async with self._use_desk(reference=reference, request=request) as desk:
+            departure: asyncio.Task[None] = asyncio.create_task(
+                self._wait_until_gone(request),
             )
+            try:
+                return await desk.do_steps(
+                    steps=body.steps,
+                    detail=body.detail,
+                    client_path=self._find_client_path(request),
+                    is_cancelled=departure.done,
+                )
 
-        except PlaywrightError as error:
-            raise self._translate(error=error, desk=desk) from error
-
-        finally:
-            departure.cancel()
+            finally:
+                departure.cancel()
 
     async def read_text(
         self,
@@ -221,18 +241,13 @@ class PageRoutes:
         """
         Return the words of the whole page of a running profile.
         """
-        await self._wait_person(reference)
-        desk: PageDesk = self._get_desk(reference=reference, request=request)
-        try:
+        async with self._use_desk(reference=reference, request=request) as desk:
             return await desk.read_text(
                 words=find,
                 has_links=links,
                 offset=offset,
                 limit=limit,
             )
-
-        except PlaywrightError as error:
-            raise self._translate(error=error, desk=desk) from error
 
     async def get_picture(
         self,
@@ -246,19 +261,15 @@ class PageRoutes:
         """
         Return the screenshot that belongs to the page that was read last.
         """
-        await self._wait_person(reference)
-        desk: PageDesk = self._get_desk(reference=reference, request=request)
-        try:
-            picture: bytes = await desk.get_picture(number=on)
+        async with self._use_desk(reference=reference, request=request) as desk:
+            try:
+                picture: bytes = await desk.get_picture(number=on)
 
-        except ActionError as error:
-            raise ApiError(
-                code=ErrorCode.ELEMENT_NOT_FOUND,
-                detail=str(error),
-            ) from error
-
-        except PlaywrightError as error:
-            raise self._translate(error=error, desk=desk) from error
+            except ActionError as error:
+                raise ApiError(
+                    code=ErrorCode.ELEMENT_NOT_FOUND,
+                    detail=str(error),
+                ) from error
 
         return Response(
             content=picture,

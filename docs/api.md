@@ -845,7 +845,8 @@ agent believes:
   folders that you add in **Settings → AI agents**. Your home folder as a whole is not one of them.
 - Hidden files and folders, such as `.ssh` and `.env`, and the data of the app stay closed in every folder, also behind
   a link.
-- What a site gives for download in the steps goes to `files/<profile>`, the answer names it in `files`.
+- What a site gives for download in the steps goes to `files/<profile>`, the answer names it in `files`. It stays there
+  when the profile is deleted.
 - Websites and `localhost` are open. Addresses of your own network, such as a router, open after the switch in
   **Settings → AI agents**. The window of the app itself is always closed. A public name that leads into your network is
   not noticed.

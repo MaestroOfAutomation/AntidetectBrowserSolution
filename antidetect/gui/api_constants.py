@@ -45,6 +45,8 @@ NOT_LOCAL_TEXT = 'Without --token only http://127.0.0.1 and http://localhost are
 FOREIGN_LINK_TEXT = (
     'A link of another site cannot open the API. Paste the address into the address bar.'
 )
+FRAME_TEXT = 'The app does not open inside another page. Open its address in a tab of its own.'
+FRAME_DESTINATIONS: frozenset[str] = frozenset({'iframe', 'frame', 'embed', 'object'})
 API_PATH = '/api/'
 MCP_PATH = '/mcp'
 PROGRAM_PATHS: tuple[str, ...] = (API_PATH, '/cdp', MCP_PATH)

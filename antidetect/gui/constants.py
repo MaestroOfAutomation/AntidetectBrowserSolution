@@ -818,7 +818,7 @@ AGENT_ACCESS_TEXT = (
 )
 AGENT_FILES_TEXT = (
     'Sites get files from an AI agent only from here and from the folder where you have started '
-    'the agent. What it downloads comes here too.'
+    'the agent. What it downloads comes here too and stays when you delete the profile.'
 )
 AGENT_NETWORK_TEXT = (
     'Such as a router or a disk at home. Without this they open only websites and localhost.'

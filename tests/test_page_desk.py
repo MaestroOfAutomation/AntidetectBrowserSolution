@@ -2,6 +2,7 @@
 import asyncio
 from collections.abc import Callable
 from pathlib import Path
+from time import monotonic
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 from urllib.parse import quote
@@ -23,7 +24,7 @@ from antidetect.ai.constants import (
     OWN_WINDOW_TEXT,
     SAME_LINES_TEXT,
 )
-from antidetect.ai.handover import HandoverBook
+from antidetect.ai.handover import HandedOverError, Handover, HandoverBook
 from antidetect.ai.page_desk import PageDesk, StableReader, StepRunner
 from antidetect.ai.page_digest import PageDigest
 from antidetect.ai.page_reader import PageReader
@@ -507,6 +508,33 @@ async def test_silent_site_after_click(is_silent: bool):
     assert not session.is_silent
 
 
+async def test_time_before_counts_for_silent_site():
+    """Ответа уже ждали после щелчка: второй раз тот же срок не ждут."""
+    session = FakeSession(is_silent=True)
+    reader = make_stable_reader(session)
+    reader.site_wait_s = 30.0
+    started_at = monotonic()
+    await reader.wait_site(waited_s=29.5)
+    assert monotonic() - started_at < 5.0
+    assert reader.is_site_silent
+
+
+@pytest.mark.parametrize('second', [1, 'Buy'])
+async def test_step_after_silent_site(second: int | str):
+    """Щелчок увёл на молчащий сайт: следующий шаг по номеру и по имени не нажимает на прежней странице."""
+    desk = make_desk(FakeReader([make_element(1, 'Buy')]))
+
+    async def go_silent(**_):
+        desk.reader.is_site_silent = True
+
+    desk.runner.find_change = AsyncMock(side_effect=go_silent)
+    desk.reader.wait_site = AsyncMock(side_effect=go_silent)
+    done = await desk.do_steps(steps=make_steps({'do': 'click', 'on': 1}, {'do': 'click', 'on': second}), detail=PageDetail.NONE)
+    assert desk.runner.run.await_count == 1
+    assert done.steps[0].refusal == 'site_silent'
+    assert 'the site has not answered' in done.left_out
+
+
 async def test_window_of_site_needs_no_wait():
     """Окно confirm() держит вкладку: это не молчание сайта, загрузку не останавливают."""
     session = FakeSession(is_silent=True)
@@ -592,6 +620,35 @@ def test_person_has_page(client: TestClient, monkeypatch: pytest.MonkeyPatch):
     assert '"Solve the captcha"' in answer.json()['detail']
     client.ai.handovers.give_back(profile.profile_id)
     assert client.get('/api/profiles/shop-1/page').json()['code'] == 'profile_not_running'
+
+
+async def test_queued_step_waits_for_person():
+    """Два вызова подряд: первый отдал страницу человеку, второй уже стоял в очереди и по ней не щёлкает."""
+    desk = make_desk(FakeReader([make_element(1, 'Buy')]))
+    ask = make_steps({'do': 'ask_person', 'text': 'Solve the captcha'})
+    click = make_steps({'do': 'click', 'on': 'Buy'})
+    first, second = await asyncio.gather(
+        desk.do_steps(steps=ask, detail=PageDetail.NONE),
+        desk.do_steps(steps=click, detail=PageDetail.NONE),
+        return_exceptions=True,
+    )
+    assert first.steps[0].is_done
+    assert isinstance(second, HandedOverError)
+    assert second.handover.text == 'Solve the captcha'
+    desk.runner.run.assert_not_awaited()
+    desk.handovers.give_back('p1')
+    assert (await desk.do_steps(steps=click, detail=PageDetail.NONE)).steps[0].is_done
+
+
+def test_queued_call_gets_refusal(client: TestClient, monkeypatch: pytest.MonkeyPatch):
+    """Страницу отдали человеку, пока вызов ждал очереди: отказ тот же, что у вызова после этого."""
+    session = SimpleNamespace(profile=client.manager.store.get_profile('shop-1'), context=Mock())
+    monkeypatch.setattr(client.manager, 'get_session', lambda _: session)
+    handover = Handover(profile_name='shop-1', text='Solve the captcha')
+    monkeypatch.setattr(PageDesk, 'read', AsyncMock(side_effect=HandedOverError(handover)))
+    answer = client.get('/api/profiles/shop-1/page')
+    assert (answer.status_code, answer.json()['code']) == (409, 'person_has_page')
+    assert '"Solve the captcha"' in answer.json()['detail']
 
 
 @pytest.mark.parametrize('steps', [

@@ -12,6 +12,16 @@ class Handover:
     is_back: asyncio.Event = field(default_factory=asyncio.Event)
 
 
+class HandedOverError(Exception):
+    """
+    Page that the person has got while a program waited for its turn.
+    """
+
+    def __init__(self, handover: Handover):
+        super().__init__(handover.text)
+        self.handover: Handover = handover
+
+
 class HandoverBook:
     """
     Profiles whose pages the person has now, no program touches them meanwhile.

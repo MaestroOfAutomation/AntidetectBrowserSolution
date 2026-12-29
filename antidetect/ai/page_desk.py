@@ -43,7 +43,7 @@ from antidetect.ai.constants import (
     SILENT_SITE_TEXT,
     URL_LENGTH,
 )
-from antidetect.ai.handover import HandoverBook
+from antidetect.ai.handover import HandedOverError, Handover, HandoverBook
 from antidetect.ai.made_up import MadeUpBook
 from antidetect.ai.origin_check import OriginCheck
 from antidetect.ai.page_digest import PageDigest
@@ -277,14 +277,14 @@ class StableReader(PageReader):
             await asyncio.gather(question, return_exceptions=True)
             await self._leave(session)
 
-    async def wait_site(self):
+    async def wait_site(self, waited_s: float = 0.0):
         """
         Wait for the site that a step leads to, after some time the page of before comes back.
         """
         page: Page = await self.get_page()
         is_answering: bool = await self._is_answering(
             page=page,
-            wait_s=self.site_wait_s,
+            wait_s=max(self.site_wait_s - waited_s, 1.0),
         )
         if is_answering:
             return
@@ -415,6 +415,12 @@ class PageDesk:
         Work in all tabs of the browser, one program at a time, and leave them to the person.
         """
         async with self.lock:
+            handover: Handover | None = self.handovers.handover_by_profile.get(
+                self.session.profile.profile_id,
+            )
+            if handover:
+                raise HandedOverError(handover)
+
             if not self.reader:
                 await self._open_reader()
             self.reader.own_pages = self.session.context.pages
@@ -814,7 +820,7 @@ class PageDesk:
             if last_step.do in LEAVING_STEPS:
                 return 'the page has changed, its numbers are new'
 
-            return await self.runner.find_change(
+            change: str | None = await self.runner.find_change(
                 action=AgentAction(do=self._determine_kind(step), on=step.on),
                 last_action=AgentAction(
                     do=self._determine_kind(last_step),
@@ -824,8 +830,11 @@ class PageDesk:
                 view=self.view,
             )
 
+            return SILENT_SITE_TEXT if self.reader.is_site_silent else change
+
+        started_at: float = monotonic()
         await self.reader.watch.wait_answer()
-        await self.reader.wait_site()
+        await self.reader.wait_site(waited_s=monotonic() - started_at)
         if self.reader.is_site_silent:
             return SILENT_SITE_TEXT
 
