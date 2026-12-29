@@ -38,6 +38,7 @@ dependencies = [
     "myuri>=5.1,<6",
     "loguru>=0.8,<0.9",
     "pillow>=12,<14",
+    "zxing-cpp>=3.1,<4",
     # Windows has no time zone database: zoneinfo.available_timezones() is empty there.
     "tzdata; sys_platform == 'win32'",
     # fastapi 0.165.1 passes arguments to opentelemetry._logs.get_logger that 1.46.0 refuses.
@@ -69,7 +70,7 @@ version = {attr = "antidetect.__version__"}
 include = ["antidetect*"]
 
 [tool.setuptools.package-data]
-antidetect = ["devices.json", "device_axes.json", "mac_axes.json", "windows_identity.json", "keyboard_layouts.json", "import_titles.json", "data_center_asns.txt", "gui/*.svg", "gui/*.css", "gui/*.html", "gui/*.js", "gui/*.md", "gui/languages/*.json", "icons/*", "legacy/*.md", "warm_up/*.json", "agents/skill/*.md", "agents/skill/references/*.md"]
+antidetect = ["devices.json", "device_axes.json", "mac_axes.json", "windows_identity.json", "keyboard_layouts.json", "import_titles.json", "data_center_asns.txt", "gui/*.svg", "gui/*.css", "gui/*.html", "gui/*.js", "gui/*.md", "gui/languages/*.json", "icons/*", "legacy/*.md", "warm_up/*.json", "agents/skill/*.md", "agents/skill/references/*.md", "passkey_extension/*"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"

@@ -172,6 +172,7 @@ async def test_first_run_offers_import(tmp_path: Path):
         open_proxies=lambda: None,
         connect_script=lambda profile_id: None,
         open_run=partial(print),
+        open_logins=print,
     )
     async with user_simulation(page.render) as user:
         await user.open('/')

@@ -19,7 +19,7 @@ from tests.test_manager import make_session
 
 # Новый пункт добавляют сюда и в список команд: в меню он легко теряется.
 ITEMS_BY_MENU = {
-    '': ['restart', 'go_on', 'edit', 'proxy', 'renew_ip', 'warm_up', 'cookies', 'two_factor', 'check', 'delete'],
+    '': ['restart', 'go_on', 'edit', 'proxy', 'renew_ip', 'warm_up', 'cookies', 'logins', 'check', 'delete'],
     'Copy': ['clone', 'template', 'export', 'proxy_url', 'cdp_path'],
     'More': ['start_headless', 'connect', 'history', 'visits', 'fingerprint', 'reset'],
 }

@@ -353,6 +353,10 @@ PROFILE_NAME_SLOT = """
     <button type="button" class="text-button name cut" :title="props.row.name"
             :data-profile="props.row.profile_id"
             @click="() => $parent.$emit('edit', props.row)">{{ props.row.name }}</button>
+    <q-btn v-if="props.row.has_code" flat icon="sym_o_key" class="btn-icon"
+           title="[[Copy the 2FA code]]" :data-code-of="props.row.profile_id"
+           :aria-label="'[[Copy the 2FA code of {name}]]'.replace('{name}', () => props.row.name)">
+    </q-btn>
     <span v-if="props.row.match" class="hint cut match" :class="props.row.match_class"
           :title="props.row.match_title">{{ props.row.match }}</span>
   </div>
@@ -471,8 +475,8 @@ PROFILE_ACTIONS_SLOT = """
           <q-item clickable @click="() => $parent.$emit('cookies', props.row)">
             <q-item-section>[[Cookies…]]</q-item-section>
           </q-item>
-          <q-item clickable @click="() => $parent.$emit('two_factor', props.row)">
-            <q-item-section>[[2FA codes…]]</q-item-section>
+          <q-item clickable @click="() => $parent.$emit('logins', props.row)">
+            <q-item-section>[[Logins…]]</q-item-section>
           </q-item>
           <q-item clickable @click="() => $parent.$emit('check', props.row)">
             <q-item-section>[[Check…]]</q-item-section>

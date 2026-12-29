@@ -471,6 +471,58 @@
     "one": "{count} line has the same {name}.",
     "other": "All {count} lines have the same {name}."
   },
+  "{count} cookies imported": {
+    "one": "{count} cookie imported",
+    "other": "{count} cookies imported"
+  },
+  "{count} logins of the page Logins go along.": {
+    "one": "{count} login of the page Logins goes along.",
+    "other": "{count} logins of the page Logins go along."
+  },
+  "Take the other {count} logins of the page too": {
+    "one": "Take the other login of the page too",
+    "other": "Take the other {count} logins of the page too"
+  },
+  "{count} logins came to the page Logins.": {
+    "one": "{count} login came to the page Logins.",
+    "other": "{count} logins came to the page Logins."
+  },
+  "Import {count} logins": {
+    "one": "Import {count} login",
+    "other": "Import {count} logins"
+  },
+  "And {count} lines more do not fit.": {
+    "one": "And {count} line more does not fit.",
+    "other": "And {count} lines more do not fit."
+  },
+  "The clock of this computer is {count} minutes off, so sites refuse the codes. Turn on the automatic time in the settings of the system.": {
+    "one": "The clock of this computer is {count} minute off, so sites refuse the codes. Turn on the automatic time in the settings of the system.",
+    "other": "The clock of this computer is {count} minutes off, so sites refuse the codes. Turn on the automatic time in the settings of the system."
+  },
+  "Left out: {count} keys whose codes count presses instead of time, or of a rare kind.": {
+    "one": "Left out: {count} key whose codes count presses instead of time, or of a rare kind.",
+    "other": "Left out: {count} keys whose codes count presses instead of time, or of a rare kind."
+  },
+  "{count} logins are back.": {
+    "one": "{count} login is back.",
+    "other": "{count} logins are back."
+  },
+  "{count} logins are again as they were.": {
+    "one": "{count} login is again as it was.",
+    "other": "{count} logins are again as they were."
+  },
+  "{count} logins": {
+    "one": "{count} login",
+    "other": "{count} logins"
+  },
+  "{count} logins come without a site.": {
+    "one": "{count} login comes without a site.",
+    "other": "{count} logins come without a site."
+  },
+  "Deleted. {count} old copies of the logins do not open on this computer, so it can still be in them.": {
+    "one": "Deleted. {count} old copy of the logins does not open on this computer, so it can still be in it.",
+    "other": "Deleted. {count} old copies of the logins do not open on this computer, so it can still be in them."
+  },
   "{host}: added {count} servers.": {
     "one": "{host}: added {count} server.",
     "other": "{host}: added {count} servers."

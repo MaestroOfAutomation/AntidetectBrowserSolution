@@ -59,6 +59,7 @@ def make_page(state: GuiState) -> ProfilesPage:
         open_proxies=lambda: None,
         connect_script=lambda profile_id: None,
         open_run=partial(print),
+        open_logins=print,
     )
 
 

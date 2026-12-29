@@ -10,6 +10,7 @@ from typing import NamedTuple
 import antidetect.ai.constants
 import antidetect.constants
 import antidetect.gui.constants
+import antidetect.gui.login_texts
 import antidetect.gui.slots
 import antidetect.moving.constants
 import antidetect.warm_up.constants
@@ -23,8 +24,8 @@ GUI_PATH = PACKAGE_PATH / 'gui'
 ENGLISH_FILES = frozenset({
     '__init__.py', 'agent_gate.py', 'ai_routes.py', 'api.py', 'api_constants.py', 'api_errors.py',
     'api_structures.py', 'app_routes.py', 'cdp_relay.py', 'changelog.py', 'constants.py',
-    'guard.py', 'language.py', 'mcp_routes.py', 'page_routes.py', 'profile_routes.py',
-    'proxy_routes.py', 'slots.py', 'structures.py', 'warm_up_routes.py',
+    'guard.py', 'language.py', 'login_texts.py', 'mcp_routes.py', 'page_routes.py',
+    'profile_routes.py', 'proxy_routes.py', 'slots.py', 'structures.py', 'warm_up_routes.py',
 })
 # Константы gui/constants.py, которых нет на экране, или они там как есть.
 ENGLISH_CONSTANT_PATTERN = (
@@ -64,12 +65,13 @@ QUIET_KEYWORDS = frozenset({
 # Ошибки этих модулей ядра окно показывает через say_finished.
 CORE_ERROR_FILES = (
     'abs_install.py', 'browser.py', 'browsing_history.py', 'cookie_files.py', 'cookie_jar.py',
-    'exit_renewal.py', 'extension_files.py', 'launcher.py', 'manager.py', 'profile_check.py',
-    'profile_export.py', 'profile_import.py', 'profile_list.py', 'profile_parts.py', 'proxy.py',
-    'sealed_file.py', 'sticky.py', 'store.py', 'structures.py', 'tunnel_engine.py', 'two_factor.py',
-    'agents/connector.py',
-    'moving/mover.py', 'gui/profile_form.py', 'gui/state.py', 'gui/task_form.py', 'ai/agent.py', 'ai/catalog.py',
-    'ai/cells.py', 'ai/config_files.py', 'ai/five_sim.py', 'ai/model.py', 'ai/profile_maker.py',
+    'exit_renewal.py', 'extension_files.py', 'launcher.py', 'login_files.py', 'login_vault.py',
+    'logins.py', 'manager.py', 'profile_check.py', 'profile_export.py', 'profile_import.py',
+    'profile_list.py', 'profile_parts.py', 'proxy.py', 'qr_codes.py', 'sealed_file.py',
+    'sign_in.py', 'sticky.py', 'store.py', 'structures.py', 'tunnel_engine.py', 'two_factor.py',
+    'agents/connector.py', 'ai/agent.py', 'ai/catalog.py', 'ai/cells.py', 'ai/config_files.py',
+    'ai/five_sim.py', 'ai/login_values.py', 'ai/model.py', 'ai/profile_maker.py',
+    'gui/profile_form.py', 'gui/state.py', 'gui/task_form.py', 'moving/mover.py',
     'ai/service.py', 'ai/shared_tasks.py', 'ai/value_lists.py', 'ai/value_maker.py',
     'warm_up/structures.py',
 )
@@ -110,6 +112,7 @@ CORE_FUNCTIONS: dict[str, tuple[str, ...]] = {
 CORE_CONSTANT_PATTERN = (
     r'.*(_TEXTS?|_HINT|_WARNING|_REASON|_ANSWERS)'
     r'|.*_(TEXT|TITLE|ADVICE|WARNING|FAILURE|ERROR|PROBLEM)_BY_[A-Z_]+|WORDS_BY_[A-Z_]+'
+    r'|PASSKEY_(?!FEATURE|WORKER_NAME|VALUE_TEXT|.*_ERROR).*'
 )
 # Эти константы ядра видят модель, командная строка, API или библиотека.
 ENGLISH_CORE_CONSTANTS = frozenset({
@@ -472,7 +475,12 @@ def list_template_texts() -> list[ShownText]:
 def list_constant_texts() -> list[ShownText]:
     """Тексты констант окна и названия столбцов."""
     shown: list[ShownText] = []
-    for name, value in list_own_constants(antidetect.gui.constants):
+    constants = [
+        constant
+        for module in (antidetect.gui.constants, antidetect.gui.login_texts)
+        for constant in list_own_constants(module)
+    ]
+    for name, value in constants:
         if re.fullmatch(ENGLISH_CONSTANT_PATTERN, name):
             continue
 

@@ -126,7 +126,7 @@ class PageUser:
 @asynccontextmanager
 async def open_page(stand: WarmUpStand) -> AsyncIterator[PageUser]:
     """Страница профилей, как она открыта у человека."""
-    page = ProfilesPage(state=stand.state, open_proxies=lambda: None, connect_script=lambda profile_id: None, open_run=print)
+    page = ProfilesPage(state=stand.state, open_proxies=lambda: None, connect_script=lambda profile_id: None, open_run=print, open_logins=print)
     async with user_simulation(page.render) as user:
         await user.open('/')
         yield PageUser(user=user, page=page)

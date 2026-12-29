@@ -156,7 +156,11 @@ class Stand:
 
         self.opened_ids.append(run.profile_id)
 
-        return SimpleNamespace(proxy_check=self.proxy_check, plan=SimpleNamespace(proxy='proxy'))
+        return SimpleNamespace(
+            proxy_check=self.proxy_check,
+            plan=SimpleNamespace(proxy='proxy'),
+            login_ids_by_run_id={},
+        )
 
     def stop_pages(self, profile_id: str) -> StoppedExit:
         """Меняет IP профиля, страницы ждут человека."""

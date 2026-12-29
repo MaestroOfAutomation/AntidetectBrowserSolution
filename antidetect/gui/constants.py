@@ -231,6 +231,7 @@ VALUE_KIND_TITLES: dict[str, str] = {
     ValueKind.NUMBER.value: '5sim number',
     ValueKind.CODE.value: '5sim code',
     ValueKind.TWO_FACTOR.value: '2FA code',
+    ValueKind.LOGIN.value: 'From Logins',
 }
 CELLS_HINT = 'Paste cells from Excel or Google Sheets into any cell, or'
 ONE_RUN_CELLS_HINT = 'Several runs? Paste rows of a spreadsheet into a field, or'
@@ -482,10 +483,6 @@ FIVE_SIM_TEXT = (
     '{code} there and choose “5sim number” and “5sim code” for them. The money is yours.'
 )
 CODE_HINT = 'The code that the site sends to {{{number}}}.'
-TWO_FACTOR_HINT = (
-    'The app makes the code when it is typed. The AI sees neither the code nor the key.'
-)
-TWO_FACTOR_NEW_HINT = 'New profiles have no 2FA keys: take the keys from a list.'
 NUMBER_RUNS_HINT = 'Several profiles: each run asks you before it rents a number.'
 PASSWORD_HINT = (
     'Letters, digits and these symbols. A new one for each run, you find it in the results.'
@@ -496,6 +493,8 @@ CODE_NAME_PATTERN = (
     r'(?:(?:sms|phone|mobile|verification|confirmation)[ _-]?)?code|sms|otp|'
     r'код(?:[ _]из[ _]смс)?|смс'
 )
+# 'shop.com.au', 'shop.co.uk': the name of the site stands before them.
+SHARED_DOMAIN_PATTERN = r'ac|co|com|gov|net|org'
 BULK_START_CONCURRENCY = 3
 LOG_LINES_LIMIT = 500
 NATIVE_WINDOW_SIZE: tuple[int, int] = (1280, 860)
@@ -1119,12 +1118,13 @@ TRASH_MANY_TEXT = (
     'cookies and logins.'
 )
 TRASH_TEXT = (
-    'Deleted profiles wait here for {days} days with their cookies and logins. Then they are '
-    'deleted for good.'
+    'Deleted profiles and logins wait here for {days} days with all that is in them. Then they '
+    'are deleted for good.'
 )
 TRASH_EMPTY_TEXT = (
-    'The trash is empty. A deleted profile waits here for {days} days and can come back.'
+    'The trash is empty. A deleted profile or login waits here for {days} days and can come back.'
 )
+LOGIN_ROW_PREFIX = 'login:'
 TEMPLATE_TEXT = (
     'New profiles can take these settings, but not the cookies, the proxy and the notes. Each one '
     'gets a device of its own.'
@@ -1754,7 +1754,11 @@ PALETTE_WORDS: dict[str, str] = {
     'renew_ip': 'ip change rotate another address',
     'connect': 'connect script code api playwright python automation agent',
     'cookies': 'cookies import export session login accounts',
-    'two_factor': '2fa code two factor authenticator otp login',
+    'logins': 'logins passwords 2fa code two factor authenticator otp passkey',
+    'code': '2fa code two factor authenticator otp login copy',
+    'sign-in': 'sign in log in login password open site',
+    'add-login': 'add new login password account 2fa key qr',
+    'import-logins': 'import logins passwords csv chrome bitwarden google authenticator',
     'visits': 'import browsing history visits',
     'export': 'export save move backup file logins cookies computer',
     'fingerprint': 'fingerprint device identity new change',
@@ -1775,7 +1779,7 @@ PALETTE_WORDS: dict[str, str] = {
         'import add bring move profiles accounts excel csv table file folder logins computer '
         'dolphin anty adspower octo gologin multilogin morelogin vision undetectable'
     ),
-    'trash': 'trash bin deleted removed profiles restore undo recover back',
+    'trash': 'trash bin deleted removed profiles logins passkeys restore undo recover back',
     'stop-all': 'stop close all everything browsers',
     'add-proxies': 'add import paste new proxy list',
     'check-proxies': 'check test proxy working dead',
@@ -1826,7 +1830,7 @@ PALETTE_SCRIPT = """
       event.stopImmediatePropagation();
       if (event.key.length === 1) early += event.key;
     } else if (event.key === 'Enter' && event.target.matches('.palette input')) {
-      document.querySelector('.palette-row.chosen[data-copy]')?.click();
+      document.querySelector('.palette-row.chosen:is([data-copy], [data-code-login])')?.click();
     }
   }, true);
   document.addEventListener('focusin', (event) => {
@@ -2096,20 +2100,6 @@ WARM_UP_BLOCKED_TEXT = 'Warm-up waits: close the browser first'
 WARM_UP_STARTS_TEXT = 'Warm-up starts'
 WARM_UPS_STOP_TEXT = 'Quitting ends the warm-up of {names}.'
 
-TWO_FACTOR_TEXT = (
-    'Add the key that a site shows next to its QR code when you turn on 2FA. The codes for this '
-    'account are here then, and an AI task can type them for you.'
-)
-TWO_FACTOR_CLOCK_TEXT = 'A site refuses the codes when the clock of this computer is wrong.'
-TWO_FACTOR_FILE_TEXT = (
-    'The keys are in the folder of the profile on this computer, readable for your user only. The '
-    'AI never gets them. Only Export with logins… takes them along.'
-)
-TWO_FACTOR_SITE_ERROR = 'Write the site of this key, such as github.com.'
-TWO_FACTOR_DELETE_TEXT = (
-    'If you have no other copy of this key, you can lose the way into the account. Turn 2FA off on '
-    'the site first, or keep its backup codes.'
-)
 CONFIG_TEXT = (
     'Export the settings, AIs, proxies, AI tasks, lists and extensions into one file and import it '
     'in the app on another computer. The profiles and the runs of the tasks stay here.'

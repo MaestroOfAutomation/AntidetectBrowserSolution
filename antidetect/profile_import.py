@@ -13,6 +13,7 @@ from antidetect.browser import ChromeSetup, FingerprintConfigError
 from antidetect.constants import (
     BROWSER_DIR,
     BROWSER_SHORT_TITLE_BY_KIND,
+    CLOSED_LOGINS_TEXT,
     NEWER_BROWSER_TEXT,
     NEWER_FILE_TEXT,
     SHORT_ID_PATTERN,
@@ -49,10 +50,10 @@ from antidetect.structures import (
     ProxyEntry,
     SavedCookies,
     SiteCookie,
+    TakenLogins,
     TransferredProfile,
     generate_short_id,
 )
-from antidetect.two_factor import TwoFactorBook
 
 EXTENSION_ERRORS: tuple[type[Exception], ...] = (
     ExtensionFormatError,
@@ -71,7 +72,8 @@ class ProfileImport:
         self.store: Store = manager.store
         self.catalog: ExtensionCatalog = ExtensionCatalog(self.store)
         self.folders: ImportFolders = ImportFolders(self.store)
-        self.two_factor: TwoFactorBook = TwoFactorBook(self.store)
+        self.id_by_id: dict[str, str] = {}
+        self.taken_logins: TakenLogins = TakenLogins(added_count=0, united_count=0)
 
     def _check_version(self, sealed: SealedReader):
         """
@@ -312,7 +314,7 @@ class ProfileImport:
         folder: Path,
     ) -> list[str]:
         """
-        Save the site settings, 2FA keys and cookies of a new profile, return what is not there.
+        Save the site settings and cookies of a new profile, return what is not there.
         """
         preferences: dict[str, JsonValue] = MovedFiles.narrow_preferences(
             packed.preferences,
@@ -323,10 +325,6 @@ class ProfileImport:
                 path=folder / BROWSER_DIR / 'Default' / 'Preferences',
                 text=json.dumps(preferences),
             )
-        self.two_factor.save_keys(
-            profile_id=profile.profile_id,
-            keys=packed.two_factor_keys,
-        )
 
         return await self._take_cookies(
             profile=profile,
@@ -411,6 +409,7 @@ class ProfileImport:
             raise
 
         self.folders.release(folder=folder, mark_file=mark_file)
+        self.id_by_id[packed.profile.profile_id] = profile.profile_id
         transferred: TransferredProfile = TransferredProfile(
             name=profile.name,
             notes=notes,
@@ -418,6 +417,43 @@ class ProfileImport:
         )
 
         return transferred, next_head
+
+    async def _take_next(
+        self,
+        reader: PartReader,
+        head: PackedPart,
+        progress: TransferProgress,
+        transferred: list[TransferredProfile],
+    ) -> tuple[TransferredProfile, PackedPart | None]:
+        """
+        Save the next profile, an error names those that are here already.
+        """
+        try:
+            return await self._take_profile(
+                reader=reader,
+                head=head,
+                progress=progress,
+            )
+
+        except LAUNCH_ERRORS as error:
+            if not transferred:
+                raise
+
+            names: str = ', '.join(profile.name for profile in transferred)
+            raise TransferError(
+                f'The import stopped after {names}: {error}',
+            ) from error
+
+    def _check_logins(self, contents: PackedContents):
+        """
+        Raise when the logins of a file have no place here, before a profile is written.
+        """
+        if not contents.logins:
+            return
+
+        problem: str = self.manager.logins.vault.determine_state().problem
+        if problem:
+            raise TransferError(CLOSED_LOGINS_TEXT.format(problem=problem))
 
     async def take(
         self,
@@ -442,31 +478,31 @@ class ProfileImport:
                 ),
             )
             self._check_browsers(contents)
+            self._check_logins(contents)
             is_other_system: bool = contents.system not in ('', sys.platform)
             reader.check_space(folder=self.store.data_path, size=sealed.size)
             sealed.rewind()
             reader.skip(reader.read_head())
             head: PackedPart | None = reader.read_head()
-            while head:
-                try:
-                    profile, head = await self._take_profile(
+            try:
+                while head:
+                    profile, head = await self._take_next(
                         reader=reader,
                         head=head,
                         progress=progress,
+                        transferred=transferred,
+                    )
+                    transferred.append(
+                        profile._replace(is_from_other_system=is_other_system),
                     )
 
-                except LAUNCH_ERRORS as error:
-                    if not transferred:
-                        raise
-
-                    names: str = ', '.join(profile.name for profile in transferred)
-                    raise TransferError(
-                        f'The import stopped after {names}: {error}',
-                    ) from error
-
-                transferred.append(
-                    profile._replace(is_from_other_system=is_other_system),
-                )
+            finally:
+                # An import that stops halfway leaves its profiles, their accounts come with them.
+                if contents.logins and transferred:
+                    self.taken_logins = self.manager.logins.take(
+                        logins=contents.logins,
+                        id_by_id=self.id_by_id,
+                    )
         logger.info('Profiles imported with logins', count=len(transferred))
 
         return transferred

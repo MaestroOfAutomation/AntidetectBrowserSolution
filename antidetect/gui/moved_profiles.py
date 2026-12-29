@@ -33,12 +33,13 @@ from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_finished
 from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import Buttons, PropertySheet, Toast
+from antidetect.login_vault import VAULT_ERRORS
 from antidetect.manager import ProfileManager
 from antidetect.profile_export import TRANSFER_ERRORS, ProfileExport
 from antidetect.profile_import import ProfileImport
 from antidetect.profile_parts import TransferError, TransferProgress
 from antidetect.sealed_file import WrongPasswordError
-from antidetect.structures import Profile, TransferredProfile
+from antidetect.structures import Profile, TakenLogins, TransferredProfile
 
 
 class TransferDialog:
@@ -91,7 +92,7 @@ class TransferDialog:
         self.dialog.delete()
 
     @staticmethod
-    def _add_password(title: str, on_enter: Callable[[], object]) -> ui.input:
+    def add_password(title: str, on_enter: Callable[[], object]) -> ui.input:
         """
         Add a field for the password of the file.
         """
@@ -190,6 +191,7 @@ class ExportDialog(TransferDialog):
         self.export: ProfileExport = ProfileExport(state.manager)
         self.path: Path = self.folder / self._generate_name()
         self.repeat_input: ui.input | None = None
+        self.logins_box: ui.checkbox | None = None
 
     def _generate_name(self) -> str:
         """
@@ -234,7 +236,34 @@ class ExportDialog(TransferDialog):
             path=self.path,
             password=password,
             progress=self.progress,
+            takes_all_logins=bool(self.logins_box and self.logins_box.value),
         )
+
+    def _add_logins(self):
+        """
+        Add which accounts of the page Logins go along, and the choice to take the others too.
+        """
+        profile_ids: list[str] = [
+            profile.profile_id
+            for profile in self.profiles
+        ]
+        try:
+            all_count: int = len(self.manager.logins.list_logins())
+            own_count: int = len(self.manager.logins.list_used(profile_ids))
+
+        except VAULT_ERRORS as error:
+            ui.label(say_finished(Formatter.save_error(error))).classes('bad')
+            return
+
+        if own_count:
+            ui.label(
+                say('{count} logins of the page Logins go along.', count=own_count),
+            )
+        if all_count > own_count:
+            self.logins_box = ui.checkbox(
+                say('Take the other {count} logins of the page too', count=all_count - own_count),
+            )
+            self.logins_box.props('dense')
 
     async def _export(self):
         """
@@ -313,12 +342,13 @@ class ExportDialog(TransferDialog):
             ui.label(self._generate_title()).classes('dialog-title')
             ui.label(say(EXPORT_LOGINS_TEXT))
             ui.label(say(EXPORT_LOGINS_SITES_TEXT))
+            self._add_logins()
             with ui.element('div').classes('sheet'):
-                self.password_input = self._add_password(
+                self.password_input = self.add_password(
                     title=say('New password'),
                     on_enter=self._export,
                 )
-                self.repeat_input = self._add_password(
+                self.repeat_input = self.add_password(
                     title=say('Repeat it'),
                     on_enter=self._export,
                 )
@@ -340,6 +370,7 @@ class ImportDialog(TransferDialog):
     def __init__(self, state: GuiState, path: Path):
         super().__init__(state=state, folder=path.parent)
         self.path: Path = path
+        self.profile_import: ProfileImport = ProfileImport(self.manager)
 
     def _show_done(self):
         """
@@ -353,6 +384,10 @@ class ImportDialog(TransferDialog):
                 say('Imported {count} profiles', count=len(transferred)),
             ).classes('dialog-title')
             self._add_moved(transferred)
+            taken: TakenLogins = self.profile_import.taken_logins
+            login_count: int = taken.added_count + taken.united_count
+            if login_count:
+                ui.label(say('{count} logins came to the page Logins.', count=login_count))
             if any(profile.is_from_other_system for profile in transferred):
                 ui.label(say(OTHER_SYSTEM_TEXT))
             CookieTexts.add_warning(say(TWO_COMPUTERS_TEXT))
@@ -369,7 +404,7 @@ class ImportDialog(TransferDialog):
             ui.label(say('Import profiles with logins')).classes('dialog-title')
             ui.label(say(IMPORT_LOGINS_TEXT))
             with ui.element('div').classes('sheet'):
-                self.password_input = self._add_password(
+                self.password_input = self.add_password(
                     title=say('Password'),
                     on_enter=self._import,
                 )
@@ -383,9 +418,10 @@ class ImportDialog(TransferDialog):
         Take the profiles of the file, a wrong password can be typed again.
         """
         password: str = self.password_input.value or ''
+        self.profile_import = ProfileImport(self.manager)
         self._show_progress(say('Importing…'))
         error: BaseException | None = await self._run(
-            ProfileImport(self.manager).take(
+            self.profile_import.take(
                 path=self.path,
                 password=password,
                 progress=self.progress,

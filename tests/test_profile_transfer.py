@@ -49,10 +49,12 @@ from antidetect.structures import (
     Profile,
     ProxyEntry,
     ShownIdentity,
+    SiteLogin,
     StickyExit,
     TransferredProfile,
+    utc_now,
 )
-from antidetect.two_factor import TwoFactorBook, TwoFactorMaker
+from antidetect.two_factor import TwoFactorMaker
 from tests.cookie_browser import (
     NEW_FILE,
     OLD_FILE,
@@ -77,6 +79,7 @@ from tests.transfer_files import (
 )
 
 TWO_FACTOR_KEY = 'JBSWY3DPEHPK3PXP'
+LOGIN_PASSWORD = 'Kq7-violet'
 PROXY_URL = 'http://ann:Kq7-violet@203.0.113.7:8080'
 SITE_FILES = {
     'Default/Bookmarks': b'{"roots": {}}',
@@ -142,7 +145,25 @@ def fill_profile(manager: ProfileManager, **fields) -> Profile:
     return profile
 
 
-async def export(manager: ProfileManager, *profiles: Profile) -> tuple[Path, list[TransferredProfile]]:
+def add_login(manager: ProfileManager, *profiles: Profile, **changes) -> SiteLogin:
+    """Аккаунт на странице Logins, которым пользовались в этих профилях."""
+    login = SiteLogin(**({
+        'site': 'shop.example',
+        'login': 'ann',
+        'password': LOGIN_PASSWORD,
+        'two_factor': TwoFactorMaker().parse_key(TWO_FACTOR_KEY),
+        'used_at_by_profile': {profile.profile_id: utc_now() for profile in profiles},
+    } | changes))
+    manager.logins.save_login(login)
+
+    return login
+
+
+async def export(
+    manager: ProfileManager,
+    *profiles: Profile,
+    takes_all_logins: bool = False,
+) -> tuple[Path, list[TransferredProfile]]:
     """Файл с этими профилями и что о них сказано."""
     path = manager.store.data_path.parent / 'moved.absprofiles'
     transferred = await ProfileExport(manager).export(
@@ -150,6 +171,7 @@ async def export(manager: ProfileManager, *profiles: Profile) -> tuple[Path, lis
         path=path,
         password=PASSWORD,
         progress=TransferProgress(),
+        takes_all_logins=takes_all_logins,
     )
 
     return path, transferred
@@ -161,10 +183,10 @@ async def take(manager: ProfileManager, path: Path, password: str = PASSWORD) ->
 
 
 async def test_profile_moves_with_logins(old: ProfileManager, new: ProfileManager, monkeypatch: pytest.MonkeyPatch):
-    """Сайты на новом компьютере видят прежний профиль: cookies, данные сайтов, ключи 2FA и прокси на месте."""
+    """Сайты на новом компьютере видят прежний профиль: cookies, данные сайтов, аккаунты из Logins и прокси на месте."""
     proxy = old.store.add_proxies(proxies=[old.store.parser.parse(PROXY_URL)], tags=['home'])[0]
     profile = fill_profile(old, proxy_id=proxy.proxy_id, tabs=['https://shop.example/cart'], seed=77)
-    TwoFactorBook(old.store).add_key(profile.profile_id, TwoFactorMaker().parse_key(TWO_FACTOR_KEY, site='shop.example'))
+    add_login(old, profile)
     (old.store.determine_profile_path(profile) / 'history.jsonl').write_text('')
     fake_launches(monkeypatch)
     path, [sent] = await export(old, profile)
@@ -175,7 +197,8 @@ async def test_profile_moves_with_logins(old: ProfileManager, new: ProfileManage
     assert (sent.name, taken.name, taken.profile_id) == ('Shop', 'Shop', profile.profile_id)
     assert (moved.tags, moved.notes, moved.tabs, moved.seed) == (['shops'], 'Main', ['https://shop.example/cart'], 77)
     assert new.store.get_proxy(moved.proxy_id).url == PROXY_URL
-    assert [key.secret for key in TwoFactorBook(new.store).list_keys(moved.profile_id)] == [TWO_FACTOR_KEY]
+    [login] = new.logins.list_with_codes(moved.profile_id)
+    assert (login.password, login.two_factor.secret) == (LOGIN_PASSWORD, TWO_FACTOR_KEY)
     assert {name: (browser_path / name).read_bytes() for name in SITE_FILES} == SITE_FILES
     assert read_file(browser_path / OLD_FILE) == {'sid': SECRET, 'window': SECRET}
     assert not [name for name in LEFT_FILES if name != 'Local State' and (browser_path / name).exists()]
@@ -189,17 +212,61 @@ async def test_open_text_shows_nothing(old: ProfileManager, monkeypatch: pytest.
     lines: list[str] = []
     sink = logger.add(lines.append, format='{message} {extra}', level='TRACE')
     profile = fill_profile(old)
-    TwoFactorBook(old.store).add_key(profile.profile_id, TwoFactorMaker().parse_key(TWO_FACTOR_KEY, site='shop.example'))
+    add_login(old, profile)
     fake_launches(monkeypatch)
     path, _ = await export(old, profile)
     fake_launches(monkeypatch)
     await take(ProfileManager(tmp_path / 'new'), path)
     logger.remove(sink)
-    for secret in (SECRET, TWO_FACTOR_KEY, PASSWORD):
+    for secret in (SECRET, TWO_FACTOR_KEY, LOGIN_PASSWORD, PASSWORD):
         assert secret.encode() not in path.read_bytes()
         assert secret not in ''.join(lines)
     assert b'Shop' not in path.read_bytes()
     assert SECRET.encode() in read_all(path)
+
+
+@pytest.mark.parametrize(('takes_all', 'logins'), [(False, {'ann'}), (True, {'ann', 'bob', 'eve'})])
+async def test_logins_of_profiles_go_along(
+    old: ProfileManager,
+    new: ProfileManager,
+    monkeypatch: pytest.MonkeyPatch,
+    takes_all: bool,
+    logins: set[str],
+):
+    """С профилем уходят аккаунты, которыми в нём пользовались, остальные только по просьбе, повтор не плодит записей."""
+    shop, ads = [fill_profile(old, name=name) for name in ('Shop', 'Ads')]
+    add_login(old, shop, ads)
+    add_login(old, ads, login='bob')
+    add_login(old, login='eve')
+    fake_launches(monkeypatch)
+    path, _ = await export(old, shop, takes_all_logins=takes_all)
+    fake_launches(monkeypatch)
+    for _ in range(2):
+        await take(new, path)
+    assert {login.login for login in new.logins.list_logins()} == logins
+    assert len(new.logins.list_logins()) == len(logins)
+    [login] = [login for login in new.logins.list_logins() if login.login == 'ann']
+    # Второй перенос дал второй профиль, и аккаунт теперь у обоих, а профиля Ads здесь нет.
+    assert set(login.used_at_by_profile) == {profile.profile_id for profile in new.store.list_profiles()}
+
+
+async def test_closed_logins_stop_import_at_once(
+    old: ProfileManager,
+    new: ProfileManager,
+    monkeypatch: pytest.MonkeyPatch,
+    keychain,
+):
+    """Доступы на новом компьютере закрыты: ни одного профиля не записано, причина названа."""
+    profile = fill_profile(old)
+    add_login(old, profile)
+    fake_launches(monkeypatch)
+    path, _ = await export(old, profile)
+    add_login(new, login='bob')
+    keychain.key_by_id.clear()
+    closed = ProfileManager(new.store.data_path)
+    with pytest.raises(TransferError, match='not on this computer'):
+        await take(closed, path)
+    assert not closed.store.list_profiles()
 
 
 async def test_settings_of_sites_move_alone(old: ProfileManager, new: ProfileManager, monkeypatch: pytest.MonkeyPatch):

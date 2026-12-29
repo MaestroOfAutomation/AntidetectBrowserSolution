@@ -1,26 +1,113 @@
 import base64
+import binascii
 import hmac
 import re
 import struct
-from collections.abc import Collection
-from pathlib import Path
-from urllib.parse import parse_qs, unquote, urlsplit
+from collections.abc import Iterator
+from urllib.parse import SplitResult, parse_qs, unquote, urlsplit
 
-from pydantic import ValidationError
-
-from antidetect.constants import TWO_FACTOR_FILE
-from antidetect.store import Store
+from antidetect.constants import (
+    MIGRATION_ALGORITHMS,
+    MIGRATION_DIGIT_COUNTS,
+    SITE_BY_ISSUER,
+)
 from antidetect.structures import (
+    TwoFactorBatch,
     TwoFactorCode,
     TwoFactorKey,
-    TwoFactorKeys,
 )
 
 
 class TwoFactorError(ValueError):
     """
-    Text that is no 2FA key, or a site without a key in the profile.
+    Text that is no 2FA key.
     """
+
+
+class MigrationReader:
+    """
+    Reader of the protobuf message in a QR code of Google Authenticator.
+    """
+
+    @staticmethod
+    def _read_number(content: bytes, start: int) -> tuple[int, int]:
+        """
+        Read a varint, return it with the place after it.
+        """
+        number: int = 0
+        for index in range(10):
+            byte: int = content[start + index]
+            number |= (byte & 0x7F) << (7 * index)
+            if byte < 0x80:
+                return number, start + index + 1
+
+        raise ValueError('The number is too long')
+
+    def _list_fields(self, content: bytes) -> Iterator[tuple[int, int | bytes]]:
+        """
+        Return the fields of a message by their numbers.
+        """
+        place: int = 0
+        while place < len(content):
+            head, place = self._read_number(content=content, start=place)
+            number, place = self._read_number(content=content, start=place)
+            field_number, wire_kind = head >> 3, head & 7
+            if wire_kind == 0:
+                yield field_number, number
+                continue
+
+            if wire_kind != 2 or place + number > len(content):
+                raise ValueError('The message is cut')
+
+            yield field_number, content[place:place + number]
+            place += number
+
+    def _parse_key(self, content: bytes) -> TwoFactorKey | None:
+        """
+        Parse a key, None for one whose codes do not depend on the time.
+        """
+        # 1 secret, 2 name, 3 issuer, 4 algorithm, 5 digits, 6 kind: 1 HOTP, 2 TOTP.
+        value_by_number: dict[int, int | bytes] = dict(self._list_fields(content))
+        algorithm: str | None = MIGRATION_ALGORITHMS.get(value_by_number.get(4, 0))
+        if value_by_number.get(6) == 1 or not algorithm or not value_by_number.get(1):
+            return None
+
+        name: str = value_by_number.get(2, b'').decode()
+        issuer, _, account = name.rpartition(':')
+
+        return TwoFactorKey(
+            secret=base64.b32encode(value_by_number[1]).decode().rstrip('='),
+            algorithm=algorithm,
+            digit_count=MIGRATION_DIGIT_COUNTS.get(value_by_number.get(5, 0), 6),
+            site=value_by_number.get(3, b'').decode() or issuer,
+            account=account.strip(),
+        )
+
+    def read(self, data: str) -> TwoFactorBatch:
+        """
+        Read the keys of one QR code, Google Authenticator puts up to ten into it.
+        """
+        content: bytes = base64.b64decode(data.replace(' ', '+'), validate=True)
+        keys: list[TwoFactorKey] = []
+        left_count: int = 0
+        number_by_field: dict[int, int] = {}
+        for field_number, value in self._list_fields(content):
+            if field_number != 1:
+                number_by_field[field_number] = value
+                continue
+
+            key: TwoFactorKey | None = self._parse_key(value)
+            if key:
+                keys.append(key)
+            else:
+                left_count += 1
+
+        return TwoFactorBatch(
+            keys=keys,
+            left_count=left_count,
+            part_count=number_by_field.get(3, 1),
+            part_index=number_by_field.get(4, 0),
+        )
 
 
 class TwoFactorMaker:
@@ -28,23 +115,27 @@ class TwoFactorMaker:
     Keys and codes of 2FA as authenticator apps make them, RFC 6238.
     """
 
-    @staticmethod
-    def _clean_site(text: str) -> str:
-        """
-        Return the site of an address, a name stays: 'https://shop.example/login' -> 'shop.example'.
-        """
-        site: str = ' '.join(text.split())
-        address: str = site if '://' in site else f'https://{site}'
-        if ' ' in site or '.' not in site:
-            return site
+    def __init__(self):
+        self.reader: MigrationReader = MigrationReader()
 
+    @staticmethod
+    def find_site(text: str) -> str:
+        """
+        Return the site of a name in a QR code: 'GitHub' -> 'github.com', 'My shop' -> ''.
+        """
+        name: str = text.strip().casefold()
+        # 'https://shop.example/login', 'shop.example' and 'www.shop.example' are addresses.
+        address: str = name if '://' in name else f'https://{name}'
         try:
-            host: str = urlsplit(address).hostname or site
+            host: str = urlsplit(address).hostname or ''
 
         except ValueError:
-            return site
+            return ''
 
-        return host.removeprefix('www.')
+        if '.' in host and ' ' not in host:
+            return host.removeprefix('www.')
+
+        return SITE_BY_ISSUER.get(name, '')
 
     @staticmethod
     def _parse_secret(text: str) -> str:
@@ -75,24 +166,33 @@ class TwoFactorMaker:
         """
         Parse a number of a link of an authenticator app.
         """
-        if not text.isdecimal() or int(text) not in numbers:
+        # Trap: int() raises an error of its own for more than 4300 digits.
+        if not re.fullmatch(r'[0-9]{1,3}', text) or int(text) not in numbers:
             raise TwoFactorError(
                 f'The link has {title} that no authenticator app takes: copy the key itself.',
             )
 
         return int(text)
 
+    @staticmethod
+    def _split_link(link: str) -> SplitResult:
+        """
+        Split a link of an authenticator app, a broken one gets a text for the person.
+        """
+        try:
+            return urlsplit(link)
+
+        except ValueError as error:
+            # 'otpauth://[/x' -> 'Invalid IPv6 URL'.
+            raise TwoFactorError(
+                'The link of the QR code is damaged: copy the key itself.',
+            ) from error
+
     def _parse_link(self, link: str) -> TwoFactorKey:
         """
         Parse the text of a QR code: 'otpauth://totp/Shop:ann?secret=JBSWY3DPEHPK3PXP&issuer=Shop'.
         """
-        parts = urlsplit(link)
-        if parts.scheme.lower() == 'otpauth-migration':
-            raise TwoFactorError(
-                'This is an export of Google Authenticator with several keys: turn 2FA on again on '
-                'the site and copy the key from there.',
-            )
-
+        parts: SplitResult = self._split_link(link)
         if parts.netloc.lower() != 'totp':
             raise TwoFactorError(
                 'The codes of this key do not depend on the time, the app makes only those that '
@@ -122,27 +222,58 @@ class TwoFactorMaker:
                 title='a period',
                 numbers=range(10, 301),
             ),
-            site=self._clean_site(text_by_name.get('issuer', issuer)),
+            site=text_by_name.get('issuer', issuer).strip(),
             account=account.strip(),
         )
 
-    def parse_key(self, text: str, site: str = '', account: str = '') -> TwoFactorKey:
+    def _parse_migration(self, link: str) -> TwoFactorBatch:
         """
-        Parse a key as a site shows it or the link of its QR code.
+        Parse an export of Google Authenticator: 'otpauth-migration://offline?data=CjEKCkhl...'.
+        """
+        data: str = parse_qs(self._split_link(link).query).get('data', [''])[0]
+        try:
+            batch: TwoFactorBatch = self.reader.read(data)
+
+        except (binascii.Error, IndexError, ValueError) as error:
+            raise TwoFactorError(
+                'The export of Google Authenticator is damaged: show its QR code again.',
+            ) from error
+
+        if not batch.keys:
+            raise TwoFactorError(
+                'This export of Google Authenticator has no keys whose codes depend on the time.',
+            )
+
+        return batch
+
+    def parse(self, text: str) -> TwoFactorBatch:
+        """
+        Parse a key as a site shows it, the link of a QR code or an export with several keys.
         """
         text = text.strip()
         if not text:
             raise TwoFactorError('Paste the key that the site shows next to its QR code.')
 
-        if text.lower().startswith(('otpauth://', 'otpauth-migration://')):
-            key: TwoFactorKey = self._parse_link(text)
-        else:
-            key = TwoFactorKey(secret=self._parse_secret(text))
+        if text.casefold().startswith('otpauth-migration://'):
+            return self._parse_migration(text)
 
-        return key.model_copy(update={
-            'site': self._clean_site(site) or key.site,
-            'account': account.strip() or key.account,
-        })
+        if text.casefold().startswith('otpauth://'):
+            return TwoFactorBatch(keys=[self._parse_link(text)])
+
+        return TwoFactorBatch(keys=[TwoFactorKey(secret=self._parse_secret(text))])
+
+    def parse_key(self, text: str) -> TwoFactorKey:
+        """
+        Parse one key.
+        """
+        batch: TwoFactorBatch = self.parse(text)
+        if len(batch.keys) > 1:
+            raise TwoFactorError(
+                f'This is an export of Google Authenticator with {len(batch.keys)} keys: import '
+                'it on the page Logins.',
+            )
+
+        return batch.keys[0]
 
     @staticmethod
     def generate_code(key: TwoFactorKey, at_s: float) -> TwoFactorCode:
@@ -164,115 +295,3 @@ class TwoFactorMaker:
             period_index=period_index,
             left_s=key.period_s - at_s % key.period_s,
         )
-
-
-class TwoFactorBook:
-    """
-    2FA keys of the accounts of each profile, in profiles/<id>/two-factor.json.
-    """
-
-    def __init__(self, store: Store):
-        self.store: Store = store
-
-    def _determine_path(self, profile_id: str) -> Path:
-        """
-        Return the file with the keys of a profile.
-        """
-        return self.store.profiles_path / profile_id / TWO_FACTOR_FILE
-
-    def list_keys(self, profile_id: str) -> list[TwoFactorKey]:
-        """
-        Return the keys of a profile in the order in which they were added.
-        """
-        path: Path = self._determine_path(profile_id)
-        try:
-            return TwoFactorKeys.model_validate_json(path.read_bytes()).keys
-
-        except FileNotFoundError:
-            return []
-
-        except ValidationError:
-            # The error of pydantic has the keys: "input_value={'secret': 'JBSWY3DPEHPK3PXP'}".
-            raise TwoFactorError(f'The 2FA keys in {path} are damaged.') from None
-
-    def has_keys(self, profile_id: str) -> bool:
-        """
-        Check if a profile has a file with keys.
-        """
-        return self._determine_path(profile_id).exists()
-
-    def save_keys(self, profile_id: str, keys: list[TwoFactorKey]):
-        """
-        Save the keys of a profile in a file that only its owner reads.
-        """
-        path: Path = self._determine_path(profile_id)
-        if not keys:
-            path.unlink(missing_ok=True)
-            return
-
-        self.store.write_atomic(
-            path=path,
-            text=TwoFactorKeys(keys=keys).model_dump_json(indent=2),
-        )
-
-    def add_key(self, profile_id: str, key: TwoFactorKey):
-        """
-        Add a key to a profile, one that it has already gets the new site and account.
-        """
-        keys: list[TwoFactorKey] = [
-            known
-            for known in self.list_keys(profile_id)
-            if known.secret != key.secret
-        ]
-        self.save_keys(profile_id=profile_id, keys=[*keys, key])
-
-    def delete_key(self, profile_id: str, key_id: str):
-        """
-        Delete a key of a profile.
-        """
-        keys: list[TwoFactorKey] = [
-            key
-            for key in self.list_keys(profile_id)
-            if key.key_id != key_id
-        ]
-        self.save_keys(profile_id=profile_id, keys=keys)
-
-    @staticmethod
-    def _is_for(key: TwoFactorKey, host: str) -> bool:
-        """
-        Check if a key is for a site, a link of a QR code says only 'GitHub' for 'github.com'.
-        """
-        site: str = key.site.casefold()
-        if '.' in site:
-            return host == site or host.endswith(f'.{site}')
-
-        return bool(site) and site.replace(' ', '') in host
-
-    def get_key(
-        self,
-        profile_id: str,
-        host: str,
-        known_texts: Collection[str],
-    ) -> TwoFactorKey:
-        """
-        Return the key of a profile for a site, of several the one whose account a run knows.
-        """
-        fitting: list[TwoFactorKey] = [
-            key
-            for key in self.list_keys(profile_id)
-            if self._is_for(key=key, host=host.casefold())
-        ]
-        if len(fitting) > 1:
-            texts: set[str] = {text.casefold() for text in known_texts}
-            fitting = [
-                key
-                for key in fitting
-                if key.account and key.account.casefold() in texts
-            ]
-        if len(fitting) != 1:
-            raise TwoFactorError(
-                f'the profile has no 2FA key for {host}, or several without the account of this '
-                'task: ask the person for the code',
-            )
-
-        return fitting[0]

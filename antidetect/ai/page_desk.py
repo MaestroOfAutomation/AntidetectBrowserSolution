@@ -111,6 +111,7 @@ class StepRunner(ActionRunner):
                 book=reader.book,
                 find_trusted_hosts=list,
                 on_trust=lambda host, question: None,
+                site_by_name={},
             ),
             phone=None,
             ask_person=self._refuse,

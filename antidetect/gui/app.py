@@ -84,6 +84,9 @@ from antidetect.gui.handover_bar import HandoverBar
 from antidetect.gui.language import LANGUAGE, say, say_template
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.live_pictures import LivePictures
+from antidetect.gui.login_codes import CodeDesk
+from antidetect.gui.login_texts import CODE_SCRIPT
+from antidetect.gui.logins import LoginsPage
 from antidetect.gui.native_menu import set_menu_titles
 from antidetect.gui.palette import CommandPalette
 from antidetect.gui.palette_search import RecentCommands
@@ -194,6 +197,7 @@ class GuiShell:
         )
         self.panels: ui.tab_panels | None = None
         self.proxies_page: ProxiesPage | None = None
+        self.logins_page: LoginsPage = LoginsPage(state)
         self.extensions_page: ExtensionsPage = ExtensionsPage(state)
         self.handover_bar: HandoverBar = HandoverBar(state)
         self.tasks_page: TasksPage = TasksPage(
@@ -207,8 +211,9 @@ class GuiShell:
         )
         self.logs_page: LogsPage = LogsPage(state)
         self.changelog_dialog: ChangelogDialog = ChangelogDialog(state)
+        self.code_desk: CodeDesk = CodeDesk(state.manager.logins)
         self.item_by_page: dict[str, SideItem] = {}
-        self.view_by_page: dict[str, TablePage | TasksPage] = {}
+        self.view_by_page: dict[str, LoginsPage | TablePage | TasksPage] = {}
         self.seen_address: str = ''
         self.shown_address: str = ''
         self.address_limit: int = 8000
@@ -623,6 +628,8 @@ class GuiShell:
         self.panels.set_value(page)
         if page == 'settings':
             self.settings_page.ai_settings.show_sources()
+        if page == 'logins':
+            background_tasks.create(self.logins_page.show_opened())
         if page == 'extensions':
             self.extensions_page.show_rows()
         if page == 'tasks':
@@ -665,6 +672,7 @@ class GuiShell:
         pages: list[tuple[str, str, str]] = [
             ('profiles', say('Profiles'), 'group'),
             ('proxies', say('Proxies'), 'dns'),
+            ('logins', say('Logins'), 'key'),
             ('extensions', say('Extensions'), 'extension'),
             ('tasks', say('AI automation'), 'smart_toy'),
             ('settings', say('Settings'), 'settings'),
@@ -744,6 +752,13 @@ class GuiShell:
         self._open_page('tasks')
         self.tasks_page.show_run(run)
 
+    def _open_logins(self, profile_id: str):
+        """
+        Show the accounts that a profile may use.
+        """
+        self._open_page('logins')
+        self.logins_page.open_for(profile_id)
+
     def _show_config(self):
         """
         Show where the settings, proxies and tasks go to another computer.
@@ -760,6 +775,7 @@ class GuiShell:
             open_proxies=self._open_proxy_list,
             connect_script=self.connect_dialog.show,
             open_run=self._open_run,
+            open_logins=self._open_logins,
             open_agent_connection=self.agents_dialog.show,
         )
         self.proxies_page = ProxiesPage(
@@ -769,6 +785,7 @@ class GuiShell:
         self.view_by_page = {
             'profiles': profiles_page,
             'proxies': self.proxies_page,
+            'logins': self.logins_page,
             'tasks': self.tasks_page,
         }
         with ui.element('main').classes('main'):
@@ -779,6 +796,8 @@ class GuiShell:
                 profiles_page.render()
             with ui.tab_panel('proxies').props('tabindex=-1'):
                 self.proxies_page.render()
+            with ui.tab_panel('logins').props('tabindex=-1'):
+                self.logins_page.render()
             with ui.tab_panel('extensions').props('tabindex=-1'):
                 self.extensions_page.render()
             with ui.tab_panel('tasks').props('tabindex=-1'):
@@ -793,6 +812,7 @@ class GuiShell:
                 state=self.state,
                 profiles_page=profiles_page,
                 proxies_page=self.proxies_page,
+                logins_page=self.logins_page,
                 tasks_page=self.tasks_page,
                 open_page=self._open_page,
                 menu=SideMenu(
@@ -888,6 +908,7 @@ class GuiShell:
         ui.page_title(BRAND_NAME)
         ui.on_exception(self._show_error)
         ui.on('clipboard', self._report_copy)
+        ui.on('copy_code', self.code_desk.copy)
         ui.on('open_notice', self._open_notice)
         ui.on('system_notice', self._show_system_notice)
         ui.on('page_closed', self._forget_page)
@@ -1249,6 +1270,7 @@ class GuiServer:
         ui.add_body_html(LIVE_PICTURES_SCRIPT, shared=True)
         ui.add_body_html(PALETTE_SCRIPT, shared=True)
         ui.add_body_html(DOUBLE_CLICK_SCRIPT, shared=True)
+        ui.add_body_html(CODE_SCRIPT, shared=True)
         ui.add_body_html(PAGE_CLOSED_SCRIPT, shared=True)
         ui.add_body_html(CONNECTION_LOST_SCRIPT, shared=True)
         # A window that is minimized for 5 minutes sleeps on macOS, a tab in the background in

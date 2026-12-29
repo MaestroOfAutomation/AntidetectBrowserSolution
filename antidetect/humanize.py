@@ -24,8 +24,9 @@ import inspect
 import math
 import secrets
 import time
-from collections.abc import Callable, Coroutine, Generator
-from contextvars import ContextVar
+from collections.abc import Awaitable, Callable, Coroutine, Generator, Iterator
+from contextlib import contextmanager
+from contextvars import ContextVar, Token
 from functools import partial, wraps
 from itertools import chain, repeat
 from typing import Any, Protocol
@@ -51,6 +52,7 @@ from antidetect.constants import (
     HUMANIZE_FILLED_JS,
     HUMANIZE_FRAME_ORIGIN_JS,
     HUMANIZE_HIT_JS,
+    HUMANIZE_KEY_METHODS,
     HUMANIZE_LEAVE_JS,
     HUMANIZE_MAX_PENDING_EVENTS,
     HUMANIZE_MISSING_HINT,
@@ -86,6 +88,11 @@ PAGE_ATTRIBUTE = '_antidetect_humanize'
 TARGET: ContextVar[Any] = ContextVar('antidetect_target', default=None)
 IS_EXACT: ContextVar[bool] = ContextVar('antidetect_is_exact', default=False)
 DELAY: ContextVar[float | None] = ContextVar('antidetect_delay', default=None)
+# Runs before each key of a secret text.
+KEY_CHECK: ContextVar[Callable[[], Awaitable[None]] | None] = ContextVar(
+    'antidetect_key_check',
+    default=None,
+)
 LOCATOR_METHODS: tuple[str, ...] = (
     'click',
     'dblclick',
@@ -363,10 +370,19 @@ class PageHost:
                 deltaY=dy / event_count,
             ))
 
+    async def check_key(self):
+        """
+        Let the guard of a secret text stop it before the next key.
+        """
+        check: Callable[[], Awaitable[None]] | None = KEY_CHECK.get()
+        if check:
+            await check()
+
     async def key_down(self, key: str):
         """
         Press a key.
         """
+        await self.check_key()
         self.held_keys.append(key)
         await self.keyboard.down(key)
 
@@ -393,6 +409,7 @@ class PageHost:
         """
         Insert text that no key types.
         """
+        await self.check_key()
         await self.keyboard.insert_text(text)
 
     async def open_session(self):
@@ -406,6 +423,9 @@ class PageHost:
         """
         Send a command that patchright has no method for.
         """
+        # A released key writes nothing, and a stopped flow has to release the held ones.
+        if method in HUMANIZE_KEY_METHODS and params.get('type') != 'keyUp':
+            await self.check_key()
         await self.open_session()
         await self.session.send(method, params)
 
@@ -1580,6 +1600,29 @@ class PageHumanizer:
 
         return field_type not in HUMANIZE_PICKER_TYPES
 
+    def _fill_at_once(
+        self,
+        target: Any,
+        text: str,
+        timeout: float,
+        original: Callable[[], Any],
+    ) -> Flow:
+        """
+        Fill a field without keys, a watched text goes only into the element that was checked.
+        """
+        yield self._free_hand()
+        if not KEY_CHECK.get() or not text:
+            return (yield original())
+
+        # Trap: `fill()` of Playwright waits for a locked field, also on the next page of the tab.
+        if not (yield target.is_editable(timeout=timeout)):
+            raise PlaywrightError('Element is not editable')
+
+        element: Any = yield target.element_handle(timeout=timeout)
+        yield element.focus()
+        yield self.host.check_key()
+        return (yield element.fill(text, timeout=timeout))
+
     def press(self, key: str) -> Flow:
         """
         Press a key or a chord, patchright has no Shift in 'Control+A' and myuri adds one.
@@ -1617,8 +1660,7 @@ class PageHumanizer:
         if self.drives('scroll') and kind != 'press':
             yield from self.actions.into_view(target)
         if kind == 'fill' and not (yield from self._is_typed(target, text, timeout)):
-            yield self._free_hand()
-            return (yield original())
+            return (yield from self._fill_at_once(target, text, timeout, original))
 
         if kind == 'fill' and self.drives('mouse'):
             is_focused: bool = yield target.evaluate(
@@ -1628,8 +1670,7 @@ class PageHumanizer:
             if not is_focused:
                 yield from self._reach(target, 'click', {'force': params.get('force')}, timeout)
         if not self.drives('keyboard') or text == '':
-            yield self._free_hand()
-            return (yield original())
+            return (yield from self._fill_at_once(target, text, timeout, original))
 
         yield self._take_hand()
         yield target.focus(timeout=timeout)
@@ -1943,6 +1984,19 @@ def listen_to_mouse(page: Any, listener: MouseListener | None):
     """
     humanizer: PageHumanizer = getattr(page, PAGE_ATTRIBUTE)
     humanizer.host.listener = listener
+
+
+@contextmanager
+def watch_keys(check: Callable[[], Awaitable[None]]) -> Iterator[None]:
+    """
+    Run a check before each key that this task presses with humanize, its error ends the typing.
+    """
+    token: Token = KEY_CHECK.set(check)
+    try:
+        yield
+
+    finally:
+        KEY_CHECK.reset(token)
 
 
 def attach_humanize(

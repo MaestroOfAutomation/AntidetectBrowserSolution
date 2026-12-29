@@ -25,6 +25,7 @@ from antidetect.structures import (
     HandPause,
     HandTrait,
     InstallKind,
+    LoginColumn,
     MacBase,
     MediaNames,
     ModifierKey,
@@ -34,6 +35,7 @@ from antidetect.structures import (
     StickyProvider,
     StickyState,
     StrictSession,
+    TypedPart,
 )
 
 APP_TITLE = 'AntidetectBrowserSolution'
@@ -83,6 +85,92 @@ REOPEN_ENV = 'ANTIDETECT_REOPEN'
 PAGE_ENV = 'ANTIDETECT_PAGE'
 UPDATE_LOG_FILE = 'update.log'
 ICONS_PATH: Path = Path(__file__).resolve().parent / 'icons'
+PASSKEY_EXTENSION_PATH: Path = Path(__file__).resolve().parent / 'passkey_extension'
+SIGN_IN_PASSWORD_FIELD = 'input[type="password"]:not([autocomplete="new-password"])'
+SIGN_IN_NAMED_FIELD = 'input[autocomplete~="username"]'
+SIGN_IN_ADDRESS_PATTERN = r'log-?in|sign-?in|auth|account|session|sso'
+SIGN_IN_CHANGED_ERROR = (
+    'The page has changed, nothing else is typed. Look at it and press Sign in again.'
+)
+SIGN_IN_LOCKED_ERRORS: dict[TypedPart, str] = {
+    TypedPart.LOGIN: 'The site does not let the app type the login. Copy it from its card.',
+    TypedPart.PASSWORD: 'The site does not let the app type the password. Copy it from its card.',
+    TypedPart.CODE: 'The site does not let the app type the 2FA code. Copy it from its card.',
+}
+SIGN_IN_FIELDS: dict[TypedPart, str] = {
+    TypedPart.LOGIN: ', '.join((
+        SIGN_IN_NAMED_FIELD,
+        'input[autocomplete~="email"]',
+        'input[type="email"]',
+        'input[type="tel"][autocomplete~="tel"]',
+        *(
+            f'input:is([type="text"], :not([type]))[{attribute}*="{word}" i]'
+            for attribute in ('name', 'id')
+            for word in ('user', 'login', 'email')
+        ),
+    )),
+    TypedPart.PASSWORD: SIGN_IN_PASSWORD_FIELD,
+    TypedPart.CODE: ', '.join((
+        'input[autocomplete~="one-time-code"]',
+        *(
+            f'input:is([type="text"], [type="tel"], [type="number"], :not([type]))'
+            f'[{attribute}*="{word}" i]'
+            for attribute in ('name', 'id')
+            for word in ('otp', '2fa', 'mfa', 'twofactor', 'two_factor', 'verificationcode')
+        ),
+    )),
+}
+PASSKEY_WORKER_NAME = '/passkeys.js'
+# This abs answers sites about passkeys in the login field as a browser without the vault.
+PASSKEY_FEATURE = 'passkey_store'
+PASSKEY_CREATE_TITLE = 'Create a passkey for {site}?'
+PASSKEY_CREATE_TEXT = (
+    'Account: {login}. The app keeps the passkey on its page Logins, and all your profiles can '
+    'sign in with it.'
+)
+PASSKEY_KNOWN_TEXT = 'Logins already has a passkey for this account.'
+PASSKEY_KNOWN_CONFIRM = 'OK'
+PASSKEY_CREATE = 'Create'
+# Sites ask for a new passkey by themselves too, right after a sign-in with a password.
+PASSKEY_CREATE_NOTE = 'You did not ask for it? Not now changes nothing: you sign in as before.'
+PASSKEY_REFUSE = 'Not now'
+PASSKEY_SIGN_IN_TITLE = 'Sign in to {site}'
+PASSKEY_PICK_TEXT = 'Pick an account.'
+PASSKEY_NONE_TEXT = 'Logins has no passkey that this site takes.'
+PASSKEY_OTHER_TEXT = 'This site takes only a phone or a security key.'
+PASSKEY_OTHER = 'Use a phone or a security key'
+# Chromium turns Bluetooth off when the app that starts it has no text about it for macOS.
+PASSKEY_KEY_TEXT = 'Here this site takes only a security key.'
+PASSKEY_KEY = 'Use a security key'
+PASSKEY_AGAIN_TEXT = 'Press the button on the site once more: now the browser itself asks for it.'
+PASSKEY_AGAIN_CONFIRM = 'OK'
+PASSKEY_CANCEL = 'Cancel'
+PASSKEY_USED_IN = 'Used in: {names}'
+PASSKEY_UNUSED = 'Not used yet'
+PASSKEY_LINK_NOTE = (
+    'You use this account in another profile. After the sign-in the site knows that both are yours.'
+)
+# Texts of Chrome itself: a site reads them in 'error.message'.
+PASSKEY_REFUSED_ERROR: dict[str, str] = {
+    'name': 'NotAllowedError',
+    'message': (
+        'The operation either timed out or was not allowed. See: '
+        'https://www.w3.org/TR/webauthn-2/#sctn-privacy-considerations-client.'
+    ),
+}
+PASSKEY_KNOWN_ERROR: dict[str, str] = {
+    'name': 'InvalidStateError',
+    'message': (
+        'The user attempted to register an authenticator that contains one of the credentials '
+        'already registered with the relying party.'
+    ),
+}
+PASSKEY_ALGORITHM_ERROR: dict[str, str] = {
+    'name': 'NotSupportedError',
+    'message': (
+        'None of the algorithms specified in `pubKeyCredParams` are supported by this device.'
+    ),
+}
 DESKTOP_ENTRY_FILE = 'antidetect-browser-solution.desktop'
 
 ROOT_PATH: Path = Path(__file__).resolve().parent.parent
@@ -122,7 +210,99 @@ WARM_UP_SCHEDULES_FILE = 'warm-up-schedules.json'
 PROFILE_FILE = 'profile.json'
 PROFILE_ID_PATTERN = r'[0-9a-f]{8}'
 HISTORY_FILE = 'history.jsonl'
-TWO_FACTOR_FILE = 'two-factor.json'
+# The copies of 'backups/' take '*.json' of the data folder: the vault has a folder of its own.
+LOGINS_DIR = 'logins'
+LOGINS_FILE = 'vault.json'
+LOGINS_FILE_FORMAT = 1
+LOGINS_KEY_SUFFIX = '.key'
+LOGINS_HALF_PREFIX = '.tmp-'
+LOGINS_COPIES_DIR = 'copies'
+COPY_TIME_FORMAT = '%Y-%m-%d %H-%M-%S'
+CLOSED_COPY_ENDING = ' closed'
+LOGINS_LOCK_FILE = 'logins.lock'
+LOGINS_PASSWORD_ENV = 'ANTIDETECT_LOGINS_PASSWORD'
+LOGINS_KEY_SERVICE = 'AntidetectBrowserSolution logins'
+LOGIN_SEPARATORS: tuple[str, ...] = ('\t', ';', '|', ':', ',')
+# Headers of Chrome, Firefox, Safari, Bitwarden, 1Password, KeePass, Proton Pass and AdsPower.
+LOGIN_COLUMN_NAMES: dict[LoginColumn, tuple[str, ...]] = {
+    LoginColumn.SITE: (
+        'url',
+        'login uri',
+        'website',
+        'web site',
+        'site',
+        'domain name',
+        'domain',
+        'platform',
+        'address',
+        'сайт',
+    ),
+    LoginColumn.LOGIN: (
+        'username',
+        'login username',
+        'user name',
+        'login name',
+        'login',
+        'user',
+        'email',
+        'e-mail',
+        'логин',
+        'почта',
+    ),
+    LoginColumn.PASSWORD: ('password', 'login password', 'pass', 'пароль'),
+    LoginColumn.TWO_FACTOR: (
+        'totp',
+        'login totp',
+        'otpauth',
+        'otp',
+        '2fa',
+        '2fa key',
+        'fakey',
+        'ключ 2fa',
+    ),
+    LoginColumn.BACKUP_CODES: ('backup codes', 'recovery codes', 'запасные коды'),
+    LoginColumn.NOTE: ('note', 'notes', 'comments', 'remark', 'заметка'),
+}
+CLOSED_LOGINS_TEXT = 'The file has logins. Open the page Logins first: {problem}'
+# Numbers of an export of Google Authenticator, it knows MD5 too.
+MIGRATION_ALGORITHMS: dict[int, str] = {0: 'SHA1', 1: 'SHA1', 2: 'SHA256', 3: 'SHA512'}
+MIGRATION_DIGIT_COUNTS: dict[int, int] = {1: 6, 2: 8}
+# Names that sites give themselves in a QR code instead of an address.
+SITE_BY_ISSUER: dict[str, str] = {
+    'adobe': 'adobe.com',
+    'adobe id': 'adobe.com',
+    'airbnb': 'airbnb.com',
+    'amazon': 'amazon.com',
+    'amazon web services': 'aws.amazon.com',
+    'binance': 'binance.com',
+    'bitwarden': 'bitwarden.com',
+    'coinbase': 'coinbase.com',
+    'discord': 'discord.com',
+    'dropbox': 'dropbox.com',
+    'ebay': 'ebay.com',
+    'epic games': 'epicgames.com',
+    'etsy': 'etsy.com',
+    'facebook': 'facebook.com',
+    'github': 'github.com',
+    'gitlab': 'gitlab.com',
+    'google': 'google.com',
+    'instagram': 'instagram.com',
+    'kraken': 'kraken.com',
+    'linkedin': 'linkedin.com',
+    'microsoft': 'microsoft.com',
+    'openai': 'openai.com',
+    'paypal': 'paypal.com',
+    'pinterest': 'pinterest.com',
+    'reddit': 'reddit.com',
+    'shopify': 'shopify.com',
+    'snapchat': 'snapchat.com',
+    'stripe': 'stripe.com',
+    'tiktok': 'tiktok.com',
+    'twitch': 'twitch.tv',
+    'twitter': 'x.com',
+    'x': 'x.com',
+    'yahoo': 'yahoo.com',
+}
 # {"kind": "abs-profiles", "format_number": 1, "version": "6.0.0", "salt": "pB1...", ...}
 SEALED_FILE_KIND = 'abs-profiles'
 SEALED_FILE_FORMAT = 1
@@ -157,6 +337,7 @@ LOCAL_SETTINGS_FIELDS: frozenset[str] = frozenset({
     'gui_port',
     'legacy_converted',
     'is_chromium_automatic',
+    'has_passkeys',
     'one_time',
     'webhook_url',
     'agent_folders',
@@ -3073,6 +3254,28 @@ HUMANIZE_FRAME_ORIGIN_JS = (
     'e => { if (window === window.top) return null; '
     'const r = e.getBoundingClientRect(); return [r.x, r.y]; }'
 )
+# The document of a field and whether the next key goes into it. With `isRow` the page may move the
+# focus to the next field of a code, but not into a frame: that can be another site.
+TYPING_PLACE_JS = """(field, isRow) => {
+  const page = field.ownerDocument;
+  const frames = 'iframe, frame, object, embed, fencedframe';
+  const inner = field.getRootNode().activeElement;
+  // An editor that a page draws by itself has the focus around the field or inside it.
+  let isFocused = (field.contains(inner) && !inner.matches(frames))
+    || Boolean(inner?.isContentEditable && inner.contains(field));
+  if (!isFocused && isRow) {
+    let focused = page.activeElement;
+    while (focused?.shadowRoot?.activeElement) focused = focused.shadowRoot.activeElement;
+    isFocused = !focused?.matches(frames);
+  }
+  return [page.location.href, isFocused];
+}"""
+HUMANIZE_KEY_METHODS: frozenset[str] = frozenset({
+    'Input.dispatchKeyEvent',
+    'Input.imeSetComposition',
+    'Input.insertText',
+})
+FOCUSED_FRAME_JS = 'element => element.getRootNode().activeElement === element'
 # Chrome says '' for the value of `<input type="number">` with '12e' in it.
 HUMANIZE_FILLED_JS = 'e => e.value !== "" || e.validity.badInput'
 # What Chrome draws at a point, what holds a node and what a press on it presses.

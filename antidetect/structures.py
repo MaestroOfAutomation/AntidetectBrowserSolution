@@ -388,6 +388,13 @@ class StoredModel(BaseModel):
     model_config = ConfigDict(extra='allow')
 
 
+class SecretModel(StoredModel):
+    """
+    Record with secret texts, an error about a wrong field does not quote them.
+    """
+    model_config = ConfigDict(hide_input_in_errors=True)
+
+
 class GeoInfo(StoredModel):
     """
     Location of an exit IP.
@@ -941,7 +948,7 @@ class InstallPages(StoredModel):
     urls: list[str] = Field(default_factory=list)
 
 
-class TwoFactorKey(StoredModel):
+class TwoFactorKey(SecretModel):
     """
     Key of an authenticator app, the codes of 2FA come from it and from the time.
     """
@@ -950,16 +957,279 @@ class TwoFactorKey(StoredModel):
     algorithm: Literal['SHA1', 'SHA256', 'SHA512'] = 'SHA1'
     digit_count: int = Field(default=6, ge=6, le=8)
     period_s: int = Field(default=30, ge=10, le=300)
-    key_id: str = Field(default_factory=generate_short_id)
     site: str = ''
     account: str = ''
 
 
-class TwoFactorKeys(StoredModel):
+class TypedPart(StrEnum):
     """
-    Keys of 2FA of one profile.
+    Part of an account that goes into a form, in the order in which sites ask for them.
     """
-    keys: list[TwoFactorKey] = Field(default_factory=list)
+    LOGIN = 'login'
+    PASSWORD = 'password'
+    CODE = 'code'
+
+
+class KeyPlace(StrEnum):
+    """
+    Place where a computer keeps the key of the vault.
+    """
+    KEYCHAIN = 'keychain'
+    DPAPI = 'dpapi'
+    SECRET_SERVICE = 'secret_service'
+    FILE = 'file'
+
+
+class VaultState(NamedTuple):
+    """
+    State of the vault for the window, 'problem' says why it is closed.
+    """
+    problem: str = ''
+    is_damaged: bool = False
+    has_password: bool = False
+    place: KeyPlace | None = None
+
+
+class Passkey(SecretModel):
+    """
+    Passkey of an account, it opens the account in every profile that may use the account.
+    """
+    # base64url without padding, as sites get them: 'k3J9xQ'.
+    passkey_id: str
+    rp_id: str
+    user_id: str = Field(repr=False)
+    user_name: str = ''
+    display_name: str = ''
+    # PKCS #8 in base64, a P-256 key.
+    private_key: str = Field(repr=False)
+    created_at: datetime = Field(default_factory=utc_now)
+
+
+class PasskeyAction(StrEnum):
+    """
+    Request of a site for a passkey, as WebAuthn calls it.
+    """
+    CREATE = 'create'
+    GET = 'get'
+
+
+class PasskeyRequest(NamedTuple):
+    """
+    Request of a site to create a passkey or to sign in with one.
+    """
+    request_id: int
+    action: PasskeyAction
+    rp_id: str
+    origin: str
+    is_cross_origin: bool
+    challenge: str
+    user_id: str
+    user_name: str
+    display_name: str
+    algorithms: list[int]
+    # Passkeys that the site knows: a new one is not for them, a sign-in takes only them.
+    listed_ids: list[str]
+    extension_names: list[str]
+    needs_other_device: bool
+
+
+class PasskeyEvent(NamedTuple):
+    """
+    News of the extension with passkeys: 'create', 'get', 'choice' or 'end' of a request.
+    """
+    kind: str
+    request_id: int
+    text: str
+
+
+class NewPasskey(NamedTuple):
+    """
+    New passkey with the answer that its site gets.
+    """
+    passkey: Passkey
+    answer: str
+
+
+class SiteLogin(SecretModel):
+    """
+    Account on a site with everything that signs in to it.
+    """
+    login_id: str = Field(default_factory=generate_short_id)
+    site: str
+    # Page with the login form, empty for the first page of the site.
+    address: str = ''
+    login: str = ''
+    # Without 'repr=False' the secrets go into every log line and traceback with the model.
+    password: str = Field(default='', repr=False)
+    two_factor: TwoFactorKey | None = Field(default=None, repr=False)
+    backup_codes: list[str] = Field(default_factory=list, repr=False)
+    used_codes: list[str] = Field(default_factory=list, repr=False)
+    passkeys: list[Passkey] = Field(default_factory=list, repr=False)
+    note: str = Field(default='', repr=False)
+    # Profiles and tags that the account is limited to, every profile without both.
+    profile_ids: list[str] = Field(default_factory=list)
+    tags: list[str] = Field(default_factory=list)
+    used_at_by_profile: dict[str, datetime] = Field(default_factory=dict)
+    created_at: datetime = Field(default_factory=utc_now)
+    changed_at: datetime = Field(default_factory=utc_now)
+
+    @property
+    def title(self) -> str:
+        """
+        Return the account in words: 'ann@mail.example at github.com'.
+        """
+        return f'{self.login} at {self.site}' if self.login else self.site
+
+    def has_part(self, part: TypedPart) -> bool:
+        """
+        Check if the account has something for a field of a form.
+        """
+        text_by_part: dict[TypedPart, object] = {
+            TypedPart.LOGIN: self.login,
+            TypedPart.PASSWORD: self.password,
+            TypedPart.CODE: self.two_factor,
+        }
+
+        return bool(text_by_part[part])
+
+    @property
+    def is_limited(self) -> bool:
+        """
+        Check if only some profiles may use the account.
+        """
+        return bool(self.profile_ids or self.tags)
+
+
+class DeletedLogin(SecretModel):
+    """
+    Account in the trash, or a passkey of it with the names of its account.
+    """
+    deleted_id: str = Field(default_factory=generate_short_id)
+    login: SiteLogin = Field(repr=False)
+    is_passkey: bool = False
+    deleted_at: datetime = Field(default_factory=utc_now)
+
+
+class LoginRecords(SecretModel):
+    """
+    Accounts of the vault, the disk has them only encrypted.
+    """
+    logins: list[SiteLogin] = Field(default_factory=list, repr=False)
+    deleted: list[DeletedLogin] = Field(default_factory=list, repr=False)
+    is_link_told: bool = False
+
+
+class SignInEnd(NamedTuple):
+    """
+    What a profile has typed into a site, and the part that the site still asks for after that.
+    """
+    typed: list[TypedPart]
+    refused: TypedPart | None = None
+
+
+class VaultCopy(NamedTuple):
+    """
+    Copy of the vault with the number of its accounts, None when its key is not here.
+    """
+    name: str
+    made_at: datetime
+    login_count: int | None
+
+
+class RestoredCopy(NamedTuple):
+    """
+    What a copy of the vault has brought back: accounts that were gone and older fields of others.
+    """
+    returned_count: int
+    changed_count: int
+
+
+class LoginColumn(StrEnum):
+    """
+    Column of a table with accounts.
+    """
+    SITE = 'site'
+    LOGIN = 'login'
+    PASSWORD = 'password'
+    TWO_FACTOR = 'two_factor'
+    BACKUP_CODES = 'backup_codes'
+    NOTE = 'note'
+
+
+class ParsedLogin(NamedTuple):
+    """
+    Line of a table with its account, or why there is none.
+    """
+    number: int
+    login: SiteLogin | None = None
+    problem: str = ''
+
+
+class LoginTable(NamedTuple):
+    """
+    Rows of a table with the numbers of their lines, 'columns' are the places of the known ones.
+    """
+    rows: list[tuple[int, list[str]]]
+    columns: dict[LoginColumn, list[int]]
+    has_header: bool = False
+
+
+class LoginChange(StrEnum):
+    """
+    Change that an account of a table brings to the page Logins.
+    """
+    NEW = 'new'
+    CHANGED = 'changed'
+    SAME = 'same'
+
+
+class ComputerSlot(StoredModel):
+    """
+    Way of one computer to the key of the vault, Windows keeps the encrypted key in 'sealed_key'.
+    """
+    place: KeyPlace
+    sealed_key: str = Field(default='', repr=False)
+
+
+class TakenLogins(NamedTuple):
+    """
+    Count of the accounts of a file, new ones and those that were here already.
+    """
+    added_count: int
+    united_count: int
+
+
+class PasswordSlot(StoredModel):
+    """
+    Key of the vault under the recovery password.
+    """
+    salt: str
+    nonce: str
+    sealed_key: str = Field(repr=False)
+
+
+class VaultFile(StoredModel):
+    """
+    File with the encrypted accounts and with the ways to their key.
+    """
+    kind: Literal['abs-logins'] = 'abs-logins'
+    format_number: int = 1
+    # The name of a key file and an argument of the keychain: a file of another person has it too.
+    vault_id: str = Field(pattern='^[0-9a-f]{16}$')
+    computers: list[ComputerSlot] = Field(default_factory=list)
+    password: PasswordSlot | None = None
+    nonce: str
+    sealed: str = Field(repr=False)
+
+
+class TwoFactorBatch(NamedTuple):
+    """
+    Keys of one QR code, an export of Google Authenticator can be several codes.
+    """
+    keys: list[TwoFactorKey]
+    left_count: int = 0
+    part_count: int = 1
+    part_index: int = 0
 
 
 class TwoFactorCode(NamedTuple):
@@ -1518,6 +1788,8 @@ class Settings(StoredModel):
     ai_rules: str = ''
     ai_max_cost_usd: float = 0.5
     five_sim_key: str = Field(default='', repr=False)
+    # None is on where no site notices it: in an abs that hides the vault.
+    has_passkeys: bool | None = None
     webhook_url: str = Field(default='', repr=False)
     agent_folders: list[str] = Field(default_factory=list)
     agents_open_network: bool = False
@@ -1918,10 +2190,6 @@ class PackedProfile(BaseModel):
     proxy: ProxyEntry | None = None
     # Without 'repr=False' logins go into every traceback with the model.
     cookies: list[SiteCookie] = Field(default_factory=list, repr=False)
-    two_factor_keys: list[TwoFactorKey] = Field(
-        default_factory=list,
-        repr=False,
-    )
     preferences: dict[str, JsonValue] = Field(default_factory=dict, repr=False)
 
 
@@ -1941,6 +2209,8 @@ class PackedContents(BaseModel):
     titles: list[PackedTitle]
     # System of the other computer as Python calls it: 'darwin', 'win32', 'linux'.
     system: str = ''
+    # Accounts of the page Logins, without 'repr=False' they go into every traceback.
+    logins: list[SiteLogin] = Field(default_factory=list, repr=False)
 
 
 class PartKind(StrEnum):

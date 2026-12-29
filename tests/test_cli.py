@@ -849,3 +849,42 @@ def test_file_of_other_system_is_named(monkeypatch, tmp_path: Path, quick_file: 
         run_cli(other_system, tmp_path, 'profiles', 'export', str(quick_file), 'shop-1')
     run_cli(monkeypatch, tmp_path / 'new', 'profiles', 'import', str(quick_file))
     assert OTHER_SYSTEM_TEXT in capsys.readouterr().err
+
+
+def test_logins_come_from_table_and_file(monkeypatch, tmp_path: Path, capsys: pytest.CaptureFixture):
+    """Таблица паролей входит с командой, повтор ничего не меняет, общий файл открывается паролем на другом компьютере."""
+    monkeypatch.setenv(TRANSFER_PASSWORD_ENV, PASSWORD)
+    table_path = tmp_path / 'passwords.csv'
+    table_path.write_text(
+        'url,username,password\nhttps://shop.example/login,ann,Kq7-violet\nhttps://forum.example/,bob,x\nandroid://a@b/,eve,x\n',
+        encoding='utf-8-sig',
+    )
+    outputs = [run_cli(monkeypatch, tmp_path, 'logins', 'import', str(table_path)) for _ in range(2)]
+    assert outputs == ['2 added, 0 changed, 0 here already\n', '0 added, 0 changed, 2 here already\n']
+    error = capsys.readouterr().err
+    assert 'Line 4: ' in error
+    file_path = tmp_path / 'logins.json'
+    assert run_cli(monkeypatch, tmp_path, 'logins', 'export', str(file_path)) == 'Exported 2 logins\n'
+    taken = run_cli(monkeypatch, tmp_path / 'new', 'logins', 'import', str(file_path))
+    assert taken == '2 added, 0 united with those here\n'
+    passwords = {login.password for login in ProfileManager(tmp_path / 'new').logins.list_logins()}
+    assert passwords == {'Kq7-violet', 'x'}
+    assert 'Kq7-violet' not in error + taken + file_path.read_text(encoding='utf-8')
+
+
+@pytest.mark.parametrize(('arguments', 'problem'), [
+    (('export', 'known'), 'is there already: choose another name'),
+    (('import', 'picture'), 'is not a text: export a CSV file'),
+    (('import', 'missing'), 'missing'),
+    (('import', 'wrong'), 'damaged, or it is not a file with logins'),
+])
+def test_wrong_file_of_logins(monkeypatch, tmp_path: Path, capsys, arguments: tuple[str, str], problem: str):
+    """Чужой или занятый файл: одна строка о причине, прежний файл цел."""
+    monkeypatch.setenv(TRANSFER_PASSWORD_ENV, PASSWORD)
+    for name, content in (('known', b'old'), ('picture', b'\x89PNG\r\n\x1a\n\x00\xff\xfe\x00'), ('wrong', b'{"settings": {}}')):
+        (tmp_path / name).write_bytes(content)
+    action, name = arguments
+    with pytest.raises(SystemExit):
+        Cli().run(['--data', str(tmp_path), 'logins', action, str(tmp_path / name)])
+    assert problem in capsys.readouterr().err
+    assert (tmp_path / 'known').read_bytes() == b'old'

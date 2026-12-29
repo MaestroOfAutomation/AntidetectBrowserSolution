@@ -5,6 +5,7 @@ import pytest
 
 from antidetect.constants import TEMPLATE_PROFILE_FIELDS
 from antidetect.extensions import ExtensionCatalog
+from antidetect.logins import LoginBook
 from antidetect.manager import ProfileManager
 from antidetect.profile_list import ProfileImporter
 from antidetect.profile_templates import ProfileTemplates
@@ -14,9 +15,10 @@ from antidetect.structures import (
     FingerprintPlatform,
     Profile,
     ProfileTemplate,
+    SiteLogin,
     WebRtcPolicy,
 )
-from antidetect.two_factor import TwoFactorBook, TwoFactorMaker
+from antidetect.two_factor import TwoFactorMaker
 from tests.test_extensions import make_folder
 from tests.test_store import add_proxy
 
@@ -56,10 +58,9 @@ def add_profile(store: Store, **fields) -> Profile:
 def test_template_keeps_only_settings(store: Store, templates: ProfileTemplates):
     """В файл шаблона не попадают ни прокси с логином, ни заметки, ни вкладки, ни устройство."""
     profile = add_profile(store, start_urls=['https://shop.example/?lang=de&token=ab12cd'])
-    TwoFactorBook(store).add_key(
-        profile_id=profile.profile_id,
-        key=TwoFactorMaker().parse_key('JBSWY3DPEHPK3PXP'),
-    )
+    login = SiteLogin(site='shop.example', two_factor=TwoFactorMaker().parse_key('JBSWY3DPEHPK3PXP'))
+    LoginBook(store).save_login(login)
+    LoginBook(store).mark_used(login_id=login.login_id, profile_id=profile.profile_id)
     templates.save(templates.generate_template(name='Germany', profile=profile))
     text = (store.data_path / 'templates.json').read_text(encoding='utf-8')
     secrets = ('secret', 'password', 'account', 'ab12cd', 'JBSWY3DPEHPK3PXP')

@@ -455,8 +455,9 @@ class Worker(NamedTuple):
 
 class Command(NamedTuple):
     """
-    Line of the palette, 'words' are found too and 'copied_path' goes to the clipboard. 'ask' works
-    in place of 'run' until the query has the whole 'name', a note only says why nothing fits.
+    Line of the palette, 'words' are found too. 'copied_path' or the 2FA code of 'code_login_id'
+    goes to the clipboard. 'ask' works in place of 'run' until the query has the whole 'name', a
+    note only says why nothing fits.
     """
     key: str
     title: str
@@ -472,6 +473,7 @@ class Command(NamedTuple):
     color: str = ''
     bonus: float = 0.0
     copied_path: str = ''
+    code_login_id: str = ''
 
 
 class SideMenu(NamedTuple):

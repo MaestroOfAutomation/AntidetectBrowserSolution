@@ -137,6 +137,8 @@ class BrowserSession:
         self.failed_url_by_page: dict[Page, str] = {}
         self.run_id: str | None = None
         self.pages_by_run_id: dict[str, list[Page]] = {}
+        # Accounts that a person has given to each AI task.
+        self.login_ids_by_run_id: dict[str, set[str]] = {}
         self.left_tabs: list[str] | None = None
         self.last_page: Page | None = None
         for page in context.pages:

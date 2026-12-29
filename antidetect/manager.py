@@ -54,8 +54,12 @@ from antidetect.install_pages import InstallPageGuard
 from antidetect.launcher import BrowserSession, ExitMovedError, Launcher
 from antidetect.leftovers import Leftovers
 from antidetect.legacy import LegacyConverter
+from antidetect.login_trash import LoginTrash
+from antidetect.login_vault import VAULT_ERRORS
+from antidetect.logins import LoginBook
 from antidetect.metal_cache import MetalCache
 from antidetect.own_ip import OwnIpGuard
+from antidetect.passkey_link import PasskeyDesk
 from antidetect.profile_check import ProfileChecker
 from antidetect.profile_writer import ProfileWriter
 from antidetect.shared_bookmarks import SharedFolder
@@ -194,6 +198,9 @@ class ProfileManager:
         self.move_lock: asyncio.Lock = asyncio.Lock()
         self.warm_up_stop_by_id: dict[str, Callable[[], Awaitable[None]]] = {}
         self.history: ProfileHistory = ProfileHistory(self.store)
+        self.logins: LoginBook = LoginBook(self.store)
+        self.login_trash: LoginTrash = LoginTrash(self.logins)
+        self.passkeys: PasskeyDesk = PasskeyDesk(self.logins)
         self.shared_folder: SharedFolder = SharedFolder(self.store)
         self.state_by_id: dict[str, RuntimeState] = {}
         self.listeners: list[Callable[[ProfileEvent], None]] = []
@@ -799,10 +806,29 @@ class ProfileManager:
             started_at=session.started_at,
         )
 
+    async def turn_passkeys(self, has_passkeys: bool | None):
+        """
+        Turn the passkeys of the vault on or off, in the open profiles too.
+        """
+        self.store.update_settings({'has_passkeys': has_passkeys})
+        for state in list(self.state_by_id.values()):
+            if not state.session:
+                continue
+
+            is_on: bool = await asyncio.to_thread(
+                self.passkeys.is_on,
+                state.session.profile.browser,
+            )
+            if is_on:
+                await self.passkeys.attach(state.session)
+            else:
+                await self.passkeys.detach(state.session)
+
     async def _close_unused(self, session: BrowserSession):
         """
         Close a browser whose start did not come to its end.
         """
+        self.passkeys.forget(session)
         try:
             await Launcher.close(session)
 
@@ -855,6 +881,7 @@ class ProfileManager:
             urls = []
         self._save_session_facts(session)
         await launcher.keep_session_cookies(session)
+        await self.passkeys.attach(session)
         await launcher.open_pages(session=session, urls=urls)
 
     async def _launch(
@@ -1181,6 +1208,7 @@ class ProfileManager:
         state: RuntimeState = self.determine_state(profile_id)
         state.session = None
         self.sticky.stop_watch(profile_id)
+        self.passkeys.forget(session)
         try:
             await Launcher.close(session)
 
@@ -1776,6 +1804,12 @@ class ProfileManager:
 
             except Exception:
                 logger.exception('Failed to clean the trash')
+
+            try:
+                await asyncio.to_thread(self.login_trash.clean)
+
+            except VAULT_ERRORS as error:
+                logger.debug('Deleted logins stay until the logins open', error=str(error))
 
             await asyncio.sleep(self.trash_interval_s)
 

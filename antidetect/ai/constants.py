@@ -455,6 +455,7 @@ URL_PATTERN = r'https?://(?:[^\s"\'<>()]|\([^\s"\'<>()]*\))+'
 YES_WORDS: frozenset[str] = frozenset({'yes', 'y', 'ok', 'okay', 'sure', 'да', 'ага', 'ок'})
 NO_WORDS: frozenset[str] = frozenset({'no', 'n', 'nope', 'stop', 'нет', 'не', 'стоп', 'хватит'})
 ASK_SECRET_TEXT = '{host} asks for {names}. The task does not name this site. Type it there?'
+ASK_SITE_SECRET_TEXT = '{host} asks for {names}. It belongs to {site}. Type it there?'
 ASK_ADDRESS_TEXT = '{place} is on this computer or in its network. Open it?'
 ASK_FILE_TEXT = '{host} asks for the file {path}. Give it?'
 NO_CHECK_TEXT = 'The check gave no answer'
@@ -721,6 +722,10 @@ VALUES_RULE = (
     'name, such as {example}, for a field that takes the whole value, and the browser types it: a '
     'number copied by hand loses a digit. A field for a part of it, such as the first name or the '
     'day of birth, gets only that part in plain words. There are no other names in braces.'
+)
+PASSKEY_VALUE_TEXT = (
+    'A passkey for {site} is there: a click on the button of the site for a passkey signs in '
+    'without a password.'
 )
 NUMBER_PROMPT = (
     '{"do": "new_number"} gives the rented phone number back when the site refuses it or says that '

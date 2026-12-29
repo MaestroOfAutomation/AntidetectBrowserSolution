@@ -63,6 +63,7 @@ class GuiState:
 
     def __init__(self, manager: ProfileManager):
         self.manager: ProfileManager = manager
+        manager.passkeys.translate = say
         self.families: ProxyFamilies = ProxyFamilies(manager)
         self.ai: AiService = AiService(manager)
         self.planner: StartPlanner = StartPlanner(self.ai)

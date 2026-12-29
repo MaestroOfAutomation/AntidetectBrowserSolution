@@ -10,7 +10,7 @@ from antidetect.gui.state import GuiState
 from antidetect.gui.trash import TrashDialog
 from antidetect.gui.widgets import Toast
 from antidetect.manager import ProfileManager
-from antidetect.structures import Profile
+from antidetect.structures import Passkey, Profile, SiteLogin
 from tests.conftest import wait_until
 from tests.test_trash import add_profile, set_deleted_at
 
@@ -112,7 +112,7 @@ async def test_restore_all(state: GuiState):
 async def test_empty_app_still_opens_trash(state: GuiState):
     """Удалён последний профиль: таблицы нет, а корзина в меню страницы остаётся."""
     await fill_trash(state)
-    page = ProfilesPage(state=state, open_proxies=lambda: None, connect_script=lambda profile_id: None, open_run=print)
+    page = ProfilesPage(state=state, open_proxies=lambda: None, connect_script=print, open_run=print, open_logins=print)
     async with user_simulation(page.render) as user:
         await user.open('/')
         [menu_button] = [
@@ -125,3 +125,53 @@ async def test_empty_app_still_opens_trash(state: GuiState):
         [section] = user.find(content='Trash').elements
         UserInteraction(user, {section.parent_slot.parent}, None).click()
         await user.should_see('Empty trash…')
+
+
+@pytest.mark.parametrize('is_all', [True, False])
+async def test_logins_lie_beside_profiles(state: GuiState, monkeypatch: pytest.MonkeyPatch, is_all: bool):
+    """Логин и пасскей в той же корзине: новое сверху, возвращаются той же кнопкой, а стирание говорит и о копиях."""
+    notices: list[str] = []
+    monkeypatch.setattr(Toast, 'show', notices.append)
+    await fill_trash(state)
+    trash = state.manager.login_trash
+    passkey = Passkey(passkey_id='key', rp_id='shop.example', user_id='dQ', private_key='a2V5')
+    login = SiteLogin(site='shop.example', login='ann', passkeys=[passkey])
+    trash.book.save_login(login)
+    trash.delete_passkey(login_id=login.login_id, passkey_id='key')
+    trash.delete_login(login.login_id)
+    dialog = TrashDialog(state)
+    async with user_simulation(lambda: None) as user:
+        await open_dialog(user, dialog)
+        names = {row['name']: row['trash_id'] for row in dialog.table.rows}
+        assert list(names)[:2] == ['ann at shop.example', 'Passkey for ann at shop.example']
+        assert len(names) == 4
+        with user:
+            if is_all:
+                dialog._confirm_empty()
+            else:
+                dialog._confirm_delete(trash_id=names['ann at shop.example'], name='ann at shop.example')
+        await user.should_see('Empty the trash?' if is_all else 'Delete ann at shop.example forever?')
+        await user.should_see('also from the copies of the logins')
+        user.find('Delete forever').click()
+        await wait_until(lambda: len(dialog.table.rows) == (0 if is_all else 3), 'Строка осталась')
+        if not is_all:
+            with user:
+                await dialog.restore([names['Passkey for ann at shop.example']])
+            assert notices == ['Passkey for ann at shop.example is back.']
+            assert [len(login.passkeys) for login in trash.book.list_logins()] == [1]
+    assert (len(state.manager.trash.list_profiles()), trash.list_deleted()) == (0 if is_all else 2, [])
+
+
+async def test_closed_logins_leave_trash_of_profiles(state: GuiState):
+    """Доступы не открыть: корзина профилей работает как прежде."""
+    trash = state.manager.login_trash
+    login = SiteLogin(site='shop.example', login='ann')
+    trash.book.save_login(login)
+    trash.delete_login(login.login_id)
+    trash.book.vault.path.write_text('{"kind": "abs-logins"', encoding='utf-8')
+    state = GuiState(ProfileManager(state.manager.store.data_path))
+    await fill_trash(state)
+    dialog = TrashDialog(state)
+    async with user_simulation(lambda: None) as user:
+        await open_dialog(user, dialog)
+        assert len(dialog.table.rows) == 2

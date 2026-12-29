@@ -190,7 +190,7 @@ class Hands:
         self.actions = ActionRunner(
             task_text='',
             reader=reader,
-            guard=SecretGuard(book=reader.book, find_trusted_hosts=list, on_trust=print),
+            guard=SecretGuard(book=reader.book, find_trusted_hosts=list, on_trust=print, site_by_name={}),
             phone=None,
             ask_person=None,
             find_given_text=str,

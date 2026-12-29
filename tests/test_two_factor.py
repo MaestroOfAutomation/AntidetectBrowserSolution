@@ -1,14 +1,9 @@
 import base64
-import stat
-import sys
-from pathlib import Path
 
 import pytest
 
-from antidetect.constants import TWO_FACTOR_FILE
-from antidetect.manager import ProfileManager
-from antidetect.structures import Profile, TwoFactorKey
-from antidetect.two_factor import TwoFactorBook, TwoFactorError, TwoFactorMaker
+from antidetect.structures import TwoFactorKey
+from antidetect.two_factor import TwoFactorError, TwoFactorMaker
 
 KEY = 'JBSWY3DPEHPK3PXP'
 MAKER = TwoFactorMaker()
@@ -19,6 +14,42 @@ def make_rfc_key(algorithm: str, length: int) -> TwoFactorKey:
     seed = (b'1234567890' * 7)[:length]
 
     return TwoFactorKey(secret=base64.b32encode(seed).decode().rstrip('='), algorithm=algorithm, digit_count=8)
+
+
+def pack_number(number: int) -> bytes:
+    """Число protobuf: по семь бит, у всех байтов кроме последнего старший бит стоит."""
+    packed = b''
+    while number > 0x7F:
+        packed += bytes([number & 0x7F | 0x80])
+        number >>= 7
+
+    return packed + bytes([number])
+
+
+def pack_field(number: int, value: int | bytes) -> bytes:
+    """Поле protobuf: число или кусок байтов со своей длиной."""
+    if isinstance(value, int):
+        return pack_number(number << 3) + pack_number(value)
+
+    return pack_number(number << 3 | 2) + pack_number(len(value)) + value
+
+
+def make_export(*keys: tuple[bytes, str, str, int], part_count: int = 1, part_index: int = 0) -> str:
+    """Ссылка из QR-кода переноса Google Authenticator: ключ, имя, сайт и вид (2 это время, 1 это счётчик)."""
+    content = b''.join(
+        pack_field(1, b''.join((
+            pack_field(1, secret),
+            pack_field(2, name.encode()),
+            pack_field(3, issuer.encode()),
+            pack_field(4, 1),
+            pack_field(5, 1),
+            pack_field(6, kind),
+        )))
+        for secret, name, issuer, kind in keys
+    )
+    content += pack_field(2, 1) + pack_field(3, part_count) + pack_field(4, part_index)
+
+    return f'otpauth-migration://offline?data={base64.b64encode(content).decode().replace("+", "%2B")}'
 
 
 @pytest.mark.parametrize(('at_s', 'codes'), [
@@ -56,11 +87,10 @@ def test_key_as_sites_show_it(text: str):
 
 
 def test_link_of_qr_code():
-    """Ссылка из QR-кода несёт и сайт, и аккаунт, и свои настройки, а то, что вписал человек, главнее."""
+    """Ссылка из QR-кода несёт и сайт, и аккаунт, и свои настройки."""
     link = f'otpauth://totp/Shop%20DE:ann%40mail.example?secret={KEY}&issuer=Shop%20DE&algorithm=sha-256&digits=8&period=60'
     key = MAKER.parse_key(link)
     assert (key.site, key.account, key.algorithm, key.digit_count, key.period_s) == ('Shop DE', 'ann@mail.example', 'SHA256', 8, 60)
-    assert MAKER.parse_key(link, site='https://www.shop.example/login').site == 'shop.example'
 
 
 @pytest.mark.parametrize(('text', 'problem'), [
@@ -71,78 +101,52 @@ def test_link_of_qr_code():
     ('JBSWY3', 'A part of the key is missing'),
     ('JBSWY3DPEHPK3PXPA', 'A part of the key is missing'),
     (f'otpauth://hotp/Shop?secret={KEY}&counter=1', 'do not depend on the time'),
-    ('otpauth-migration://offline?data=CjEKCkhlbGxvId', 'export of Google Authenticator'),
+    ('otpauth-migration://offline?data=CjEKCkhlbGxvId', 'export of Google Authenticator is damaged'),
+    ('otpauth-migration://offline', 'has no keys'),
     (f'otpauth://totp/Shop?secret={KEY}&digits=12', 'a length of codes'),
+    (f'otpauth://totp/Shop?secret={KEY}&digits={"6" * 5000}', 'a length of codes'),
+    (f'otpauth://totp/Shop?secret={KEY}&digits=%D9%A6', 'a length of codes'),
     (f'otpauth://totp/Shop?secret={KEY}&period=0', 'a period'),
     (f'otpauth://totp/Shop?secret={KEY}&algorithm=MD5', 'no codes with MD5'),
     ('otpauth://totp/Shop', 'This is not a 2FA key'),
+    ('otpauth://[/x', 'The link of the QR code is damaged'),
+    (f'OTPAUTH://[totp]/Shop?secret={KEY}', 'The link of the QR code is damaged'),
 ])
 def test_wrong_key_says_what_to_do(text: str, problem: str):
-    """Код вместо ключа, обрывок, счётчик вместо времени: причина словами, самого ключа в ней нет."""
+    """Код вместо ключа, обрывок, кривая ссылка: причина словами, самого ключа в ней нет."""
     with pytest.raises(TwoFactorError, match=problem) as error:
         MAKER.parse_key(text)
     assert KEY not in str(error.value)
 
 
-@pytest.fixture
-def book(tmp_path: Path) -> TwoFactorBook:
-    """Ключи профиля «shop» в пустой папке данных."""
-    store = ProfileManager(tmp_path / 'data').store
-    store.save_profile(Profile(profile_id='shop', name='shop'))
-
-    return TwoFactorBook(store)
-
-
-def test_key_stays_with_its_owner(book: TwoFactorBook):
-    """Файл читает только хозяин, в profile.json и в тексте объекта ключа нет, последний удалённый уносит файл."""
-    book.add_key('shop', MAKER.parse_key(KEY, site='shop.example'))
-    path = book.store.profiles_path / 'shop' / TWO_FACTOR_FILE
-    if sys.platform != 'win32':
-        assert stat.S_IMODE(path.stat().st_mode) == 0o600
-    assert KEY not in (path.parent / 'profile.json').read_text(encoding='utf-8')
-    [key] = book.list_keys('shop')
-    assert KEY not in f'{key} {key!r}'
-    book.delete_key('shop', key.key_id)
-    assert not path.exists()
+def test_export_of_google_authenticator():
+    """В одном QR-коде несколько ключей: счётчики не берутся, номер кода из серии виден."""
+    link = make_export(
+        (base64.b32decode(KEY), 'GitHub:ann', 'GitHub', 2),
+        (b'12345678901234567890', 'bob@mail.example', '', 2),
+        (b'12345678901234567890', 'old', 'Bank', 1),
+        part_count=3,
+        part_index=1,
+    )
+    batch = MAKER.parse(link)
+    assert [(key.secret, key.site, key.account) for key in batch.keys] == [
+        (KEY, 'GitHub', 'ann'),
+        (base64.b32encode(b'12345678901234567890').decode(), '', 'bob@mail.example'),
+    ]
+    assert (batch.left_count, batch.part_count, batch.part_index) == (1, 3, 1)
+    with pytest.raises(TwoFactorError, match='with 2 keys: import it on the page Logins'):
+        MAKER.parse_key(link)
 
 
-def test_same_key_is_kept_once(book: TwoFactorBook):
-    """Тот же ключ с другим названием заменяет прежний, а не встаёт рядом."""
-    for site in ('GitHub', 'github.com'):
-        book.add_key('shop', MAKER.parse_key(KEY, site=site))
-    assert [key.site for key in book.list_keys('shop')] == ['github.com']
-
-
-def test_damaged_file_does_not_show_its_keys(book: TwoFactorBook):
-    """Испорченный файл назван по пути, без своего содержимого."""
-    path = book.store.profiles_path / 'shop' / TWO_FACTOR_FILE
-    path.write_text(f'{{"keys": [{{"secret": ["{KEY}"]}}]}}', encoding='utf-8')
-    with pytest.raises(TwoFactorError, match='are damaged') as error:
-        book.list_keys('shop')
-    assert KEY not in str(error.value)
-    assert error.value.__cause__ is None
-
-
-@pytest.mark.parametrize(('host', 'known_texts', 'account'), [
-    ('shop.example', ['bob@mail.example', ''], 'bob@mail.example'),
-    ('accounts.shop.example', ['ANN@mail.example'], 'ann@mail.example'),
-    ('github.com', [], 'dev'),
-    ('shop.example', ['eve@mail.example', ''], None),
-    ('othershop.example', ['ann@mail.example'], None),
-    ('shop.example.evil.example', ['ann@mail.example'], None),
+@pytest.mark.parametrize(('text', 'site'), [
+    ('GitHub', 'github.com'),
+    ('google', 'google.com'),
+    ('www.shop.example', 'shop.example'),
+    ('https://Shop.example/login', 'shop.example'),
+    ('My shop', ''),
+    ('X', 'x.com'),
+    ('https://[', ''),
 ])
-def test_key_of_site(book: TwoFactorBook, host: str, known_texts: list[str], account: str | None):
-    """Ключ берётся только для своего сайта, из двух аккаунтов нужен тот, что есть среди значений задачи."""
-    for index, (site, name) in enumerate([
-        ('shop.example', 'ann@mail.example'),
-        ('shop.example', 'bob@mail.example'),
-        ('GitHub', 'dev'),
-        ('shop.example', ''),
-    ]):
-        book.add_key('shop', MAKER.parse_key(f'{KEY}{"ABCD"[index] * 8}', site=site, account=name))
-    if account is None:
-        with pytest.raises(TwoFactorError, match='ask the person for the code'):
-            book.get_key('shop', host=host, known_texts=known_texts)
-        return
-
-    assert book.get_key('shop', host=host, known_texts=known_texts).account == account
+def test_site_of_name(text: str, site: str):
+    """Название из QR-кода становится адресом, только когда сайт известен точно."""
+    assert MAKER.find_site(text) == site

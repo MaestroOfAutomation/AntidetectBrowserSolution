@@ -23,6 +23,7 @@ from antidetect.ai.constants import (
     ASK_ADDRESS_TEXT,
     ASK_FILE_TEXT,
     ASK_SECRET_TEXT,
+    ASK_SITE_SECRET_TEXT,
     CLICK_POINT_JS,
     DRAWN_ROLES,
     ERROR_PAGE_URL,
@@ -70,7 +71,7 @@ from antidetect.ai.typing_check import TypingCheck
 from antidetect.ai.value_book import ValueBook
 from antidetect.constants import DIALOG_ANSWER_MAX_S, DIALOG_ANSWER_MIN_S
 from antidetect.network import NetworkCatalog
-from antidetect.two_factor import TwoFactorError
+from antidetect.typing_guard import TypingGuard, TypingStoppedError
 
 
 class ActionError(RuntimeError):
@@ -84,7 +85,6 @@ ACTION_ERRORS: tuple[type[Exception], ...] = (
     FiveSimError,
     PhoneLineError,
     PlaywrightError,
-    TwoFactorError,
 )
 
 
@@ -550,12 +550,19 @@ class ActionRunner:
         """
         Ask the person before a site that the task does not name gets a secret value.
         """
-        secrets: list[str] = self.guard.list_secrets(text)
-        if not secrets or self.guard.is_trusted(host=host, task_text=self.task_text):
+        foreign: list[str] = self.guard.list_foreign(
+            text=text,
+            host=host,
+            task_text=self.task_text,
+        )
+        if not foreign:
             return
 
-        names: str = ', '.join(f'{{{name}}}' for name in secrets)
+        names: str = ', '.join(f'{{{name}}}' for name in foreign)
+        site: str | None = self.guard.site_by_name.get(foreign[0])
         question: str = ASK_SECRET_TEXT.format(host=host, names=names)
+        if site:
+            question = ASK_SITE_SECRET_TEXT.format(host=host, names=names, site=site)
         await self._ask_leave(
             place=f'secrets of {host}',
             question=question,
@@ -573,7 +580,7 @@ class ActionRunner:
             return
 
         with self._leave_page():
-            await self.two_factor.prepare(text=text, host=host)
+            await self.two_factor.prepare(text)
 
     def _doubt(self, action: AgentAction, view: PageView, question: str):
         """
@@ -849,6 +856,52 @@ class ActionRunner:
             'form'
         )
 
+    def _is_secret_place(self, page: Page, text: str, address: str) -> bool:
+        """
+        Check that a document may get the secret values of a text without a question.
+        """
+        # 'about:blank' has no host, a site can fill such a frame by itself.
+        host: str = urlsplit(address).hostname or urlsplit(page.url).hostname or ''
+
+        return not self.guard.list_foreign(
+            text=text,
+            host=host,
+            task_text=self.task_text,
+        )
+
+    @asynccontextmanager
+    async def _keep_secret(
+        self,
+        page: Page,
+        field: Locator,
+        action: AgentAction,
+        is_row: bool,
+    ) -> AsyncIterator[None]:
+        """
+        Let the keys of a secret value go only into the field and the site that were checked.
+        """
+        if not self.guard.list_secrets(action.text):
+            yield
+            return
+
+        try:
+            guard: TypingGuard = TypingGuard(
+                field=await field.element_handle(timeout=self.action_timeout_ms),
+                is_allowed=partial(self._is_secret_place, page, action.text),
+                is_row=is_row,
+            )
+            async with guard.watch():
+                yield
+
+        except TypingStoppedError:
+            raise ActionError(
+                'the page has changed under the hand, nothing else is typed. Look at it again',
+            ) from None
+
+        except PlaywrightError as error:
+            # Trap: Playwright writes the typed text into its error, 'fill("Kq7-violet")'.
+            raise ActionError(self.book.hide(describe_error(error))) from None
+
     async def _type_text(
         self,
         page: Page,
@@ -874,29 +927,36 @@ class ActionRunner:
         if self._is_tiny(element):
             await self._click_element(page=page, target=field, element=element)
         state: FieldState | None
-        if traits.max_length == 1 and len(text) > 1:
-            row_refs: set[str] = self._list_row_refs(
-                element=element,
-                view=view,
-                length=len(text),
-            )
-            if self.guard.list_secrets(action.text):
-                self.reader.password_refs |= {element.ref, *row_refs}
-            state = await self._type_digits(page=page, field=field, text=text)
-            if not state:
-                self.row_view = view
-                self.row_refs = row_refs
-        else:
-            fitted_text: str = self._fit(
-                text=text,
-                traits=traits,
-                is_secret=bool(self.guard.list_secrets(action.text)),
-            )
-            state = await self._fill_surely(
-                page=page,
-                field=field,
-                text=fitted_text,
-            )
+        is_row: bool = traits.max_length == 1 and len(text) > 1
+        async with self._keep_secret(
+            page=page,
+            field=field,
+            action=action,
+            is_row=is_row,
+        ):
+            if is_row:
+                row_refs: set[str] = self._list_row_refs(
+                    element=element,
+                    view=view,
+                    length=len(text),
+                )
+                if self.guard.list_secrets(action.text):
+                    self.reader.password_refs |= {element.ref, *row_refs}
+                state = await self._type_digits(page=page, field=field, text=text)
+                if not state:
+                    self.row_view = view
+                    self.row_refs = row_refs
+            else:
+                fitted_text: str = self._fit(
+                    text=text,
+                    traits=traits,
+                    is_secret=bool(self.guard.list_secrets(action.text)),
+                )
+                state = await self._fill_surely(
+                    page=page,
+                    field=field,
+                    text=fitted_text,
+                )
         self.origin.keep(text)
         # With 'select' a field gets the words of a line that the site has in its list.
         if action.do is ActionKind.TYPE:

@@ -5,7 +5,6 @@ from antidetect.ai.structures import (
     AiRun,
     AiTask,
     NewProfiles,
-    ValueKind,
     ValueSource,
 )
 from antidetect.ai.value_book import PLACEHOLDER_PATTERN, ValueBook
@@ -52,8 +51,7 @@ class ProfileMaker:
             name
             for name in ValueBook.list_names(task.prompt)
             if not ValueBook.is_secret_name(name)
-            and task.source_by_name.get(name, ValueSource()).kind
-            not in (ValueKind.PASSWORD, ValueKind.CODE, ValueKind.TWO_FACTOR)
+            and not task.source_by_name.get(name, ValueSource()).is_hidden
         ]
 
     def find_name_problem(self, task: AiTask) -> str | None:
