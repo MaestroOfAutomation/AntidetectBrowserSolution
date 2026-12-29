@@ -374,5 +374,13 @@
   "{count} profiles are added.": {
     "one": "{count} profile is added.",
     "other": "{count} profiles are added."
+  },
+  "It loads in {count} profiles.": {
+    "one": "It loads in {count} profile.",
+    "other": "It loads in {count} profiles."
+  },
+  "Type a name to see the other {count}.": {
+    "one": "Type a name to see the other one.",
+    "other": "Type a name to see the other {count}."
   }
 }

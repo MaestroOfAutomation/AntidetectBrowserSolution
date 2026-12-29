@@ -558,7 +558,6 @@ class ExtensionCatalog:
         """
         Return the profiles that would load an extension of a place.
         """
-        # A person has turned all extensions of such a profile off, only its own tick turns them on.
         return [
             profile
             for profile in self.store.list_profiles()

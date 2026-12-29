@@ -2,8 +2,8 @@ import re
 
 from antidetect.constants import (
     EVERY_PAGE_PATTERN,
-    EXTENSION_EVERY_PAGE_RIGHT,
-    EXTENSION_RIGHT_BY_PERMISSION,
+    EVERY_PAGE_RIGHT_TEXT,
+    RIGHT_TEXT_BY_PERMISSION,
 )
 from antidetect.structures import Extension
 
@@ -27,7 +27,7 @@ class ExtensionRights:
         permissions: list[str] = [
             permission
             for permission in new.permissions
-            if permission in EXTENSION_RIGHT_BY_PERMISSION
+            if permission in RIGHT_TEXT_BY_PERMISSION
             and permission not in old.permissions
         ]
         pages: list[str] = []
@@ -42,10 +42,10 @@ class ExtensionRights:
         """
         texts: list[str] = []
         if self.is_everywhere(permissions):
-            texts.append(EXTENSION_EVERY_PAGE_RIGHT)
+            texts.append(EVERY_PAGE_RIGHT_TEXT)
         texts += [
             text
-            for permission, text in EXTENSION_RIGHT_BY_PERMISSION.items()
+            for permission, text in RIGHT_TEXT_BY_PERMISSION.items()
             if permission in permissions
         ]
 

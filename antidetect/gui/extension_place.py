@@ -174,7 +174,7 @@ class PlaceDialog:
                 chosen=self.profile_ids,
                 value=profile.profile_id,
                 title=profile.name,
-                note=', '.join(profile.tags),
+                note=Formatter.join(profile.tags),
             )
         if len(found) > self.shown_limit:
             ui.label(

@@ -1780,6 +1780,7 @@ EXTENSIONS_PAGE_HINT = (
     'Each extension is here once. Every profile keeps its own data in it, such as a wallet or a '
     'login.'
 )
+WEB_STORE_ITEM_URL = 'https://chromewebstore.google.com/detail/{extension_id}'
 EXTENSION_DROP_HINT = 'A .zip or .crx file can be dropped anywhere on this page.'
 EXTENSION_PLACE_TITLES: dict[str, str] = {
     'all': 'Every profile',
@@ -1792,7 +1793,7 @@ VISIBLE_EXTENSION_HINT = (
     'them.'
 )
 STORE_WINDOW_TEXT = (
-    'Find an extension in the window that opens and press "Add to Chrome" there. The window closes '
+    'Find an extension in the window that opens and press “Add to Chrome” there. The window closes '
     'by itself, then you choose where the extension loads.'
 )
 STORE_WINDOW_HINT = 'The window works without your profiles and without a proxy.'

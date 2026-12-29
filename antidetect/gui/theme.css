@@ -298,6 +298,38 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
 .extension-row { padding: 6px 0; min-width: 0; }
 .extension-row .q-checkbox__label { min-width: 0; padding-left: 8px; overflow-wrap: anywhere; }
 .extension-row .hint { padding-left: 24px; overflow-wrap: anywhere; }
+.extension-row .sheet-line { gap: 12px; }
+.extension-row .reason { padding-left: 0; white-space: nowrap; }
+.extension-row .q-checkbox__label { display: flex; align-items: center; gap: 8px; }
+.extension-row .q-checkbox__label .extension-icon { order: -1; width: 18px; height: 18px; font-size: 18px;
+                                                    padding: 0; border-radius: 4px; background: none; }
+.extension-icon { flex: none; width: 36px; height: 36px; padding: 6px; border-radius: 8px; font-size: 24px;
+                  object-fit: contain; color: var(--accent); background: var(--hover); }
+.extension-rights { display: grid; grid-template-columns: 26px minmax(0, 1fr); row-gap: 4px; }
+.extension-rights:empty { display: none; }
+.extension-rights .q-icon { padding-top: 2px; color: var(--text-2); }
+.library { display: flex; flex-direction: column; }
+.library-hint { padding: 4px 0 12px; }
+.library-row { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); }
+.library-row:last-child { border-bottom: 1px solid var(--line); }
+.library-text { flex: 1 1 0; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.library-text .sheet-line { min-height: 20px; }
+.library-title { font-weight: 600; }
+.q-btn.library-place { flex: 0 1 auto; max-width: 240px; font-weight: 400; }
+.library-place .block { overflow: hidden; text-overflow: ellipsis; }
+.extension-news { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
+.library-shelf-title { padding: 24px 0 8px; }
+.shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(272px, 1fr)); gap: 12px; padding-bottom: 12px; }
+.shelf-card { display: flex; align-items: center; gap: 12px; min-width: 0; padding: 12px;
+              border: 1px solid var(--line); border-radius: 8px; }
+.dialog.place { width: 520px; }
+.place-picks { width: calc(100% + 8px); margin: 0 -4px; padding: 4px; max-height: 36vh; overflow: auto;
+               border-block: 1px solid var(--line); }
+.place-pick { display: flex; align-items: center; gap: 12px; min-height: 32px; }
+.place-pick .q-checkbox { min-width: 0; }
+.place-pick .q-checkbox__label { min-width: 0; padding-left: 8px; overflow-wrap: anywhere; }
+.place-pick .hint { margin-left: auto; max-width: 45%; }
+.place-outcome { display: flex; flex-direction: column; gap: 4px; }
 .dialog-buttons { width: 100%; display: flex; justify-content: flex-end; gap: 8px; padding-top: 4px; }
 .q-dialog__inner--right { padding: 0 !important; }
 /* Quasar shakes a persistent dialog on Esc and on a click outside, the panel closes there. */

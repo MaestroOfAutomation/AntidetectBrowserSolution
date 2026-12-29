@@ -720,12 +720,12 @@ class FileDrop:
     @classmethod
     def attach(
         cls,
-        dialog: ui.dialog,
+        dialog: ui.element,
         upload: ui.upload,
         on_folder: Callable[[], None],
     ):
         """
-        Give the files that are dropped on a dialog to an upload, on_folder answers a folder.
+        Give the files dropped on a dialog or a page to an upload, on_folder answers a folder.
         """
         # Chrome opens a dropped file in place of the app without it.
         dialog.on('dragover', js_handler='(event) => event.preventDefault()')

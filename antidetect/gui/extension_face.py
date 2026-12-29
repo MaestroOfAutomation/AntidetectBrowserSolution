@@ -21,7 +21,7 @@ class ExtensionFace:
     @staticmethod
     def _read_icon(extension: Extension) -> str:
         """
-        Read the icon of an extension into an address: 'data:image/png;base64,iVBO…'.
+        Read the icon of an extension into an address: 'icon.png' -> 'data:image/png…'.
         """
         path: Path = (extension.path / extension.icon).resolve()
         content_type: str | None = EXTENSION_ICON_TYPE_BY_SUFFIX.get(

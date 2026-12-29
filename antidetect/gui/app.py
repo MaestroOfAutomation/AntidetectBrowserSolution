@@ -70,6 +70,7 @@ from antidetect.gui.constants import (
     WARM_UPS_STOP_TEXT,
     WINDOWS_THEME_KEY,
 )
+from antidetect.gui.extension_page import ExtensionsPage
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.guard import ChangeMarker
 from antidetect.gui.language import LANGUAGE, say, say_template
@@ -174,6 +175,7 @@ class GuiShell:
         )
         self.panels: ui.tab_panels | None = None
         self.proxies_page: ProxiesPage | None = None
+        self.extensions_page: ExtensionsPage = ExtensionsPage(state)
         self.tasks_page: TasksPage = TasksPage(state)
         self.settings_page: SettingsPage = SettingsPage(
             state=state,
@@ -573,8 +575,9 @@ class GuiShell:
         """
         self.panels.set_value(page)
         if page == 'settings':
-            self.settings_page.extension_list.show_rows()
             self.settings_page.ai_settings.show_sources()
+        if page == 'extensions':
+            self.extensions_page.show_rows()
         if page == 'tasks':
             background_tasks.create(self.tasks_page.show_opened())
         for name, item in self.item_by_page.items():
@@ -609,6 +612,7 @@ class GuiShell:
         pages: list[tuple[str, str, str]] = [
             ('profiles', say('Profiles'), 'group'),
             ('proxies', say('Proxies'), 'dns'),
+            ('extensions', say('Extensions'), 'extension'),
             ('tasks', say('AI automation'), 'smart_toy'),
             ('settings', say('Settings'), 'settings'),
             ('logs', say('Logs'), 'article'),
@@ -696,6 +700,8 @@ class GuiShell:
                 profiles_page.render()
             with ui.tab_panel('proxies').props('tabindex=-1'):
                 self.proxies_page.render()
+            with ui.tab_panel('extensions').props('tabindex=-1'):
+                self.extensions_page.render()
             with ui.tab_panel('tasks').props('tabindex=-1'):
                 self.tasks_page.render()
             with ui.tab_panel('settings').props('tabindex=-1'):
