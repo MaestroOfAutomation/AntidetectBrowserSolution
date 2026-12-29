@@ -2885,7 +2885,6 @@
   },
   "Where {title} loads": "Де завантажується {title}",
   "Open profiles change at their next start.": "Відкриті профілі зміняться з наступного запуску.",
-  "Choose where…": "Вибрати профілі…",
   "Waiting for the store window": "Чекаємо на вікно магазину",
   "Open the Chrome Web Store": "Відкрити Chrome Web Store",
   "The app takes what you add there.": "Застосунок забере те, що ви там додасте.",
@@ -3434,5 +3433,6 @@
   "a period": "період",
   "{name}: no free login is left for a new profile, choose more of them in the task.": "{name}: вільного акаунта для нового профілю не лишилося, виберіть у завданні більше акаунтів.",
   "message|2FA key": "ключ 2FA",
-  "Its proxy was deleted, so it goes without one": "Його проксі видалено, тож у файлі він буде без проксі"
+  "Its proxy was deleted, so it goes without one": "Його проксі видалено, тож у файлі він буде без проксі",
+  "Settings never open a profile with your own IP. Choose a proxy.": "У налаштуваннях заборонено відкривати профілі з вашим власним IP. Виберіть проксі."
 }

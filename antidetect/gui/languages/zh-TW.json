@@ -2300,7 +2300,6 @@
   "Type a name to see the other {count}.": "輸入名稱即可看到其餘 {count} 個。",
   "Where {title} loads": "{title} 要載入到哪裡",
   "Open profiles change at their next start.": "已開啟的設定檔會在下次啟動時套用。",
-  "Choose where…": "選擇設定檔…",
   "Waiting for the store window": "正在等待商店視窗",
   "Open the Chrome Web Store": "開啟 Chrome 線上應用程式商店",
   "The app takes what you add there.": "你在那裡加入的，本程式會自動取得。",
@@ -2734,5 +2733,6 @@
   "a period": "更換週期",
   "{name}: no free login is left for a new profile, choose more of them in the task.": "{name}：沒有可給新設定檔用的登入資料了，請在任務中多選幾筆。",
   "message|2FA key": "2FA 金鑰",
-  "Its proxy was deleted, so it goes without one": "它的 Proxy 已刪除，所以匯出時不含 Proxy"
+  "Its proxy was deleted, so it goes without one": "它的 Proxy 已刪除，所以匯出時不含 Proxy",
+  "Settings never open a profile with your own IP. Choose a proxy.": "設定中禁止用你自己的 IP 開啟設定檔。請選擇 Proxy。"
 }

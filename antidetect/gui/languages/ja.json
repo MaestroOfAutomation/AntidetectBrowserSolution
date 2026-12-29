@@ -2300,7 +2300,6 @@
   "Type a name to see the other {count}.": "残り{count}個は、名前を入力すると表示されます。",
   "Where {title} loads": "{title}の読み込み先",
   "Open profiles change at their next start.": "起動中のプロファイルには、次回の起動から反映されます。",
-  "Choose where…": "プロファイルを選択…",
   "Waiting for the store window": "ストアのウィンドウを待っています",
   "Open the Chrome Web Store": "Chromeウェブストアを開く",
   "The app takes what you add there.": "そこで追加したものをアプリが取り込みます。",
@@ -2734,5 +2733,6 @@
   "a period": "コードの更新間隔",
   "{name}: no free login is left for a new profile, choose more of them in the task.": "{name}：新しいプロファイルに使える空きのログイン情報がありません。タスクでもっと選んでください。",
   "message|2FA key": "2FAキー",
-  "Its proxy was deleted, so it goes without one": "プロキシが削除されているため、プロキシなしで書き出されます"
+  "Its proxy was deleted, so it goes without one": "プロキシが削除されているため、プロキシなしで書き出されます",
+  "Settings never open a profile with your own IP. Choose a proxy.": "設定により、自分のIPではプロファイルを開きません。プロキシを選んでください。"
 }
