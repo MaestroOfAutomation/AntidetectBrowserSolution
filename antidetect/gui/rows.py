@@ -840,7 +840,7 @@ class RowGenerator:
             '{count} not checked': counts.unchecked,
         }
 
-        return ', '.join(
+        return Formatter.join(
             say(text, count=count)
             for text, count in count_by_text.items()
             if count
@@ -882,7 +882,7 @@ class RowGenerator:
 
         states: str = self.describe_counts(self.count_children(children))
 
-        return f'{title}: {states}'
+        return say('{title}: {details}', title=title, details=states)
 
     @staticmethod
     def generate_child_text(child: ProxyChild) -> str:
@@ -1027,6 +1027,6 @@ class RowGenerator:
         elif entry.check and not entry.check.is_ok:
             # The column 'Last check' says 'Failed' already, the reason needs the room.
             reason: str = self.formatter.proxy_error(entry.check.error)
-            row['location_text'] = reason[0].upper() + reason[1:]
+            row['location_text'] = Formatter.upper_start(reason)
 
         return row
