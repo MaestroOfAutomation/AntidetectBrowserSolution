@@ -165,7 +165,7 @@ class WarmUpStarter:
                 count=len(reasons),
                 profile_count=len(profile_ids),
             )
-        Toast.error(f'{count_text} {reasons[0]}.'.lstrip())
+        Toast.error(f'{count_text} {Formatter.sentence(reasons[0])}'.lstrip())
 
     async def _start_agreed(
         self,

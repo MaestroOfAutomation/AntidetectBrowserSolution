@@ -146,7 +146,7 @@ class WarmUpDialog:
         ]
         place: str = f'{self.formatter.place(geo)}, {languages[0]}'
 
-        return say('{place}: {sites} and others', place=place, sites=', '.join(names))
+        return say('{place}: {sites} and others', place=place, sites=Formatter.join(names))
 
     def _describe_countries(self) -> str:
         """
@@ -177,7 +177,7 @@ class WarmUpDialog:
         if unknown_count:
             parts.append(say('not known {count}', count=unknown_count))
 
-        return say(WARM_UP_EXITS_TEXT, counts=', '.join(parts))
+        return say(WARM_UP_EXITS_TEXT, counts=Formatter.join(parts))
 
     def _describe_traffic(self) -> str:
         """

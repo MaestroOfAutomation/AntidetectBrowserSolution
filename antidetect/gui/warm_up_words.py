@@ -68,7 +68,7 @@ class WarmUpWords:
         """
         Generate why a warm-up has failed: 'The proxy does not answer (timeout). …'.
         """
-        return f'{self.formatter.start_error(run.reason).rstrip(".")}.'
+        return Formatter.sentence(self.formatter.start_error(run.reason))
 
     def generate_text(self, run: WarmUpRun) -> str:
         """
@@ -80,7 +80,14 @@ class WarmUpWords:
         if run.status is WarmUpStatus.WORKING:
             text: str = say('Warming up, {progress}', progress=self.generate_progress(run))
             deeds: list[Deed] = [deed for deed in run.deeds if not deed.problem]
-            return f'{text}: {self._describe_deed(deeds[-1])}' if deeds else text
+            if not deeds:
+                return text
+
+            return say(
+                '{title}: {details}',
+                title=text,
+                details=self._describe_deed(deeds[-1]),
+            )
 
         if run.status is WarmUpStatus.FAILED:
             reason: str = self.generate_reason(run)
@@ -97,7 +104,7 @@ class WarmUpWords:
 
         return say(
             'Warmed up {day}: {counts}',
-            day=f'{day[0].lower()}{day[1:]}',
+            day=Formatter.lower_start(day),
             counts=self.formatter.deeds(run.counts),
         )
 
@@ -133,7 +140,7 @@ class WarmUpWords:
             '{count} stopped': statuses.count(WarmUpStatus.STOPPED),
         }
 
-        return ', '.join(
+        return Formatter.join(
             say(text, count=count)
             for text, count in count_by_text.items()
             if count
