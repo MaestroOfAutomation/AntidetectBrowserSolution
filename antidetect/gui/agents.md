@@ -138,7 +138,7 @@ curl -X PUT 127.0.0.1:8188/api/profiles/shop-1 -H 'content-type: application/jso
 | New visitor: no cookies, other IP and device | `POST /api/profiles/shop-1/reset?new_fingerprint=true` |
 | Other device, same cookies | `POST /api/profiles/shop-1/fingerprint/renew` |
 | Other IP, same cookies | `POST /api/profiles/shop-1/sticky/renew`. A rotating proxy needs `"sticky_session": true` first |
-| Delete it, an open one too | `DELETE /api/profiles/shop-1` |
+| Delete it, an open one too | `DELETE /api/profiles/shop-1`. It waits in the trash for 30 days, `POST /api/trash/shop-1/restore` takes it back |
 
 `identity` has `summary`, lines such as `{"title": "Screen", "value": "1920 × 1080"}`, and `fingerprint`
 with the `seed` and other values.

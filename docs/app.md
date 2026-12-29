@@ -2,7 +2,8 @@
 
 - [Install](#install), [the first profile](#the-first-profile), [other ways to install](#other-ways-to-install),
   [updates](#updates)
-- [Profiles](#profiles), [check](#check-a-profile), [move cookies](#move-cookies), [2FA codes](#2fa-codes),
+- [Profiles](#profiles), [from a table or AdsPower](#import-profiles), [trash](#deleted-profiles),
+  [check](#check-a-profile), [move cookies](#move-cookies), [2FA codes](#2fa-codes),
   [browsing history](#import-browsing-history), [warm up](#warm-up-a-profile), [extensions](#extensions),
   [same device](#profiles-with-the-same-device), [without a window](#start-without-a-window),
   [questions before a start](#questions-before-a-start), [connect a script](#connect-a-script)
@@ -131,6 +132,35 @@ The editor shows what sites see of a profile:
   <img alt="The editor of a profile: a Windows laptop with a German proxy and what sites see of it" src="screenshots/gui-editor-light.png">
 </picture>
 </p>
+
+### Import profiles
+
+**⋮ → Import profiles…** beside **New profile** makes a profile for each line of a table:
+
+- Choose an Excel or CSV file, or the text file that AdsPower exports, or copy the cells of a table and paste them.
+- The first line has the titles: `name`, `proxy`, `tags`, `notes`, `cookies`, `start pages`. The titles of AdsPower fit.
+  In AdsPower export as a text file: a table cuts long cookies.
+- Before anything is saved you see which profiles will be added, and which stay out with the reason. A profile whose
+  proxy cannot be read stays out, as it would show your own IP. One without readable cookies is added without them.
+- A profile whose name is taken stays out too, so after a stop you can import the same file again. A switch adds it with
+  a number.
+- A list of accounts without titles works too: `login:password:203.0.113.31:8000:user:pass` gives the profile `login` with
+  its proxy. A line that the app cannot take apart stays out, and its password is not shown.
+- Passwords of accounts are not taken, profiles have no place for them.
+
+**⋮ → Save the list as CSV** writes the names, tags, proxies, countries and notes of all profiles for a spreadsheet,
+without passwords and cookies.
+
+### Deleted profiles
+
+**Delete** puts a profile into the trash with its cookies, logins, extensions and settings, and **Undo** in the notice
+brings it back at once. **⋮ → Trash** beside **New profile** lists the deleted ones with the days that are left:
+**Restore** or **Delete forever**, and **Restore all** brings every one back. After 30 days the app deletes them for good.
+The cache of the browser goes at once, so a deleted profile takes little space. Before it deletes five profiles or more the
+app asks.
+
+When another profile has the name or the port of the proxy by then, the restored one gets the next free one, and the
+notice says so.
 
 ### The first tab
 
@@ -321,14 +351,17 @@ A script does the same over [the local API](api.md#warm-up-a-profile), with [Pyt
 ### Extensions
 
 **More settings → Extensions** in the editor of a profile lists the unpacked extensions of the app. The
-checked ones load in this profile. **Add extension…** takes a `.zip`, a `.crx` or a folder with a
-`manifest.json`, shows what the extension can do and asks who loads it: only this profile or every one.
+checked ones load in this profile. **Add extension…** takes a link of the Chrome Web Store, a `.zip`, a `.crx` or
+a folder with a `manifest.json`, shows what the extension can do and asks who loads it: only this profile or every one.
 
 - As before, a folder that you put into `extensions` of the data folder loads in every profile. A profile
   whose checkmarks you changed keeps to its own list and does not take new ones by itself.
 - An extension keeps its id, so its settings and logins stay in the profile. A `.crx` has the id of the
   Chrome Web Store, one from a `.zip` gets an id of its own. Add a newer file and choose **Replace**: the
   id and the data stay.
+- From a link the app downloads the extension over your own IP and checks that its author has signed it. It does not
+  update it later: paste the link again and choose **Replace**. A `.crx` whose signature does not match its files is
+  refused. A `.zip` and a folder have no signature, so the window warns before one replaces an extension.
 - ABS loads old extensions with Manifest V2 too, Google Chrome and Chromium only those with V3.
 - A site can notice an extension that changes its pages, and one that it sees in two profiles links them.
   Load an extension only where you need it. **Settings → Folders** shows which profiles load each one and
@@ -386,6 +419,10 @@ than the last time:
 - with your own IP instead of a proxy;
 - from another country.
 
+It also asks before an older browser opens the data of a newer one: you went from Google Chrome 160 to ABS 159, or
+took an older version. Chrome itself says nothing and can delete the cookies and logins for good. The main button does
+what keeps them: it opens the profile in a browser that is new enough, or updates the one that it has.
+
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-country-dark.png">
@@ -395,7 +432,8 @@ than the last time:
 
 Several selected profiles get one question for each reason. If you did not change the proxy, cancel and check
 it: sites can ask to log in again. The API, the command line and the library never ask:
-they start the browser, and refuse only a [warm-up](#warm-up-a-profile) until you allow the new exit.
+they start the browser, and refuse only a [warm-up](#warm-up-a-profile) until you allow the new exit, and an older
+browser until you add `allow_older_browser=true`, `--allow-older-browser` or `allow_older_browser=True`.
 
 ### Connect a script
 
@@ -754,6 +792,8 @@ host:port:user:pass               user:pass@host:port     user:pass:host:port
 host port user pass               # a row of a table, also with tabs, commas or semicolons
 socks5://host:port:user:pass      socks5h://...           # comments and blank lines are skipped
 host:10000-10099:user:pass        # a range of ports, one for each profile
+curl -x host:port -U user:pass https://ip.example     # the command that a provider shows
+Host: ... Port: ... Username: ... Password: ...       # on one line or on several
 host:port:user:pass https://provider.example/rotate?key=...    # with a rotation link
 ```
 
@@ -913,7 +953,11 @@ antidetect browsing-history import shop-2 places.sqlite   # pages of Firefox, or
 antidetect warm-up shop-1 shop-2 --headless  # search, read, watch YouTube for 10 minutes
 antidetect start shop-1 --cdp                # print the CDP address of the browser, no filter
 antidetect list
-antidetect delete shop-1
+antidetect table import profiles.xlsx --dry-run   # Excel, CSV or the text file of AdsPower
+antidetect table export profiles.csv         # all profiles for a spreadsheet, without passwords
+antidetect delete shop-1                     # into the trash for 30 days, --forever: at once
+antidetect trash                             # deleted profiles, also: trash empty
+antidetect trash restore shop-1              # take it back with its cookies and logins
 antidetect shortcut --remove                 # delete the shortcuts
 ```
 

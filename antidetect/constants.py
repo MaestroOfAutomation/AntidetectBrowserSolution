@@ -232,6 +232,203 @@ FIELDS_LOST_IN_2_10: frozenset[str] = frozenset({'throwaway'})
 BROWSER_DIR = 'browser'
 OLD_BROWSER_DIR_PREFIX = 'browser.old-'
 COOKIES_COPY_DIR = 'cookies-copy'
+# 'profiles' can be a disk of its own, a folder moves in one step only inside one disk. Version 5.4
+# looks for 'profiles/trash/profile.json' and goes on without it.
+TRASH_DIR = 'trash'
+TRASH_FILE = 'trash.json'
+TRASH_DAYS = 30
+# Trap: a deletion of thousands of files can stop halfway, the rest is no profile any more.
+DELETED_DIR_PREFIX = 'deleted-'
+# What a browser makes again by itself. 'Service Worker' and 'IndexedDB' keep logins of sites.
+BROWSER_CACHE_DIRS: tuple[str, ...] = (
+    'Cache',
+    'Code Cache',
+    'DawnCache',
+    'DawnGraphiteCache',
+    'DawnWebGPUCache',
+    'GPUCache',
+    'GrShaderCache',
+    'GraphiteDawnCache',
+    'Media Cache',
+    'ShaderCache',
+    'component_crx_cache',
+    'extensions_crx_cache',
+)
+TRASHED_PROFILE_HINT = (
+    'It stays in the trash for {days} days. Take it back: antidetect trash restore {trash_id}'
+)
+RESTORED_NAME_TEXT = 'Another profile is called {name} now, so this one is {new_name}.'
+RESTORED_PORT_TEXT = (
+    'Another profile has taken its port of the proxy, so its IP changes at the next start.'
+)
+RESTORED_PROXY_TEXT = 'Its proxy is deleted: choose another one before you open the profile.'
+RESTORED_EXTENSIONS_TEXT = 'It opens without extensions that are deleted: {names}.'
+UNREADABLE_TRASH_TEXT = (
+    'The file profile.json of {name} is damaged, the profile cannot come back.'
+)
+TRASHED_FOLDER_BUSY_TEXT = (
+    'Another program holds files of {profile}, so it stays as it is. Close that program and try '
+    'again.'
+)
+OLDER_BROWSER_TEXT = (
+    '{profile} was open in version {data_version} of its browser, here is {browser} {version}. An '
+    'older browser can delete the cookies and logins of a newer one for good: update {browser} or '
+    'give the profile the browser that it had'
+)
+SPREADSHEET_SIGN = b'PK\x03\x04'
+OLD_SPREADSHEET_SIGN = b'\xd0\xcf\x11\xe0'
+# Excel writes signs that XML cannot have by their number: '_x000D_', '_x005F_' is '_'.
+EXCEL_ESCAPE_PATTERN: re.Pattern = re.compile(r'_x(00[01][0-9A-Fa-f]|005F)_')
+DAMAGED_SPREADSHEET_TEXT = (
+    'This Excel file is damaged: open it, save it again, or copy its cells and paste them here'
+)
+LARGE_SPREADSHEET_TEXT = 'This Excel file is too large: split it into smaller ones'
+OLD_SPREADSHEET_TEXT = (
+    'This Excel file has a password or the old format .xls: save it as .xlsx without a password'
+)
+UNKNOWN_SPREADSHEET_TEXT = 'This is no table: save it as .xlsx or CSV'
+
+IMPORT_PROFILE_LIMIT = 2_000
+# Titles of the columns of other programs without their case and signs, 'acc_id' is of AdsPower.
+IMPORT_FIELD_BY_TITLE: dict[str, str] = {
+    title: field_name
+    for field_name, titles in {
+        'name': (
+            'name',
+            'profile',
+            'profilename',
+            'title',
+            'windowname',
+            'имя',
+            'название',
+            'профиль',
+            '名称',
+            '环境名称',
+            '窗口名称',
+        ),
+        'number': ('accid', 'id', 'profileid', 'serialnumber', 'номер', '编号'),
+        'proxy': ('proxy', 'proxies', 'proxyaddress', 'proxystring', 'прокси', '代理'),
+        'proxy_type': ('proxytype', 'proxyprotocol', 'типпрокси', '代理类型'),
+        'proxy_host': ('proxyhost', 'proxyip', 'proxyserver', '代理主机'),
+        'proxy_port': ('proxyport', 'портпрокси', '代理端口'),
+        'proxy_username': ('proxyuser', 'proxyusername', 'proxylogin', '代理账号'),
+        'proxy_password': ('proxypass', 'proxypassword', '代理密码'),
+        'proxy_link': ('proxyurl', 'proxychangeurl', 'changeipurl', 'changeiplink'),
+        'saved_proxy': ('proxyid', 'savedproxyid', '代理编号'),
+        'tags': ('tag', 'tags', 'label', 'labels', 'тег', 'теги', 'метки', '标签'),
+        'group': ('group', 'groupname', 'folder', 'группа', 'папка', '分组', '所属分组'),
+        'notes': (
+            'note',
+            'notes',
+            'remark',
+            'remarks',
+            'comment',
+            'description',
+            'заметка',
+            'заметки',
+            'комментарий',
+            '备注',
+        ),
+        'cookies': ('cookie', 'cookies', 'куки'),
+        'pages': (
+            'tab',
+            'tabs',
+            'page',
+            'pages',
+            'startpage',
+            'startpages',
+            'starturl',
+            'starturls',
+            'url',
+            'urls',
+            'website',
+            'страницы',
+            'стартовыестраницы',
+            '网址',
+        ),
+        'site': ('platform', 'site', 'платформа', 'сайт', '平台'),
+    }.items()
+    for title in titles
+}
+# AdsPower: 'acc_id=7', a line for each field, a line of stars after each profile.
+IMPORT_BLOCK_KEYS: frozenset[str] = frozenset({
+    'acc_id',
+    'id',
+    'group',
+    'name',
+    'remark',
+    'tag',
+    'tab',
+    'platform',
+    'username',
+    'password',
+    'fakey',
+    'cookie',
+    'proxytype',
+    'ipchecker',
+    'proxy',
+    'proxyurl',
+    'proxyid',
+    'ip',
+    'countrycode',
+    'regioncode',
+    'citycode',
+    'ua',
+    'resolution',
+})
+IMPORT_BLOCK_PATTERN: re.Pattern = re.compile(
+    r'^[ \t]*(?P<key>[a-z_]+)[ \t]*=(?P<text>.*)$|^[ \t]*(?P<end>\*{5,})[ \t]*$',
+)
+# Without '(?<![,;])' a cell of 100 000 commas takes minutes.
+IMPORT_PAGE_PATTERN: re.Pattern = re.compile(
+    r'[\s|]+|(?<![,;])[,;]+(?=\s|https?://|www\.)',
+)
+IMPORT_HOST_PATTERN: re.Pattern = re.compile(r'(?:https?://)?[\w-]+(?:\.[\w-]+)+(?:[:/?#]\S*)?')
+# AdsPower: 'Cookie is too long' in a table for cookies over the 32,767 letters of a cell.
+IMPORT_LONG_COOKIES_PATTERN: re.Pattern = re.compile(r'cookie is too long', re.IGNORECASE)
+# A line of a seller: 'ann:pass:1.2.3.4:80:bob:pw', 'ann|pass|2FA|ann@mail.example|pass'.
+PACKED_CELL_PATTERN = r'[:|;=]|,(?!\s)'
+PACKED_NAME_END_PATTERN = r'[:|;=,\s\[{"]'
+PACKED_SITE_PATTERN = r'(?:https?://)?[\w-]+(?:\.[\w-]+)+(?:/\S*)?'
+# '1.2.3.4', 'gateway:99999', 'gw.example' behind a login and a password, '[2001:db8::1]' and
+# 'socks4://'.
+PACKED_PROXY_PATTERN = (
+    r'(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.])'
+    r'|[a-z][\w-]*[:|;]\d{2,5}(?!\w)'
+    r'|[:|;][^:|;]*[:|;][\w-]+(?:\.[\w-]+)*\.[a-z]{2,}(?:$|[:|;])'
+    r'|\[[0-9a-f.]*:[0-9a-f:.]*\]'
+    r'|\w://'
+)
+# '[{"name": "sid"', 'sid=1&lang=de' with any sign between them and '.shop.example|TRUE|/|FALSE'.
+PACKED_COOKIES_PATTERN = (
+    r'[\[{]\s*[\[{"]'
+    r'|=[^;|]*[;|]\s*[\w.-]+='
+    r'|\|(?:TRUE|FALSE)\|/'
+)
+PROXY_SCHEME_PATTERN = r'(.*)[:|;,\s]+((?:https?|socks[45]h?)://.+)'
+PACKED_LINE_TEXT = (
+    'This line has several values in one place. Put them into columns with the titles Name and '
+    'Proxy'
+)
+PACKED_REST_TEXT = 'The password and the rest of this line are not taken'
+UNREADABLE_LINE_COOKIES_TEXT = 'Its cookies cannot be read. {reason}'
+NO_PROXY_TYPES: frozenset[str] = frozenset({'noproxy', 'no', 'none', 'direct', 'local', 'off'})
+EMPTY_IMPORT_TEXT = 'There are no profiles here'
+LARGE_IMPORT_TEXT = (
+    'These are {count} profiles, at most {limit} fit into one import: split the file'
+)
+IMPORT_TAKEN_TEXT = 'You have a profile with this name'
+IMPORT_SAVED_PROXY_TEXT = (
+    'Its proxy is saved in the other program and the file has only its number: put the address '
+    'into the column proxy'
+)
+IMPORT_HIDDEN_PASSWORD_TEXT = 'The file has no password of its proxy, and it is not saved here'
+IMPORT_NUMBERED_TEXT = 'The name is taken, the profile is called {name}'
+IMPORT_PAGES_TEXT = 'Not a web address: {pages}'
+IMPORT_COOKIES_TEXT = 'Without cookies. {reason}'
+IMPORT_LONG_COOKIES_TEXT = (
+    'AdsPower puts no long cookies into a table: export the profiles as a text file there'
+)
 CHECK_COPY_PREFIX = 'antidetect-check-'
 SCRIPT_BROWSER_PREFIX = 'antidetect-script-'
 # Chrome on macOS and Linux links it to 'host-pid' while it runs in the folder.
@@ -500,6 +697,32 @@ BROKEN_ARCHIVE_TEXT = (
     'The archive is damaged or has a password. Unpack it yourself and take its folder.'
 )
 DAMAGED_CRX_TEXT = 'This .crx is damaged: download it again.'
+UNSIGNED_CRX_TEXT = (
+    'The signature of this .crx does not match its files: it did not download whole, or somebody '
+    'has changed it. Take it again from its author or the Chrome Web Store.'
+)
+# 'https://chromewebstore.google.com/detail/ublock-origin-lite/ddkjiahejlhfcafbddmgiahcphecmpfh'.
+WEB_STORE_LINK_PATTERN = (
+    r'(?:https?://)?(?:chromewebstore\.google\.com|chrome\.google\.com/webstore)'
+    r'/detail/(?:[^/?#\s]+/)?([a-p]{32})(?![a-z])'
+)
+WEB_STORE_URL = (
+    'https://clients2.google.com/service/update2/crx?response=redirect&acceptformat=crx3'
+    '&prodversion={version}&x=id%3D{extension_id}%26uc'
+)
+WEB_STORE_FAILED_TEXT = (
+    'The Chrome Web Store does not answer: {reason}. Try again, or download the .crx yourself.'
+)
+WEB_STORE_GONE_TEXT = (
+    'The Chrome Web Store does not have this extension, or no version of it for this browser.'
+)
+WEB_STORE_SIZE_TEXT = 'The extension is over 300 MB.'
+WEB_STORE_UNSIGNED_TEXT = (
+    'The file that came is not signed by the author of this extension. The app did not add it.'
+)
+CRX_SIGNATURE_CONTEXT = b'CRX3 SignedData\x00'
+# RFC 8017, 9.2: '30 31 30 0d 06 09 …' stands before a SHA-256 digest in a signature.
+SHA256_SIGNATURE_PREFIX: bytes = bytes.fromhex('3031300d060960864801650304020105000420')
 LINK_IN_ARCHIVE_TEXT = (
     'The archive has a link in place of a file: {name}. Unpack it yourself and take its folder.'
 )
@@ -529,6 +752,7 @@ BROKEN_PROXY_URL = 'http://not-a-proxy.invalid:1'
 ROTATE_LINK_PATTERN = r'(.+?)[\s|\[,;:]+(https?://[^\s\]/?]+[/?][^\s\]]+)\]?'
 # A spreadsheet copies cells with tabs: '1.2.3.4\t80\tuser\tpass'. Its CSV has semicolons or commas.
 PROXY_CELL_PATTERN = r'[\s;,|]+'
+PROXY_LINE_LIMIT = 4_000
 PROXY_HOST_PATTERN = r'[\w.-]+'
 # Free lists put notes behind an address: '1.2.3.4:80 # Germany', '1.2.3.4:80 US elite' and
 # '1.2.3.4:80 - 120ms'.
@@ -536,6 +760,30 @@ NOTED_PROXY_PATTERN = r'((?:\w+://)?[\w.-]+[:\s]+\d+)\s+#.*'
 PROXY_NOTE_PATTERN = r'\W+|[A-Z]{2}'
 # A list in Python or JSON: '"http://1.2.3.4:80",'.
 QUOTED_PROXY_PATTERN = r'(["\'])(.+)\1,?'
+CURL_PATTERN = r'(?m)^\s*(?:\$\s*)?curl(?:\.exe)?\s'
+# A command on several lines: '\\' in a shell, '^' in cmd.exe, '`' in PowerShell.
+CURL_LINE_END_PATTERN = r'\s[\\^`]\r?\n\s*'
+SCHEME_BY_CURL_OPTION: dict[str, str] = {
+    '--proxy': 'http',
+    '--socks5': 'socks5',
+    '--socks5-hostname': 'socks5',
+}
+PROXY_PART_BY_LABEL: dict[str, str] = {
+    label: part
+    for part, labels in {
+        'host': ('host', 'hostname', 'server', 'address', 'ip', 'ip address', 'хост', 'адрес'),
+        'port': ('port', 'порт'),
+        'username': ('user', 'username', 'login', 'логин', 'пользователь'),
+        'password': ('pass', 'password', 'пароль'),
+        'scheme': ('protocol', 'type', 'scheme', 'протокол', 'тип'),
+    }.items()
+    for label in labels
+}
+PROXY_LABEL_PATTERN = (
+    r'(?i)(?:(?<=[\s,;|])|^)(?:proxy\s+)?'
+    rf'({"|".join(sorted(PROXY_PART_BY_LABEL, key=len, reverse=True))})\s*[:=]\s*'
+)
+LABEL_LOGIN_PATTERN = r'\S+@\S+:\d+|[^\s:]+:[^\s:]+:(?!\d+:)[^\s:]+:\d+(?:-\d+)?'
 # Notepad starts a file with '\ufeff', messengers put the others into a copied text.
 INVISIBLE_SIGNS: dict[int, None] = dict.fromkeys(
     map(ord, '\ufeff\u200b\u200c\u200d\u200e\u200f\u2060'),

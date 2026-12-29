@@ -15,6 +15,11 @@ from pydantic import (
 )
 from pydantic_core import PydanticCustomError
 
+from antidetect.constants import (
+    IMPORT_NUMBERED_TEXT,
+    IMPORT_TAKEN_TEXT,
+    RESTORED_NAME_TEXT,
+)
 from antidetect.cookie_files import CookieFileParser
 from antidetect.structures import (
     BrowserKind,
@@ -32,6 +37,10 @@ from antidetect.structures import (
 ProfileReference = Annotated[
     str,
     Path(description='Id or name of the profile.', examples=['shop-1']),
+]
+TrashReference = Annotated[
+    str,
+    Path(description='Id or name of the deleted profile.', examples=['shop-1']),
 ]
 ProxyReference = Annotated[
     str,
@@ -58,12 +67,14 @@ class ErrorCode(StrEnum):
     BAD_COOKIES = 'bad_cookies'
     BAD_HISTORY = 'bad_history'
     BAD_EXTENSION = 'bad_extension'
+    BAD_LIST = 'bad_list'
     NAME_TAKEN = 'name_taken'
     PROXY_TAKEN = 'proxy_taken'
     NO_OTHER_EXIT = 'no_other_exit'
     TOKEN_REQUIRED = 'token_required'
     NOT_LOCAL = 'not_local'
     PROFILE_NOT_FOUND = 'profile_not_found'
+    TRASH_NOT_FOUND = 'trash_not_found'
     PROXY_NOT_FOUND = 'proxy_not_found'
     TASK_NOT_FOUND = 'task_not_found'
     RUN_NOT_FOUND = 'run_not_found'
@@ -76,9 +87,11 @@ class ErrorCode(StrEnum):
     NEEDS_RESTART = 'needs_restart'
     PROFILE_OPEN = 'profile_open'
     PROFILE_BUSY = 'profile_busy'
+    PROFILE_DAMAGED = 'profile_damaged'
     OPEN_ELSEWHERE = 'open_elsewhere'
     START_CANCELLED = 'start_cancelled'
     NEW_EXIT = 'new_exit'
+    OLDER_BROWSER = 'older_browser'
     COOKIES_UNREADABLE = 'cookies_unreadable'
     TASK_NOT_READY = 'task_not_ready'
     RUN_NOT_ASKING = 'run_not_asking'
@@ -86,6 +99,7 @@ class ErrorCode(StrEnum):
     WAIT_TIMEOUT = 'wait_timeout'
     PROXY_BUSY = 'proxy_busy'
     PROXY_IN_USE = 'proxy_in_use'
+    TOO_LARGE = 'too_large'
     INVALID_REQUEST = 'invalid_request'
     WEBSOCKET_ONLY = 'websocket_only'
     PROXY_FAILED = 'proxy_failed'
@@ -408,6 +422,86 @@ class DeletedProfile(BaseModel):
     Answer of DELETE /api/profiles/{reference}.
     """
     deleted: str = Field(description='Id of the deleted profile.', examples=['3f9a1c2e'])
+
+
+class TrashedSummary(BaseModel):
+    """
+    Deleted profile that can still come back.
+    """
+    trash_id: str = Field(
+        description='The profile_id that it had.',
+        examples=['3f9a1c2e'],
+    )
+    name: str = Field(examples=['shop-1'])
+    deleted_at: datetime
+    expires_at: datetime = Field(description='When the app deletes it for good.')
+    size_bytes: int | None = Field(
+        description='What it takes on the disk. Null: not counted yet.',
+        examples=[18_400_000],
+    )
+
+
+class RestoredSummary(BaseModel):
+    """
+    Answer of POST /api/trash/{reference}/restore.
+    """
+    profile: ProfileSummary
+    changes: list[str] = Field(
+        description='What the profile could not keep, for a person. Empty: it is as it was.',
+        examples=[[RESTORED_NAME_TEXT.format(name='shop-1', new_name='shop-1 2')]],
+    )
+
+
+class EmptiedTrash(BaseModel):
+    """
+    Answer of POST /api/trash/empty.
+    """
+    deleted: int = Field(description='How many profiles are gone.', examples=[3])
+
+
+class ImportedLine(BaseModel):
+    """
+    Profile of a line of the table.
+    """
+    line: int = Field(
+        description='Number of the line in the file, from 1.',
+        examples=[2],
+    )
+    profile_id: str | None = Field(
+        default=None,
+        description='Id of the new profile, null in a dry run.',
+        examples=['3f9a1c02'],
+    )
+    name: str = Field(examples=['shop-1'])
+    cookie_count: int = Field(
+        description='How many cookies the profile has got, in a dry run those of the file.',
+        examples=[41],
+    )
+    warnings: list[str] = Field(
+        description='What the profile could not take, for a person.',
+        examples=[[IMPORT_NUMBERED_TEXT.format(name='shop-1 2')]],
+    )
+
+
+class LeftOutLine(BaseModel):
+    """
+    Line of the table without a profile.
+    """
+    line: int = Field(examples=[3])
+    name: str = Field(examples=['shop-2'])
+    reason: str = Field(examples=[IMPORT_TAKEN_TEXT])
+
+
+class ImportedList(BaseModel):
+    """
+    Answer of POST /api/profiles/import.
+    """
+    profiles: list[ImportedLine]
+    left_out: list[LeftOutLine]
+    unknown_columns: list[str] = Field(
+        description='Columns with something in them that a profile has no place for.',
+        examples=[['username', 'password']],
+    )
 
 
 class IdentityLine(BaseModel):

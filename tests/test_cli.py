@@ -682,6 +682,46 @@ def test_app_control_is_named_before_install(
     assert APP_CONTROL_WARNING not in after
 
 
+def test_deleted_profile_comes_back_by_command(
+    monkeypatch: pytest.MonkeyPatch,
+    tmp_path: Path,
+    capsys: pytest.CaptureFixture[str],
+):
+    """delete пишет, как вернуть профиль, эта команда работает, empty и --forever стирают навсегда."""
+    created = run_cli(monkeypatch, tmp_path, 'create', 'shop-1')
+    profile_id = created.partition('(')[2].partition(')')[0]
+    assert run_cli(monkeypatch, tmp_path, 'delete', 'shop-1') == 'Deleted shop-1\n'
+    assert f'antidetect trash restore {profile_id}' in capsys.readouterr().err
+    assert f'{profile_id}  shop-1 ' in run_cli(monkeypatch, tmp_path, 'trash')
+    run_cli(monkeypatch, tmp_path, 'create', 'shop-1')
+    assert run_cli(monkeypatch, tmp_path, 'trash', 'restore', profile_id) == 'Restored shop-1 2\n'
+    assert 'Another profile is called shop-1 now' in capsys.readouterr().err
+    run_cli(monkeypatch, tmp_path, 'delete', 'shop-1')
+    assert run_cli(monkeypatch, tmp_path, 'trash', 'empty') == 'Deleted for good: 1\n'
+    run_cli(monkeypatch, tmp_path, 'delete', 'shop-1 2', '--forever')
+    assert run_cli(monkeypatch, tmp_path, 'trash') == 'The trash is empty\n'
+
+
+@pytest.mark.parametrize('argv', [('trash',), ('delete', 'shop-2')])
+def test_commands_clean_trash(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, argv: tuple[str, ...]):
+    """Без окна просроченный профиль стирают сами команды."""
+    run_cli(monkeypatch, tmp_path, 'create', 'shop-1')
+    run_cli(monkeypatch, tmp_path, 'create', 'shop-2')
+    run_cli(monkeypatch, tmp_path, 'delete', 'shop-1')
+    [mark_path] = tmp_path.glob('profiles/*/*/trash.json')
+    mark_path.write_text('{"deleted_at": "2020-01-01T00:00:00Z"}', encoding='utf-8')
+    run_cli(monkeypatch, tmp_path, *argv)
+    assert not mark_path.parent.exists()
+
+
+@pytest.mark.parametrize(('argv', 'code'), [(['restore'], 2), (['restore', 'shop-9'], 1)])
+def test_restore_of_unknown_profile(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, argv: list[str], code: int):
+    """Вернуть нечего: код ошибки, а не след в консоли."""
+    with pytest.raises(SystemExit) as stopped:
+        run_cli(monkeypatch, tmp_path, 'trash', *argv)
+    assert stopped.value.code == code
+
+
 @pytest.fixture
 def quick_file(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, browser: FakeBrowser) -> Path:
     """Место для файла с профилями, пароль в переменной окружения."""

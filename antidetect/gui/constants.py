@@ -18,6 +18,7 @@ from antidetect.constants import (
     SCREEN_KEYS,
 )
 from antidetect.gui.structures import (
+    BrowserRepairKind,
     NumberRow,
     PagePlace,
     ScriptExample,
@@ -556,6 +557,7 @@ OLD_ABS_TITLE = 'Runs on ABS {old_version}, {new_version} is installed.'
 RISK_TITLE_BY_NAME: dict[StartRisk, str] = {
     StartRisk.OWN_IP: '{verb} {subject} without a proxy?',
     StartRisk.COUNTRY: '{verb} {subject} from another country?',
+    StartRisk.OLDER_BROWSER: '{verb} {subject} in an older browser?',
 }
 RISK_TEXT_BY_NAME: dict[StartRisk, str] = {
     StartRisk.OWN_IP: (
@@ -565,7 +567,25 @@ RISK_TEXT_BY_NAME: dict[StartRisk, str] = {
     StartRisk.COUNTRY: (
         'Sites can ask to log in again. If you did not change the proxy, cancel and check it.'
     ),
+    StartRisk.OLDER_BROWSER: (
+        'An older browser can delete the cookies and logins of a newer one for good.'
+    ),
 }
+START_ANYWAY_TITLE = 'Start anyway'
+REPAIR_TITLE_BY_KIND: dict[BrowserRepairKind, str] = {
+    BrowserRepairKind.SWITCH: 'Open in {browser}',
+    BrowserRepairKind.DOWNLOAD: 'Download {browser} and open',
+    BrowserRepairKind.UPDATE_ABS: 'Update {browser} and open',
+    BrowserRepairKind.GET_CHROME: 'Get the newest Chrome',
+}
+SWITCH_REPAIR_TEXT = '{browser} {version} keeps them. The profile stays in {browser} then.'
+REPAIR_TEXT_BY_KIND: dict[BrowserRepairKind, str] = {
+    BrowserRepairKind.SWITCH: SWITCH_REPAIR_TEXT,
+    BrowserRepairKind.DOWNLOAD: SWITCH_REPAIR_TEXT,
+    BrowserRepairKind.UPDATE_ABS: '{browser} {version} is out and keeps them.',
+    BrowserRepairKind.GET_CHROME: 'Update Google Chrome, then start the profile again.',
+}
+NO_REPAIR_TEXT = 'Give the profile the browser that it had, or update this one.'
 OWN_IP_PLACE = 'Your own IP and location'
 WINDOW_NEEDED_TEXT = (
     '{count} not started: sites can notice that their browser has no window. Start them with one.'
@@ -1006,6 +1026,110 @@ DELETE_TEXT = (
 DELETE_ONE_TEXT = (
     'Its cookies, logins and what extensions keep, such as a wallet, are deleted from this '
     'computer. There is no undo.'
+)
+TRASH_ONE_TEXT = (
+    'The profile goes to the trash. It can come back from there for {days} days, with its cookies '
+    'and logins.'
+)
+TRASH_MANY_TEXT = (
+    'The profiles go to the trash. They can come back from there for {days} days, with their '
+    'cookies and logins.'
+)
+TRASH_TEXT = (
+    'Deleted profiles wait here for {days} days with their cookies and logins. Then they are '
+    'deleted for good.'
+)
+TRASH_EMPTY_TEXT = (
+    'The trash is empty. A deleted profile waits here for {days} days and can come back.'
+)
+DELETE_QUESTION_COUNT = 5
+TRASH_COLUMNS: tuple[dict[str, str], ...] = (
+    {'name': 'name', 'label': 'Name', 'field': 'name', 'align': 'left'},
+    {
+        'name': 'deleted',
+        'label': 'Deleted',
+        'field': 'deleted',
+        'align': 'left',
+        'headerStyle': 'width: 104px',
+    },
+    {
+        'name': 'left',
+        'label': 'Time left',
+        'field': 'left',
+        'align': 'left',
+        'headerStyle': 'width: 88px',
+    },
+    {
+        'name': 'size',
+        'label': 'Size',
+        'field': 'size',
+        'align': 'left',
+        'headerStyle': 'width: 104px',
+    },
+    {
+        'name': 'actions',
+        'label': '',
+        'field': 'trash_id',
+        'align': 'right',
+        'headerStyle': 'width: 220px',
+    },
+)
+IMPORT_FILE_SIZE_LIMIT = 50_000_000
+IMPORT_FILE_SIZE_ERROR = 'The file is over 50 MB: split it into smaller ones.'
+IMPORT_FOLDER_ERROR = 'This is a folder. Choose the file inside it.'
+IMPORT_TEXT = (
+    'Choose an Excel or CSV file or the text file that AdsPower exports, or copy the cells of a '
+    'table and paste them here.'
+)
+IMPORT_TITLES_TEXT = (
+    'The first line has the titles: name, proxy, tags, notes, cookies, start pages. Only the name '
+    'or the proxy is needed. The titles of AdsPower fit too.'
+)
+IMPORT_PLACEHOLDER = 'Paste the cells here'
+IMPORT_COLUMNS: tuple[dict[str, str], ...] = (
+    {
+        'name': 'line',
+        'classes': 'import-wide',
+        'headerClasses': 'import-wide',
+        'label': 'Line',
+        'field': 'line',
+        'align': 'left',
+        'headerStyle': 'width: 56px',
+    },
+    {
+        'name': 'name',
+        'headerClasses': 'import-name',
+        'label': 'Name',
+        'field': 'name',
+        'align': 'left',
+        'headerStyle': 'width: 200px',
+    },
+    {
+        'name': 'proxy',
+        'classes': 'import-middle',
+        'headerClasses': 'import-middle',
+        'label': 'Proxy',
+        'field': 'proxy',
+        'align': 'left',
+        'headerStyle': 'width: 264px',
+    },
+    {
+        'name': 'cookies',
+        'classes': 'import-wide',
+        'headerClasses': 'import-wide',
+        'label': 'Cookies',
+        'field': 'cookies',
+        'align': 'left',
+        'headerStyle': 'width: 72px',
+    },
+    {
+        'name': 'note',
+        'classes': 'import-wide',
+        'headerClasses': 'import-wide',
+        'label': 'Note',
+        'field': 'note',
+        'align': 'left',
+    },
 )
 DELETE_OPEN_TEXT = 'Its open browser closes.'
 DELETE_MANY_OPEN_TEXT = 'Open browsers that close: {count}.'
@@ -1639,6 +1763,11 @@ RESULT_SECRET_TEXT = 'The file has the passwords in plain text.'
 EXTENSION_FILE_SIZE_LIMIT = 100_000_000
 EXTENSION_FILE_SIZE_ERROR = 'The file is over 100 MB. Unpack it and write the path of its folder.'
 EXTENSION_FOLDER_ERROR = 'A folder cannot be dropped here: write its path or drop a .zip of it.'
+EXTENSION_PLACE_TEXT = (
+    'Or paste its link in the Chrome Web Store, or the path of its folder on this computer.'
+)
+EXTENSION_LINK_TEXT = 'Or paste its link in the Chrome Web Store.'
+EXTENSION_LINK_ERROR = 'This is not a link of an extension in the Chrome Web Store.'
 REMOTE_EXTENSION_FOLDER_ERROR = 'A folder cannot be dropped here: drop a .zip of it.'
 # '<all_urls>', '*://*/*', 'https://*/' in the permissions of an extension.
 EVERY_PAGE_PATTERN = r'<all_urls>|(\*|https?)://\*/.*'
@@ -1647,6 +1776,10 @@ EXTENSIONS_HINT = (
 )
 EXTENSION_TRUST_TEXT = (
     'An extension sees everything in its profile. Take it from its author or the Chrome Web Store.'
+)
+UNSIGNED_EXTENSION_TEXT = (
+    'A .zip or a folder has no signature: nothing shows that the author made it. The new version '
+    'gets the data of this extension in every profile.'
 )
 EXTENSION_TEXT_BY_PERMISSION: dict[str, str] = {
     EXTENSION_PROXY_PERMISSION: (

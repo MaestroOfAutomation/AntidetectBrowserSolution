@@ -42,6 +42,7 @@ from antidetect.constants import (
     AI_MODEL_CLASS_ARG,
     AI_MODEL_CPU_AUDIO_FEATURE,
     AXES_TABLE,
+    BROWSER_SHORT_TITLE_BY_KIND,
     BROWSERS_DIR,
     BROWSERS_PATH_ENV,
     CHROME_EPOCH_OFFSET_US,
@@ -95,6 +96,7 @@ from antidetect.constants import (
     NETWORK_SANDBOX_FEATURE,
     NETWORK_TIME_FEATURE,
     NO_SANDBOX_ENV,
+    OLDER_BROWSER_TEXT,
     OPEN_ELSEWHERE_TEXT,
     OPEN_IN_CONTAINER_TEXT,
     OPEN_ON_COMPUTER_TEXT,
@@ -169,6 +171,17 @@ class BrowserUnavailableError(RuntimeError):
     """
     Browser of the profile is not installed.
     """
+
+
+class OlderBrowserError(BrowserUnavailableError):
+    """
+    Installed browser is older than the one that has written the data of a profile.
+    """
+
+    def __init__(self, text: str, version: str, data_version: str):
+        super().__init__(text)
+        self.version: str = version
+        self.data_version: str = data_version
 
 
 class FingerprintConfigError(ValueError):
@@ -1010,6 +1023,37 @@ class ChromeSetup:
             return ABS_NO_BUILD_HINT
 
         return ABS_MISSING_HINT
+
+    def check_data_version(self, profile: Profile, user_data_dir: Path):
+        """
+        Raise when a newer browser has written the data of a profile.
+        """
+        try:
+            data_version: str = (user_data_dir / 'Last Version').read_text(encoding='utf-8').strip()
+
+        except (OSError, UnicodeDecodeError):
+            return
+
+        version: str | None = self.find_browser_version(profile.browser)
+        if not version or not re.match(r'\d+\.', data_version):
+            return
+
+        # Trap: Chrome asks nothing. A version of 'Default/Cookies' that it does not know makes it
+        # delete the file, passwords and history of a newer Chrome do not open.
+        major_version: int = int(version.partition('.')[0])
+        if int(data_version.partition('.')[0]) <= major_version:
+            return
+
+        raise OlderBrowserError(
+            OLDER_BROWSER_TEXT.format(
+                profile=profile.name,
+                data_version=data_version,
+                browser=BROWSER_SHORT_TITLE_BY_KIND[profile.browser],
+                version=version,
+            ),
+            version=version,
+            data_version=data_version,
+        )
 
     @staticmethod
     def is_browser_missing(error: Exception) -> bool:

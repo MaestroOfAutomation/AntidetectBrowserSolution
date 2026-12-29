@@ -225,6 +225,20 @@ class Formatter:
 
         return say('{days} d {hours} h', days=days, hours=hours)
 
+    @staticmethod
+    def size(size_bytes: int) -> str:
+        """
+        Return the size of files: 'Under 1 MB', '18 MB', '1.2 GB'.
+        """
+        size_mb: float = size_bytes / 1_000_000
+        if size_mb < 1.0:
+            return say('Under 1 MB')
+
+        if size_mb < 999.5:
+            return say('{size} MB', size=round(size_mb))
+
+        return say('{size} GB', size=round(size_mb / 1000.0, 1))
+
     def about(self, seconds: float) -> str:
         """
         Return about how long something takes: 'under 1 min', 'about 5 min'.

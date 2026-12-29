@@ -868,6 +868,7 @@ class Launcher:
         known_geo: GeoInfo | None = None,
         keeps_ip: bool = False,
         muted: bool = False,
+        allow_older_browser: bool = False,
     ) -> BrowserSession:
         """
         Start Chrome for a profile and return its session.
@@ -876,6 +877,12 @@ class Launcher:
         if missing:
             raise BrowserUnavailableError(missing)
 
+        if not allow_older_browser:
+            await asyncio.to_thread(
+                self.setup.check_data_version,
+                profile=profile,
+                user_data_dir=user_data_dir,
+            )
         self.setup.check_identity(profile)
         await asyncio.to_thread(
             ChromeProcess(user_data_dir).take_over_lock,
