@@ -280,7 +280,7 @@ async def test_profile_goes_through_its_life(call: Call, manager: ProfileManager
     assert texts[0][0].startswith('New profile: Shop DE | stopped')
     assert texts[1][0].startswith('Changed: Shop 1 | stopped')
     assert 'proxy 203.0.113.10:1080 | tags: shop' in texts[2][0]
-    assert texts[3][0].startswith('No profiles')
+    assert texts[3][0].startswith('None. Without find')
     assert not any('s3cret' in text or 'ann' in text for text, _ in texts)
     profile = manager.store.find_profile('Shop 1')
     assert (profile.notes, profile.fingerprint_platform) == ('for sofas', 'windows')
