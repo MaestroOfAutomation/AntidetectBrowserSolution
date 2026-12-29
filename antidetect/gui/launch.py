@@ -17,6 +17,7 @@ from antidetect.gui.constants import (
     BULK_START_CONCURRENCY,
     CHROME_DOWNLOAD_URL,
     NO_REPAIR_TEXT,
+    OLD_PROXY_PLACE,
     OWN_IP_PLACE,
     REPAIR_TEXT_BY_KIND,
     REPAIR_TITLE_BY_KIND,
@@ -88,14 +89,19 @@ class ProfileStarter:
         if StartRisk.OWN_IP in agreed_risks or guard.is_forbidden(profile):
             return None
 
-        lost_geo: GeoInfo | None = guard.find_lost_geo(profile)
-        if not lost_geo:
+        if not guard.has_lost_proxy(profile):
             return None
+
+        known_geo: GeoInfo | None = guard.find_known_geo(profile)
 
         return StartChange(
             risk=StartRisk.OWN_IP,
             now=say(OWN_IP_PLACE),
-            before=Formatter.place(lost_geo),
+            before=(
+                Formatter.place(known_geo)
+                if known_geo
+                else say(OLD_PROXY_PLACE)
+            ),
         )
 
     async def wait_for_browser(self, profile: Profile) -> bool:

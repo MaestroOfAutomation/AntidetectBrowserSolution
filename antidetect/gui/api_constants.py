@@ -334,7 +334,7 @@ ERROR_FACT_BY_CODE: dict[ErrorCode, ErrorFact] = {
     ErrorCode.LOST_PROXY: ErrorFact(
         status_code=409,
         meaning=(
-            'The profile had a proxy at its last start and has none now, sites would see the IP '
+            'The profile had a proxy before and has none now, sites would see the IP '
             'of the computer. allow_own_ip=true starts it so.'
         ),
         example=LOST_PROXY_TEXT.format(profile='shop-1', place='DE Berlin'),

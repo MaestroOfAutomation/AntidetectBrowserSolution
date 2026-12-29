@@ -367,12 +367,17 @@ async def test_lost_proxy_is_told_before(
     fake = FAKE_BY_KIND[kind]([profile._replace(proxy_kind=proxy_kind)])
     async with fake.serve(monkeypatch):
         source = make_source(fake)
-        plan = await ProfileMover(manager=manager, source=source).find_profiles()
+        mover = ProfileMover(manager=manager, source=source)
+        plan = await mover.find_profiles()
+        chosen = mover.choose(plan=plan, source_ids=None, takes_without_proxy=True)
+        [[added]] = [group async for group in mover.move(chosen.profiles)]
 
     [listed] = plan.profiles
     assert (listed.needs_proxy, listed.fields.proxy) == (True, None)
     assert reason in listed.warnings[0]
     assert 'sites see your own IP' in listed.warnings[0]
+    # Человек взял его и таким: первый запуск всё равно спросит.
+    assert manager.own_ip.has_lost_proxy(manager.store.get_profile(added.profile_id))
 
 
 async def test_profile_without_proxy(manager, monkeypatch):

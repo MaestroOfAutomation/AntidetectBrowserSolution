@@ -576,7 +576,9 @@ def test_lists_saved_as_window_saves_them(client):
     assert added['proxies'][0]['tags'] == ['de']
 
 
-@pytest.mark.parametrize('proxy', ['bob:s3cret', 'socks5://bob:s3cret@', 'socks5://bob:***@203.0.113.10:1080'])
+@pytest.mark.parametrize('proxy', [
+    'bob:s3cret', 'socks5://bob:s3cret@', 'socks5://bob:***@203.0.113.10:1080', 'trojan://***@203.0.113.10:443',
+])
 def test_bad_proxy_hides_password(client, manager, proxy: str):
     """Негодный прокси и скрытый пароль из ответа API: 400 без самого адреса, ничего не создано."""
     answer = client.put('/api/profiles/shop-1', json={'proxy': proxy})

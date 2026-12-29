@@ -656,6 +656,25 @@ async def test_lost_proxy_needs_word_of_person(
     assert [entry.kind for entry in run.entries].count(EntryKind.QUESTION) == question_count
 
 
+async def test_old_proxy_without_place(stand: Stand, monkeypatch: pytest.MonkeyPatch):
+    """Профиль пришёл из другой программы без своего прокси: место неизвестно, вопрос тот же, по часам он пропущен."""
+    give_known_exit(stand, monkeypatch=monkeypatch, proxy_id=None)
+    guard = stand.service.manager.own_ip
+    monkeypatch.setattr(guard, 'find_known_geo', lambda profile: None)
+    monkeypatch.setattr(guard, 'has_lost_proxy', lambda profile: True)
+    task = AiTask(profile_ids=['p1'], prompt='Log in', source_id='s1', model='m')
+    [planned] = await stand.service.start(task=task, is_planned=True)
+    await stand.finish([planned])
+    assert planned.verdict_reason.startswith('ann 1 has no proxy now, and it had one before. A start by the clock')
+    [run] = await stand.start(['p1'])
+    await wait_for_question(run, count=1)
+    assert run.entries[-1].text == (
+        'ann 1 has no proxy now, and it had one before: sites would see your own IP. Start with your own?'
+    )
+    await stand.service.stop(run)
+    assert not stand.opened_ids
+
+
 async def test_planned_start_skips_lost_proxy(stand: Stand, monkeypatch: pytest.MonkeyPatch):
     """Запуск по часам никого не спрашивает: профиль без прокси пропущен с причиной, соседний работает. Продолжит человек: вопрос есть."""
     give_known_exit(stand, monkeypatch=monkeypatch, proxy_id=None)

@@ -35,6 +35,8 @@ from antidetect.ai.constants import (
     MOVED_EXIT_TEXT,
     NO_PROXY_PLAN_TEXT,
     NO_PROXY_TEXT,
+    OLD_PROXY_PLAN_TEXT,
+    OLD_PROXY_TEXT,
     RUN_FILE,
     RUN_FILES_DIR,
     SECRET_ANSWERS,
@@ -932,6 +934,21 @@ class AiService:
 
         return session
 
+    def _describe_lost_proxy(
+        self,
+        text: str,
+        placeless_text: str,
+        name: str,
+        known_geo: GeoInfo | None,
+    ) -> str:
+        """
+        Generate the text about a profile without its proxy, the place is not always known.
+        """
+        if not known_geo:
+            return placeless_text.format(name=name)
+
+        return text.format(name=name, before=self._describe_exit(known_geo))
+
     async def _open_known_browser(
         self,
         run: AiRun,
@@ -944,24 +961,28 @@ class AiService:
         profile: Profile = self.manager.store.get_profile(run.profile_id)
         guard: OwnIpGuard = self.manager.own_ip
         known_geo: GeoInfo | None = guard.find_known_geo(profile)
-        lost_geo: GeoInfo | None = guard.find_lost_geo(profile)
+        has_lost_proxy: bool = guard.has_lost_proxy(profile)
         is_open: bool = self.manager.get_session(run.profile_id) is not None
         allow_own_ip: bool = False
-        if lost_geo and not is_open and not guard.is_forbidden(profile):
+        if has_lost_proxy and not is_open and not guard.is_forbidden(profile):
             if run.is_planned:
                 raise LostProxyError(
-                    NO_PROXY_PLAN_TEXT.format(
+                    self._describe_lost_proxy(
+                        text=NO_PROXY_PLAN_TEXT,
+                        placeless_text=OLD_PROXY_PLAN_TEXT,
                         name=run.profile_name,
-                        before=self._describe_exit(lost_geo),
+                        known_geo=known_geo,
                     ),
                 )
 
             await self._agree_exit(
                 run=run,
                 slot=slot,
-                question=NO_PROXY_TEXT.format(
+                question=self._describe_lost_proxy(
+                    text=NO_PROXY_TEXT,
+                    placeless_text=OLD_PROXY_TEXT,
                     name=run.profile_name,
-                    before=self._describe_exit(lost_geo),
+                    known_geo=known_geo,
                 ),
             )
             allow_own_ip = True

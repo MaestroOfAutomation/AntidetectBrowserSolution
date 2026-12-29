@@ -41,12 +41,14 @@ from antidetect.shown_identity import MovedIdentity
 from antidetect.structures import (
     BrowserKind,
     FingerprintPlatform,
+    GeoInfo,
     PackedContents,
     PackedProfile,
     PackedTitle,
     Profile,
     ProxyEntry,
     ShownIdentity,
+    StickyExit,
     TransferredProfile,
 )
 from antidetect.two_factor import TwoFactorBook, TwoFactorMaker
@@ -259,6 +261,48 @@ async def test_same_name_gets_number(old: ProfileManager, new: ProfileManager, m
     assert names == ['Shop 2', 'Shop 3']
     assert list_files(new.store.determine_profile_path(own)) == before
     assert len({saved.profile_id for saved in new.store.list_profiles()}) == 3
+
+
+@pytest.mark.parametrize('fields', [
+    {'sticky_exit': StickyExit(login_id='', geo=GeoInfo(ip='198.51.100.1', country_code='DE', timezone='Europe/Berlin'))},
+    {'needs_proxy': True},
+])
+async def test_lost_proxy_is_asked_there_too(
+    old: ProfileManager,
+    new: ProfileManager,
+    monkeypatch: pytest.MonkeyPatch,
+    fields: dict,
+):
+    """Прокси у профиля сняли до переезда: новый компьютер тоже не откроет его молча со своим IP."""
+    profile = fill_profile(old, **fields)
+    fake_launches(monkeypatch)
+    path, _ = await export(old, profile)
+    fake_launches(monkeypatch)
+    await take(new, path)
+    assert new.own_ip.has_lost_proxy(new.store.get_profile('Shop'))
+
+
+async def test_subscription_address_stays_home(
+    old: ProfileManager,
+    new: ProfileManager,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Адрес подписки открывает все серверы человека: с профилем уходит только сервер, который ему нужен."""
+    link = 'trojan://secret@203.0.113.7:443#Berlin'
+    old.store.take_subscription(
+        url='https://panel.example/sub/token',
+        servers=[old.store.parser.parse_line(link)],
+        tags=[],
+    )
+    [entry] = old.store.list_proxies()
+    assert entry.subscription_url
+    profile = fill_profile(old, proxy_id=entry.proxy_id)
+    fake_launches(monkeypatch)
+    path, _ = await export(old, profile)
+    fake_launches(monkeypatch)
+    await take(new, path)
+    [moved] = new.store.list_proxies()
+    assert (moved.url, moved.subscription_url) == (entry.url, None)
 
 
 async def test_proxy_here_keeps_its_password(old: ProfileManager, new: ProfileManager, monkeypatch: pytest.MonkeyPatch):

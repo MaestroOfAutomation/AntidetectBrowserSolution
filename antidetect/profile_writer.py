@@ -272,6 +272,7 @@ class ProfileWriter:
         fields: ProfileFields,
         is_throwaway: bool = False,
         moved_from: str = '',
+        needs_proxy: bool = False,
     ) -> Profile:
         """
         Generate a new profile and save only its proxy, one without a name is called by its id.
@@ -283,6 +284,7 @@ class ProfileWriter:
             browser=browser or setup.determine_default_browser(),
             throwaway=is_throwaway,
             moved_from=moved_from,
+            needs_proxy=needs_proxy,
         )
         if not draft.name:
             draft.name = f'Throwaway {draft.profile_id}'

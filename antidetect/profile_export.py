@@ -38,6 +38,7 @@ from antidetect.manager import (
     ProfileOpenElsewhereError,
     ProfileOpenError,
 )
+from antidetect.own_ip import OwnIpGuard
 from antidetect.profile_parts import (
     MovedFiles,
     PartReader,
@@ -49,6 +50,7 @@ from antidetect.sealed_file import SealedFileError, SealedWriter
 from antidetect.shown_identity import MovedIdentity
 from antidetect.store import ProfileNotFoundError, Store
 from antidetect.structures import (
+    GeoInfo,
     PackedContents,
     PackedProfile,
     PackedTitle,
@@ -197,15 +199,25 @@ class ProfileExport:
         Gather the fields, cookies and keys of a profile.
         """
         browser_path: Path = self.store.determine_browser_path(profile)
+        known_geo: GeoInfo | None = OwnIpGuard(self.store).find_known_geo(
+            profile,
+        )
         proxy: ProxyEntry | None = None
         if profile.proxy_id:
-            proxy = self.store.get_proxy(profile.proxy_id)
+            # The address of a subscription gives all the servers of a person, not the one in use.
+            proxy = self.store.get_proxy(profile.proxy_id).model_copy(
+                update={'subscription_url': None},
+            )
 
         moved_identity: MovedIdentity = MovedIdentity(self.store.settings)
 
         return PackedProfile(
             profile=profile.model_copy(
-                update={'data_dir': None, 'legacy': None},
+                update={
+                    'data_dir': None,
+                    'legacy': None,
+                    'needs_proxy': profile.needs_proxy or bool(known_geo),
+                },
             ),
             identity=moved_identity.find_identity(profile),
             proxy=proxy,

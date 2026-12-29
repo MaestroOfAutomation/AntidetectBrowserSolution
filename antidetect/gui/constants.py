@@ -588,6 +588,7 @@ REPAIR_TEXT_BY_KIND: dict[BrowserRepairKind, str] = {
 }
 NO_REPAIR_TEXT = 'Give the profile the browser that it had, or update this one.'
 OWN_IP_PLACE = 'Your own IP and location'
+OLD_PROXY_PLACE = 'a proxy that it does not have any more'
 NEVER_OWN_IP_TITLE = 'Never open a profile with my own IP'
 NEVER_OWN_IP_HINT = (
     'Profiles without a proxy stay closed, also for scripts, AI tasks and the warm-up. One profile '

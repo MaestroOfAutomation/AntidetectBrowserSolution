@@ -731,7 +731,8 @@ for line in answer['left_out']:
 - Cookies take a few seconds for each profile, and each browser has a limit of requests a minute. Move hundreds in
   parts with `source_ids`. `"cookies": false` takes the profiles alone.
 - A profile that is here already is in `left_out`, also when you have renamed it. The same request can be sent again.
-- A profile whose proxy cannot come is in `left_out` too: it would show your own IP. `"without_proxy": true` adds it.
+- A profile whose proxy cannot come is in `left_out` too: it would show your own IP. `"without_proxy": true` adds it,
+  and its first start needs `?allow_own_ip=true`.
 - `problem` says why the other browser gave no more in the middle. The profiles that came before stay.
 - `port` is for an app that does not use the usual port of its API: AdsPower 50325, Octo Browser 58888, MoreLogin 40000,
   Undetectable 25325.
@@ -1329,7 +1330,7 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 | `older_browser` | 409 | A newer browser has written the data of the profile, and this one can delete its cookies and logins. Update the browser, or start with `?allow_older_browser=true`. |
 | `profile_damaged` | 409 | The file of the deleted profile does not load, so it cannot come back. |
 | `open_elsewhere` | 409 | Another program has this profile open, such as the library or a second app. Close it there. |
-| `lost_proxy` | 409 | The profile had a proxy at its last start and has none now: sites would see the IP of the computer. Give it a proxy, or start with `?allow_own_ip=true`. |
+| `lost_proxy` | 409 | The profile had a proxy before, here or in the program it came from, and has none now: sites would see the IP of the computer. Give it a proxy, or start with `?allow_own_ip=true`. |
 | `own_ip_forbidden` | 409 | The profile has no proxy, and **Settings → Never open a profile with my own IP** is on. `allow_own_ip` does not help: give it a proxy, or a person turns on **Can use my own IP** in the profile. |
 | `start_cancelled` | 409 | Somebody stopped or deleted the profile while it started. |
 | `task_not_ready` | 409 | The task lacks an AI, a model, a browser, a value or a line of a list. `detail` names it. |

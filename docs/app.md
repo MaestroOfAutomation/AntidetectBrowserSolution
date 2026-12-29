@@ -170,7 +170,7 @@ three steps on the screen:
 - Folders and groups become tags. Every profile gets a new fingerprint of this app, so some sites ask you to sign in
   again. The system of a profile comes along when you use ABS. A profile of a phone becomes a computer.
 - A proxy that works only inside the other browser cannot come: one that it rents to you, SSH, SOCKS4. Such a profile is
-  not ticked, as it would show your own IP.
+  not ticked, as it would show your own IP. When you take it anyway, its first start asks you.
 - Extensions do not come. The end of the import lists those that you do not have here, with the links for
   [**Add extension…**](#extensions).
 - The token goes only to that browser, over its official API. The app forgets it with the window.
@@ -491,7 +491,8 @@ it: sites can ask to log in again. The API, the command line and the library can
 that has lost its proxy until you add `allow_own_ip=true`, `--allow-own-ip` or `allow_own_ip=True`, an older browser
 until you add `allow_older_browser=true`, `--allow-older-browser` or `allow_older_browser=True`, and a
 [warm-up](#warm-up-a-profile) until you allow the new exit. A task that starts by the clock skips such a profile and
-its run says why. A profile that never had a proxy opens as it always did.
+its run says why. A profile from another program or a table that had a proxy there and has none here counts as one that
+has lost it. A profile that never had a proxy opens as it always did.
 
 ### Never your own IP
 

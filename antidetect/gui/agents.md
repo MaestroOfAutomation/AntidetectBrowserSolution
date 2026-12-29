@@ -287,7 +287,7 @@ whole message.
 | `no_other_exit` | The proxy has one IP or no `sticky_session`: turn it on or take another proxy |
 | `profile_open`, `profile_busy` | Stop the profile, or wait until its AI task, import or warm-up has ended |
 | `new_exit` | The profile has lost the proxy that sites know it by: give it one. `"allow_new_exit": true` goes on without it, ask the person first |
-| `lost_proxy` | The profile had a proxy at its last start and has none now: give it one. `allow_own_ip=true` in the address shows sites the IP of this computer, ask the person first |
+| `lost_proxy` | The profile had a proxy before and has none now: give it one. `allow_own_ip=true` in the address shows sites the IP of this computer, ask the person first |
 | `own_ip_forbidden` | The settings of the app open no profile without a proxy, no parameter helps: give it a proxy |
 | `open_elsewhere` | Another program has the profile open: close it there |
 | `browser_missing` | Run `antidetect abs install` or install Google Chrome |

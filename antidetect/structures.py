@@ -758,6 +758,7 @@ class Profile(StoredModel):
     name: str
     browser: BrowserKind = BrowserKind.CHROME
     proxy_id: str | None = None
+    needs_proxy: bool = False
     tags: list[str] = Field(default_factory=list)
     notes: str = ''
     color: str | None = None

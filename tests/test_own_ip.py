@@ -21,8 +21,9 @@ from antidetect.gui.state import GuiState
 from antidetect.launcher import Launcher
 from antidetect.manager import ProfileManager
 from antidetect.own_ip import LostProxyError, OwnIpForbiddenError
+from antidetect.store import ProxyNotFoundError
 from antidetect.structures import BrowserKind, GeoInfo, Profile, ProfileStatus, StickyExit
-from antidetect.warm_up.service import WarmUpService
+from antidetect.warm_up.service import NewExitError, WarmUpService
 from antidetect.warm_up.structures import WarmUpRequest
 from tests.conftest import add_browser_data, wait_until
 
@@ -39,13 +40,14 @@ class WentOnError(OSError):
 
 @pytest.fixture
 def stand(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
-    """Профили без прокси: lost раньше ходил через прокси, fresh новый, exempt с разрешением."""
+    """Профили без прокси: lost раньше ходил через прокси, moved из другой программы, fresh новый, exempt с разрешением."""
     monkeypatch.setattr(ChromeSetup, 'check_browser', lambda self, browser: None)
     monkeypatch.setattr(Launcher, 'open_route', AsyncMock(side_effect=WentOnError('went on')))
     manager = ProfileManager(tmp_path)
     lost_exit = StickyExit(login_id='', geo=BERLIN)
     for name, fields in {
         'lost': {'sticky_exit': lost_exit},
+        'moved': {'needs_proxy': True},
         'fresh': {},
         'exempt': {'sticky_exit': lost_exit, 'allows_own_ip': True},
     }.items():
@@ -76,6 +78,8 @@ STARTS = [
     ('fresh', False, False, WentOnError),
     ('lost', False, False, LostProxyError),
     ('lost', False, True, WentOnError),
+    ('moved', False, False, LostProxyError),
+    ('moved', False, True, WentOnError),
     ('exempt', False, False, WentOnError),
     ('fresh', True, False, OwnIpForbiddenError),
     ('fresh', True, True, OwnIpForbiddenError),
@@ -204,8 +208,53 @@ async def test_warm_up_obeys_switch(stand: SimpleNamespace):
     assert service.run_by_profile == {}
 
 
+@pytest.mark.parametrize(('name', 'place'), [('lost', 'and sites know it from DE Berlin'), ('moved', 'and it had one before')])
+async def test_warm_up_wants_old_proxy(stand: SimpleNamespace, name: str, place: str):
+    """Прогрев не открывает профиль без прежнего прокси, место называет, когда знает."""
+    with pytest.raises(NewExitError, match=f'{name} has no proxy now, {place}'):
+        WarmUpService(stand.manager).start(
+            profile_id=stand.manager.store.get_profile(name).profile_id,
+            request=WarmUpRequest(),
+        )
+
+
+@pytest.mark.parametrize('has_place', [True, False])
+async def test_start_through_proxy_is_remembered(stand: SimpleNamespace, has_place: bool):
+    """Прокси убрали после запуска через него: вопрос есть и тогда, когда место выхода осталось неизвестным."""
+    store = stand.manager.store
+    profile = store.save_profile(Profile(name='shop', sticky_exit=StickyExit(login_id='', geo=BERLIN if has_place else None)))
+    started = {'profile_id': profile.profile_id, 'device_table': profile.device_table, 'headless': True}
+    assert store.mark_started(**started, has_proxy=True).needs_proxy
+    assert stand.manager.own_ip.has_lost_proxy(store.get_profile('shop'))
+    assert not stand.manager.own_ip.has_lost_proxy(store.clone_profile(profile.profile_id))
+    # Человек согласился на свой IP: сайты видели его, второй раз спрашивать не о чем.
+    store.mark_started(**started, has_proxy=False)
+    assert not stand.manager.own_ip.has_lost_proxy(store.get_profile('shop'))
+
+
+async def test_reset_forgets_proxy(stand: SimpleNamespace):
+    """После сброса сайты видят нового человека: прежний прокси ему не нужен."""
+    profile = stand.manager.store.get_profile('moved')
+    await stand.manager.reset_browser_data(profile.profile_id)
+    assert not stand.manager.own_ip.has_lost_proxy(stand.manager.store.get_profile('moved'))
+
+
+async def test_profile_from_trash_without_proxy(stand: SimpleNamespace):
+    """Прокси удалили, пока профиль лежал в корзине: он не откроется даже с согласием на свой IP."""
+    store = stand.manager.store
+    [entry] = store.add_proxies(proxies=[store.parser.parse('http://203.0.113.10:8080')], tags=[])
+    profile = store.save_profile(Profile(name='shop', proxy_id=entry.proxy_id))
+    await stand.manager.delete_profile(profile.profile_id)
+    store.delete_proxies([entry.proxy_id])
+    await stand.manager.restore_profile(profile.profile_id)
+    with pytest.raises(ProxyNotFoundError):
+        await stand.manager.start(profile.profile_id, allow_own_ip=True)
+    assert Launcher.open_route.await_count == 0
+
+
 @pytest.mark.parametrize(('name', 'is_forbidden', 'is_asked', 'error_text'), [
     ('lost', False, True, 'went on'),
+    ('moved', False, True, 'went on'),
     ('exempt', False, False, 'went on'),
     ('exempt', True, False, 'went on'),
     ('lost', True, False, 'Settings never open a profile with your own IP'),

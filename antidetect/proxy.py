@@ -6,6 +6,7 @@ from patchright.sync_api import ProxySettings
 
 from antidetect.constants import (
     FOREIGN_LINK_SCHEMES,
+    HIDDEN_KEY_TEXT,
     INVISIBLE_SIGNS,
     LINK_TYPE_TEXT,
     LOCAL_HOSTS,
@@ -417,6 +418,10 @@ class ProxyParser:
             scheme: str | None = LinkParser.find_scheme(address)
             if not scheme:
                 return None
+
+            # The API and a table show a link without its key: 'vless://***@203.0.113.7:443'.
+            if address.startswith(f'{address.partition("://")[0]}://***@'):
+                raise ProxyPartError(HIDDEN_KEY_TEXT)
 
             if re.search(NEXT_LINK_PATTERN, address):
                 raise ProxyListError('These are several proxies, one is needed here')

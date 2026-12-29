@@ -19,6 +19,7 @@ from antidetect.constants import (
     MOVED_EXIT_WARM_UP_TEXT,
     NEW_IP_WARM_UP_TEXT,
     NO_PROXY_WARM_UP_TEXT,
+    OLD_PROXY_WARM_UP_TEXT,
     OPEN_PROFILE_WARM_UP_TEXT,
     OPENED_WARM_UP_TEXT,
     WARM_UP_GOES_ON_TEXT,
@@ -202,14 +203,21 @@ class WarmUpService:
             raise BrowserUnavailableError(missing)
 
         self.manager.own_ip.raise_if_forbidden(profile)
-        lost_geo: GeoInfo | None = self.manager.own_ip.find_lost_geo(profile)
-        if lost_geo and not allow_new_exit:
+        if allow_new_exit or not self.manager.own_ip.has_lost_proxy(profile):
+            return
+
+        known_geo: GeoInfo | None = self.manager.own_ip.find_known_geo(profile)
+        if not known_geo:
             raise NewExitError(
-                NO_PROXY_WARM_UP_TEXT.format(
-                    profile=profile.name,
-                    place=lost_geo.place,
-                ),
+                OLD_PROXY_WARM_UP_TEXT.format(profile=profile.name),
             )
+
+        raise NewExitError(
+            NO_PROXY_WARM_UP_TEXT.format(
+                profile=profile.name,
+                place=known_geo.place,
+            ),
+        )
 
     async def _open_browser(
         self,

@@ -1293,6 +1293,8 @@ class Store:
             changes['device_table'] = device_table
         if profile.claims_screen is None:
             changes['claims_screen'] = headless
+        if has_proxy != profile.needs_proxy:
+            changes['needs_proxy'] = has_proxy
         if not has_proxy:
             changes['sticky_exit'] = None
 
@@ -1387,6 +1389,7 @@ class Store:
                 profile_id=profile_id,
                 changes=changes | {
                     'data_dir': None,
+                    'needs_proxy': False,
                     'tabs': [],
                     'claims_screen': None,
                     'old_fingerprint': None,

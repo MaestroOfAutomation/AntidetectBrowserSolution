@@ -420,6 +420,10 @@ PACKED_LINE_TEXT = (
 PACKED_REST_TEXT = 'The password and the rest of this line are not taken'
 UNREADABLE_LINE_COOKIES_TEXT = 'Its cookies cannot be read. {reason}'
 NO_PROXY_TYPES: frozenset[str] = frozenset({'noproxy', 'no', 'none', 'direct', 'local', 'off'})
+PROXY_TITLE_PATTERN = r'proxy|прокси|代理'
+IMPORT_LOST_PROXY_TEXT = (
+    'The app does not understand its proxy, and without one sites see your own IP'
+)
 EMPTY_IMPORT_TEXT = 'There are no profiles here'
 LARGE_IMPORT_TEXT = (
     'These are {count} profiles, at most {limit} fit into one import: split the file'
@@ -1218,6 +1222,10 @@ LOST_PROXY_TEXT = (
     '{profile} has no proxy now, and sites know it from {place}: give it a proxy, or allow your '
     'own IP with allow_own_ip, --allow-own-ip on the command line'
 )
+OLD_PROXY_LOST_TEXT = (
+    '{profile} has no proxy now, and it had one before: give it a proxy, or allow your own IP with '
+    'allow_own_ip, --allow-own-ip on the command line'
+)
 OWN_IP_FORBIDDEN_TEXT = (
     '{profile} has no proxy, and Settings never open a profile with your own IP: give it a proxy, '
     'or turn on "Can use my own IP" in the profile'
@@ -1229,6 +1237,9 @@ OWN_IP_THROWAWAY_TEXT = (
 NO_PROXY_WARM_UP_TEXT = (
     '{profile} has no proxy now, and sites know it from {place}: give it a proxy or allow a new '
     'exit'
+)
+OLD_PROXY_WARM_UP_TEXT = (
+    '{profile} has no proxy now, and it had one before: give it a proxy or allow a new exit'
 )
 MOVED_EXIT_WARM_UP_TEXT = (
     'The exit of {profile} is in {place} now, and sites know it from {old_place}: check the '
@@ -3863,6 +3874,7 @@ OWN_DEVICE_HINT = (
     'All profiles on {browser} show this computer, so sites can link them. For new profiles with '
     'a device of their own run: antidetect abs install'
 )
+HIDDEN_KEY_TEXT = 'The key of this link is hidden behind ***: paste the whole link'
 HIDDEN_PASSWORD_TEXT = (
     'The password of this proxy is hidden behind ***: send its proxy_id or the whole address.'
 )

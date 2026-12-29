@@ -1,5 +1,6 @@
 from antidetect.constants import (
     LOST_PROXY_TEXT,
+    OLD_PROXY_LOST_TEXT,
     OWN_IP_FORBIDDEN_TEXT,
     OWN_IP_THROWAWAY_TEXT,
 )
@@ -58,25 +59,32 @@ class OwnIpGuard:
 
         return profile.sticky_exit.geo
 
-    def find_lost_geo(self, profile: Profile) -> GeoInfo | None:
+    def has_lost_proxy(self, profile: Profile) -> bool:
         """
-        Find the exit of the proxy that a profile does not have any more, None when that is fine.
+        Check if a profile had a proxy, here or in another browser, and has none now.
         """
         if profile.proxy_id or profile.allows_own_ip:
-            return None
+            return False
 
-        return self.find_known_geo(profile)
+        return profile.needs_proxy or bool(self.find_known_geo(profile))
 
     def check(self, profile: Profile, allow_own_ip: bool):
         """
         Raise when a start would show sites the IP of the computer and nobody has allowed that.
         """
         self.raise_if_forbidden(profile)
-        lost_geo: GeoInfo | None = self.find_lost_geo(profile)
-        if lost_geo and not allow_own_ip:
+        if allow_own_ip or not self.has_lost_proxy(profile):
+            return
+
+        known_geo: GeoInfo | None = self.find_known_geo(profile)
+        if not known_geo:
             raise LostProxyError(
-                LOST_PROXY_TEXT.format(
-                    profile=profile.name,
-                    place=lost_geo.place,
-                ),
+                OLD_PROXY_LOST_TEXT.format(profile=profile.name),
             )
+
+        raise LostProxyError(
+            LOST_PROXY_TEXT.format(
+                profile=profile.name,
+                place=known_geo.place,
+            ),
+        )
