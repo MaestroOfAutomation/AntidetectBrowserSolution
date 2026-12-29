@@ -89,6 +89,7 @@ from antidetect.structures import (
     generate_sticky_key,
     utc_now,
 )
+from antidetect.tunnel import TunnelPool
 
 
 class IdentityArgumentError(ValueError):
@@ -804,7 +805,7 @@ class AsyncAntidetect(LibraryLaunch):
         return HttpIdentity.from_browser(
             values=await read_identity_values_async(page),
             cookies=await context.cookies(),
-            proxy=self.plan.proxy,
+            proxy=self.plan.reached_proxy,
         )
 
     async def __aexit__(self, *exc_info: object):
@@ -844,6 +845,7 @@ class LoopThread:
         """
         Stop the loop and wait for the thread.
         """
+        self.run(TunnelPool.close_all())
         self.loop.call_soon_threadsafe(self.loop.stop)
         self.thread.join()
         self.loop.close()
@@ -917,6 +919,7 @@ class Antidetect(LibraryLaunch):
             proxied_quic=route.proxied_quic,
             real_focus=self.real_focus,
             is_virtual=self.headless == 'virtual',
+            local_proxy=route.local_proxy,
         )
         if self.headless == 'virtual':
             self.display = VirtualDisplay(setup.determine_virtual_screen(plan))
@@ -1233,7 +1236,7 @@ class Antidetect(LibraryLaunch):
         return HttpIdentity.from_browser(
             values=read_identity_values(page),
             cookies=self.context.cookies(),
-            proxy=self.plan.proxy,
+            proxy=self.plan.reached_proxy,
         )
 
     def __exit__(self, *exc_info: object):

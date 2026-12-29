@@ -40,6 +40,7 @@ from antidetect.constants import (
     FINGERPRINT_FIELDS,
     FOLDER_LOCK_FILE,
     HOME_DATA_DIR,
+    LINK_PROXY_URL,
     MANIFEST_FILE,
     NEW_EXTENSION_PREFIX,
     OLD_BROWSER_DIR_PREFIX,
@@ -58,6 +59,7 @@ from antidetect.constants import (
     VISITS_FILE,
 )
 from antidetect.device import DeviceCatalog
+from antidetect.links import LinkParser
 from antidetect.metal_cache import MetalCache
 from antidetect.proxy import ProxyFormatError, ProxyParser
 from antidetect.structures import (
@@ -505,7 +507,7 @@ class Store:
 
     def _parse_entry(self, raw_entry: dict, extra: dict) -> ProxyEntry:
         """
-        Parse a saved proxy with the last port of its range.
+        Parse a saved proxy with the last port of its range or with the link of its server.
         """
         # In 2.10 the user may have given the proxy another address, the range was of the old one.
         if extra.get('url') != raw_entry['url']:
@@ -516,12 +518,15 @@ class Store:
             extra=extra,
         )
         last_port: int | None = raw_entry.pop('last_port', None)
+        link: str | None = raw_entry.pop('link', None)
         entry: ProxyEntry = self._parse_record(
             model=ProxyEntry,
             raw_record=raw_entry,
         )
         if last_port:
             entry.url = f'{entry.url}-{last_port}'
+        elif link:
+            entry.url = link
 
         return entry
 
@@ -529,7 +534,7 @@ class Store:
     def _generate_raw_entry(entry: ProxyEntry) -> dict:
         """
         Generate the saved form of a proxy: 'http://1.2.3.4:10000-10099' -> its first port in the
-        address and 'last_port': 10099.
+        address and 'last_port': 10099, 'vless://…' -> an address that leads nowhere and 'link'.
         """
         raw_entry: dict = entry.model_dump(mode='json')
         # Workaround: version 2.10.0 opens no page of its GUI with a range of ports in an address.
@@ -540,6 +545,9 @@ class Store:
         if port_range:
             raw_entry['url'] = port_range[1]
             raw_entry['last_port'] = int(port_range[2])
+        elif LinkParser.find_scheme(entry.url):
+            raw_entry['url'] = LINK_PROXY_URL
+            raw_entry['link'] = entry.url
 
         return raw_entry
 
@@ -1517,17 +1525,19 @@ class Store:
                 self.parse_proxy(entry): entry
                 for entry in self.proxy_by_id.values()
             }
-            for proxy, rotate_url in pasted:
+            for proxy, rotate_url, label in pasted:
                 entry: ProxyEntry | None = entry_by_proxy.get(proxy)
                 if not entry:
                     entry = ProxyEntry(
                         url=proxy.url,
+                        label=label,
                         tags=tags,
                         throwaway=is_throwaway,
                     )
                     self.proxy_by_id[entry.proxy_id] = entry
                     entry_by_proxy[proxy] = entry
                 entry.throwaway = entry.throwaway and is_throwaway
+                entry.label = entry.label or label
                 if rotate_url:
                     entry.rotate_url = rotate_url
                 entries.append(entry)

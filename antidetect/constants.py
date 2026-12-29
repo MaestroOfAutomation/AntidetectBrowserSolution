@@ -13,6 +13,7 @@ from antidetect.structures import (
     DeviceBase,
     DevicePreset,
     DisplayShare,
+    EngineFile,
     ExitFailure,
     ExitOutcome,
     FamilyKind,
@@ -465,11 +466,220 @@ PROXY_SCHEME_BY_ALIAS: dict[str, str] = {
     'https': 'http',
     'socks5h': 'socks5',
 }
+# Links of one's own server, as Xray, v2rayN, Shadowsocks, Hysteria 2 and WireGuard write them.
+LINK_SCHEME_BY_ALIAS: dict[str, str] = {
+    'vless': 'vless',
+    'vmess': 'vmess',
+    'trojan': 'trojan',
+    'ss': 'ss',
+    'hysteria2': 'hysteria2',
+    'hy2': 'hysteria2',
+    'wireguard': 'wireguard',
+    'wg': 'wireguard',
+}
+LINK_TITLE_BY_SCHEME: dict[str, str] = {
+    'vless': 'VLESS',
+    'vmess': 'VMess',
+    'trojan': 'Trojan',
+    'ss': 'Shadowsocks',
+    'hysteria2': 'Hysteria 2',
+    'wireguard': 'WireGuard',
+}
+LINK_PATTERN = r'(\w+)://(.+)'
+# 'uuid@[2001:db8::1]:443/?type=ws&security=tls', 'key@203.0.113.7:443,5000-6000/'.
+LINK_ADDRESS_PATTERN = (
+    r'(?:(?P<user>[^?]*)@)?(?P<host>\[[\da-fA-F:.]+\]|[^\s:/?@]+)(?::(?P<ports>[\d,-]+))?/?'
+    r'(?:\?(?P<query>.*))?'
+)
+LINK_UNKNOWN_TEXT = 'This {title} link is not complete: copy it from its first to its last sign'
+LINK_VALUE_TEXT = 'The app cannot use this {title} link: it does not know {name}={value}'
+LINK_DAMAGED_TEXT = 'The {name} of this {title} link is damaged: copy the link again'
+LINK_TYPE_TEXT = (
+    'The app does not know links of the type {scheme}: use vless, vmess, trojan, ss, hysteria2 or '
+    'wireguard'
+)
+WIREGUARD_PEERS_TEXT = 'This WireGuard file has several servers, one is needed'
+# Links of other VPN programs, a person gets another message for them than for a wrong proxy.
+FOREIGN_LINK_SCHEMES: frozenset[str] = frozenset({
+    'anytls',
+    'hysteria',
+    'juicity',
+    'naive+https',
+    'snell',
+    'ssh',
+    'ssr',
+    'tuic',
+    'vpn',
+})
+LINK_TRANSPORT_BY_ALIAS: dict[str, str] = {
+    '': 'tcp',
+    'raw': 'tcp',
+    'h2': 'http',
+    'splithttp': 'xhttp',
+}
+LINK_TRANSPORTS_BY_SCHEME: dict[str, frozenset[str]] = {
+    'vless': frozenset({'tcp', 'ws', 'httpupgrade', 'grpc', 'http', 'xhttp'}),
+    'vmess': frozenset({'tcp', 'ws', 'httpupgrade', 'grpc', 'http'}),
+    'trojan': frozenset({'tcp', 'ws', 'httpupgrade', 'grpc'}),
+}
+LINK_SECURITIES: frozenset[str] = frozenset({'none', 'tls', 'reality'})
+VLESS_FLOW = 'xtls-rprx-vision'
+VMESS_CIPHERS: frozenset[str] = frozenset({
+    'aes-128-gcm',
+    'auto',
+    'chacha20-poly1305',
+    'none',
+    'zero',
+})
+SHADOWSOCKS_CIPHER_BY_ALIAS: dict[str, str] = {
+    'chacha20-poly1305': 'chacha20-ietf-poly1305',
+    'xchacha20-poly1305': 'xchacha20-ietf-poly1305',
+    'plain': 'none',
+}
+SHADOWSOCKS_CIPHERS: frozenset[str] = frozenset({
+    '2022-blake3-aes-128-gcm',
+    '2022-blake3-aes-256-gcm',
+    '2022-blake3-chacha20-poly1305',
+    'aes-128-cfb',
+    'aes-128-ctr',
+    'aes-128-gcm',
+    'aes-192-cfb',
+    'aes-192-ctr',
+    'aes-192-gcm',
+    'aes-256-cfb',
+    'aes-256-ctr',
+    'aes-256-gcm',
+    'chacha20-ietf',
+    'chacha20-ietf-poly1305',
+    'none',
+    'rc4-md5',
+    'xchacha20',
+    'xchacha20-ietf-poly1305',
+})
+HYSTERIA_OBFUSCATIONS: frozenset[str] = frozenset({'salamander', 'gecko'})
+# {"extra": {"xPaddingBytes": "100-1000"}} of a link is 'x-padding-bytes' for the engine.
+XHTTP_OPTION_BY_KEY: dict[str, str] = {
+    'headers': 'headers',
+    'noGRPCHeader': 'no-grpc-header',
+    'scMaxEachPostBytes': 'sc-max-each-post-bytes',
+    'scMinPostsIntervalMs': 'sc-min-posts-interval-ms',
+    'seqKey': 'seq-key',
+    'seqPlacement': 'seq-placement',
+    'sessionIDKey': 'session-key',
+    'sessionIDLength': 'session-length',
+    'sessionIDPlacement': 'session-placement',
+    'sessionIDTable': 'session-table',
+    'sessionKey': 'session-key',
+    'sessionPlacement': 'session-placement',
+    'uplinkChunkSize': 'uplink-chunk-size',
+    'uplinkDataKey': 'uplink-data-key',
+    'uplinkDataPlacement': 'uplink-data-placement',
+    'uplinkHTTPMethod': 'uplink-http-method',
+    'xPaddingBytes': 'x-padding-bytes',
+    'xPaddingHeader': 'x-padding-header',
+    'xPaddingKey': 'x-padding-key',
+    'xPaddingMethod': 'x-padding-method',
+    'xPaddingObfsMode': 'x-padding-obfs-mode',
+    'xPaddingPlacement': 'x-padding-placement',
+}
+XHTTP_REUSE_OPTION_BY_KEY: dict[str, str] = {
+    'cMaxReuseTimes': 'c-max-reuse-times',
+    'hKeepAlivePeriod': 'h-keep-alive-period',
+    'hMaxRequestTimes': 'h-max-request-times',
+    'hMaxReusableSecs': 'h-max-reusable-secs',
+    'maxConcurrency': 'max-concurrency',
+    'maxConnections': 'max-connections',
+}
+WIREGUARD_CONFIG_PATTERN = r'(?im:^[ \t]*\[interface\][ \t]*$)'
+# 'wireguard://<key>@203.0.113.7:51820?publickey=…&address=10.0.0.2/32' is the link of v2rayN.
+WIREGUARD_NAME_BY_KEY: dict[str, str] = {
+    'address': 'address',
+    'dns': 'dns',
+    'mtu': 'mtu',
+    'persistentkeepalive': 'keepalive',
+    'presharedkey': 'presharedkey',
+    'publickey': 'publickey',
+    'reserved': 'reserved',
+}
+# https://github.com/amnezia-vpn/amneziawg-go: 'Jc = 4' and others stand in '[Interface]' too.
+AMNEZIA_KEYS: tuple[str, ...] = (
+    'jc', 'jmin', 'jmax',
+    's1', 's2', 's3', 's4',
+    'h1', 'h2', 'h3', 'h4',
+    'i1', 'i2', 'i3', 'i4', 'i5',
+)
+TUNNEL_DNS_SERVERS: tuple[str, ...] = ('1.1.1.1', '8.8.8.8')
+# https://github.com/MetaCubeX/mihomo, GPL-3.0. The app ships no copy of it: the person downloads it
+# from its own releases. The builds 'compatible' run on processors without AVX2 too.
+ENGINE_VERSION = '1.19.36'
+ENGINE_DIR = 'tunnel'
+ENGINE_HOME_DIR = 'home'
+ENGINE_URL = 'https://github.com/MetaCubeX/mihomo/releases/download/v{version}/{name}'
+ENGINE_FILE_BY_SYSTEM: dict[tuple[str, str], EngineFile] = {
+    ('darwin', 'arm64'): EngineFile(
+        name='mihomo-darwin-arm64-v1.19.36.gz',
+        size_bytes=22903729,
+        sha256='49ef7ee8877093f645c1c3b233af7846411591fca2c02c95e9626ae558536acb',
+    ),
+    ('win32', 'AMD64'): EngineFile(
+        name='mihomo-windows-amd64-compatible-v1.19.36.zip',
+        size_bytes=24858510,
+        sha256='db4f54de11ebc2e8dcfeb1fe5bee722a4cdcafe66c5f79fc652a55ad98911609',
+    ),
+    ('linux', 'x86_64'): EngineFile(
+        name='mihomo-linux-amd64-compatible-v1.19.36.gz',
+        size_bytes=25160087,
+        sha256='fd5dffb1d8b3a9428fc63b42dc31c7620165cb46a76e0fe313eb1d41ef4d0f69',
+    ),
+    ('linux', 'aarch64'): EngineFile(
+        name='mihomo-linux-arm64-v1.19.36.gz',
+        size_bytes=22864950,
+        sha256='8ded8c0519e8c10cecdc0e41f1317e798c47947f7337c91a562600ab3ce60925',
+    ),
+}
+ENGINE_MISSING_TEXT = (
+    'This server needs Mihomo, a free program of {megabytes} MB. Download it on the Proxies page '
+    'or run: antidetect tunnel install'
+)
+ENGINE_UNSUPPORTED_TEXT = (
+    'Links of VPN servers do not work on this computer: the app has no Mihomo for its processor'
+)
+# The program of the tunnel gets its keys through stdin: 'ps' shows arguments to everybody. The pipe
+# stays open while the app lives, its end also comes from a killed app and ends the program then.
+TUNNEL_GUARD_SCRIPT = """
+IFS= read -r config || exit 1
+exec 3<&0
+printf '%s' "$config" | "$@" 3<&- &
+engine=$!
+{ read -r _ <&3; kill "$engine"; } >/dev/null 2>&1 &
+exec 3<&-
+wait "$engine"
+"""
+# time="2026-12-29T03:04:16+02:00" level=warning msg="[TCP] dial server (match Match/)
+# 127.0.0.1:6083 --> site.example:80 error: 203.0.113.7:443 connect error: dial tcp: i/o timeout"
+TUNNEL_LOG_PATTERN = r'level=(fatal|error|warning) msg="(.*)"'
+TUNNEL_PORT_TAKEN_PATTERN = r'address already in use|Only one usage of each socket address'
+TUNNEL_SILENT_TEXT = 'the server opens no site: the id or the password of the link can be old'
+TUNNEL_PROBLEM_BY_PATTERN: dict[str, str] = {
+    r'no such host|couldn.t find ip|dns resolve failed': 'the address of the server is not found',
+    r'connection refused|actively refused': 'the server refuses the connection',
+    r'no route to host|network is unreachable|unreachable network': 'the server is not reachable',
+    r'reality|x25519': 'the server does not take the Reality key of the link',
+    r'unexpected status: 4': 'the server does not know the path of the link',
+    r'authentication|invalid user|bad password': 'the server does not take the login of the link',
+    r'certificate|x509|tls:|handshake failure': 'the server shows a wrong certificate',
+    r'i/o timeout|deadline exceeded|timed? ?out|no recent network activity': (
+        'the server does not answer'
+    ),
+    r'EOF|reset by peer|closed': 'the server closes the connection',
+}
 PORT_RANGE_PATTERN = r'\d+-\d+'
 SAVED_PORT_RANGE_PATTERN = r'(.+:\d+)-(\d+)'
 # No DNS has a name in '.invalid' (RFC 2606): a profile does not start through these proxies.
 DELETED_PROXY_URL = 'http://deleted.invalid:1'
 BROKEN_PROXY_URL = 'http://not-a-proxy.invalid:1'
+# What version 2.10 gets in place of 'vless://…': it opens no page of its GUI with that.
+LINK_PROXY_URL = 'http://needs-a-newer-version.invalid:1'
 # '1.2.3.4:80:user:pass https://a.example/change', '1.2.3.4:80:user:pass[https://a.example/change]'.
 # An address without a path is another proxy: '1.2.3.4:80 http://203.0.113.5:80'.
 ROTATE_LINK_PATTERN = r'(.+?)[\s|\[,;:]+(https?://[^\s\]/?]+[/?][^\s\]]+)\]?'

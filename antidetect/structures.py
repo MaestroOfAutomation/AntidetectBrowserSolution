@@ -215,6 +215,15 @@ class AbsProgress:
     total_bytes: int = 0
 
 
+class EngineFile(NamedTuple):
+    """
+    Archive of the tunnel program for one system on its page of releases.
+    """
+    name: str
+    size_bytes: int
+    sha256: str
+
+
 class InstallKind(StrEnum):
     """
     Way the running app was installed.
@@ -1284,6 +1293,8 @@ class Proxy(NamedTuple):
     username: str | None = None
     password: str | None = None
     last_port: int | None = None
+    # 'vless://uuid@203.0.113.7:443?security=tls', a server behind a tunnel, see tunnel.py.
+    link: str | None = None
 
     @property
     def has_auth(self) -> bool:
@@ -1316,6 +1327,9 @@ class Proxy(NamedTuple):
         """
         Return the address with quoted credentials.
         """
+        if self.link:
+            return self.link
+
         if not self.has_auth:
             return self.server
 
@@ -1329,6 +1343,9 @@ class Proxy(NamedTuple):
         """
         Return the address with the password hidden.
         """
+        if self.link:
+            return self.server.replace('://', '://***@', 1)
+
         if not self.has_auth:
             return self.server
 
@@ -1339,6 +1356,15 @@ class Proxy(NamedTuple):
         Return the proxy on one port of its range.
         """
         return self._replace(port=port, last_port=None)
+
+
+class ServerLink(NamedTuple):
+    """
+    Link of a server, one text for all its spellings, with its name and what the tunnel needs of it.
+    """
+    proxy: Proxy
+    label: str
+    options: dict[str, JsonValue]
 
 
 class SchemeProbe(NamedTuple):
@@ -1591,10 +1617,11 @@ class FoundHistory(NamedTuple):
 
 class PastedProxy(NamedTuple):
     """
-    Line of a pasted list: a proxy and the link that changes its IP.
+    Line of a pasted list: a proxy, the link that changes its IP and the name that a server has.
     """
     proxy: Proxy
     rotate_url: str | None = None
+    label: str = ''
 
 
 class StickyLogin(NamedTuple):
@@ -1706,6 +1733,15 @@ class LaunchPlan(NamedTuple):
     host_display: HostDisplay | None = None
     client_hints: ClientHints | None = None
     muted: bool = False
+    local_proxy: Proxy | None = None
+
+    @property
+    def reached_proxy(self) -> Proxy | None:
+        """
+        Return the proxy that programs of this computer log in to, for a server link the end of its
+        tunnel.
+        """
+        return self.local_proxy or self.proxy
 
 
 class KeyboardTable(BaseModel):
