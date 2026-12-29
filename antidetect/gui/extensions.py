@@ -601,7 +601,7 @@ class ExtensionField:
                 if permission in extension.permissions
             ]
 
-        return ' '.join(notes)
+        return Formatter.sentences(notes)
 
     @staticmethod
     def _generate_reason(extension: Extension) -> str:

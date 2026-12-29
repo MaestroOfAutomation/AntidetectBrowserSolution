@@ -140,7 +140,7 @@ class ProfileImportDialog:
             title: str = say('{count} profiles are added.', count=len(run.added))
             ui.label(title).classes('dialog-title').props('role=status')
             if run.problem:
-                ui.label(run.problem).classes('bad')
+                ui.label(say_finished(run.problem)).classes('bad')
             lines: list[AddedProfile] = [
                 added
                 for added in run.added
@@ -352,7 +352,7 @@ class ProfileImportDialog:
             with ui.element('div').classes('dialog-buttons'):
                 Buttons.quiet(say('Back'), on_click=self._show_sources)
                 next_button: ui.button = Buttons.primary(
-                    say('Next'),
+                    say('step|Next'),
                     on_click=self._take_text,
                 )
                 next_button.bind_enabled_from(

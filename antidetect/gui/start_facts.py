@@ -203,7 +203,7 @@ class StartFactsGenerator:
 
             return SummaryNote(
                 title=say('The IP changed while the browser is open'),
-                text=' '.join(texts),
+                text=Formatter.sentences(texts),
                 tone='warn',
             )
 
@@ -273,7 +273,7 @@ class StartFactsGenerator:
 
         return SummaryNote(
             title=say(START_READY_TITLE),
-            text=' '.join(texts),
+            text=Formatter.sentences(texts),
             tone='ok',
         )
 

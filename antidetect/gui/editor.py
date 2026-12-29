@@ -11,6 +11,7 @@ from antidetect.constants import (
     DEVICE_PRESETS_BY_PLATFORM,
     DEVICE_TABLE,
     LANGUAGE_BY_COUNTRY,
+    PROXY_FORMAT_ERROR,
     TEMPLATE_PROFILE_FIELDS,
 )
 from antidetect.gui.autosave import Autosave
@@ -30,7 +31,6 @@ from antidetect.gui.constants import (
     LEAN_HINT,
     LOCATION_PROBLEM_FIELDS,
     MORE_PROBLEM_FIELDS,
-    PROXY_FORMAT_ERROR,
     SEED_DEVICE_HINT,
     SEED_HINT,
     SYSTEM_HINT,

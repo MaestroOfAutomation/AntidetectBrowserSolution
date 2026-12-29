@@ -91,7 +91,7 @@ class WarmUpJournal:
         self.state_label.set_text(self._generate_state())
         self.stop_button.set_visibility(is_busy)
         self.repeat_button.set_visibility(not is_busy)
-        self.warning_label.set_text(' '.join(map(say_finished, self.run.warnings)))
+        self.warning_label.set_text(Formatter.sentences(map(say_finished, self.run.warnings)))
         self.warning_label.set_visibility(bool(self.run.warnings))
         self.scroll_box.set_visibility(is_busy or bool(self.run.deeds))
         with self.deed_box:

@@ -204,6 +204,7 @@ def test_marks_of_language(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
 
     assert Formatter.sentence('代理没有响应。') == Formatter.sentence('代理没有响应') == '代理没有响应。'
     assert Formatter.join(['Shop', 'Ads']) == 'Shop、Ads'
+    assert Formatter.sentences(['已启动 2 个。', '“Shop”没有响应。']) == '已启动 2 个。“Shop”没有响应。'
 
 
 def test_catalog_without_some_texts(tmp_path: Path):
@@ -304,6 +305,16 @@ def test_message_is_made_of_known_texts(english: str, text: str):
     language.choose('ru')
 
     assert language.say_finished(english) == text
+
+
+@pytest.mark.parametrize(('english', 'text'), [
+    ('This proxy has 0 free ports for 1 profiles', 'This proxy has 0 free ports for 1 profile'),
+    ('This proxy has 0 free ports for 21 profiles', 'This proxy has 0 free ports for 21 profiles'),
+    ('Profile St. Pauli  is running: {name} at 9:00.', 'Profile St. Pauli  is running: {name} at 9:00.'),
+])
+def test_english_message_has_form_for_one(english: str, text: str):
+    """В английском окне сообщение ядра меняет только форму числа, остальное остаётся как есть."""
+    assert Language().say_finished(english) == text
 
 
 def test_long_text_of_site_is_quick():
