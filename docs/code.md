@@ -29,6 +29,8 @@ ABS is the browser of this project, Chromium with [the traits of a real Windows,
 pip install antidetect
 ```
 
+It needs Python 3.11 or newer, with an older one pip says `No matching distribution found`.
+
 ```python
 import asyncio
 
@@ -97,6 +99,9 @@ code 1 when something is broken. `--json` prints the same for a program.
 pip install antidetect
 antidetect serve
 ```
+
+The server is a program in Python, and npm has no package of it. For a script in Node, Java or .NET take Python 3.11 or
+newer for these two commands, or [the Docker image](#docker).
 
 The server gives a browser to every connection and closes it with the connection. One line of the script changes, the
 rest stays, and so does the version of Playwright that you have:
@@ -196,6 +201,8 @@ A browser starts in 1 to 2 seconds and takes up to 430 MB of memory. Ten at once
 
 ## Docker
 
+**On a Mac skip Docker** and run [the server itself](#your-own-playwright-or-puppeteer): the image is for amd64 alone.
+
 ### A browser server
 
 ```bash
@@ -228,9 +235,8 @@ docker build --platform linux/amd64 -f server.Dockerfile \
 - Saved profiles are in `/data`: `-v profiles:/data`. Stop with `docker stop -t 60 browsers`, Docker kills the browsers
   after 10 seconds otherwise.
 
-**On a Mac and on ARM servers** there is no ABS for Linux. On a Mac run `pip install antidetect && antidetect serve`
-without Docker: it takes ABS for the Mac. With `--platform linux/amd64` the image works in emulation, where a start took
-10 to 25 seconds.
+ABS has no build for Linux on ARM. With `--platform linux/amd64` the image works in emulation on a Mac and on an ARM
+server, where a start took 10 to 25 seconds.
 
 ### An image for your script
 
@@ -277,7 +283,8 @@ the tool than on its own port of Chrome.
 ## Move from Camoufox
 
 Camoufox has the name Camoucat now. It is Firefox and ABS is Chromium, so selectors and calls of Playwright stay, and
-what a script does with Firefox alone goes away.
+what a script does with Firefox alone goes away. Change the import and start: the error names each argument that ABS does
+not take, and what to write instead.
 
 ```python
 # Was: from camoufox.async_api import AsyncCamoufox

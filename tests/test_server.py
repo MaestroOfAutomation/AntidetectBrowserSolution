@@ -287,9 +287,9 @@ async def test_log_has_no_secrets(url: str, server, http: ClientSession, log_lin
 
 
 @pytest.mark.parametrize(('options', 'token', 'address'), [
-    ([], None, 'ws://127.0.0.1:9222/cdp'),
-    (['--token', 'letmein', '--host', '0.0.0.0'], 'letmein', 'ws://127.0.0.1:9222/cdp?token=<your token>'),
-    (['--host', '0.0.0.0'], 'made-up', 'ws://127.0.0.1:9222/cdp?token=made-up'),
+    ([], None, 'http://127.0.0.1:9222?os=windows'),
+    (['--token', 'letmein', '--host', '0.0.0.0'], 'letmein', 'http://127.0.0.1:9222?os=windows&token=<your token>'),
+    (['--host', '0.0.0.0'], 'made-up', 'http://127.0.0.1:9222?os=windows&token=made-up'),
 ])
 def test_command_asks_token_for_others(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys, options: list[str], token: str | None, address: str,
@@ -304,7 +304,7 @@ def test_command_asks_token_for_others(
     monkeypatch.setattr(BrowserServer, 'run', lambda server, _: servers.append(server))
     Cli().run(['--data', str(tmp_path), 'serve', *options])
     assert servers[0].token == token
-    assert capsys.readouterr().out.strip().endswith(f'connect to {address}')
+    assert capsys.readouterr().out.strip().endswith(f"playwright.chromium.connect_over_cdp('{address}')")
 
 
 @pytest.mark.parametrize('problem', [ABS_MISSING_HINT, 'Intel Macs have no abs'])

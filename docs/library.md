@@ -31,7 +31,7 @@ antidetect fetch                # ABS ahead of time, else the first start downlo
 antidetect browsers --install   # Chromium, only where ABS has no build and without Google Chrome
 ```
 
-ABS runs on a Mac with Apple silicon, on Windows 11 and on Linux x64.
+The library needs Python 3.11 or newer. ABS runs on a Mac with Apple silicon, on Windows 11 and on Linux x64.
 
 A saved profile on ABS behind a proxy, async. It keeps its cookies, logins and device, and the app
 shows the same profile:

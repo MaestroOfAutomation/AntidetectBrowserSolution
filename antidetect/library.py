@@ -1,5 +1,6 @@
 import asyncio
 import importlib.util
+import inspect
 import random
 import secrets
 import shutil
@@ -8,10 +9,11 @@ import threading
 import warnings
 from collections.abc import Coroutine
 from datetime import datetime
+from difflib import get_close_matches
 from itertools import count
 from pathlib import Path
 from time import monotonic, sleep
-from typing import ClassVar, NamedTuple
+from typing import ClassVar, NamedTuple, Never
 
 from loguru import logger
 from patchright.async_api import BrowserContext, Page
@@ -41,6 +43,7 @@ from antidetect.constants import (
     ABS_VERSION_HINT,
     CHROMIUM_MISSING_HINT,
     DRIVER_ENDED_HINT,
+    HINT_BY_FOREIGN_ARGUMENT,
     HOST_DEVICE,
     HUMANIZE_MISSING_HINT,
     NEW_TAB_URL,
@@ -148,7 +151,11 @@ class LibraryLaunch:
         extension_names: list[str] | None = None,
         abs_version: str | None = None,
         allow_older_browser: bool = False,
+        **foreign_arguments: Never,
     ):
+        if foreign_arguments:
+            raise TypeError(self._describe_foreign(list(foreign_arguments)))
+
         if profile and not profile.strip():
             raise ValueError('profile is a name, not a space')
 
@@ -249,6 +256,22 @@ class LibraryLaunch:
         self.target: LaunchTarget | None = None
         self.plan: LaunchPlan | None = None
         self.failed_url_by_page: dict[SyncPage, str] = {}
+
+    @classmethod
+    def _describe_foreign(cls, names: list[str]) -> str:
+        """
+        Return what to do with arguments of Camoufox and Playwright: 'geoip: leave it out, ...'.
+        """
+        known_names: list[str] = list(inspect.signature(cls).parameters)
+        lines: list[str] = [f'{cls.__name__} does not take:']
+        for name in names:
+            hint: str | None = HINT_BY_FOREIGN_ARGUMENT.get(name)
+            similar_names: list[str] = get_close_matches(name, known_names, n=1)
+            if not hint and similar_names:
+                hint = f'did you mean {similar_names[0]}?'
+            lines.append(f'{name}: {hint or "there is no such argument"}')
+
+        return '\n'.join(lines)
 
     def _check_abs_version(self):
         """

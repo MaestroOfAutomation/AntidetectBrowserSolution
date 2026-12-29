@@ -1541,12 +1541,12 @@ class Cli:
         from antidetect.server.app import BrowserServer
 
         token: str | None = arguments.token
-        address: str = f'ws://127.0.0.1:{arguments.port}/cdp'
+        address: str = f'http://127.0.0.1:{arguments.port}?os=windows'
         if token:
-            address = f'{address}?token=<your token>'
+            address = f'{address}&token=<your token>'
         elif arguments.host not in LOCAL_HOSTS:
             token = secrets.token_urlsafe(16)
-            address = f'{address}?token={token}'
+            address = f'{address}&token={token}'
         self._prepare_server_browser()
         try:
             listener: socket.socket = socket.create_server(
@@ -1559,7 +1559,8 @@ class Cli:
                 f'Port {arguments.port} is not free, choose another --port: {error.strerror}',
             ) from error
 
-        self.write(f'Browser server on {arguments.host}:{arguments.port}, connect to {address}')
+        self.write(f'Browser server on {arguments.host}:{arguments.port}')
+        self.write(f"In a script: playwright.chromium.connect_over_cdp('{address}')")
         self.flush_output()
         BrowserServer(
             manager=self.manager,

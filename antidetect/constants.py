@@ -2669,6 +2669,36 @@ HUMANIZE_PICKER_TYPES: frozenset[str] = frozenset({
 # patchright starts an error with the call: 'Locator.evaluate: Timeout 1000ms exceeded.' A call from
 # inside of it has no name: ': Timeout 1000ms exceeded.'
 API_NAME_PATTERN: re.Pattern[str] = re.compile(r'^(?:[A-Z][A-Za-z]+\.[a-z_]+)?: ')
+COMES_FROM_EXIT_HINT = 'leave it out, behind a proxy it comes from the exit IP'
+COMES_FROM_PC_HINT = 'leave it out, it belongs to the PC that sites see'
+RARE_PC_HINT = 'leave it out, it makes a PC that nobody has'
+SAVED_PROFILE_HINT = "take profile='shop-1', it keeps cookies, logins and the PC between runs"
+# Arguments of Camoufox and of the launch and the contexts of Playwright.
+HINT_BY_FOREIGN_ARGUMENT: dict[str, str] = {
+    'addons': "take extension_names=['sample-wallet'], extensions of Chrome that the app has",
+    'args': RARE_PC_HINT,
+    'block_images': RARE_PC_HINT,
+    'block_webrtc': "take webrtc='disabled', the default already sends no address past the proxy",
+    'channel': "take browser='chrome' for Google Chrome",
+    'config': 'take fingerprint_config={...}, it has other keys',
+    'custom_fonts_only': RARE_PC_HINT,
+    'executable_path': f"take abs_version='{ABS_VERSION}' for a build of ABS",
+    'extra_http_headers': COMES_FROM_PC_HINT,
+    'fingerprint': "take device='windows-rtx-3060' or seed=1234, a whole PC",
+    'firefox_user_prefs': RARE_PC_HINT,
+    'fonts': RARE_PC_HINT,
+    'geoip': 'leave it out, behind a proxy it is always on',
+    'geolocation': COMES_FROM_EXIT_HINT,
+    'i_know_what_im_doing': 'leave it out, os shows every system without it',
+    'locale': "take language='de-DE', without it the language comes from the exit IP",
+    'persistent_context': SAVED_PROFILE_HINT,
+    'screen': COMES_FROM_PC_HINT,
+    'storage_state': SAVED_PROFILE_HINT,
+    'timezone_id': "take timezone='Europe/Berlin', without it the time zone comes from the exit IP",
+    'user_agent': COMES_FROM_PC_HINT,
+    'viewport': COMES_FROM_PC_HINT,
+    'webgl_config': "take device='windows-rtx-3060' or seed=1234, a whole PC",
+}
 HUMANIZE_MISSING_HINT = 'humanize needs myuri: pip install "antidetect[humanize]"'
 HUMANIZE_SCREEN_JS = '() => [innerWidth, innerHeight, devicePixelRatio]'
 # The client origin of an element in its frame, null in the top window, whose viewport is the page.

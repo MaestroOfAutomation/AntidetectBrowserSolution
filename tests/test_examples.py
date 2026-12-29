@@ -14,6 +14,7 @@ from patchright._impl._driver import compute_driver_executable
 
 from antidetect import AsyncAntidetect
 from antidetect.ai.service import AiService
+from antidetect.constants import HINT_BY_FOREIGN_ARGUMENT
 from antidetect.gui.api import LocalApi
 from antidetect.gui.api_structures import ErrorCode, RelayOptions
 from antidetect.manager import ProfileManager
@@ -138,6 +139,21 @@ def test_move_table_names_known_arguments():
 
     assert names
     assert names <= set(inspect.signature(AsyncAntidetect).parameters)
+
+
+def test_foreign_arguments_have_hints():
+    """На каждый аргумент Camoufox и Playwright из docs/code.md ошибка отвечает делом и называет наши аргументы верно."""
+    text = (REPO_PATH / 'docs' / 'code.md').read_text(encoding='utf-8')
+    _, section = text.split('\n## Move from Camoufox', maxsplit=1)
+    cells = re.findall(r'^\| ((?:`\w+(?:=[^`]*)?`(?:, )?)+) \|', section, flags=re.MULTILINE)
+    cells += re.findall(r'^Leave out ([^:]+) and stealth', section, flags=re.MULTILINE)
+    names = {name for cell in cells for name in re.findall(r'(?:`|, )([a-z]\w+)', cell)}
+    known_names = set(inspect.signature(AsyncAntidetect).parameters)
+
+    assert {'geoip', 'locale', 'user_data_dir', 'user_agent', 'timezone_id'} <= names
+    assert names <= known_names | set(HINT_BY_FOREIGN_ARGUMENT)
+    assert not known_names & set(HINT_BY_FOREIGN_ARGUMENT)
+    assert set(re.findall(r'(\w+)=', ' '.join(HINT_BY_FOREIGN_ARGUMENT.values()))) <= known_names
 
 
 def test_readme_lists_every_example():

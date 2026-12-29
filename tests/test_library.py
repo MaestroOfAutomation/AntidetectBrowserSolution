@@ -20,6 +20,7 @@ from antidetect.device import DeviceCatalog
 from antidetect.history import ProfileHistory
 from antidetect.launcher import BrowserSession, Launcher
 from antidetect.library import (
+    Antidetect,
     AsyncAntidetect,
     IdentityArgumentError,
     LaunchTarget,
@@ -225,6 +226,21 @@ def test_identity_arguments_choose_abs(arguments: dict, platform: FingerprintPla
     assert target.profile.fingerprint_platform is platform
     assert target.profile.device == device
     launch.cleanup()
+
+
+@pytest.mark.parametrize('launch_class', [AsyncAntidetect, Antidetect])
+def test_foreign_argument_says_what_to_take(launch_class: type[LibraryLaunch]):
+    """Аргументы Camoufox и Playwright получают в ошибке замену, опечатка похожее имя."""
+    with pytest.raises(TypeError) as failure:
+        launch_class(headless=True, geoip=True, locale='de-DE', oss='windows', wings=2)
+
+    assert str(failure.value).splitlines() == [
+        f'{launch_class.__name__} does not take:',
+        'geoip: leave it out, behind a proxy it is always on',
+        "locale: take language='de-DE', without it the language comes from the exit IP",
+        'oss: did you mean os?',
+        'wings: there is no such argument',
+    ]
 
 
 def test_seed_argument_pins_identity():
