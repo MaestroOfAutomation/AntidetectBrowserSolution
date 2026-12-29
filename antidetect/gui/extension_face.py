@@ -100,3 +100,19 @@ class ExtensionFace:
             )
 
         return texts
+
+    @classmethod
+    def describe_new_rights(cls, version: str, permissions: tuple[str, ...]) -> str:
+        """
+        Name what a new version may do: 'Version 2.0 asks for more: sees the open tabs.'.
+        """
+        rights: str = ' · '.join(
+            Formatter.lower_start(text)
+            for text in cls.list_rights(permissions)
+        )
+
+        return say(
+            'Version {version} asks for more: {rights}.',
+            version=version,
+            rights=rights,
+        )

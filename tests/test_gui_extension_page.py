@@ -245,7 +245,7 @@ async def test_replacement_warns(
     archive = make_archive(name='Helper', version='2.0.0', permissions=['tabs', 'history'], **SEEN_FIELDS)
     async with open_page(manager) as user:
         await drop_in_library(user, archive, page='Helper 1.2.0 is in the app already')
-        await user.should_see('Version 2.0.0 asks for more: Sees the browsing history.')
+        await user.should_see('Version 2.0.0 asks for more: sees the browsing history.')
         await (user.should_see(SEEN_TEXT) if is_warned else user.should_not_see(SEEN_TEXT))
 
 
@@ -259,7 +259,7 @@ async def test_new_version_waits_for_person(
     shop.publish('2.1.0', permissions=['proxy'])
     async with open_page(manager) as user:
         press(user, 'Check for updates')
-        await user.should_see('Version 2.1.0 asks for more: Can change the proxy.')
+        await user.should_see('Version 2.1.0 asks for more: can change the proxy.')
         assert find_button(user, 'Stay with 2.0.0')
         press(user, 'Allow and update')
         await user.should_see('2.1.0')

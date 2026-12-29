@@ -237,15 +237,11 @@ class ExtensionsPage:
         record: ExtensionRecord = row.record
         version: str = record.new_version
         if record.new_rights:
-            rights: list[str] = ExtensionFace.list_rights(
-                tuple(record.new_rights),
-            )
             with ui.element('div').classes('extension-news'):
                 ui.label(
-                    say(
-                        'Version {version} asks for more: {rights}.',
+                    ExtensionFace.describe_new_rights(
                         version=version,
-                        rights=Formatter.join(rights),
+                        permissions=tuple(record.new_rights),
                     ),
                 ).classes('warn')
                 Buttons.link(
