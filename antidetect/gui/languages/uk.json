@@ -3432,5 +3432,6 @@
   "an unknown answer": "невідома відповідь",
   "a length of codes": "довжина коду",
   "a period": "період",
-  "{name}: no free login is left for a new profile, choose more of them in the task.": "{name}: вільного акаунта для нового профілю не лишилося, виберіть у завданні більше акаунтів."
+  "{name}: no free login is left for a new profile, choose more of them in the task.": "{name}: вільного акаунта для нового профілю не лишилося, виберіть у завданні більше акаунтів.",
+  "message|2FA key": "ключ 2FA"
 }
