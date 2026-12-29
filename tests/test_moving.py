@@ -441,6 +441,23 @@ async def test_whole_profile_keeps_proxy(kind: SourceKind, value: object, manage
     assert len(saved) + len(mover.left_out) == 2
 
 
+@ALL_KINDS
+async def test_taken_without_proxy_is_remembered(kind: SourceKind, manager, monkeypatch):
+    """Человек взял профиль без его прокси, а подробный ответ о прокси молчит: первый запуск всё равно спросит."""
+    [profile] = make_profiles(1)
+    fake = FAKE_BY_KIND[kind]([profile])
+    async with fake.serve(monkeypatch):
+        mover = ProfileMover(manager=manager, source=make_source(fake))
+        [listed] = (await mover.find_profiles()).profiles
+        fake.value_by_field = {'proxy': None}
+        lost = listed._replace(needs_proxy=True, fields=listed.fields.model_copy(update={'proxy': None}))
+        async for _ in mover.move([lost]):
+            pass
+
+    for saved in manager.store.list_profiles():
+        assert saved.proxy_id or manager.own_ip.has_lost_proxy(saved)
+
+
 async def test_dolphin_names_proxy_by_number(manager, monkeypatch):
     """Прокси есть только номером: это прокси, которого нам не дали, а не его отсутствие."""
     fake = FAKE_BY_KIND[SourceKind.DOLPHIN](make_profiles(1))
