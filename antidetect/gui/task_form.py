@@ -41,6 +41,7 @@ from antidetect.gui.constants import (
     MADE_UP_SITE_TEXT,
     NEW_PROFILES_HINT,
     NUMBER_RUNS_HINT,
+    OWN_AGENT_TEXT,
     OWN_PROFILES_HINT,
     PASSWORD_HINT,
     PASTED_LINES_HANDLER,
@@ -56,6 +57,7 @@ from antidetect.gui.constants import (
 )
 from antidetect.gui.device import DeviceFields
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say
 from antidetect.gui.number_panel import NumberPanel
 from antidetect.gui.plan_fields import PlanFields
 from antidetect.gui.proxy_field import ProxyActions
@@ -891,8 +893,14 @@ class TaskForm:
     Request of a person with the AI, the profiles and the values.
     """
 
-    def __init__(self, state: GuiState, on_new_list: Callable[[], object]):
+    def __init__(
+        self,
+        state: GuiState,
+        on_new_list: Callable[[], object],
+        on_connect_agent: Callable[[], object],
+    ):
         self.state: GuiState = state
+        self.on_connect_agent: Callable[[], object] = on_connect_agent
         self.service: AiService = state.ai
         self.store: Store = state.manager.store
         self.source_field: SourceField = SourceField(
@@ -1323,6 +1331,9 @@ class TaskForm:
         with ui.element('div'):
             PropertySheet.add_title('1. Connect an AI')
             ui.label(AI_STEP_TEXT).classes('hint')
+            with ui.element('div').classes('hint-line'):
+                ui.label(say(OWN_AGENT_TEXT)).classes('hint')
+                Buttons.link(say('Connect it instead'), on_click=self.on_connect_agent)
         with ui.element('div').classes('sheet'):
             self.source_field.render()
 

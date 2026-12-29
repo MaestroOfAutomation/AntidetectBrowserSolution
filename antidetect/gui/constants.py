@@ -115,6 +115,7 @@ AI_STEP_TEXT = (
     'put a few dollars on the account there: the list of models shows what a task costs, often '
     'less than a cent. A model on this computer needs no key.'
 )
+OWN_AGENT_TEXT = 'Have Claude Code, Codex or Cursor? It can do this too, no key needed.'
 TASK_EXAMPLES: tuple[TaskExample, ...] = (
     TaskExample(
         title='Read a page',
@@ -468,6 +469,11 @@ NATIVE_WINDOW_SIZE: tuple[int, int] = (1280, 860)
 FOLDER_OPENER_BY_PLATFORM: dict[str, str] = {
     'darwin': 'open',
 }
+# '.toml' and a file that begins with a dot have no program of their own on macOS and Windows.
+TEXT_OPENER_BY_PLATFORM: dict[str, tuple[str, ...]] = {
+    'darwin': ('open', '-t'),
+    'win32': ('notepad',),
+}
 SYSTEM_TITLE_BY_PLATFORM: dict[str, str] = {
     'darwin': 'macOS',
     'win32': 'Windows',
@@ -793,10 +799,14 @@ CDP_ADDRESS_HINT = (
 CONNECT_STOP_TEXT = 'The profile is open without a CDP port, no script can connect to it now.'
 CONNECT_TOKEN_TEXT = 'This app has a token: set ANTIDETECT_TOKEN before you run the script.'
 AGENTS_TEXT = (
-    'Claude Code, Codex and Cursor can make profiles, open sites and do things there for you. '
-    'Press Connect and start the agent again.'
+    'These are programs where you write to an AI what you want. Connected, it opens your profiles, '
+    'reads sites, fills in forms and collects data there by itself.'
 )
-AGENT_PHRASE = 'Make a profile "Test", open example.com in it and tell me what is there.'
+AGENTS_FOUND_TEXT = 'Press Connect, then close the program and start it again.'
+NO_AGENT_FOUND_TEXT = 'None of them is on this computer yet. Get one, it shows up here by itself.'
+AGENT_PHRASE = (
+    'Make a profile "Test", open google.com in it and find the weather in Berlin.'
+)
 AGENT_OTHER_TEXT = 'Any other program with MCP: put this into its settings.'
 AGENT_AWAY_TEXT = (
     'The app runs on another computer or in a container. For Claude Code run this command on the '
@@ -804,7 +814,14 @@ AGENT_AWAY_TEXT = (
 )
 AGENT_ACCESS_TEXT = (
     'A connected agent can do in your profiles what you can, also where you are logged in. It '
-    'does not see cookies and proxy passwords.'
+    'does not see cookies and proxy passwords. Disconnect works at once.'
+)
+AGENT_FILES_TEXT = (
+    'Sites get files from an AI agent only from here and from the folder where you have started '
+    'the agent. What it downloads comes here too.'
+)
+AGENT_NETWORK_TEXT = (
+    'Such as a router or a disk at home. Without this they open only websites and localhost.'
 )
 NO_WINDOW_TEXT = (
     'In a window sites see the screen of this computer, without one a drawn screen. Use one way '

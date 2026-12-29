@@ -8,6 +8,7 @@ from loguru import logger
 
 from antidetect import __version__
 from antidetect.abs_install import AbsInstallation, AbsInstallError
+from antidetect.agents.structures import AgentWork
 from antidetect.ai.service import AiService
 from antidetect.ai.start_planner import StartPlanner
 from antidetect.browser import BrowserUnavailableError, ChromeSetup
@@ -26,7 +27,9 @@ from antidetect.gui.constants import (
     WINDOWLESS_PROFILES_TEXT,
 )
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.language import say
 from antidetect.install import Installation
+from antidetect.launcher import BrowserSession
 from antidetect.manager import ProfileEvent, ProfileManager, RuntimeState
 from antidetect.proxy_family import ProxyFamilies
 from antidetect.structures import (
@@ -520,6 +523,20 @@ class GuiState:
             return None
 
         return report
+
+    def find_agent_text(self, profile_id: str) -> str:
+        """
+        Return which AI agent works in a running profile: 'Claude Code works here'.
+        """
+        session: BrowserSession | None = self.manager.get_session(profile_id)
+        work: AgentWork | None = None
+        if session:
+            work = self.ai.agents.find_work(
+                profile_id=profile_id,
+                started_at=session.started_at,
+            )
+
+        return say('{agent} works here', agent=work.title) if work else ''
 
     def find_warm_up(self, profile_id: str) -> WarmUpRun | None:
         """

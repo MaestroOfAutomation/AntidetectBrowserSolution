@@ -250,6 +250,9 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
 .finding .hint { overflow-wrap: anywhere; }
 .finding .btn-link { margin-left: 16px; }
 .finding.agent { grid-template-columns: minmax(0, 1fr) auto; align-items: center; }
+.finding .get-link { margin-left: 16px; }
+.row-reason.accent { color: var(--accent); }
+.hint-line { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 8px; }
 .agent-phrase { padding: 6px 0; }
 .picks { width: calc(100% + 8px); margin: 0 -4px; padding: 0 4px; max-height: 40vh; overflow: auto;
          border-block: 1px solid var(--line); }

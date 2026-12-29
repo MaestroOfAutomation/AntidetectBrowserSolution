@@ -516,6 +516,9 @@ class RowGenerator:
             row |= self.warm_up_words.generate_cells(warm_up)
         if not row['reason']:
             row |= self._generate_update_cells(profile.profile_id)
+        agent_text: str = self.state.find_agent_text(profile.profile_id)
+        if agent_text and not row['reason']:
+            row |= {'reason': agent_text, 'reason_class': 'accent'}
         if is_windowless and not row['reason']:
             row |= {'reason': RUNNING_HEADLESS_TEXT, 'reason_class': 'muted'}
         row_classes: list[str] = []

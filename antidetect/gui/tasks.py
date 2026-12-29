@@ -36,7 +36,7 @@ class TasksPage:
     AI automation: tasks with their runs, results, lists of values and experience.
     """
 
-    def __init__(self, state: GuiState):
+    def __init__(self, state: GuiState, on_connect_agent: Callable[[], object]):
         self.state: GuiState = state
         self.service: AiService = state.ai
         self.words: RunWords = RunWords(state.ai)
@@ -45,7 +45,11 @@ class TasksPage:
             service=self.service,
             on_open=self.open_task,
         )
-        self.form: TaskForm = TaskForm(state=state, on_new_list=self._create_list)
+        self.form: TaskForm = TaskForm(
+            state=state,
+            on_new_list=self._create_list,
+            on_connect_agent=on_connect_agent,
+        )
         self.run_view: RunView = RunView(state=state, on_say=self._say)
         self.trial_offer: TrialOffer = TrialOffer(
             service=self.service,

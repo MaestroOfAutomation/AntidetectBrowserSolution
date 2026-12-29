@@ -70,6 +70,7 @@ from antidetect.gui.constants import (
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.guard import ChangeMarker
+from antidetect.gui.handover_bar import HandoverBar
 from antidetect.gui.language import LANGUAGE, Language, say
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.profiles import ProfilesPage
@@ -177,7 +178,11 @@ class GuiShell:
         )
         self.panels: ui.tab_panels | None = None
         self.proxies_page: ProxiesPage | None = None
-        self.tasks_page: TasksPage = TasksPage(state)
+        self.handover_bar: HandoverBar = HandoverBar(state)
+        self.tasks_page: TasksPage = TasksPage(
+            state=state,
+            on_connect_agent=self.agents_dialog.show,
+        )
         self.settings_page: SettingsPage = SettingsPage(
             state=state,
             api_port=api_port,
@@ -535,6 +540,7 @@ class GuiShell:
             ui.page_title(f'({asking_count}) {BRAND_NAME}' if asking_count else BRAND_NAME)
         self.run_news.show()
         self.warm_up_news.show()
+        self.handover_bar.show()
         self.update_item.set_visibility(bool(self.state.latest_version))
         self.update_item.show_title(f'Update to {self.state.latest_version}')
         self._keep_place()
@@ -610,7 +616,7 @@ class GuiShell:
             )
             self.update_item.classes('side-update')
             SideItem(
-                title=say('Connect an AI agent'),
+                title=say('Use with Claude Code…'),
                 icon='cable',
                 on_click=self.agents_dialog.show,
             )
@@ -667,6 +673,7 @@ class GuiShell:
             'tasks': self.tasks_page,
         }
         with ui.element('main').classes('main'):
+            self.handover_bar.render()
             self.panels = ui.tab_panels(value='profiles', animated=False, keep_alive=True)
         with self.panels:
             with ui.tab_panel('profiles').props('tabindex=-1'):
