@@ -90,6 +90,13 @@ class Browser:
         self.site.register(user, self.credential)
 
 
+class StubSession:
+    """Запущенный браузер профиля, о котором больше ничего не нужно."""
+
+    def __init__(self, profile: Profile):
+        self.profile = profile
+
+
 @pytest.fixture
 def book(store: Store) -> LoginBook:
     """Доступы двух профилей."""
@@ -298,6 +305,26 @@ async def test_task_keeps_new_passkey_in_its_account(book: LoginBook, site: Pass
     site.register('user-1842', browser.credential)
     [known] = book.list_logins()
     assert (known.password, known.passkeys[0].user_name) == ('Kq7', 'user-1842')
+
+
+async def test_other_extension_keeps_passkeys(book: LoginBook, monkeypatch: pytest.MonkeyPatch):
+    """Пасскеи браузера уже у чужого расширения: наше из браузера уходит, и никто не считает, что хранилище работает."""
+    stopped: list[PasskeyLink] = []
+
+    async def start(link: PasskeyLink):
+        raise PlaywrightError('Worker.evaluate: Error: Another extension is already attached')
+
+    async def stop(link: PasskeyLink):
+        stopped.append(link)
+
+    monkeypatch.setattr(PasskeyLink, 'start', start)
+    monkeypatch.setattr(PasskeyLink, 'stop', stop)
+    book.store.update_settings({'has_passkeys': True})
+    desk = PasskeyDesk(book)
+    session = StubSession(book.store.get_profile('shop'))
+    await desk.attach(session)
+    assert not desk.is_attached(session)
+    assert len(stopped) == 1
 
 
 @pytest.mark.parametrize(('setting', 'browser', 'features', 'is_on'), [

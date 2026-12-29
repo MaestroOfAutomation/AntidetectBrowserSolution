@@ -86,6 +86,8 @@ class LoginsCheck:
         if picture:
             await question.screenshot(path=self.folder / f'{picture}.png')
         await question.locator(button).click()
+        while not question.is_closed():
+            await asyncio.sleep(0.05)
         await page.locator('#answer', has_text='{').wait_for()
 
         return await page.locator('#answer').text_content()

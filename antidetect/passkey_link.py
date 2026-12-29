@@ -380,9 +380,15 @@ class PasskeyLink:
         """
         Leave passkeys to the browser itself for a while, it knows phones and security keys.
         """
-        await self.worker.evaluate('() => chrome.webAuthenticationProxy.detach()')
-        await asyncio.sleep(self.pause_s)
-        await self._attach()
+        try:
+            await self.worker.evaluate(
+                '() => chrome.webAuthenticationProxy.detach()',
+            )
+            await asyncio.sleep(self.pause_s)
+            await self._attach()
+
+        except PlaywrightError as error:
+            logger.warning('Passkeys not turned on again', error=error.message)
 
     async def _take_choice(self, request: PasskeyRequest, choice: str):
         """
@@ -473,12 +479,8 @@ class PasskeyLink:
         """
         Take the passkeys of all pages from the browser.
         """
-        problem: str | None = await self.worker.evaluate(
-            '() => chrome.webAuthenticationProxy.attach()',
-        )
-        # Only one extension at a time gets them, such as one for a remote desktop.
-        if problem:
-            logger.warning('Another extension holds the passkeys', error=problem)
+        # Only one extension gets them: 'Error: Another extension is already attached'.
+        await self.worker.evaluate('() => chrome.webAuthenticationProxy.attach()')
 
     async def start(self):
         """
@@ -511,6 +513,9 @@ class PasskeyLink:
         for task in (self.listener, self.pause):
             if task:
                 task.cancel()
+        if not self.extension_id:
+            return
+
         context: BrowserContext = self.session.context
         devtools: CDPSession = await context.browser.new_browser_cdp_session()
         try:
@@ -557,6 +562,17 @@ class PasskeyDesk:
             and PASSKEY_FEATURE in AbsFeatures(settings).list_names()
         )
 
+    @staticmethod
+    async def _stop(link: PasskeyLink):
+        """
+        Take the extension out of a browser that can be closed already.
+        """
+        try:
+            await link.stop()
+
+        except PlaywrightError as error:
+            logger.warning('Passkeys not turned off', error=error.message)
+
     async def attach(self, session: BrowserSession):
         """
         Give the passkeys of the vault to a browser.
@@ -583,6 +599,7 @@ class PasskeyDesk:
                 profile=session.profile.name,
                 error=error.message,
             )
+            await self._stop(link)
             return
 
         self.link_by_session[session] = link
@@ -602,11 +619,5 @@ class PasskeyDesk:
         Take the passkeys of the vault out of a running browser.
         """
         link: PasskeyLink | None = self.link_by_session.pop(session, None)
-        if not link:
-            return
-
-        try:
-            await link.stop()
-
-        except PlaywrightError as error:
-            logger.warning('Passkeys not turned off', error=error.message)
+        if link:
+            await self._stop(link)
