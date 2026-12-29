@@ -29,6 +29,8 @@ from antidetect.constants import (
     REOPEN_ENV,
     UPDATED_TO_ENV,
 )
+from antidetect.extension_files import ExtensionFormatError
+from antidetect.extension_updates import ExtensionUpdater
 from antidetect.gui.agents_dialog import AgentsDialog
 from antidetect.gui.api import LocalApi
 from antidetect.gui.changelog_view import ChangelogDialog, ChangelogView
@@ -63,6 +65,7 @@ from antidetect.gui.constants import (
     NATIVE_WINDOW_SIZE,
     NOTICE_SCRIPT,
     OLD_LOGS_TEXT,
+    ONE_TIME_VANISH_TEXT,
     PAGE_CLOSED_SCRIPT,
     PALETTE_SCRIPT,
     QUASAR_LANGUAGE_BY_CODE,
@@ -74,6 +77,7 @@ from antidetect.gui.constants import (
     WARM_UPS_STOP_TEXT,
     WINDOWS_THEME_KEY,
 )
+from antidetect.gui.extension_page import ExtensionsPage
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.guard import ChangeMarker
 from antidetect.gui.handover_bar import HandoverBar
@@ -87,6 +91,7 @@ from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.proxies import ProxiesPage
 from antidetect.gui.run_news import RunNews, SystemNotice, WarmUpNews
 from antidetect.gui.run_pictures import RunPictures
+from antidetect.gui.run_webhook import RunWebhook
 from antidetect.gui.settings import LogsPage, SettingsPage
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import PagePlace, SideMenu
@@ -189,6 +194,7 @@ class GuiShell:
         )
         self.panels: ui.tab_panels | None = None
         self.proxies_page: ProxiesPage | None = None
+        self.extensions_page: ExtensionsPage = ExtensionsPage(state)
         self.handover_bar: HandoverBar = HandoverBar(state)
         self.tasks_page: TasksPage = TasksPage(
             state=state,
@@ -245,6 +251,25 @@ class GuiShell:
 
         return say(IMPORT_STOPS_TEXT, title=names[0])
 
+    def _generate_vanishing_text(self) -> str:
+        """
+        Generate which one-time profiles a quit deletes.
+        """
+        names: list[str] = [
+            profile.name
+            for profile in self.store.list_profiles()
+            if profile.throwaway
+            and self.state.manager.is_open(profile.profile_id)
+        ]
+        if not names:
+            return ''
+
+        return say(
+            ONE_TIME_VANISH_TEXT,
+            names=Formatter.names(names),
+            count=len(names),
+        )
+
     def _generate_running_text(self) -> str:
         """
         Generate what a quit closes: '3 open browsers will close.'.
@@ -255,6 +280,9 @@ class GuiShell:
             sentences.append(
                 say('{count} open browsers will close.', count=browser_count),
             )
+        vanishing_text: str = self._generate_vanishing_text()
+        if vanishing_text:
+            sentences.append(vanishing_text)
         run_count: int = self.state.ai.count_busy()
         if run_count:
             sentences.append(
@@ -594,8 +622,9 @@ class GuiShell:
         """
         self.panels.set_value(page)
         if page == 'settings':
-            self.settings_page.extension_list.show_rows()
             self.settings_page.ai_settings.show_sources()
+        if page == 'extensions':
+            self.extensions_page.show_rows()
         if page == 'tasks':
             background_tasks.create(self.tasks_page.show_opened())
         for name, item in self.item_by_page.items():
@@ -636,6 +665,7 @@ class GuiShell:
         pages: list[tuple[str, str, str]] = [
             ('profiles', say('Profiles'), 'group'),
             ('proxies', say('Proxies'), 'dns'),
+            ('extensions', say('Extensions'), 'extension'),
             ('tasks', say('AI automation'), 'smart_toy'),
             ('settings', say('Settings'), 'settings'),
             ('logs', say('Logs'), 'article'),
@@ -749,6 +779,8 @@ class GuiShell:
                 profiles_page.render()
             with ui.tab_panel('proxies').props('tabindex=-1'):
                 self.proxies_page.render()
+            with ui.tab_panel('extensions').props('tabindex=-1'):
+                self.extensions_page.render()
             with ui.tab_panel('tasks').props('tabindex=-1'):
                 self.tasks_page.render()
             with ui.tab_panel('settings').props('tabindex=-1'):
@@ -893,6 +925,7 @@ class GuiServer:
         self.api_port: int = manager.store.settings.gui_port
         self.api_token: str | None = None
         self.update_interval_s: float = 60 * 60 * 4  # 4 hours
+        self.extension_interval_s: float = 60 * 10  # 10 minutes
         self.folder_interval_s: float = 2.0
         self.dead_proxy_interval_s: float = 30.0
 
@@ -947,6 +980,30 @@ class GuiServer:
                     logger.warning('Failed to update ABS', error=str(error))
 
             await asyncio.sleep(self.update_interval_s)
+
+    async def extension_worker(self):
+        """
+        Ask the store for new versions of the extensions once a day, install them between starts.
+        """
+        updater: ExtensionUpdater = self.manager.extension_updater
+        await asyncio.to_thread(updater.catalog.return_lost)
+        while True:
+            try:
+                if await asyncio.to_thread(updater.install_ready):
+                    self.state.mark_changed()
+                is_due: bool = await asyncio.to_thread(updater.is_due)
+                if self.manager.store.settings.check_updates and is_due:
+                    await updater.check()
+                    await asyncio.to_thread(updater.install_ready)
+                    self.state.mark_changed()
+
+            except ExtensionFormatError as error:
+                logger.warning('New versions of extensions not found', error=str(error))
+
+            except Exception:
+                logger.exception('Extensions not updated')
+
+            await asyncio.sleep(self.extension_interval_s)
 
     async def folder_worker(self):
         """
@@ -1172,12 +1229,16 @@ class GuiServer:
         app.on_shutdown(self.manager.stop_all)
         app.on_shutdown(self._close_window)
         app.on_startup(self.update_worker)
+        app.on_startup(self.extension_worker)
         app.on_startup(self.folder_worker)
         app.on_startup(self.dead_proxy_worker)
         app.on_startup(self.manager.throwaway_worker)
         app.on_startup(self.manager.trash_worker)
         app.on_startup(self.state.ai.left_numbers_worker)
         app.on_startup(self.state.planner.start_worker)
+        webhook: RunWebhook = RunWebhook(self.state)
+        app.on_startup(webhook.look_worker)
+        app.on_startup(webhook.send_worker)
         app.on_startup(self.state.warm_up_planner.start_worker)
         app.on_startup(
             partial(asyncio.to_thread, self.manager.leftovers.delete_all),

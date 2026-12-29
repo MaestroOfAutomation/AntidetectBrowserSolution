@@ -22,6 +22,7 @@ from antidetect.gui.structures import (
     NumberRow,
     PagePlace,
     ScriptExample,
+    ShelfEntry,
     StartRisk,
     SummaryNote,
     TaskExample,
@@ -600,7 +601,11 @@ WINDOW_NEEDED_TEXT = (
 WINDOWLESS_PROFILES_TEXT = (
     '{names}: sites can notice that their browser has no window. Start them with one.'
 )
-THROWAWAY_NOTE = 'Made by a script, vanishes after it closes. Give it another name to keep it.'
+THROWAWAY_NOTE = 'Vanishes when it closes'
+ONE_TIME_TEXT = 'It opens now and vanishes with everything in it when you close it.'
+ONE_TIME_PROXY_LOST_TEXT = (
+    'The proxy of the last time is deleted. Without another one sites see your own IP.'
+)
 BROWSER_PATH_FIELDS: frozenset[str] = frozenset({'chrome_path', 'abs_path'})
 TYPED_SETTINGS_FIELDS: frozenset[str] = BROWSER_PATH_FIELDS | {'start_urls'}
 TYPED_PROXY_FIELDS: frozenset[str] = frozenset({
@@ -1107,6 +1112,26 @@ TRASH_TEXT = (
 TRASH_EMPTY_TEXT = (
     'The trash is empty. A deleted profile waits here for {days} days and can come back.'
 )
+TEMPLATE_TEXT = (
+    'New profiles can take these settings, but not the cookies, the proxy and the notes. Each one '
+    'gets a device of its own.'
+)
+BOOKMARKS_TEXT = (
+    'A new tab shows a folder with these sites on the bookmarks bar. A profile keeps its own '
+    'bookmarks. Change the shared ones only here: each start of a profile brings them back.'
+)
+BOOKMARKS_HINT = 'One link per line. A line without a link starts a folder.'
+BOOKMARKS_PLACEHOLDER = (
+    'Mail https://mail.example\n\nShops:\nAmazon https://amazon.example\n'
+    'https://ebay.example'
+)
+BOOKMARKS_LIMIT_ERROR = 'Up to 1000 bookmarks and folders.'
+BOOKMARKS_LINE_ERROR = '{count} lines are not understood: {numbers}. The first one: {line}'
+BOOKMARKS_FILE_ERROR = (
+    'No bookmarks in this file. In the browser open the bookmark manager, choose “Export '
+    'bookmarks” and take that file.'
+)
+NO_TEMPLATES_TEXT = 'To make one, open the menu of a profile and choose “Save as a template…”.'
 DELETE_QUESTION_COUNT = 5
 TRASH_COLUMNS: tuple[dict[str, str], ...] = (
     {'name': 'name', 'label': 'Name', 'field': 'name', 'align': 'left'},
@@ -1330,6 +1355,8 @@ IMPORT_COLUMNS: tuple[dict[str, str], ...] = (
 )
 DELETE_OPEN_TEXT = 'Its open browser closes.'
 DELETE_MANY_OPEN_TEXT = 'Open browsers that close: {count}.'
+ONE_TIME_VANISH_TEXT = '{names} vanish with everything in them.'
+DELETE_ONE_TIME_TEXT = '{names} do not go there: they vanish with everything in them.'
 DELETE_PLANNED_TEXT = 'AI tasks with a schedule lose it: {names}.'
 DELETE_MANY_PLANNED_TEXT = 'AI tasks with a schedule lose them: {names}.'
 LEGACY_FOLDER_TEXT = 'The 1.x folder stays on disk, the profile gets a new empty one.'
@@ -1569,6 +1596,33 @@ function offerNotices() {
 }
 </script>
 """
+# Slack reads '{"text": "…"}' and Discord '{"content": "…"}', a server of a person can use it all.
+WEBHOOK_TEXT_FIELD_BY_HOST: dict[str, str] = {
+    'chat.googleapis.com': 'text',
+    'discord.com': 'content',
+    'discordapp.com': 'content',
+    'hooks.slack.com': 'text',
+}
+WEBHOOK_HELP_URL_BY_NAME: dict[str, str] = {
+    'Slack': 'https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/',
+    'Discord': 'https://support.discord.com/hc/en-us/articles/228383668-Intro-to-Webhooks',
+}
+WEBHOOK_TEXT = (
+    'The app writes to this address when an AI task ends, fails, does not start or waits for you: '
+    'Slack, Discord, n8n or your own server. It sends the profile, the task and the state, '
+    'nothing else.'
+)
+WEBHOOK_IP_HINT = (
+    'It goes from this computer with your own IP, not through the proxy of the profile.'
+)
+WEBHOOK_ADDRESS_ERROR = 'The address starts with https:// or http://.'
+WEBHOOK_MOVED_ERROR = (
+    'Not delivered: this address only leads to another one. Often the right one is the same with '
+    'https:// at its start.'
+)
+WEBHOOK_SILENCE_ERROR = 'No answer from this address.'
+WEBHOOK_STATUS_ERROR = 'The address answered with the error {status}.'
+WEBHOOK_CHECK_TEXT = 'ABS writes here when an AI task ends or waits for you.'
 NOTICE_COMMAND_BY_PLATFORM: dict[str, tuple[str, ...]] = {
     'darwin': (
         'osascript',
@@ -1661,9 +1715,14 @@ PALETTE_WORDS: dict[str, str] = {
     'fingerprint': 'fingerprint device identity new change',
     'reset': 'reset clear clean wipe delete cookies cache',
     'clone': 'clone copy duplicate',
+    'template': 'save template preset settings',
+    'keep': 'keep save one time throwaway',
     'delete': 'delete remove erase',
     'cdp': 'copy cdp address port websocket',
     'new-profile': 'new create add profile account browser',
+    'one-time': 'one time temporary throwaway disposable incognito private clean profile browser',
+    'several-profiles': 'new create add several many bulk template profiles accounts',
+    'bookmarks': 'shared bookmarks links sites favorites',
     'list': 'list table all profiles',
     'wall': 'wall grid live pictures screens running',
     'warm-ups': 'warm up schedule plan calendar timer automatic traffic',
@@ -1686,6 +1745,7 @@ PALETTE_WORDS: dict[str, str] = {
     'theme': 'theme dark light night black white colors look',
     'profiles': 'profiles accounts browsers',
     'proxies': 'proxies proxy ip servers',
+    'extensions': 'extensions addons plugins wallet chrome web store update',
     'tasks': 'ai automation tasks agent robot results',
     'settings': 'settings options preferences language theme browser folder api token update',
     'logs': 'logs errors problems debug',
@@ -1786,6 +1846,10 @@ START_FIRST_TEXT = 'This is the first start of this profile.'
 START_OWN_NOTE = SummaryNote(
     title='Ready to use, without a proxy',
     text='Sites see your real IP and place, as in your usual browser.',
+)
+START_VANISH_NOTE = SummaryNote(
+    title='This profile vanishes when you close it',
+    text='To keep it, press Keep beside its name in the ABS app.',
 )
 START_DEAD_NOTE = SummaryNote(
     title='The proxy does not work',
@@ -2028,6 +2092,7 @@ EXPORT_READY_TEXT = (
     'On the other computer open Settings, choose Import… under Another computer and pick this file.'
 )
 EXPORT_OPEN_TEXT = 'Close these profiles first: {names}'
+EXPORT_ONE_TIME_TEXT = '{names} vanish when they close. Press Keep beside their names first.'
 IMPORT_LOGINS_TEXT = (
     'The profiles of the file come with their logins, those that are here stay as they are. Import '
     'only a file that you trust: its extensions see every page.'
@@ -2100,11 +2165,101 @@ EXTENSION_FOLDER_ERROR = 'A folder cannot be dropped here: write its path or dro
 EXTENSION_PLACE_TEXT = (
     'Or paste its link in the Chrome Web Store, or the path of its folder on this computer.'
 )
+EXTENSION_ICON_SIZE_LIMIT = 200_000
+EXTENSION_ICON_TYPE_BY_SUFFIX: dict[str, str] = {
+    '.png': 'image/png',
+    '.svg': 'image/svg+xml',
+    '.jpg': 'image/jpeg',
+    '.jpeg': 'image/jpeg',
+    '.webp': 'image/webp',
+    '.gif': 'image/gif',
+}
+EXTENSIONS_PAGE_HINT = (
+    'Each extension is here once. Every profile keeps its own data in it, such as a wallet or a '
+    'login.'
+)
+EXTENSION_DROP_HINT = 'A .zip or .crx file can be dropped anywhere on this page.'
+EXTENSION_PLACE_TITLES: dict[str, str] = {
+    'all': 'Every profile',
+    'tags': 'By tag',
+    'profiles': 'Chosen profiles',
+    'none': 'No profile',
+}
+VISIBLE_EXTENSION_HINT = (
+    'Any site can find out that it is installed. The same rare extension in many profiles can link '
+    'them.'
+)
+STORE_WINDOW_TEXT = (
+    'Find an extension in the window that opens and press “Add to Chrome” there. The window closes '
+    'by itself, then you choose where the extension loads.'
+)
+STORE_WINDOW_HINT = 'The window works without your profiles and without a proxy.'
+# Each id is from the site of its author: a fake wallet in the store takes the money.
+EXTENSION_SHELF: tuple[ShelfEntry, ...] = (
+    ShelfEntry(
+        extension_id='ddkjiahejlhfcafbddmgiahcphecmpfh',
+        title='uBlock Origin Lite',
+        text='Blocks ads',
+        icon='sym_o_block',
+    ),
+    ShelfEntry(
+        extension_id='nngceckbapebfimnlniiiahkandclblb',
+        title='Bitwarden',
+        text='Keeps passwords',
+        icon='sym_o_key',
+    ),
+    ShelfEntry(
+        extension_id='aeblfdkhhhdcdjpifhhbdiojplfjncoa',
+        title='1Password',
+        text='Keeps passwords',
+        icon='sym_o_key',
+    ),
+    ShelfEntry(
+        extension_id='ghmbeldphafepmbegfdlkpapadhbakde',
+        title='Proton Pass',
+        text='Keeps passwords',
+        icon='sym_o_key',
+    ),
+    ShelfEntry(
+        extension_id='bhghoamapcdpbohphigoooaddinpkbai',
+        title='Authenticator',
+        text='Codes of two-step login',
+        icon='sym_o_pin',
+    ),
+    ShelfEntry(
+        extension_id='nkbihfbeogaeaoehlefnkodbefgpgknn',
+        title='MetaMask',
+        text='Crypto wallet',
+        icon='sym_o_account_balance_wallet',
+    ),
+    ShelfEntry(
+        extension_id='bfnaelmomeimhlpmgjnjophhpkkoljpa',
+        title='Phantom',
+        text='Crypto wallet',
+        icon='sym_o_account_balance_wallet',
+    ),
+    ShelfEntry(
+        extension_id='hlkenndednhfkekhgcdicdfddnkalmdm',
+        title='Cookie-Editor',
+        text='Shows and changes cookies',
+        icon='sym_o_cookie',
+    ),
+    ShelfEntry(
+        extension_id='cofdbpoegempjloogbagkncekinflcnj',
+        title='DeepL',
+        text='Translates pages',
+        icon='sym_o_translate',
+    ),
+    ShelfEntry(
+        extension_id='eimadpbcbfnmbkopoojfekhnkhdbieeh',
+        title='Dark Reader',
+        text='Dark theme for every site',
+        icon='sym_o_dark_mode',
+    ),
+)
 EXTENSION_LINK_TEXT = 'Or paste its link in the Chrome Web Store.'
 EXTENSION_LINK_ERROR = 'This is not a link of an extension in the Chrome Web Store.'
 REMOTE_EXTENSION_FOLDER_ERROR = 'A folder cannot be dropped here: drop a .zip of it.'
-# '<all_urls>', '*://*/*', 'https://*/' in the permissions of an extension.
-EVERY_PAGE_PATTERN = r'<all_urls>|(\*|https?)://\*/.*'
 EXTENSIONS_HINT = (
     'Checked ones load in this profile. A site can notice an extension that changes its pages.'
 )
@@ -2143,10 +2298,7 @@ DELETE_EXTENSION_TEXT = (
     'It {users}.\nThe app deletes its folder {path}. What it saved in the profiles, such as a '
     'wallet or a login, can be lost.'
 )
-SHARED_EXTENSION_HINT = (
-    'Each profile without a choice of its own loads it. A site that sees the same extension in two '
-    'profiles can link them.'
-)
+SHARED_EXTENSION_HINT = 'New profiles load it too.'
 EXAMPLE_TASK_ID = 'c81e728d'
 EXAMPLE_TASK_TITLE = 'Check the balance'
 TASK_SCRIPT_HINT = (

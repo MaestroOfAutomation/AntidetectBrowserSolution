@@ -41,9 +41,9 @@ from antidetect.gui.constants import (
     WIDEVINE_MISSING_TEXT,
 )
 from antidetect.gui.device import DeviceFields
-from antidetect.gui.extensions import ExtensionList
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import LANGUAGE, say, say_finished, say_titles
+from antidetect.gui.run_webhook import WebhookField
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import FormValues, SettingsForm
 from antidetect.gui.widgets import (
@@ -75,6 +75,7 @@ class SettingsPage:
     def __init__(self, state: GuiState, api_port: int, api_token: str | None):
         self.state: GuiState = state
         self.ai_settings: AiSettings = AiSettings(state)
+        self.webhook_field: WebhookField = WebhookField(state)
         self.agent_settings: AgentSettings = AgentSettings(state)
         self.config_section: ConfigSection = ConfigSection(state)
         self.changelog_dialog: ChangelogDialog = ChangelogDialog(state)
@@ -90,7 +91,6 @@ class SettingsPage:
             typed_fields=TYPED_SETTINGS_FIELDS,
         )
         self.save_status: SaveStatus = SaveStatus(self.autosave)
-        self.extension_list: ExtensionList = ExtensionList(state)
         self.shown_key: tuple[object, ...] | None = None
         self.browsers_box: ui.element | None = None
         self.paths_expansion: ui.expansion | None = None
@@ -644,7 +644,6 @@ class SettingsPage:
                             on_click=partial(FolderOpener.open_folder, path),
                         )
             ui.label(say(EXTENSIONS_FOLDER_HINT)).classes('hint')
-            self.extension_list.render()
 
     def _add_about_section(self):
         """
@@ -689,6 +688,7 @@ class SettingsPage:
                 self._add_path_rows()
             self._add_behaviour_section()
             self.ai_settings.render()
+            self.webhook_field.render()
             self.agent_settings.render()
             self.config_section.render()
             self._add_api_section()

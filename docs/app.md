@@ -205,6 +205,44 @@ what they are, the name of a file does not matter:
 **⋮ → Save the list as CSV** writes the names, tags, proxies, countries and notes of all profiles for a spreadsheet,
 without passwords and cookies.
 
+### One-time profile
+
+**One-time** beside **New profile** opens a clean browser at once. When you close it, its cookies, logins, history and
+settings are gone: it does not go into the trash either. Files that you downloaded stay in your downloads folder.
+
+- With saved proxies the first click asks which one to take, the next ones take the same. The arrow beside the button
+  changes the proxy and the [template](#templates). When that proxy is deleted, the next click asks again.
+- **Keep** in the row of an open one makes it a usual profile with everything that is in it.
+- A script that works in it over [`/cdp/<name>`](api.md) leaves it open. **Quit** closes it: the question names what
+  vanishes.
+- One that did not start, or that a crash has left, goes by itself after 10 minutes.
+
+### Templates
+
+**Save as a template…** in the menu of a profile keeps its settings under a name: browser, system, tags, start
+pages, extensions, language, time zone, window size. Cookies, logins, notes and the proxy stay out of it, and each
+profile made from a template gets a device of its own.
+
+- **⋮ → Several new profiles…** makes up to 500 of them at once, with a template or without one, and then offers
+  proxies for them. It deletes a template too, the profiles made from it stay.
+- The panel **New profile**, **Create profiles** on the **Proxies** page and the import of a table offer the saved
+  templates. A line of a table keeps its own proxy, notes and start pages, and its tags join those of the template.
+- A login in the address of a start page stays out too: `https://shop.example/?lang=de&token=ab12` becomes
+  `https://shop.example/?lang=de`.
+
+### Shared bookmarks
+
+**⋮ → Shared bookmarks…** keeps one list of sites for all profiles, or for those with a tag. Each profile shows them in
+a folder on its bookmarks bar, from its next start.
+
+- One link per line, with a title before it if you like: `Amazon https://amazon.example`. A line without a link starts
+  a folder, `Shops / Germany` is a folder inside another one.
+- **Add from a browser file…** takes the page that **Export bookmarks** of Chrome or another browser saves.
+- Bookmarks that a profile already has stay as they are, also those that you put into the shared folder. A shared
+  bookmark that you change or delete in one profile comes back at its next start: change the list.
+- A line whose link is not understood stays in the window, which says its number, and nothing is saved until it is right.
+- An empty list takes the folder out of every profile.
+
 ### Deleted profiles
 
 **Delete** puts a profile into the trash with its cookies, logins, extensions and settings, and **Undo** in the notice
@@ -409,22 +447,31 @@ A script does the same over [the local API](api.md#warm-up-a-profile), with [Pyt
 
 ### Extensions
 
-**More settings → Extensions** in the editor of a profile lists the unpacked extensions of the app. The
-checked ones load in this profile. **Add extension…** takes a link of the Chrome Web Store, a `.zip`, a `.crx` or
-a folder with a `manifest.json`, shows what the extension can do and asks who loads it: only this profile or every one.
+The page **Extensions** has each extension once, and every profile keeps its own data in it, such as a wallet or a
+login. **Add extension** opens the Chrome Web Store in a window of its own: press **Add to Chrome** there, and the
+app takes the extension. It takes a link of the store, a `.zip`, a `.crx` or a folder with a `manifest.json` too, and
+a file can be dropped on the page. Before it adds one, it shows what the extension can do.
 
-- As before, a folder that you put into `extensions` of the data folder loads in every profile. A profile
-  whose checkmarks you changed keeps to its own list and does not take new ones by itself.
-- An extension keeps its id, so its settings and logins stay in the profile. A `.crx` has the id of the
-  Chrome Web Store, one from a `.zip` gets an id of its own. Add a newer file and choose **Replace**: the
-  id and the data stay.
-- From a link the app downloads the extension over your own IP and checks that its author has signed it. It does not
-  update it later: paste the link again and choose **Replace**. A `.crx` whose signature does not match its files is
-  refused. A `.zip` and a folder have no signature, so the window warns before one replaces an extension.
+The button of an extension says where it loads: in every profile, in those with a tag, in those that you choose or
+in none. Later profiles with the tag load it too. **More settings → Extensions** in the editor of a profile turns
+each one on or off for this profile alone.
+
+**Updates.** The app asks the Chrome Web Store once a day, over your own IP and not through your proxies, and puts a
+new version in when no open profile uses the extension. It checks the signature and the id. A version that wants new
+rights waits for your answer, and when a browser does not open a new version, the old one comes back at the same
+start. The data of the extension stays. The menu of an extension stops its updates, and
+**Settings → Behaviour → Check for updates** stops all of them. An extension from a file or added before 6.0 does not
+update by itself: the page says when the store has a newer version, and its menu turns updates on.
+
+- A folder that you put into `extensions` of the data folder loads in every profile, as before.
+- An extension keeps its id. A `.crx` has the id of the Chrome Web Store, one from a `.zip` gets an id of its own. Add
+  a newer file and choose **Replace**: the id and the data stay.
+- A `.crx` whose signature does not match its files is refused. A `.zip` and a folder have no signature, so the
+  window warns before one replaces an extension.
 - ABS loads old extensions with Manifest V2 too, Google Chrome and Chromium only those with V3.
-- A site can notice an extension that changes its pages, and one that it sees in two profiles links them.
-  Load an extension only where you need it. **Settings → Folders** shows which profiles load each one and
-  deletes it.
+- Many extensions have files that any site can ask for, so a site can find out that they are installed. An extension
+  that few people have links the profiles that load it. Load it only where you need it.
+- Right after an update a menu that an extension adds to the right click can be missing until the next start.
 - In Google Chrome and Chromium an extension with the `proxy` permission can switch the proxy off, and one
   with `privacy` can open WebRTC past it: both show your real IP. Calls and other WebRTC in the own pages of any
   extension go past the proxy too, as Chrome limits only sites. The app warns about all three. ABS lets an
@@ -657,6 +704,27 @@ still open. A file that a site gives stays in the folder of the run: **Open the 
 A task that finds a thing by its look, "my stolen bike: blue frame, flat handlebar", is decided by photos. The AI looks
 closer at the photo of each ad before it writes to somebody, and the step shows this photo with what the AI saw on it.
 It can still miss a mark that only a small photo shows, and a photo with several bikes can mislead it.
+
+Away from the computer? **Settings → Messages about AI tasks** takes the address of an incoming webhook: Slack, Discord,
+n8n or your own server. The app writes there when a task ends, fails, does not start by its schedule or waits for you.
+It sends the names of the profile and of the task and the state, never the question, the results, the sites or the
+pictures. A task without a name is "AI task" there: its text can have passwords. **Check** sends a message at once. The
+messages go from your computer with your own IP, not through the proxy of the profile. Slack and Discord get a line of
+text, any other address gets JSON:
+
+```json
+{
+  "event": "ended",
+  "task": "Check prices",
+  "profiles": [{"name": "Berlin", "state": "success"}],
+  "text": "Berlin, Check prices: Success"
+}
+```
+
+`event` is `question`, `paused` (the AI needs you: a key, money), `not_started`, `ended` or `check`. `state` is
+`success`, `failed`, `unclear`, `stopped`, `asking`, `waiting` or `working`. An address that is busy or silent gets two
+more tries. One that answers with a redirect gets nothing: write the address that it leads to. Keep the address to
+yourself: whoever has it can write to your chat. The file for another computer does not have it.
 
 The orange line on a screenshot is the way of the mouse, a ring is a click, and the arrow is where the mouse stands. In
 the window of a profile an orange dot moves with the mouse of the AI. Sites do not see it.
@@ -1014,7 +1082,7 @@ Windows or Linux and back. **Settings → Another computer → Import…** takes
 - Passwords that you have saved in the browser itself stay: each computer encrypts them with a key of its own. The app
   says how many there are, and the browser exports them at `chrome://password-manager/settings`. A site that ties a
   login to the computer asks to sign in again, and the app names those that it knows of.
-- An extension of the Chrome Web Store comes with its data, but it does not update by itself there.
+- An extension of the Chrome Web Store comes with its data and updates by itself there.
 - The browser on the other computer has to be as new as here, or newer: data of a newer one it cannot read.
 
 **Whoever has the file and its password gets into your accounts.** Nobody can open the file without the password, and

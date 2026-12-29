@@ -1036,6 +1036,8 @@ class ConfigExtension(BaseModel):
     """
     title: str
     is_shared: bool
+    tags: list[str] = Field(default_factory=list)
+    updates_itself: bool = False
     archive: Base64Bytes = Field(repr=False)
 
 

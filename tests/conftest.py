@@ -17,6 +17,7 @@ import aiohttp
 import pytest
 import uvicorn
 from fastapi import FastAPI
+from loguru import logger
 from nicegui.testing import User
 
 from antidetect.abs_install import AbsInstallation
@@ -220,6 +221,17 @@ def store(tmp_path) -> Store:
     data_store.load()
 
     return data_store
+
+
+@pytest.fixture
+def logs() -> Iterator[list[str]]:
+    """Строки журнала."""
+    lines: list[str] = []
+    logger.enable('antidetect')
+    sink_id = logger.add(lines.append, format='{message} {extra}')
+    yield lines
+    logger.remove(sink_id)
+    logger.disable('antidetect')
 
 
 @pytest.fixture
