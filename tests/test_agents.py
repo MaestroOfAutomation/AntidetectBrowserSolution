@@ -142,6 +142,18 @@ def test_wrong_message_is_refused(client: TestClient, body: object, headers: dic
     assert (answer.status_code, answer.json()['error']['code']) == (status, code)
 
 
+@pytest.mark.parametrize(('method', 'params'), [
+    ('ping', None),
+    ('tools/list', None),
+    ('tools/call', {'name': 'check_task', 'arguments': None}),
+])
+def test_empty_parameters_are_allowed(client: TestClient, method: str, params: dict | None):
+    """Часть клиентов вместо отсутствующих параметров присылает null."""
+    answer = client.post('/mcp', json=make_request(method) | {'params': params})
+    assert answer.status_code == 200
+    assert 'result' in answer.json()
+
+
 def test_other_messages_over_http(client: TestClient):
     """Уведомление принято без ответа, пачка бывает только в версии 2025-03-26, потока GET нет."""
     note = {'jsonrpc': '2.0', 'method': 'notifications/initialized'}

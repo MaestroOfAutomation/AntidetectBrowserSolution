@@ -584,7 +584,9 @@ class AgentTools:
         card: ToolCard = self.card_by_name[name]
         handler: Handler = self.handler_by_name[name]
         try:
-            arguments: ToolArguments = card.arguments.model_validate(raw_arguments)
+            arguments: ToolArguments = card.arguments.model_validate(
+                raw_arguments,
+            )
             async with self.generate_client() as app:
                 answer: str | ToolAnswer = await handler(app, arguments)
 

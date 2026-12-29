@@ -183,7 +183,10 @@ class McpServer:
         """
         Return the result of a request.
         """
-        parameters: JsonValue = message.get('params', {})
+        # Clients send '"params": null' for a method without parameters too.
+        parameters: JsonValue = message.get('params')
+        if parameters is None:
+            parameters = {}
         if not isinstance(parameters, dict):
             raise McpError(code=INVALID_REQUEST, text='params has to be an object')
 
