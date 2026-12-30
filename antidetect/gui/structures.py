@@ -481,6 +481,7 @@ class SideMenu(NamedTuple):
     """
     open_help: Callable[[], None]
     show_news: Callable[[], None]
+    show_report: Callable[[], object]
     show_setting: Callable[[str], None]
     show_agents: Callable[[], object]
     choose_theme: Callable[[GuiTheme], None]

@@ -1841,6 +1841,7 @@ PALETTE_WORDS: dict[str, str] = {
     'arrange-windows': 'arrange order tile grid windows',
     'help': 'help support guide manual question how docs telegram contact',
     'news': 'news what is new changelog version release update',
+    'report': 'report problem bug complaint support doctor broken does not work',
     'agents': (
         'ai agent claude code codex cursor opencode gemini desktop vs code mcp connect automation'
     ),
@@ -2074,6 +2075,14 @@ RELOAD_TABS_TEXT = 'Reload its open tabs to use them.'
 UNKNOWN_ERROR_TEXT = (
     'An error that the app does not know: {reason}. Logs under Help has its details.'
 )
+REPORT_TITLE = 'Problem report'
+REPORT_BUTTON_TITLE = f'{REPORT_TITLE}…'
+REPORT_WAIT_TEXT = 'ABS starts once without a window, this takes some seconds.'
+REPORT_HIDDEN_TEXT = (
+    'This is the whole report, the app sends it to nobody. Names of profiles, logins, proxies, IPs '
+    'and your folders are not in it.'
+)
+REPORT_NEXT_TEXT = 'Copy it, add what went wrong and send it to us:'
 MOVED_LOGIN_TEXT = (
     'Sites see this login from another device and IP and can ask to confirm it. A proxy in the old '
     'country helps.'

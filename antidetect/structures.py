@@ -1522,6 +1522,13 @@ class HealthFact(BaseModel):
     name: str
     text: str
 
+    @property
+    def line(self) -> str:
+        """
+        Return the fact as a line: 'ok       disk           120 GB free in /tmp'.
+        """
+        return f'{self.state.value:<8} {self.name:<14} {self.text}'
+
 
 class AlikeProfiles(NamedTuple):
     """

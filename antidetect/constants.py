@@ -1254,6 +1254,15 @@ SAVED_PORT_RANGE_PATTERN = r'(.+:\d+)-(\d+)'
 # No DNS has a name in '.invalid' (RFC 2606): a profile does not start through these proxies.
 DELETED_PROXY_URL = 'http://deleted.invalid:1'
 BROKEN_PROXY_URL = 'http://not-a-proxy.invalid:1'
+# What a report for a complaint hides: 'socks5://bob:***@203.0.113.7:1080', 'vmess://eyJhZGQi…',
+# 'bob@mail.example', 'C:\\Users\\bob', 'Europe/Berlin', '2001:db8::7'.
+REPORT_PROXY_PATTERN = r'\w+://\S*@\S+|\b(?!https?:|file:|chrome:)\w+://\S+'
+REPORT_EMAIL_PATTERN = r'[\w.+-]+@[\w-]+(?:\.[\w-]+)+'
+REPORT_HOME_PATTERN = r'(?i:/Users|/home|[a-z]:\\+Users)[/\\]+[^/\\\s\'"]+'
+REPORT_ZONE_PATTERN = r'[A-Z]\w+(?:/[\w+-]+)+'
+REPORT_IP_PATTERN = (
+    r'(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.]*\d)|(?:[0-9a-fA-F]{0,4}:){2,7}[0-9a-fA-F]{1,4}'
+)
 # What version 2.10 gets in place of 'vless://…': it opens no page of its GUI with that.
 LINK_PROXY_URL = 'http://needs-a-newer-version.invalid:1'
 # '1.2.3.4:80:user:pass https://a.example/change', '1.2.3.4:80:user:pass[https://a.example/change]'.

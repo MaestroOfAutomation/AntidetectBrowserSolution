@@ -8,6 +8,7 @@ from antidetect.gui.constants import (
     NEVER_OWN_IP_TITLE,
     PALETTE_THEMES,
     PALETTE_WORDS,
+    REPORT_TITLE,
 )
 from antidetect.gui.extension_page import ExtensionsPage
 from antidetect.gui.formatter import Formatter
@@ -648,6 +649,7 @@ class CommandBook:
             ('new-task', say('New task for the AI'), 'smart_toy', self._open_new_task),
             ('help', say('Help'), 'help', self.menu.open_help),
             ('news', say(CHANGELOG_TITLE), 'new_releases', self.menu.show_news),
+            ('report', say(REPORT_TITLE), 'bug_report', self.menu.show_report),
             (
                 'config',
                 say('Move settings, proxies and tasks to another computer'),

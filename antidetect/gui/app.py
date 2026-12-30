@@ -72,6 +72,7 @@ from antidetect.gui.constants import (
     PALETTE_SCRIPT,
     QUASAR_LANGUAGE_BY_CODE,
     REFRESH_INTERVAL_S,
+    REPORT_BUTTON_TITLE,
     SHORTCUTS_SCRIPT,
     START_CSS_BY_THEME,
     USUAL_PLACE,
@@ -91,6 +92,7 @@ from antidetect.gui.logins import LoginsPage
 from antidetect.gui.native_menu import set_menu_titles
 from antidetect.gui.palette import CommandPalette
 from antidetect.gui.palette_search import RecentCommands
+from antidetect.gui.problem_report import ProblemReportDialog
 from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.proxies import ProxiesPage
 from antidetect.gui.run_news import RunNews, SystemNotice, WarmUpNews
@@ -204,6 +206,11 @@ class GuiShell:
         self.tasks_page: TasksPage = TasksPage(
             state=state,
             on_connect_agent=self.agents_dialog.show,
+        )
+        self.report_dialog: ProblemReportDialog = ProblemReportDialog(
+            state=state,
+            api_port=api_port,
+            api_token=api_token,
         )
         self.settings_page: SettingsPage = SettingsPage(
             state=state,
@@ -733,6 +740,10 @@ class GuiShell:
                     link_item.props['target'] = '_blank'
                 ui.separator()
                 ui.menu_item(say('Logs'), on_click=partial(self._open_page, 'logs'))
+                ui.menu_item(
+                    say(REPORT_BUTTON_TITLE),
+                    on_click=self.report_dialog.show,
+                )
             if self.state.is_local:
                 SideItem(
                     title=say('Quit'),
@@ -814,6 +825,7 @@ class GuiShell:
                 menu=SideMenu(
                     open_help=self.help_menu.open,
                     show_news=self.changelog_dialog.show,
+                    show_report=self.report_dialog.show,
                     show_setting=self._show_setting,
                     show_agents=self.agents_dialog.show,
                     choose_theme=self._choose_theme,

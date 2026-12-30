@@ -219,6 +219,8 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
 .shared-text { width: 100%; max-height: 260px; padding: 8px 12px; overflow: auto; white-space: pre-wrap;
                overflow-wrap: anywhere; background: var(--bg-side); border: 1px solid var(--line);
                border-radius: 6px; }
+.dialog.report { width: 680px; }
+.dialog.report .shared-text { max-height: 56vh; }
 .export-preview { width: 100%; max-height: 180px; padding: 8px 12px; overflow: auto; white-space: pre;
                   background: var(--bg-side); border: 1px solid var(--line); border-radius: 6px; }
 .dialog.history { width: 980px; }

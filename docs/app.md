@@ -95,8 +95,13 @@ cookies and no [logins](#logins): delete it when everything works. Versions befo
 one pasted login have session ids of their own: after a return to one of them they share one IP again. Update, and
 each profile gets its IP back.
 
-The log is `logs/app.log` of the data folder. Versions before 3.0 could write proxy passwords into
-`logs/gui.log`: the app offers once to delete the old logs, and **Logs** in the menu **Help** does it later.
+The log is `logs/app.log` of the data folder, **Logs** in the Help menu shows its last lines. Versions before 3.0
+could write proxy passwords into `logs/gui.log`: the app offers once to delete the old logs, and **Logs** does it later.
+
+Something does not work? **Problem report…** in the Help menu checks this computer, starts ABS once without a window
+and shows a text for your message to the [Telegram group](https://t.me/maestroofautomation). The names of your
+profiles, logins, proxies, IPs, the time zone and your folders are not in it. The app sends it to nobody: read it,
+press **Copy** and add what went wrong. `antidetect doctor` makes the same checks in a terminal and prints the folders.
 
 A checkout updates itself on start. The check is one request to `pypi.org/simple/antidetect/`
 and one to the releases of this repository on GitHub, without your profiles or settings.
