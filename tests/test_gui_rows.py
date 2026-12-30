@@ -305,10 +305,8 @@ def test_old_abs_offers_restart(
 @pytest.mark.parametrize(('news', 'has_new_login', 'offer', 'row_class', 'is_problem'), [
     ({'state': 'changed'}, False, None, 'warn', False),
     ({'state': 'changed', 'needs_restart': True}, False, 'is_restart_offered', 'warn', True),
-    ({'state': 'changed', 'pages_stopped': True}, False, 'is_new_ip_offered', 'bad', True),
     ({'state': 'silent'}, False, 'is_renew_offered', 'bad', True),
     # Новый IP уже взят, а браузер ещё на старом: дальше помогает только перезапуск.
-    ({'state': 'changed', 'pages_stopped': True}, True, 'is_restart_offered', 'bad', True),
     ({'state': 'silent'}, True, 'is_restart_offered', 'bad', True),
 ])
 def test_exit_news_offers_way_out(
@@ -320,7 +318,7 @@ def test_exit_news_offers_way_out(
     row_class: str,
     is_problem: bool,
 ):
-    """У IP, который сменился или пропал, в строке одна кнопка: продолжить с новым, взять другой или перезапустить."""
+    """У IP, который сменился или пропал, в строке одна кнопка: взять другой или перезапустить."""
     profile = add_sticky_profile(state, entry, name='Shop', ip='198.51.100.7')
     proxy, _ = state.manager.determine_proxy(profile)
     open_browser(state, profile, proxy=proxy)
@@ -333,7 +331,7 @@ def test_exit_news_offers_way_out(
         profile = state.manager.store.update_profile(profile_id=profile.profile_id, changes={'sticky_key': 'b' * 32})
     rows = RowGenerator(state)
     row = rows.generate_profile_row(profile=profile, new_profile_id=None)
-    offers = ('is_restart_offered', 'is_new_ip_offered', 'is_renew_offered')
+    offers = ('is_restart_offered', 'is_renew_offered')
     assert next((name for name in offers if row[name]), None) == offer
     assert (row['reason'], row['reason_class'], rows.is_problem(profile)) == ('News about the IP.', row_class, is_problem)
 

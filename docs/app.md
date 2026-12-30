@@ -1142,9 +1142,7 @@ proxy login has a session id. Paste the address as the provider shows it: the ap
 host and adds an id of its own for each profile. The switch **Keep one IP** under the proxy is on then, turn
 it off for a new IP with each request. A profile from a script or a terminal needs it turned on. While the
 browser runs, the app checks the exit IP and says when the provider has changed it, the pages go on with the new
-one. A switch in **Settings** stops the pages of your windows and of the runs of AI automation instead, until you
-press **Go on with the new IP** in the row of the profile. An IP whose home connection has gone offline does not
-answer: wait for it or press **New IP**.
+one. An IP whose home connection has gone offline does not answer: wait for it or press **New IP**.
 
 - **An address with a session id in it**, `user-session-abc123`, works with any provider. The first profile
   keeps it, the next ones get their own id in the same place. **New IP** puts a new id there.

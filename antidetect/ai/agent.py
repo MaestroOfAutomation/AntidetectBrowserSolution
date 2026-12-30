@@ -110,7 +110,6 @@ class Agent:
         find_result_names: Callable[[], list[str]],
         run_folder: Path,
         slot: RunSlot,
-        check_exit: Callable[[], Awaitable[None]],
         wait_proxy: Callable[[], Awaitable[None]],
         on_change: Callable[[], None],
         two_factor: TwoFactorValues | None = None,
@@ -157,7 +156,6 @@ class Agent:
         self.looks: list[str] = []
         self.run_folder: Path = run_folder
         self.slot: RunSlot = slot
-        self.check_exit: Callable[[], Awaitable[None]] = check_exit
         self.wait_proxy: Callable[[], Awaitable[None]] = wait_proxy
         self.last_seen: str = ''
         self.last_picture_name: str | None = None
@@ -1010,11 +1008,9 @@ class Agent:
         """
         self.run.status = RunStatus.RUNNING
         self.on_change()
-        await self.check_exit()
         await self._open_start_address()
         while True:
             await self._check_limits()
-            await self.check_exit()
             view, picture = await self.reader.read()
             if self.reader.is_opened_again:
                 self.reader.is_opened_again = False

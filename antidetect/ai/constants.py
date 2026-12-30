@@ -479,9 +479,8 @@ FILE_ANSWERS: tuple[str, ...] = ('Yes, give it', 'No')
 RENT_ANSWERS: tuple[str, ...] = ('Yes, rent it', 'No')
 LIMIT_ANSWERS: tuple[str, ...] = ('Yes, go on', 'No')
 STOCK_ANSWERS: tuple[str, ...] = ('Try again', 'No')
+# A run of 6.1 can have this question: 'The IP of ann has changed: 203.0.113.7 (DE) → …'.
 EXIT_ANSWERS: tuple[str, ...] = ('Yes, take the new IP', 'No')
-EXIT_TEXT = 'The IP of {name} has changed: {before} → {after}. Its pages are stopped.'
-EXIT_DONE_TEXT = 'The pages load again'
 START_ANSWERS: tuple[str, ...] = ('Yes, start', 'No')
 MOVED_EXIT_TEXT = (
     'The IP of {name} is in another country now: {before} → {after}. No site has seen it yet. '

@@ -1039,8 +1039,6 @@ class ProfilesPage(TablePage):
             await self.starter.stop(profile_id)
         elif event_name == 'restart':
             await self.starter.restart(profile_id)
-        elif event_name == 'go_on':
-            await self.state.manager.accept_exit(profile_id)
         elif event_name == 'open_run' and profile_id in self.run_by_profile_id:
             self.open_run(self.run_by_profile_id[profile_id])
         elif event_name == 'edit':
@@ -1302,7 +1300,6 @@ class ProfilesPage(TablePage):
             'start_headless',
             'stop',
             'restart',
-            'go_on',
             'open_run',
             'edit',
             'check',

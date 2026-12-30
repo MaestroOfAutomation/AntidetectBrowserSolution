@@ -17,7 +17,6 @@ from antidetect.constants import (
     EMPTY_WARM_UP_TEXT,
     IMPORT_GOES_ON_TEXT,
     MOVED_EXIT_WARM_UP_TEXT,
-    NEW_IP_WARM_UP_TEXT,
     NO_PROXY_WARM_UP_TEXT,
     OLD_PROXY_WARM_UP_TEXT,
     OPEN_PROFILE_WARM_UP_TEXT,
@@ -335,21 +334,14 @@ class WarmUpService:
 
     async def _work(self, run: WarmUpRun, session: BrowserSession):
         """
-        Warm a profile up until the time, its browser or its IP is gone.
+        Warm a profile up until the time or its browser is gone.
         """
-        new_ip: asyncio.Event = asyncio.Event()
-        if self.manager.store.settings.stops_pages_on_new_ip:
-            self.manager.sticky.guard_pages(
-                session=session,
-                on_stop=new_ip.set,
-            )
         visit: asyncio.Task[None] = asyncio.create_task(
             self._live(run=run, session=session),
         )
         waits: list[asyncio.Task[object]] = [
             visit,
             asyncio.create_task(session.closed.wait()),
-            asyncio.create_task(new_ip.wait()),
         ]
         try:
             # Trap: patchright has no time limit for page.evaluate(), a site can hang in it.
@@ -369,9 +361,6 @@ class WarmUpService:
         is_broken_off: bool = not is_ended or error is not None
         if is_broken_off and await self._is_left(run=run, session=session):
             raise ClosedBrowserError(CLOSED_WARM_UP_TEXT) from error
-
-        if new_ip.is_set():
-            raise WarmUpError(NEW_IP_WARM_UP_TEXT) from error
 
         if error:
             raise error

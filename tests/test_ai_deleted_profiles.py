@@ -19,8 +19,9 @@ from tests.test_ai_pauses import (
     GOOD,
     NO_MONEY,
     Stand,
-    ask_about_new_ip,
+    StubAgent,
     give_known_exit,
+    make_geo,
     stand,  # noqa: F401
     wait_for_question,
 )
@@ -44,10 +45,20 @@ def hold_model(stand: Stand) -> asyncio.Event:  # noqa: F811
     return is_let_go
 
 
+async def ask_in_run(stand: Stand, monkeypatch: pytest.MonkeyPatch) -> AiRun:  # noqa: F811
+    """Прогон, который посреди работы спросил человека."""
+    with monkeypatch.context() as patch:
+        patch.setattr(StubAgent, 'work', lambda agent: agent.ask_person('Which plan?'))
+        [run] = await stand.start(['p1'])
+        await wait_for_question(run, count=1)
+
+    return run
+
+
 async def bring_run(stand: Stand, monkeypatch: pytest.MonkeyPatch, stage: str) -> AiRun:  # noqa: F811
     """Доводит прогон в профиле p1 до нужного места и возвращает его."""
     if stage == 'asks':
-        return await ask_about_new_ip(stand)
+        return await ask_in_run(stand, monkeypatch=monkeypatch)
 
     if stage == 'asks before its browser':
         give_known_exit(stand, monkeypatch=monkeypatch, proxy_id=None)
@@ -96,12 +107,11 @@ async def test_deleted_profile_ends_run(stand: Stand, monkeypatch: pytest.Monkey
     assert (saved.status, saved.is_broken_off) == (RunStatus.STOPPED, False)
 
 
-async def test_run_goes_on_in_restored_profile(stand: Stand):  # noqa: F811
+async def test_run_goes_on_in_restored_profile(stand: Stand, monkeypatch: pytest.MonkeyPatch):  # noqa: F811
     """Профиль вернули из корзины: человек сам просит прогон идти дальше, и тот доходит до конца."""
-    run = await ask_about_new_ip(stand)
+    run = await ask_in_run(stand, monkeypatch=monkeypatch)
     await stand.service.manager.delete_profile('p1')
     await stand.finish([run])
-    stand.service.manager.sticky.watcher_by_id.clear()
     await stand.service.manager.restore_profile('p1')
     stand.service.say(run=run, text='Go on', source_id='s1', model='m')
     assert await stand.finish([run]) == [GOOD]
@@ -153,9 +163,9 @@ async def test_refused_deletion_keeps_run(stand: Stand, monkeypatch: pytest.Monk
     assert run.status is RunStatus.ASKING
 
 
-async def test_profile_deleted_by_other_program(stand: Stand):  # noqa: F811
+async def test_profile_deleted_by_other_program(stand: Stand, monkeypatch: pytest.MonkeyPatch):  # noqa: F811
     """Профиль удалила команда или скрипт: открытое приложение видит это по папке и кончает прогон."""
-    run = await ask_about_new_ip(stand)
+    run = await ask_in_run(stand, monkeypatch=monkeypatch)
     await stand.service.manager.take_outside_changes()
     server = GuiServer(stand.service.manager)
     server.state.ai = stand.service
@@ -227,10 +237,11 @@ async def test_schedule_goes_on_without_deleted(stand: Stand, plan: dict):  # no
     assert await start() == ['p1', 'p2']
 
 
-async def test_question_in_deleted_profile_blocks_no_plan(stand: Stand):  # noqa: F811
+async def test_question_in_deleted_profile_blocks_no_plan(stand: Stand, monkeypatch: pytest.MonkeyPatch):  # noqa: F811
     """Прогон спросил и остался без профиля: раньше задача с перерывом больше не начиналась и молчала об этом."""
     planner, start = plan_task(stand, interval_min=30)
-    stand.stop_pages('p1')
+    give_known_exit(stand, monkeypatch=monkeypatch, proxy_id='home')
+    stand.exit_geo = make_geo(ip='198.51.100.9', city='Warsaw').model_copy(update={'country_code': 'PL'})
     [run] = await stand.service.start(stand.service.task_by_id['t1'], row_ids=['p1'])
     await wait_for_question(run, count=1)
     assert await start() == []

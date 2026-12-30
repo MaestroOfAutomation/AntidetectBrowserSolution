@@ -233,7 +233,6 @@ class SettingsForm:
     start_page: StartPageKind = StartPageKind.PROFILE
     start_urls: str = ''
     never_own_ip: bool = False
-    stops_pages_on_new_ip: bool = False
     check_updates: bool = True
 
 

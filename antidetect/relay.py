@@ -7,7 +7,6 @@ import os
 import socket
 import struct
 import sys
-from collections.abc import Awaitable, Callable
 from fnmatch import fnmatch
 from time import monotonic
 
@@ -168,8 +167,6 @@ class SocksRelay:
         self.connect_timeout_s: float = 30.0
         self.accept_timeouts_s: tuple[float, ...] = (3.0, 3.0, 3.0)
         self.closed_check_s: float = 0.25
-        self.allow_tunnel: Callable[[], Awaitable[bool]] | None = None
-        self.on_doubt: Callable[[], None] | None = None
         self.server: asyncio.Server | None = None
         self.tunnels: set[asyncio.Task] = set()
         self.refuses_udp: bool = False
@@ -697,8 +694,6 @@ class SocksRelay:
         if answer and answer[0] in TLS_RECORD_TYPES:
             return
 
-        if self.on_doubt:
-            self.on_doubt()
         if answer:
             # Evomi says yes to a CONNECT, then sends 'HTTP/1.1 502 Bad Gateway' in place of TLS.
             raise RelayError(f'Upstream proxy answered {answer[:60]!r} for {host}')
@@ -813,8 +808,6 @@ class SocksRelay:
                 error=repr(error),
             )
             client_writer.write(self._generate_reply(SOCKS_REPLY_FAILURE))
-            if self.on_doubt:
-                self.on_doubt()
             return
 
         if place:
@@ -890,10 +883,6 @@ class SocksRelay:
         if self._is_own_computer(host):
             # Chrome without a proxy fails 'http://127.0.0.1:54321' in 1-3 ms when nothing listens
             # there: a site would tell the proxy by the time of its answer.
-            client_writer.write(self._generate_reply(SOCKS_REPLY_FAILURE))
-            return
-
-        if self.allow_tunnel and not await self.allow_tunnel():
             client_writer.write(self._generate_reply(SOCKS_REPLY_FAILURE))
             return
 

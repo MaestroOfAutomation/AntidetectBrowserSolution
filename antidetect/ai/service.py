@@ -29,9 +29,6 @@ from antidetect.ai.constants import (
     AI_LISTS_DIR,
     BROKEN_OFF_TEXT,
     CLOSED_BROWSER_TEXT,
-    EXIT_ANSWERS,
-    EXIT_DONE_TEXT,
-    EXIT_TEXT,
     MANY_WINDOWS_TEXT,
     MOVED_EXIT_TEXT,
     NO_PROXY_PLAN_TEXT,
@@ -897,11 +894,6 @@ class AiService:
             return opened_session
 
         session.run_id = run.run_id
-        if self.manager.store.settings.stops_pages_on_new_ip:
-            self.manager.sticky.guard_pages(
-                session=session,
-                on_stop=self.mark_changed,
-            )
 
         return session
 
@@ -1385,54 +1377,19 @@ class AiService:
             await asyncio.sleep(self.proxy_pause_s)
         await self._check_proxy(run=run, session=session)
 
-    async def _check_exit(self, run: AiRun):
-        """
-        Ask the person before a run goes on with a new IP of its profile.
-        """
-        while True:
-            watcher: ExitWatcher | None = self.manager.sticky.watcher_by_id.get(
-                run.profile_id,
-            )
-            if not watcher or not watcher.pages_stopped:
-                return
-
-            change_text: str = EXIT_TEXT.format(
-                name=run.profile_name,
-                before=self._describe_exit(watcher.known_geo),
-                after=self._describe_exit(watcher.geo),
-            )
-            answer: str = await self.agent_by_run_id[run.run_id].ask_person(
-                question=' '.join([
-                    change_text,
-                    *watcher.report.warnings,
-                    'Go on with the new one?',
-                ]),
-                answers=EXIT_ANSWERS,
-            )
-            if SecretGuard.is_no(answer):
-                raise RefusedError(f'The IP of {run.profile_name} has changed')
-
-            if SecretGuard.is_yes(answer):
-                await self.manager.accept_exit(run.profile_id)
-
     def _hear_profile(self, event: ProfileEvent):
         """
-        End the question about a new IP that is taken on the page of profiles or gone again.
+        Write a new exit IP of a profile into its runs.
         """
         watcher: ExitWatcher | None = self.manager.sticky.watcher_by_id.get(
             event.profile_id,
         )
-        if not watcher or watcher.pages_stopped:
+        if not watcher:
             return
 
         for agent in self.agent_by_run_id.values():
-            if agent.run.profile_id != event.profile_id:
-                continue
-
-            self._keep_exit(run=agent.run, geo=watcher.geo)
-            is_asked: bool = agent.run.entries[-1].answers == EXIT_ANSWERS
-            if is_asked and agent.answer and not agent.answer.done():
-                agent.answer.set_result(EXIT_DONE_TEXT)
+            if agent.run.profile_id == event.profile_id:
+                self._keep_exit(run=agent.run, geo=watcher.geo)
 
     async def _find_asked_names(self, run: AiRun, agent: Agent) -> ResultNames:
         """
@@ -1576,7 +1533,6 @@ class AiService:
                 find_result_names=partial(self._find_result_names, run.task_id),
                 run_folder=self.get_run_folder(run),
                 slot=slot,
-                check_exit=partial(self._check_exit, run),
                 wait_proxy=partial(self._wait_proxy, run=run, session=session),
                 on_change=partial(self._save_run, run),
                 two_factor=two_factor,

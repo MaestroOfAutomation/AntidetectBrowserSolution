@@ -277,7 +277,6 @@ class RowGenerator:
         news: ExitReport | None = self.state.find_exit_news(profile)
         if news and (
                 news.needs_restart
-                or news.pages_stopped
                 or news.state is ExitState.SILENT
         ):
             return True
@@ -298,16 +297,6 @@ class RowGenerator:
             return title
 
         return f'{title} · {say(FINGERPRINT_PLATFORM_TITLE_BY_NAME[platform])}'
-
-    def is_new_ip_offered(self, profile: Profile) -> bool:
-        """
-        Check if the pages of a profile wait until a person agrees to its new exit IP.
-        """
-        news: ExitReport | None = self.state.find_exit_news(profile)
-        if not news or not news.pages_stopped:
-            return False
-
-        return not self.state.manager.is_proxy_changed(profile)
 
     def _generate_tunnel_cells(self) -> dict:
         """
@@ -361,20 +350,18 @@ class RowGenerator:
         news: ExitReport | None = self.state.find_exit_news(profile)
         if news:
             is_silent: bool = news.state is ExitState.SILENT
-            is_stuck: bool = is_silent or news.pages_stopped
             sentences: list[str] = list(
                 map(say_finished, [news.text, *news.warnings]),
             )
 
             return {
                 'reason': sentences[0],
-                'reason_class': 'bad' if is_stuck else 'warn',
+                'reason_class': 'bad' if is_silent else 'warn',
                 'reason_title': Formatter.sentences(sentences),
                 'is_restart_offered': news.needs_restart or (
-                    is_stuck
+                    is_silent
                     and is_proxy_changed
                 ),
-                'is_new_ip_offered': self.is_new_ip_offered(profile),
                 'is_renew_offered': is_silent and bool(status),
             }
 

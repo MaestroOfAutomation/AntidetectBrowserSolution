@@ -8,7 +8,7 @@ from types import SimpleNamespace
 
 import aiohttp
 import pytest
-from aiohttp_socks import ProxyConnector, ProxyError
+from aiohttp_socks import ProxyConnector
 
 from antidetect.browser import ChromeSetup
 from antidetect.constants import REROUTE_S_BY_HOST, STICKY_PROVIDERS
@@ -750,16 +750,6 @@ def make_watcher(
     return watcher
 
 
-def make_guard(tmp_path: Path, **fields) -> tuple[ExitWatcher, list[str]]:
-    """Наблюдение, которое останавливает страницы, и что оно сделало с браузером."""
-    calls = []
-    watcher = make_watcher(tmp_path, browser=BrowserKind.CHROME, **fields)
-    watcher.session.relay = SimpleNamespace(queue=None, close_tunnels=lambda: calls.append('closed'))
-    watcher.guard_pages(on_stop=lambda: calls.append('told'))
-
-    return watcher, calls
-
-
 async def test_change_in_same_place_needs_no_restart(tmp_path: Path):
     """Новый адрес в той же стране: новость одна, часовой пояс совпадает, координаты меняются на лету."""
     watcher = make_watcher(tmp_path, browser=BrowserKind.CHROME)
@@ -813,139 +803,28 @@ async def test_ipv6_of_same_exit_is_no_change(tmp_path: Path):
     assert watcher.report.state is ExitState.SAME
 
 
-@pytest.mark.parametrize('is_guarding', [False, True])
-async def test_one_look_through_other_home_is_no_change(tmp_path: Path, is_guarding: bool):
+async def test_one_look_through_other_home_is_no_change(tmp_path: Path):
     """Дом занят, и шлюз пустил одну проверку через чужой: следующая видит прежний адрес, новости нет."""
-    watcher, calls = make_guard(tmp_path)
-    if not is_guarding:
-        watcher.on_stop = None
+    watcher = make_watcher(tmp_path)
     # После прежнего адреса шлюз снова пускает через чужой дом: до следующего взгляда дело не доходит.
     for next_places, place in ((['us'], 'de'), (['us', 'de2'], 'de'), (['us', 'de'], 'us')):
         watcher.locator.next_places, watcher.locator.place = next_places, place
         assert not await watcher.check()
-    assert (watcher.report.state, calls) == (ExitState.SAME, [])
-    assert await watcher.session.relay.allow_tunnel()
+    assert watcher.report.state is ExitState.SAME
 
 
-async def test_pages_go_on_after_look(tmp_path: Path):
-    """Взгляд через чужой дом или без ответа закончился: соединение браузера сразу идёт дальше, а не ждёт до отказа."""
-    watcher, _ = make_guard(tmp_path)
-    for next_places, place in ((['us'], 'de'), ([], None)):
-        watcher.locator.next_places, watcher.locator.place = next_places, place
-        watcher.is_exit_known.clear()
-        await watcher.check()
-        assert watcher.is_exit_known.is_set()
+async def test_old_ip_is_news_again(tmp_path: Path):
+    """Провайдер сменил адрес и вернул прежний: страницы идут, а новостей две."""
+    watcher = make_watcher(tmp_path)
+    for place, previous in (('de2', 'de'), ('de', 'de2')):
+        watcher.locator.place = place
+        assert await watcher.check()
+        assert (watcher.report.ip, watcher.report.previous_ip) == (PLACES[place][0], PLACES[previous][0])
+        assert not await watcher.check()
 
 
-async def test_new_ip_stops_pages(tmp_path: Path):
-    """Провайдер сменил адрес: соединения закрыты, новые не открываются, человек узнаёт один раз."""
-    watcher, calls = make_guard(tmp_path)
-    assert await watcher.session.relay.allow_tunnel()
-    watcher.locator.place = 'de2'
-    assert [await watcher.check() for _ in range(2)] == [True, False]
-    assert calls == ['closed', 'told']
-    assert (watcher.report.state, watcher.report.pages_stopped) == (ExitState.CHANGED, True)
-    assert watcher.report.text.endswith('Pages are stopped.')
-    assert watcher.session.context.positions == []
-    watcher.locator.place = None
-    assert [await watcher.check() for _ in range(3)] == [False, True, False]
-    assert watcher.report.pages_stopped
-    assert not await watcher.session.relay.allow_tunnel()
-
-
-async def test_old_ip_starts_pages(tmp_path: Path):
-    """Прежний адрес вернулся: страницы идут дальше сами."""
-    watcher, _ = make_guard(tmp_path)
-    watcher.locator.place = 'de2'
-    await watcher.check()
-    watcher.locator.place = 'de'
-    assert await watcher.check()
-    assert (watcher.report.state, watcher.report.ip) == (ExitState.SAME, PLACES['de'][0])
-    assert await watcher.session.relay.allow_tunnel()
-    assert not await watcher.check()
-
-
-async def test_person_takes_new_ip(tmp_path: Path):
-    """Человек согласился на новый адрес: дальше он свой, а возврат прежнего снова останавливает страницы."""
-    watcher, calls = make_guard(tmp_path)
-    watcher.locator.place = 'de2'
-    await watcher.check()
-    await watcher.accept_exit()
-    report = watcher.report
-    assert (report.state, report.previous_ip, report.pages_stopped) == (ExitState.CHANGED, PLACES['de'][0], False)
-    assert 'stopped' not in report.text
-    assert len(watcher.session.context.positions) == 1
-    assert await watcher.session.relay.allow_tunnel()
-    assert not await watcher.check()
-    watcher.locator.place = 'de'
-    assert await watcher.check()
-    assert calls == ['closed', 'told'] * 2
-
-
-@pytest.mark.parametrize(('age_s', 'failure_count', 'waits', 'look_count'), [
-    (1.0, 0, False, 0),
-    (30.0, 0, False, 1),
-    # Браузер молчал дольше: первое же соединение ждёт, пока адрес не проверен.
-    (3600.0, 0, True, 1),
-    # Сервисы адреса не отвечают: страницы из-за этого не стоят.
-    (3600.0, 1, False, 1),
-])
-async def test_connection_after_pause_waits_for_look(
-    tmp_path: Path,
-    age_s: float,
-    failure_count: int,
-    waits: bool,
-    look_count: int,
-):
-    """После простоя адрес проверяется раньше, чем сайт увидит браузер."""
-    watcher, _ = make_guard(tmp_path)
-    watcher.first_interval_s = 60.0
-    watcher.looked_at -= age_s
-    watcher.failure_count = failure_count
-    worker = asyncio.create_task(watcher.watch_worker(lambda _: None))
-    await asyncio.sleep(0)
-    watcher.locator.place = 'de2'
-    assert await watcher.session.relay.allow_tunnel() is not waits
-    await asyncio.sleep(0.05)
-    assert bool(watcher.locator.look_count) is bool(look_count)
-    worker.cancel()
-
-
-@pytest.mark.parametrize(('age_s', 'is_wanted'), [(1.0, False), (6.0, True)])
-def test_refused_connection_calls_for_look(tmp_path: Path, age_s: float, is_wanted: bool):
-    """Прокси отказал: адрес проверяется сразу, но не на каждый отказ подряд."""
-    watcher, _ = make_guard(tmp_path)
-    watcher.looked_at -= age_s
-    watcher.session.relay.on_doubt()
-    assert watcher.is_look_wanted.is_set() is is_wanted
-
-
-@pytest.mark.parametrize(('url', 'changes', 'has_relay', 'is_guarded'), [
-    ('http://customer-bob:pw@pr.oxylabs.io:7777', {}, True, True),
-    ('http://customer-bob:pw@pr.oxylabs.io:7777', {'sticky_session': False}, True, False),
-    # Провайдер неизвестен: адрес может меняться с каждым запросом.
-    ('http://bob:pw@proxy.example:80', {}, True, False),
-    # Без ретранслятора страницы идут мимо приложения: остановить их нечем.
-    ('http://customer-bob:pw@pr.oxylabs.io:7777', {}, False, False),
-])
-async def test_guard_of_kept_ip(
-    store: Store, tmp_path: Path, url: str, changes: dict, has_relay: bool, is_guarded: bool,
-):
-    """Останавливаются страницы только того профиля, который держит один адрес."""
-    profile = add_profile(store, 'One', url=url).model_copy(update=changes)
-    sessions = StickySessions(store=store, locator=WatchedLocator())
-    session = make_watcher(tmp_path).session
-    session.profile = profile
-    if has_relay:
-        session.relay = SimpleNamespace(queue=None)
-    sessions.start_watch(session=session, on_news=print)
-    sessions.guard_pages(session=session, on_stop=print)
-    assert bool(sessions.watcher_by_id[profile.profile_id].on_stop) is is_guarded
-    sessions.stop_watch(profile.profile_id)
-
-
-async def test_guard_through_provider_proxy(store: Store, monkeypatch: pytest.MonkeyPatch):
-    """Через настоящие сокеты: провайдер забрал адрес, с нового сайт не увидел ни одного запроса до согласия."""
+async def test_change_through_provider_proxy(store: Store, monkeypatch: pytest.MonkeyPatch):
+    """Через настоящие сокеты: провайдер забрал адрес, страницы идут дальше с новым, человек узнаёт один раз."""
     monkeypatch.setattr('antidetect.geo.GEO_SOURCE_URL_BY_NAME', {'ipwho.is': 'http://ipwho.is/'})
     proxy = ProviderProxy(r'-s-([a-z0-9]{12}):secret$')
     await proxy.start()
@@ -967,32 +846,23 @@ async def test_guard_through_provider_proxy(store: Store, monkeypatch: pytest.Mo
     )
     news = []
     sessions.start_watch(session=session, on_news=lambda *told: news.append(told))
-    sessions.guard_pages(session=session, on_stop=lambda: None)
     watcher = sessions.watcher_by_id[profile.profile_id]
     watcher.confirm_pauses_s = (0.0, 0.0)
 
     async def open_site() -> str:
-        """Просит страницу через ретранслятор, как браузер: адрес выхода или отказ."""
+        """Просит страницу через ретранслятор, как браузер: адрес выхода."""
         connector = ProxyConnector.from_url(relay.server_url)
-        async with aiohttp.ClientSession(connector=connector) as client:
-            try:
-                async with client.get('http://shop.example/') as answer:
-                    return await answer.text()
-
-            except (aiohttp.ClientError, ProxyError):
-                return 'refused'
+        async with aiohttp.ClientSession(connector=connector) as client, client.get('http://shop.example/') as answer:
+            return await answer.text()
 
     assert geo.ip in await open_site()
     proxy.expire(login.session_id)
-    watcher.looked_at -= 60.0
-    assert await open_site() == 'refused'
-    new_ip = watcher.new_ip
-    assert [request.exit_ip for request in proxy.requests if request.host == 'shop.example'] == [geo.ip]
-    assert store.get_profile('One').sticky_exit is None
-    await sessions.accept_exit(profile_id=profile.profile_id, on_news=lambda *told: news.append(told))
-    assert new_ip in await open_site()
-    assert store.get_profile('One').sticky_exit.geo.ip == new_ip
-    assert [text.endswith('stopped.') for _, text in news] == [True, False]
+    assert await watcher.check()
+    sessions._tell_news(on_news=lambda *told: news.append(told), watcher=watcher)
+    assert watcher.geo.ip != geo.ip
+    assert watcher.geo.ip in await open_site()
+    assert store.get_profile('One').sticky_exit.geo.ip == watcher.geo.ip
+    assert len(news) == 1
     sessions.stop_watch(profile.profile_id)
     await relay.stop()
     proxy.stop()

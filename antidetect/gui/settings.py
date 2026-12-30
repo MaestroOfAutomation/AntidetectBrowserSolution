@@ -147,7 +147,6 @@ class SettingsPage:
                 if line.strip()
             ],
             'never_own_ip': self.form.never_own_ip,
-            'stops_pages_on_new_ip': self.form.stops_pages_on_new_ip,
             'check_updates': self.form.check_updates,
         }
         problems: dict[str, str] = {}
@@ -599,10 +598,6 @@ class SettingsPage:
             own_ip_switch.bind_value(self.form, 'never_own_ip')
             own_ip_switch.props('dense data-part=own-ip')
             ui.label(say(NEVER_OWN_IP_HINT)).classes('hint')
-            ip_switch: ui.switch = ui.switch(
-                say('Stop the pages of a profile that keeps one IP when the IP changes'),
-            )
-            ip_switch.bind_value(self.form, 'stops_pages_on_new_ip').props('dense')
             with ui.element('div').classes('sheet-line'):
                 updates_switch: ui.switch = ui.switch(
                     say('Check for updates and download new builds of ABS'),

@@ -337,19 +337,6 @@ class CommandBook:
                 copied_note=copy_cells['copy_note'],
             ),
         ]
-        if rows.is_new_ip_offered(profile):
-            commands.append(Command(
-                key=f'go_on:{profile.profile_id}',
-                title=say('Go on with the new IP'),
-                icon='sym_o_play_arrow',
-                run=partial(
-                    self.state.manager.accept_exit,
-                    profile.profile_id,
-                ),
-                words=self._generate_words(name='renew_ip', extra=words),
-                hint=name,
-                color=color,
-            ))
 
         return commands
 

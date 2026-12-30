@@ -752,7 +752,7 @@ class ProfileManager:
         Emit news about the exit IP of a running profile.
         """
         report: ExitReport = self.sticky.watcher_by_id[profile_id].report
-        if report.state is ExitState.CHANGED and not report.pages_stopped:
+        if report.state is ExitState.CHANGED:
             self.history.add_exit(
                 profile_id=profile_id,
                 geo=self.sticky.watcher_by_id[profile_id].geo,
@@ -761,15 +761,6 @@ class ProfileManager:
             profile_id=profile_id,
             status=ProfileStatus.RUNNING,
             message=text,
-        )
-
-    async def accept_exit(self, profile_id: str):
-        """
-        Let the stopped pages of a running profile go on with its new exit IP.
-        """
-        await self.sticky.accept_exit(
-            profile_id=profile_id,
-            on_news=self._emit_exit_news,
         )
 
     async def renew_exit(

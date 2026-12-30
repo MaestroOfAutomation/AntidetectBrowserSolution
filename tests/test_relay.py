@@ -64,11 +64,9 @@ async def test_relay_reports_wrong_socks5_password():
     echo, echo_port = await start_echo_server()
     upstream, upstream_port = await start_fake_socks5('alice', 's3cret', [])
     relay = SocksRelay(Proxy(scheme='socks5', host='127.0.0.1', port=upstream_port, username='alice', password='wrong'))
-    relay.on_doubt = Mock()
     url = await relay.start()
     _, writer, status = await connect_through_relay(url, 'shop.example', echo_port)
     assert status != 0
-    relay.on_doubt.assert_called_once_with()
     writer.close()
     await relay.stop()
     upstream.close()
@@ -842,12 +840,10 @@ async def test_page_without_tls_goes_out_once():
 
 
 @pytest.mark.parametrize('ending', [b'HTTP/1.1 502 Bad Gateway\r\n\r\nno IPv4 addresses found', b''])
-async def test_gateway_without_home_raises_doubt(ending: bytes):
-    """Шлюз согласился, а вместо TLS прислал отказ: в браузер он не попадает, а приложение проверит IP."""
+async def test_refusal_of_gateway_stays_here(ending: bytes):
+    """Шлюз согласился, а вместо TLS прислал отказ: в браузер он не попадает."""
     home = FakeHome()
     relay = await home.start()
-    doubts: list[bool] = []
-    relay.on_doubt = lambda: doubts.append(True)
     reader, writer = await ask_relay(relay, port=443)
     writer.write(TLS_HELLO)
     await home.wait_tunnels()
@@ -855,29 +851,5 @@ async def test_gateway_without_home_raises_doubt(ending: bytes):
     home.waiting[0].close()
     async with asyncio.timeout(5.0):
         assert await reader.read() == SOCKS_YES
-    assert doubts == [True]
     writer.close()
-    await relay.stop()
-
-
-async def test_stopped_pages_do_not_reach_the_proxy():
-    """Провайдер сменил IP: новые соединения получают отказ, открытые закрываются."""
-    home = FakeHome()
-    relay = await home.start()
-    writers = await ask_sites(relay, count=2)
-    assert await home.wait_tunnels() == 2
-
-    async def refuse() -> bool:
-        return False
-
-    relay.allow_tunnel = refuse
-    relay.close_tunnels()
-    async with asyncio.timeout(5.0):
-        while relay.tunnels:
-            await asyncio.sleep(0.01)
-        reader, writer = await ask_relay(relay, port=443)
-        assert (await reader.read())[3] != 0
-    assert len(home.waiting) == 2
-    for closed_writer in [*writers, writer]:
-        closed_writer.close()
     await relay.stop()

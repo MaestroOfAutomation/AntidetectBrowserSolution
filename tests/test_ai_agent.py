@@ -201,7 +201,6 @@ def make_agent(
         find_result_names=lambda: ['price'],
         run_folder=tmp_path / 'run',
         slot=queue.join(run=run, limit=1, is_continued=False),
-        check_exit=AsyncMock(),
         wait_proxy=AsyncMock(),
         on_change=lambda: None,
     )
@@ -1011,19 +1010,6 @@ def test_new_note_keeps_damaged_file(tmp_path: Path, damage: str):
     SiteBook(path).save(host='news.example', text='Сначала закрыть окно')
     assert [kept.read_text(encoding='utf-8') for kept in tmp_path.glob('sites.json.broken-*')] == [text]
     assert SiteBook(path).find_text('news.example') == 'Сначала закрыть окно'
-
-
-async def test_page_waits_for_answer_about_ip(tmp_path: Path, done_actions: list[AgentAction]):
-    """IP сменился, страницы стоят: до ответа человека ни адрес не открывают, ни модель не спрашивают, «нет» кончает прогон."""
-    model = StubModel([DONE])
-    empty = make_view((), url='about:blank', text='An empty tab')
-    agent = make_agent(tmp_path, views=[empty], model=model)
-    agent.run.entries = [RunEntry(kind=EntryKind.PERSON, text='Register at https://shop.example')]
-    agent.check_exit = AsyncMock(side_effect=RefusedError('The IP of ann has changed'))
-    with pytest.raises(RefusedError):
-        await agent.work()
-    assert not done_actions
-    assert not model.questions
 
 
 async def test_repeat_ends_at_action_that_fails(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

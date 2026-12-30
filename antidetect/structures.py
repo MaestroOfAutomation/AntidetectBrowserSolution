@@ -659,10 +659,7 @@ class ExitReport(BaseModel):
     )
     pages_stopped: bool = Field(
         default=False,
-        description=(
-            'The pages of a window that a person opened get no connection until the person takes '
-            'the new IP in the app.'
-        ),
+        description='Always false since 6.2: a new IP stops no pages. Scripts can still read it.',
     )
 
 
@@ -1779,7 +1776,6 @@ class Settings(StoredModel):
     language: str = ''
     renew_deletes_data: bool = False
     renew_takes_ip: bool = True
-    stops_pages_on_new_ip: bool = False
     never_own_ip: bool = False
     legacy_converted: int = 0
     is_warm_up_known: bool = False

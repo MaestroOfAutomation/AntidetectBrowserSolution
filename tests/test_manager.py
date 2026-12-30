@@ -801,17 +801,16 @@ async def test_cancel_behind_open_browser_closes_it(tmp_path: Path, monkeypatch:
     assert [bool(event.stopped_at) for event in manager.history.list_events(profile.profile_id)] == [True]
 
 
-@pytest.mark.parametrize(('state', 'pages_stopped', 'ips'), [
-    (ExitState.SILENT, False, []),
-    (ExitState.CHANGED, True, []),
-    (ExitState.CHANGED, False, ['198.51.100.9']),
+@pytest.mark.parametrize(('state', 'ips'), [
+    (ExitState.SILENT, []),
+    (ExitState.CHANGED, ['198.51.100.9']),
 ])
-def test_unseen_exit_is_no_new_ip(tmp_path: Path, state: ExitState, pages_stopped: bool, ips: list[str]):
-    """Прокси замолчал или страницы остановлены: новость об этом есть, а нового IP сайты не видели."""
+def test_unseen_exit_is_no_new_ip(tmp_path: Path, state: ExitState, ips: list[str]):
+    """Прокси замолчал: новость об этом есть, а нового IP сайты не видели."""
     manager = ProfileManager(tmp_path)
     profile = manager.store.save_profile(Profile(name='Shop'))
     manager.sticky.watcher_by_id[profile.profile_id] = SimpleNamespace(
-        report=SimpleNamespace(state=state, pages_stopped=pages_stopped),
+        report=SimpleNamespace(state=state),
         geo=GeoInfo(ip='198.51.100.9', country_code='DE', timezone='Europe/Berlin'),
     )
     manager._emit_exit_news(profile_id=profile.profile_id, text='')

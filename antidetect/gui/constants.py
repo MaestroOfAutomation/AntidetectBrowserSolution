@@ -1973,11 +1973,6 @@ START_SILENT_NOTE = SummaryNote(
     text='Pages do not load now. Wait for it or check it in the ABS app.',
     tone='bad',
 )
-START_STOPPED_NOTE = SummaryNote(
-    title='New IP, the pages are stopped',
-    text='Take the new IP in the ABS app: the button is in the row of this profile.',
-    tone='bad',
-)
 START_WEBRTC_NOTE = SummaryNote(
     title='Sites can see your real IP',
     text=(
