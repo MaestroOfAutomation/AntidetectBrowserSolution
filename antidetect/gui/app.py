@@ -74,7 +74,6 @@ from antidetect.gui.constants import (
     REFRESH_INTERVAL_S,
     SHORTCUTS_SCRIPT,
     START_CSS_BY_THEME,
-    THEME_TITLE_BY_NAME,
     USUAL_PLACE,
     WARM_UPS_STOP_TEXT,
     WINDOWS_THEME_KEY,
@@ -210,6 +209,7 @@ class GuiShell:
             state=state,
             api_port=api_port,
             api_token=api_token,
+            choose_theme=self._choose_theme,
         )
         self.logs_page: LogsPage = LogsPage(state)
         self.changelog_dialog: ChangelogDialog = ChangelogDialog(state)
@@ -226,7 +226,6 @@ class GuiShell:
         self.asking_label: ui.label | None = None
         self.update_item: SideItem | None = None
         self.help_menu: ui.menu | None = None
-        self.theme_item: SideItem | None = None
         self.dark: ui.dark_mode | None = None
         self.update_pause_s: float = 1.0
         self.end_text: str = APP_CLOSED_TEXT
@@ -560,7 +559,6 @@ class GuiShell:
         """
         theme: GuiTheme = self.store.settings.theme
         self.dark.set_value(DARK_MODE_BY_THEME[theme])
-        self.theme_item.show_title(say(THEME_TITLE_BY_NAME[theme]))
 
     @staticmethod
     def _generate_address(place: PagePlace) -> str:
@@ -665,19 +663,9 @@ class GuiShell:
         self.store.update_settings({'theme': theme})
         self._show_theme()
 
-    def _switch_theme(self):
-        """
-        Take the next theme and remember it.
-        """
-        themes: list[GuiTheme] = list(GuiTheme)
-        theme: GuiTheme = themes[
-            (themes.index(self.store.settings.theme) + 1) % len(themes)
-        ]
-        self._choose_theme(theme)
-
     def _add_sidebar(self):
         """
-        Add the navigation with the update, the theme, the help and the quit.
+        Add the navigation with the update, the help and the quit.
         """
         pages: list[tuple[str, str, str]] = [
             ('profiles', say('Profiles'), 'group'),
@@ -686,7 +674,6 @@ class GuiShell:
             ('extensions', say('Extensions'), 'extension'),
             ('tasks', say('AI automation'), 'smart_toy'),
             ('settings', say('Settings'), 'settings'),
-            ('logs', say('Logs'), 'article'),
         ]
         with ui.element('nav').classes('side'):
             with ui.element('div').classes('side-title'):
@@ -728,17 +715,12 @@ class GuiShell:
             self.dark = ui.dark_mode(
                 DARK_MODE_BY_THEME[self.store.settings.theme],
             )
-            self.theme_item = SideItem(
-                title=say(THEME_TITLE_BY_NAME[self.store.settings.theme]),
-                icon='dark_mode',
-                on_click=self._switch_theme,
-            )
-            help_item: SideItem = SideItem(
+            self.item_by_page['logs'] = SideItem(
                 title=say('Help'),
                 icon='help',
                 on_click=None,
             )
-            with help_item, ui.menu() as self.help_menu:
+            with self.item_by_page['logs'], ui.menu() as self.help_menu:
                 ui.menu_item(
                     say(CHANGELOG_BUTTON_TITLE),
                     on_click=self.changelog_dialog.show,
@@ -749,6 +731,8 @@ class GuiShell:
                     link_item: ui.menu_item = ui.menu_item(say(title))
                     link_item.props['href'] = url
                     link_item.props['target'] = '_blank'
+                ui.separator()
+                ui.menu_item(say('Logs'), on_click=partial(self._open_page, 'logs'))
             if self.state.is_local:
                 SideItem(
                     title=say('Quit'),

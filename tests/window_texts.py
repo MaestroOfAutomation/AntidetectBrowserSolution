@@ -191,7 +191,7 @@ SYSTEM_TEXTS = (
     'NAME', 'TASK', 'VALUES', 'made up by the AI', '… and 5 more', 'its address changed',
     'ABS was closed or the computer slept', 'Skipped shop.example: asks for a captcha',
     'The file price.pdf is downloaded', 'The file price.pdf is not downloaded: timed out',
-    'The file price.pdf is not downloaded, the run has ended', 'Unknown error, see Logs.',
+    'The file price.pdf is not downloaded, the run has ended', 'Unknown error, see Logs under Help.',
     'timed out. Try again.',
 )
 

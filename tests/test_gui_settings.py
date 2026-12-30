@@ -1,6 +1,7 @@
 import asyncio
 import sys
 from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 from nicegui import ui
@@ -43,7 +44,7 @@ def page(state: GuiState) -> SettingsPage:
 
 def open_settings(state: GuiState) -> SettingsPage:
     """Форма настроек с тем, что сохранено."""
-    page = SettingsPage(state=state, api_port=3000, api_token=None)
+    page = SettingsPage(state=state, api_port=3000, api_token=None, choose_theme=Mock())
     page._load({
         'default_browser', 'chrome_path', 'abs_path', 'start_page', 'start_urls', 'restore_tabs', 'check_updates',
     })
@@ -85,7 +86,7 @@ async def test_version_is_checked_by_button(
         return newest_version
 
     monkeypatch.setattr(state.installation, 'fetch_latest_version', fake_fetch)
-    async with user_simulation(SettingsPage(state=state, api_port=3000, api_token=None).render) as user:
+    async with user_simulation(SettingsPage(state=state, api_port=3000, api_token=None, choose_theme=Mock()).render) as user:
         await user.open('/')
         user.find('Check now').click()
         await user.should_see(shown_text)
@@ -117,7 +118,7 @@ async def test_new_abs_is_offered_and_installed(state: GuiState, monkeypatch: py
     monkeypatch.setattr(AbsInstallation, 'determine_google_parts', lambda _, app_path: parts)
     monkeypatch.setattr(state.abs_installation, 'fetch_latest_release', fake_fetch)
     monkeypatch.setattr(state.abs_installation, 'install_release', fake_install)
-    async with user_simulation(SettingsPage(state=state, api_port=3000, api_token=None).render) as user:
+    async with user_simulation(SettingsPage(state=state, api_port=3000, api_token=None, choose_theme=Mock()).render) as user:
         await user.open('/')
         # Так же начинается надпись переключателя.
         user.find(kind=ui.button, content='Check for updates').click()
@@ -145,7 +146,7 @@ async def test_failed_download_says_why(state: GuiState, monkeypatch: pytest.Mon
     monkeypatch.setattr(AbsInstallation, 'find_newest_build', lambda _: builds[0] if builds else None)
     monkeypatch.setattr(AbsInstallation, 'determine_google_parts', lambda _, app_path: parts)
     monkeypatch.setattr(state, 'install_latest_abs', install)
-    async with user_simulation(SettingsPage(state=state, api_port=3000, api_token=None).render) as user:
+    async with user_simulation(SettingsPage(state=state, api_port=3000, api_token=None, choose_theme=Mock()).render) as user:
         await user.open('/')
         user.find(kind=ui.button, content='Download').click()
         await user.should_see('GitHub did not answer: no network. Try again.')
@@ -161,7 +162,7 @@ async def test_browsers_are_drawn_again_when_changed(state: GuiState, monkeypatc
     """Раздел браузеров строился заново от каждой перемены в приложении и мигал. Части Chrome видны и в другой вкладке."""
     build = AbsBuild(version='159.0.8154.113-6', path=Path('/abs'), binary_path=Path(sys.executable))
     monkeypatch.setattr(AbsInstallation, 'add_google_parts', lambda self, app_path, chrome_path: None)
-    pages = [SettingsPage(state=state, api_port=3000, api_token=None) for _ in range(2)]
+    pages = [SettingsPage(state=state, api_port=3000, api_token=None, choose_theme=Mock()) for _ in range(2)]
 
     def render():
         for page in pages:
@@ -187,7 +188,7 @@ async def test_only_languages_with_texts(state: GuiState, monkeypatch: pytest.Mo
     """В списке только языки со словарём, выбранный раньше язык без словаря страницу не ломает."""
     monkeypatch.setattr(LANGUAGE, 'title_by_code', {'en': 'English', 'ru': 'Русский'})
     state.manager.store.update_settings({'language': saved})
-    async with user_simulation(SettingsPage(state=state, api_port=3000, api_token=None).render) as user:
+    async with user_simulation(SettingsPage(state=state, api_port=3000, api_token=None, choose_theme=Mock()).render) as user:
         await user.open('/')
         [select] = [
             select
@@ -315,7 +316,7 @@ async def test_app_control_warns_next_to_abs(
 ):
     """Включённый Smart App Control виден в настройках и там, где abs предлагают скачать. Пробный режим ничего не блокирует."""
     monkeypatch.setattr(AbsInstallation, 'find_app_control_state', lambda _: app_control)
-    page = SettingsPage(state=state, api_port=3000, api_token=None)
+    page = SettingsPage(state=state, api_port=3000, api_token=None, choose_theme=Mock())
     field = BrowserField(state=state, form=ProfileForm(browser=BrowserKind.ABS))
     for render in (page.render, field.render):
         async with user_simulation(render) as user:

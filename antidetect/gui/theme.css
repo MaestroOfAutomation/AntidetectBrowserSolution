@@ -132,7 +132,7 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
 .segments { display: inline-flex; flex: none; border: 1px solid var(--line-control); border-radius: 6px;
             overflow: hidden; }
 /* Quasar stretches children of a flex column. */
-.sheet-control > .segments { align-self: flex-start; }
+.sheet-control > .segments, .settings-section > .segments { align-self: flex-start; }
 .segments.plain { border-color: transparent; gap: 2px; }
 .segments .q-btn { min-height: 30px; padding: 0 10px; border-radius: 0; font-weight: 400; }
 .segments.plain .q-btn { flex: none; white-space: nowrap; min-height: 32px; border-radius: 6px; }

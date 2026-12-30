@@ -717,9 +717,9 @@ LONG_MONTH_TITLES: tuple[str, ...] = (
     'September', 'October', 'November', 'December',
 )
 THEME_TITLE_BY_NAME: dict[GuiTheme, str] = {
-    GuiTheme.SYSTEM: 'Theme: system',
-    GuiTheme.LIGHT: 'Theme: light',
-    GuiTheme.DARK: 'Theme: dark',
+    GuiTheme.SYSTEM: 'As on this computer',
+    GuiTheme.LIGHT: 'Light',
+    GuiTheme.DARK: 'Dark',
 }
 DARK_MODE_BY_THEME: dict[GuiTheme, bool | None] = {
     GuiTheme.SYSTEM: None,
@@ -1408,9 +1408,9 @@ BROWSER_ENDED_ERROR = 'browser has been closed'
 # '[pid=7526][err] libnss3.so: cannot open shared object file'
 BROWSER_OUTPUT_PATTERN = r'(?m)^\[pid=\d+\]\[err\] (.+)$'
 BROWSER_NOT_DOWNLOADED_TEXT = '{title} did not download: {reason}'
-BROWSER_ENDED_TEXT = 'The browser closed as soon as it started. Its output is in Logs.'
+BROWSER_ENDED_TEXT = 'The browser closed as soon as it started. Its output is in Logs under Help.'
 BROWSER_ENDED_WORDS_TEXT = (
-    'The browser closed as soon as it started: {words}. Its whole output is in Logs.'
+    'The browser closed as soon as it started: {words}. Its whole output is in Logs under Help.'
 )
 # "[Errno 13] Permission denied: '/data/profiles/7945fe87/.tmp-ccpswohk'"
 SYSTEM_ERROR_PATTERN = r"\[(?:Errno|WinError) (\d+)\] (.+?)(?:: '(.+)')?"
@@ -2071,7 +2071,9 @@ OLD_COOKIES_TEXT = (
 DELETE_OLD_COOKIES_HINT = 'Turn it on when a site still shows the old login.'
 OLD_COOKIES_KEPT_TEXT = '{profile} keeps the cookies it had.'
 RELOAD_TABS_TEXT = 'Reload its open tabs to use them.'
-UNKNOWN_ERROR_TEXT = 'An error that the app does not know: {reason}. The page Logs has its details.'
+UNKNOWN_ERROR_TEXT = (
+    'An error that the app does not know: {reason}. Logs under Help has its details.'
+)
 MOVED_LOGIN_TEXT = (
     'Sites see this login from another device and IP and can ask to confirm it. A proxy in the old '
     'country helps.'

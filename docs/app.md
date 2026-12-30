@@ -96,7 +96,7 @@ one pasted login have session ids of their own: after a return to one of them th
 each profile gets its IP back.
 
 The log is `logs/app.log` of the data folder. Versions before 3.0 could write proxy passwords into
-`logs/gui.log`: the app offers once to delete the old logs, and the **Logs** page does it later.
+`logs/gui.log`: the app offers once to delete the old logs, and **Logs** in the menu **Help** does it later.
 
 A checkout updates itself on start. The check is one request to `pypi.org/simple/antidetect/`
 and one to the releases of this repository on GitHub, without your profiles or settings.

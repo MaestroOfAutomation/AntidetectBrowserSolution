@@ -228,7 +228,7 @@ async def test_reading_that_breaks(manager: ProfileManager, monkeypatch: pytest.
     async with open_window(manager) as user:
         await user.should_see(ui.upload)
         await give_file(user, b'{}')
-        await user.should_see('History.json: An error that the app does not know: broken pipe. The page Logs has its details.')
+        await user.should_see('History.json: An error that the app does not know: broken pipe. Logs under Help has its details.')
         await user.should_see('Choose a file…')
 
 
@@ -320,7 +320,7 @@ async def test_failed_import_can_be_repeated(manager: ProfileManager, browser: F
     [
         (None, '1 visit saved in Shop.'),
         (PlaywrightError('Browser has crashed'), 'The history was not saved in Shop. Browser has crashed.'),
-        (RuntimeError(), 'The history was not saved in Shop. An error that the app does not know: RuntimeError. The page Logs has its details.'),
+        (RuntimeError(), 'The history was not saved in Shop. An error that the app does not know: RuntimeError. Logs under Help has its details.'),
     ],
     ids=['saved', 'known error', 'unknown error'],
 )

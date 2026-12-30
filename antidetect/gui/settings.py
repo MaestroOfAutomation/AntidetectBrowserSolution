@@ -1,6 +1,7 @@
 import asyncio
 import sys
 import time
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 
@@ -39,6 +40,7 @@ from antidetect.gui.constants import (
     START_PAGE_ORDER_HINT,
     START_PAGE_TITLE_BY_KIND,
     SYSTEM_TITLE_BY_PLATFORM,
+    THEME_TITLE_BY_NAME,
     TYPED_SETTINGS_FIELDS,
     WIDEVINE_MISSING_TEXT,
 )
@@ -64,6 +66,7 @@ from antidetect.structures import (
     AbsRelease,
     BrowserKind,
     GoogleParts,
+    GuiTheme,
     Settings,
     StartPageKind,
 )
@@ -74,7 +77,13 @@ class SettingsPage:
     Browsers, behaviour, automation, folders and the version, saved as they change.
     """
 
-    def __init__(self, state: GuiState, api_port: int, api_token: str | None):
+    def __init__(
+        self,
+        state: GuiState,
+        api_port: int,
+        api_token: str | None,
+        choose_theme: Callable[[GuiTheme], None],
+    ):
         self.state: GuiState = state
         self.ai_settings: AiSettings = AiSettings(state)
         self.webhook_field: WebhookField = WebhookField(state)
@@ -99,6 +108,11 @@ class SettingsPage:
         self.path_problem_by_name: dict[str, str] = {}
         self.chrome_input: ui.input | None = None
         self.abs_input: ui.input | None = None
+        self.theme_segments: Segments = Segments(
+            titles=say_titles(THEME_TITLE_BY_NAME),
+            on_pick=choose_theme,
+            label=say('Theme'),
+        )
         self.start_segments: Segments = Segments(
             titles=say_titles(START_PAGE_TITLE_BY_KIND),
             on_pick=self._pick_start_page,
@@ -457,6 +471,8 @@ class SettingsPage:
         self._show_path_problems()
         self.save_status.show()
         self._show_browsers()
+        if self.theme_segments.value != settings.theme:
+            self.theme_segments.press(settings.theme)
         if self.shown_start_page is not self.form.start_page:
             self._show_start_page()
 
@@ -479,9 +495,9 @@ class SettingsPage:
         for client in list(Client.instances.values()):
             client.run_javascript('location.reload()')
 
-    def _add_language_section(self):
+    def _add_look_section(self):
         """
-        Add the language of the window, its English name is there in every language.
+        Add the language of the window, its English name is there in every language, and the theme.
         """
         title: str = say('Language')
         chosen: str = self.store.settings.language
@@ -498,6 +514,8 @@ class SettingsPage:
             )
             language_select.classes('language')
             PropertySheet.name_control(control=language_select, title=title)
+            PropertySheet.add_title(say('Theme'))
+            self.theme_segments.render(self.store.settings.theme)
 
     def _add_path_rows(self):
         """
@@ -696,7 +714,7 @@ class SettingsPage:
             with ui.element('div').classes('sheet-line hint'):
                 self.save_status.render()
         with ui.element('div').classes('page-body'), ui.element('div').classes('settings'):
-            self._add_language_section()
+            self._add_look_section()
             with ui.element('div').classes('settings-section').props('data-part=browsers'):
                 PropertySheet.add_title(say('Browser of new profiles'))
                 self.browsers_box = ui.element('div').classes('w-full')
