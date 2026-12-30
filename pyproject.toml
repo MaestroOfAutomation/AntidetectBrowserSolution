@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "antidetect"
 dynamic = ["version"]
-description = "Free antidetect browser with AI automation: every profile is another computer. A GUI app, a local API and a Python library"
+description = "Free antidetect browser with AI automation: a separate PC for every account. App, local API and Python library"
 readme = "readme.md"
 requires-python = ">=3.11"
 license = "MIT"

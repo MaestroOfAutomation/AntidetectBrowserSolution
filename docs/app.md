@@ -176,6 +176,13 @@ three steps on the screen:
 | Vision | A token | Name, folder, tags, notes, proxy, cookies, system |
 | Undetectable | The open app | Name, folder, tags, notes, proxy, cookies, system, language |
 
+<p>
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-import-dark.png">
+  <img alt="The window Import profiles: eight antidetect browsers to choose from, and a place for files" src="screenshots/gui-import-light.png">
+</picture>
+</p>
+
 - **Beta** beside a browser: the import is made by its documentation, nobody has tried it with a real account yet. Look at
   a few profiles before you delete anything there. **Take a file instead** goes to the files when it does not work.
 - You see the profiles first and tick those that you want. Nothing changes in the other browser.
