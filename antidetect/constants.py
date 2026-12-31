@@ -2578,13 +2578,6 @@ NETWORK_TIME_FEATURE = 'NetworkTimeServiceQuerying'
 # access executable ...\ms-playwright\chromium-1248\...\chrome.exe ... Access is denied. (0x5)".
 # The service starts again without the container, and the first page fails with net::ERR_ABORTED.
 NETWORK_SANDBOX_FEATURE = 'NetworkServiceSandbox'
-# Chrome 159 and later try to log in to Windows with an empty password once in every new profile,
-# to learn if the computer has one. Windows writes 'An account failed to log on', event 4625, and
-# a watched company computer raises an alarm. Both only fill in passes of Google Wallet.
-BLANK_PASSWORD_FEATURES: tuple[str, ...] = (
-    'AutofillAiWalletPrivatePasses',
-    'AutofillAmbientAutofill',
-)
 # PlayReady of Chrome, which only Windows has: abs before ABS_PROTECTED_VIDEO_VERSION offers it to
 # sites with every identity.
 PLAYREADY_FEATURE = 'HardwareSecureDecryption'

@@ -38,7 +38,6 @@ Files that you download stay on your computer, and the list of profiles does mor
 - An AI task leaves the files that you download yourself alone, and no longer waits 10 minutes for a program that Chrome
   asks you about.
 - A profile with a download on its way closes at once. The part that has come is deleted.
-- Windows: new profiles no longer leave failed logins, event 4625, in the security log.
 - Google Chrome and Chromium: a mouse press of a script over CDP has the pressure of a real mouse.
 
 ### Removed

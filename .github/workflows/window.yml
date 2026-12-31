@@ -47,12 +47,8 @@ jobs:
           until [ -S /tmp/.X11-unix/X99 ]; do sleep 0.1; done
           DISPLAY=:99 openbox > /dev/null 2>&1 &
           echo DISPLAY=:99 >> "$GITHUB_ENV"
-      - name: New profiles leave no failed logins in the log of Windows
-        if: runner.os == 'Windows'
-        shell: bash
-        run: python tests/downloads_check.py window-report/logins chrome window --logins
       - name: Google Chrome on the screen of the machine
-        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        if: runner.os == 'Windows'
         shell: bash
         run: python tests/window_check.py window-report/chrome-small-screen chrome
       - name: Window of the app itself on the same screen

@@ -5,32 +5,22 @@
 python tests/downloads_check.py window-report/downloads chrome window
 python tests/downloads_check.py window-report/downloads abs window --abs /path/to/abs
 python tests/downloads_check.py window-report/downloads chrome window --real
-python tests/downloads_check.py window-report/logins chrome --logins
 
 Без --real файлы ложатся в папку отчёта, с ним в «Загрузки» компьютера, и проверка убирает их за собой.
---logins только на Windows, из командной строки администратора: три новых профиля не добавляют в журнал
-«Безопасность» событий 4625 «Вход не выполнен».
 """
 import asyncio
 import contextlib
 import json
-import re
 import shutil
-import subprocess
 import sys
 import time
 from argparse import ArgumentParser, Namespace
 from collections.abc import AsyncIterator
 from pathlib import Path
-from unittest.mock import patch
 
 import uvicorn
 from aiohttp import web
-from patchright.async_api import (
-    Error as PlaywrightError,
-    Page,
-    async_playwright,
-)
+from patchright.async_api import Page, async_playwright
 from window_check import Journal
 
 from antidetect.ai.page_reader import PageReader
@@ -69,7 +59,6 @@ PAGE = f"""<!doctype html><title>Files</title>
     addEventListener(name, () => seen.push(name));
   document.addEventListener('visibilitychange', () => seen.push(document.visibilityState));
 </script>"""
-FAILED_LOGIN_QUERY = '*[System[(EventID=4625)]]'
 
 
 class Shop:
@@ -308,50 +297,6 @@ class DownloadsCheck:
                 (self.downloads / f'{PREFIX}{name}').unlink()
 
 
-def list_failed_logins() -> list[str]:
-    """Неудачные входы из журнала Windows: когда, какая программа, вид входа и код ошибки."""
-    events = subprocess.run(
-        ['wevtutil', 'qe', 'Security', f'/q:{FAILED_LOGIN_QUERY}', '/f:xml'],
-        capture_output=True, text=True, encoding='utf-8', errors='replace',
-    )
-    assert events.returncode == 0, f'нужна командная строка администратора: {events.stderr}'
-
-    return [
-        ' '.join(re.findall(r"(?<=SystemTime=')[^']+|(?<='SubStatus'>)[^<]+|(?<='LogonType'>)[^<]+|(?<='ProcessName'>)[^<]+", event))
-        for event in events.stdout.split('</Event>')
-        if '<EventID>4625' in event
-    ]
-
-
-async def open_new_profiles(options: Namespace, manager: ProfileManager, name: str) -> list[str]:
-    """Открывает три новых профиля и отдаёт неудачные входы, которых до них не было."""
-    known = set(list_failed_logins())
-    for number in range(3):
-        profile = manager.store.save_profile(Profile(name=f'{name} {number}', browser=BrowserKind(options.browser)))
-        session = await manager.start(profile.profile_id, headless=not options.window)
-        page = await session.context.new_page()
-        with contextlib.suppress(PlaywrightError):
-            await page.goto('data:text/html,<form><input name=email autocomplete=email><input name=password type=password></form>')
-            await page.click('[name=email]')
-        await asyncio.sleep(8.0)
-        await manager.stop(profile.profile_id)
-    logins = [login for login in list_failed_logins() if login not in known]
-    print(f'{name}:', len(logins), *logins, sep='\n  ', flush=True)
-
-    return logins
-
-
-async def check_logins(options: Namespace, journal: Journal):
-    """Сравнивает новые профили с такими же, где браузер пробует пустой пароль: без них проверка ничего не значит."""
-    manager = ProfileManager(options.folder.resolve() / 'data')
-    if options.abs:
-        manager.store.update_settings({'abs_path': options.abs})
-    logins = await open_new_profiles(options=options, manager=manager, name='As the app starts it')
-    with patch('antidetect.browser.BLANK_PASSWORD_FEATURES', ()):
-        await open_new_profiles(options=options, manager=manager, name='With the features of Google Wallet')
-    journal.expect(options.browser, 'no failed logins in Windows', not logins, len(logins))
-
-
 async def main():
     """Читает команду и складывает всё в папку отчёта."""
     parser = ArgumentParser()
@@ -360,7 +305,6 @@ async def main():
     parser.add_argument('window', nargs='?')
     parser.add_argument('--abs')
     parser.add_argument('--real', action='store_true')
-    parser.add_argument('--logins', action='store_true')
     parser.add_argument('--port', type=int, default=8300)
     options = parser.parse_args()
     sys.stdout.reconfigure(encoding='utf-8')
@@ -368,10 +312,7 @@ async def main():
     shutil.rmtree(options.folder, ignore_errors=True)
     options.folder.mkdir(parents=True)
     journal = Journal()
-    if options.logins:
-        await check_logins(options=options, journal=journal)
-    else:
-        await DownloadsCheck(options=options, journal=journal).run(BrowserKind(options.browser))
+    await DownloadsCheck(options=options, journal=journal).run(BrowserKind(options.browser))
     print(f'{journal.passed} checks passed, {len(journal.failures)} failed')
     sys.exit(bool(journal.failures))
 
