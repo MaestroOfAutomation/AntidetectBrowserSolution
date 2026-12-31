@@ -119,6 +119,21 @@ def generate_code(at_s: float) -> str:
     return MAKER.generate_code(MAKER.parse_key(KEY), at_s).text
 
 
+async def test_empty_page_has_one_pair_of_buttons(state: GuiState, clock: SimpleNamespace):
+    """Без логинов «Add login» и «Import…» стоят один раз, под словами страницы, с логинами один раз, в шапке."""
+    page = LoginsPage(state)
+    async with open_page(page.render) as user:
+        for title in ('Add login', 'Import…'):
+            assert len([button for button in user.find(ui.button).elements if button.text == title]) == 1
+        assert not any(tool.visible for tool in page.header_tools)
+        assert page.more_button.visible
+        save(state)
+        with user:
+            page.refresh()
+        assert all(tool.visible for tool in page.header_tools)
+        assert not page.empty_box.visible
+
+
 async def test_new_login_shows_its_code(state: GuiState, clock: SimpleNamespace):
     """Пустая страница зовёт добавить, после записи виден код, через период он другой, и копируется уже новый."""
     page = LoginsPage(state)

@@ -267,7 +267,7 @@ def test_given_proxy_counts_for_new_profile(monkeypatch: pytest.MonkeyPatch, tmp
 
 
 def test_hardware_list_matches_shown_pcs(store: Store):
-    """Список железа для «Alike» тот же, что показывают профили с этими ПК."""
+    """Список железа для «Same device» тот же, что показывают профили с этими ПК."""
     shown = {
         store.catalog.determine_traits(Profile(name='', browser=BrowserKind.ABS, device=preset.name)).hardware
         for preset in store.catalog.list_other_pcs()

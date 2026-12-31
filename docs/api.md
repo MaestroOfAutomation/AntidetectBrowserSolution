@@ -542,7 +542,7 @@ Graphics: Intel(R) UHD Graphics
 Processor: 8 cores, 8 GB memory
 Screen: 1280 × 720
 Canvas, WebGL: Noise of this profile
-Place: DE  Berlin  203.0.113.7
+Location: DE  Berlin  203.0.113.7
 Time zone: Europe/Berlin
 Language: de-DE, de, en-US, en
 WebRTC: Shows no IP

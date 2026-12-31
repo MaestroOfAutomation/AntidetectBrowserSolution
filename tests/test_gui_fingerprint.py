@@ -503,7 +503,7 @@ def test_summary_place_follows_proxy(
     if check:
         manager.store.save_proxy_check(proxy_id=entry.proxy_id, check=check)
     summary = FingerprintSummarizer(manager).summarize(Profile(name='Shop', proxy_id=entry.proxy_id))
-    assert (find_value(summary, 'Place'), find_value(summary, 'Time zone')) == (place, timezone)
+    assert (find_value(summary, 'Location'), find_value(summary, 'Time zone')) == (place, timezone)
     assert (UNCHECKED_PLACE_NOTE in list_notes(summary)) is (check is None)
 
 
@@ -544,12 +544,12 @@ def test_webrtc_line_by_proxy(
 def test_summary_deleted_proxy_has_no_place(manager: ProfileManager):
     """Удалённый прокси не показывается как свой IP: профиль без него не стартует."""
     summary = FingerprintSummarizer(manager).summarize(Profile(name='Shop', proxy_id='gone1234'))
-    assert find_value(summary, 'Place') is None
+    assert find_value(summary, 'Location') is None
 
 
 def test_summary_forbidden_own_ip_has_no_place(manager: ProfileManager):
     """Настройки закрыли свой IP: окно не обещает место этого компьютера, пока профиль сам его не разрешил."""
     manager.store.update_settings({'never_own_ip': True})
     summarizer = FingerprintSummarizer(manager)
-    assert find_value(summarizer.summarize(Profile(name='Shop')), 'Place') is None
-    assert find_value(summarizer.summarize(Profile(name='Shop', allows_own_ip=True)), 'Place')
+    assert find_value(summarizer.summarize(Profile(name='Shop')), 'Location') is None
+    assert find_value(summarizer.summarize(Profile(name='Shop', allows_own_ip=True)), 'Location')

@@ -514,12 +514,12 @@ On one IP Fingerprint Pro usually takes macOS or Windows profiles with the same 
 [Links between profiles](abs.md#links-between-profiles). New profiles take a device that no other profile shows,
 on Windows first of all another number of cores than the profiles on the same IP have. Older ones can share one:
 on a Mac, macOS profiles from before 3.0.0 all show your real Mac, and on Windows the profiles with **This PC** all
-show your PC. The filter **Alike** lists the profiles with one device while this computer has other devices to give.
+show your PC. The filter **Same device** lists the profiles with one device while this computer has other devices to give.
 
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-alike-dark.png">
-  <img alt="The filter Alike and the question which profiles get a new device: the oldest one of each device and those with browser data are not picked" src="screenshots/gui-alike-light.png">
+  <img alt="The filter Same device and the question which profiles get a new device: the oldest one of each device and those with browser data are not picked" src="screenshots/gui-alike-light.png">
 </picture>
 </p>
 
@@ -1218,7 +1218,7 @@ from a Mac to Windows or Linux and back. **Settings → Another computer → Imp
 
 - The file has the settings of the profile, its device, proxy, tags, note, cookies, what sites keep in the browser
   (localStorage, IndexedDB and files), extensions with their data, visited pages, bookmarks, open tabs and its accounts of the page [Logins](#logins).
-  It has no caches. The window asks about the other logins, and has an export of the logins alone under **More**.
+  It has no caches. The window asks about the other logins, and has an export of the logins alone under **⋮**.
 - On ABS sites see the same device there. The picture that a page draws comes from the graphics card and the fonts of
   the computer: on another system or graphics card it can differ. A profile on Google Chrome or Chromium shows the new
   computer. Then a site can notice the change and ask you to confirm the login.

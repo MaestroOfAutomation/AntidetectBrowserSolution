@@ -227,17 +227,18 @@ class TablePage:
         )
         self.filters.render('all')
 
-    def add_search(self, placeholder: str):
+    def add_search(self, label: str):
         """
-        Add the search field.
+        Add the search field, its label says what it looks through.
         """
         self.search_input = ui.input(
-            placeholder=placeholder,
+            placeholder=say('Search'),
             on_change=self._set_search,
         )
         self.search_input.props('clearable clear-icon=sym_o_close').classes('search')
-        self.search_input.props['aria-label'] = placeholder
-        self.search_input.props['title'] = say('Shortcut: /')
+        self.search_input.props['aria-label'] = label
+        shortcut: str = say('Shortcut: /')
+        self.search_input.props['title'] = f'{label}\n{shortcut}'
         self.search_input.add_slot('prepend', '<q-icon name="sym_o_search"></q-icon>')
 
     def add_bulk_bar(

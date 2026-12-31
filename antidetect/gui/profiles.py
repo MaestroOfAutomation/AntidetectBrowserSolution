@@ -1129,7 +1129,7 @@ class ProfilesPage(TablePage):
                     'all': say('All'),
                     'running': say('profiles|Running'),
                     'problems': say('Problems'),
-                    'alike': say('Alike'),
+                    'alike': say('Same device'),
                 })
             self.add_search(say('Search name, tag, IP, country'))
             self.tag_select = ui.select(

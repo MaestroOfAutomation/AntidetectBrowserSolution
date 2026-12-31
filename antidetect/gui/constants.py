@@ -1744,7 +1744,8 @@ document.addEventListener('keydown', (event) => {
     const search = document.querySelector('.search input');
     if (search) { event.preventDefault(); search.focus(); }
   } else if (event.code === 'KeyN') {
-    const button = document.querySelector('.page-main-action');
+    const buttons = [...document.querySelectorAll('.page-main-action')];
+    const button = buttons.find((shown) => shown.offsetParent);
     if (button) { event.preventDefault(); button.click(); }
   }
 });

@@ -344,7 +344,7 @@ class StartFactsGenerator:
             and own_timezone != self.geo.timezone,
         )
         place: StartGroup = StartGroup(
-            title=say('Place'),
+            title=say('Location'),
             value=say('Your real place'),
             mark=say('New') if self.is_place_new else '',
             lines=[

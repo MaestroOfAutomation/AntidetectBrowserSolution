@@ -83,7 +83,7 @@ async def test_filter_closes_when_devices_differ(state: GuiState, undos: dict[st
     page = ProfilesPage(state=state, open_proxies=lambda: None, connect_script=lambda profile_id: None, open_run=print, open_logins=print)
     async with user_simulation(page.render) as user:
         await user.open('/')
-        user.find('Alike').click()
+        user.find('Same device').click()
         await user.should_see('New devices…')
         assert {row['name']: row['reason'] for row in page.table.rows} == {
             'A': 'Same device and IP as B',
@@ -187,7 +187,7 @@ async def test_chrome_profiles_have_no_button(state: GuiState):
     page = ProfilesPage(state=state, open_proxies=lambda: None, connect_script=lambda profile_id: None, open_run=print, open_logins=print)
     async with user_simulation(page.render) as user:
         await user.open('/')
-        user.find('Alike').click()
+        user.find('Same device').click()
         await user.should_see(ALIKE_CHROME_TEXT)
         assert not page.devices_button.visible
 

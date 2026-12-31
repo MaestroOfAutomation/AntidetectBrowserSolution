@@ -236,7 +236,7 @@ class FingerprintSummarizer:
             place = '  '.join(part for part in (geo.country_code, geo.city, geo.ip) if part)
         lines: list[SummaryLine] = []
         if geo or not plan.proxy:
-            lines.append(SummaryLine(title=say('Place'), value=place))
+            lines.append(SummaryLine(title=say('Location'), value=place))
         if plan.timezone or not plan.proxy:
             timezone: str = plan.timezone or say('As on this computer')
             lines.append(SummaryLine(title=say('Time zone'), value=timezone))
@@ -329,7 +329,7 @@ class FingerprintSummarizer:
 
         is_own_place: bool = not (plan.proxy or plan.timezone or plan.languages)
         if is_own_place and profile.webrtc is not WebRtcPolicy.DISABLED:
-            lines.append(SummaryLine(title=say('Place'), value=say(OWN_PLACE_TEXT)))
+            lines.append(SummaryLine(title=say('Location'), value=say(OWN_PLACE_TEXT)))
         else:
             lines += self._generate_place_lines(plan=plan, geo=geo)
             lines.append(self.generate_webrtc_line(plan=plan, geo=geo))

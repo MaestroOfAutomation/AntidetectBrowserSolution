@@ -103,3 +103,21 @@ def test_arrows_open_and_close_submenu(code: str, place: str, pressed: list[str]
         handlers.keydown.forEach((handler) => handler({{code: {json.dumps(code)}, target, preventDefault() {{}}}}));
         console.log(JSON.stringify(pressed));
     """) == pressed
+
+
+@pytest.mark.parametrize(('shown', 'pressed'), [([True, False], ['0']), ([False, True], ['1']), ([False, False], [])])
+def test_shortcut_n_presses_visible_button(shown: list[bool], pressed: list[str]):
+    """На пустой странице кнопка шапки скрыта: клавиша N нажимает ту, что на экране."""
+    script = SHORTCUTS_SCRIPT.replace('<script>', '').replace('</script>', '')
+    assert run_node(f"""
+        const pressed = [], handlers = {{click: [], keydown: []}};
+        const buttons = {json.dumps(shown)}.map((isShown, index) => ({{offsetParent: isShown ? {{}} : null, click: () => pressed.push(`${{index}}`)}}));
+        const document = {{
+          addEventListener: (name, handler) => handlers[name].push(handler), querySelector: () => null,
+          querySelectorAll: (selector) => selector === '.page-main-action' ? buttons : [],
+        }};
+        {script}
+        const target = {{matches: () => false, closest: () => null}};
+        handlers.keydown.forEach((handler) => handler({{code: 'KeyN', target, preventDefault() {{}}}}));
+        console.log(JSON.stringify(pressed));
+    """) == pressed
