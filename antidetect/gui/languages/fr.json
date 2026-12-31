@@ -236,7 +236,6 @@
     "other": "Tags pour {count} profils"
   },
   "Tag": "Tag",
-  "Add tag": "Ajouter un tag",
   "All": "Tous",
   "profiles|Running": "Ouverts",
   "Problems": "Problèmes",
@@ -3207,5 +3206,31 @@
   "api scripts token port python curl developers": "api scripts jeton token port python curl développeurs developpeurs",
   "folder data path disk developers": "dossier données donnees chemin disque développeurs developpeurs",
   "path binary own build abs google chrome developers": "chemin exécutable executable propre build abs google chrome développeurs developpeurs",
-  "the browser asks a person whether to keep it, as it does with programs": "le navigateur demande à une personne s’il faut le garder, comme pour les programmes"
+  "the browser asks a person whether to keep it, as it does with programs": "le navigateur demande à une personne s’il faut le garder, comme pour les programmes",
+  "New tag": "Nouveau tag",
+  "Tags are changed in {count} profiles.": {
+    "one": "Tags modifiés dans {count} profil.",
+    "other": "Tags modifiés dans {count} profils."
+  },
+  "{count} profiles did not start.": {
+    "one": "{count} profil ne s’est pas lancé.",
+    "other": "{count} profils ne se sont pas lancés."
+  },
+  "Found {count} proxies.": {
+    "one": "{count} proxy trouvé.",
+    "other": "{count} proxys trouvés."
+  },
+  "{count} of them have a profile already.": {
+    "one": "{count} d’entre eux a déjà un profil.",
+    "other": "{count} d’entre eux ont déjà un profil."
+  },
+  "{count} of them go to the Proxies page without a profile.": {
+    "one": "{count} d’entre eux ira sans profil sur la page Proxys.",
+    "other": "{count} d’entre eux iront sans profil sur la page Proxys."
+  },
+  "The proxies are enough for {own_count} of {count} profiles. The others get:": {
+    "one": "Il y a assez de proxys pour {own_count} profil sur {count}. Les autres auront :",
+    "other": "Il y a assez de proxys pour {own_count} des {count} profils. Les autres auront :"
+  },
+  "The same proxies again": "Les mêmes proxys de nouveau"
 }

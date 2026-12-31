@@ -182,7 +182,6 @@
   "Delete {count} profiles?": "{count} profil silinsin mi?",
   "Tag {count} profiles": "{count} profili etiketle",
   "Tag": "Etiket",
-  "Add tag": "Etiket ekle",
   "All": "Tümü",
   "profiles|Running": "Açık",
   "Problems": "Sorunlu",
@@ -2766,5 +2765,13 @@
   "api scripts token port python curl developers": "api betikler token port python curl geliştiriciler gelistiriciler",
   "folder data path disk developers": "klasör klasor veri yol disk geliştiriciler gelistiriciler",
   "path binary own build abs google chrome developers": "yol program dosyası dosyasi kendi derleme abs google chrome geliştiriciler gelistiriciler",
-  "the browser asks a person whether to keep it, as it does with programs": "tarayıcı, programlarda olduğu gibi, saklanıp saklanmayacağını bir insana soruyor"
+  "the browser asks a person whether to keep it, as it does with programs": "tarayıcı, programlarda olduğu gibi, saklanıp saklanmayacağını bir insana soruyor",
+  "New tag": "Yeni etiket",
+  "Tags are changed in {count} profiles.": "{count} profilin etiketleri değişti.",
+  "{count} profiles did not start.": "{count} profil başlamadı.",
+  "Found {count} proxies.": "{count} proxy bulundu.",
+  "{count} of them have a profile already.": "{count} tanesinin zaten bir profili var.",
+  "{count} of them go to the Proxies page without a profile.": "{count} tanesi profilsiz olarak Proxy’ler sayfasına eklenir.",
+  "The proxies are enough for {own_count} of {count} profiles. The others get:": "Proxy’ler {count} profilden {own_count} tanesine yeter. Diğerleri için:",
+  "The same proxies again": "Yine aynı proxy’ler"
 }

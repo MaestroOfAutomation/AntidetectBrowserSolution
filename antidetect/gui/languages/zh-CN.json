@@ -182,7 +182,6 @@
   "Delete {count} profiles?": "删除 {count} 个环境？",
   "Tag {count} profiles": "为 {count} 个环境设置标签",
   "Tag": "标签",
-  "Add tag": "添加标签",
   "All": "全部",
   "profiles|Running": "运行中",
   "Problems": "有问题",
@@ -2766,5 +2765,13 @@
   "api scripts token port python curl developers": "api 接口 脚本 令牌 端口 python curl 开发者",
   "folder data path disk developers": "数据文件夹 目录 路径 磁盘 开发者",
   "path binary own build abs google chrome developers": "路径 程序文件 自己的版本 自行编译 abs google chrome 谷歌 开发者",
-  "the browser asks a person whether to keep it, as it does with programs": "浏览器要由人确认是否保留，程序文件都会这样"
+  "the browser asks a person whether to keep it, as it does with programs": "浏览器要由人确认是否保留，程序文件都会这样",
+  "New tag": "新标签",
+  "Tags are changed in {count} profiles.": "已更改 {count} 个环境的标签。",
+  "{count} profiles did not start.": "{count} 个环境未能启动。",
+  "Found {count} proxies.": "找到 {count} 个代理。",
+  "{count} of them have a profile already.": "其中 {count} 个已有环境在用。",
+  "{count} of them go to the Proxies page without a profile.": "其中 {count} 个没有对应的环境，会保存到“代理”页面。",
+  "The proxies are enough for {own_count} of {count} profiles. The others get:": "代理只够 {count} 个环境中的 {own_count} 个用。其余的环境：",
+  "The same proxies again": "重复使用这些代理"
 }

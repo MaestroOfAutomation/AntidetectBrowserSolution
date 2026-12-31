@@ -182,7 +182,6 @@
   "Delete {count} profiles?": "프로필 {count}개를 삭제할까요?",
   "Tag {count} profiles": "프로필 {count}개의 태그",
   "Tag": "태그",
-  "Add tag": "태그 추가",
   "All": "전체",
   "profiles|Running": "실행 중",
   "Problems": "문제 있음",
@@ -2766,5 +2765,13 @@
   "api scripts token port python curl developers": "api 스크립트 토큰 포트 python 파이썬 curl 개발자",
   "folder data path disk developers": "폴더 데이터 경로 디스크 저장 위치 저장위치 개발자",
   "path binary own build abs google chrome developers": "경로 실행 파일 실행파일 직접 빌드 abs google chrome 크롬 개발자",
-  "the browser asks a person whether to keep it, as it does with programs": "프로그램 파일처럼 브라우저가 보관할지 사람에게 묻습니다"
+  "the browser asks a person whether to keep it, as it does with programs": "프로그램 파일처럼 브라우저가 보관할지 사람에게 묻습니다",
+  "New tag": "새 태그",
+  "Tags are changed in {count} profiles.": "프로필 {count}개의 태그를 바꿨습니다.",
+  "{count} profiles did not start.": "프로필 {count}개를 시작하지 못했습니다.",
+  "Found {count} proxies.": "프록시 {count}개를 찾았습니다.",
+  "{count} of them have a profile already.": "그중 {count}개는 이미 다른 프로필이 쓰고 있습니다.",
+  "{count} of them go to the Proxies page without a profile.": "그중 {count}개는 프로필 없이 “프록시” 페이지에 저장됩니다.",
+  "The proxies are enough for {own_count} of {count} profiles. The others get:": "프록시가 프로필 {count}개 중 {own_count}개에만 충분합니다. 나머지 프로필:",
+  "The same proxies again": "같은 프록시 다시 사용"
 }

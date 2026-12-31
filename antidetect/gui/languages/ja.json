@@ -182,7 +182,6 @@
   "Delete {count} profiles?": "プロファイル{count}個を削除しますか？",
   "Tag {count} profiles": "プロファイル{count}個のタグ",
   "Tag": "タグ",
-  "Add tag": "タグを追加",
   "All": "すべて",
   "profiles|Running": "起動中",
   "Problems": "問題あり",
@@ -2766,5 +2765,13 @@
   "api scripts token port python curl developers": "apiトークン スクリプト ポート番号 python curl 開発者",
   "folder data path disk developers": "データフォルダ フォルダー パス ディスク 保存場所 保存先 開発者",
   "path binary own build abs google chrome developers": "パス 実行ファイル 独自ビルド abs google chrome クローム 開発者",
-  "the browser asks a person whether to keep it, as it does with programs": "プログラムなどのファイルは、残すかどうかをブラウザが人に確認します"
+  "the browser asks a person whether to keep it, as it does with programs": "プログラムなどのファイルは、残すかどうかをブラウザが人に確認します",
+  "New tag": "新しいタグ",
+  "Tags are changed in {count} profiles.": "プロファイル{count}個のタグを変更しました。",
+  "{count} profiles did not start.": "プロファイル{count}個を起動できませんでした。",
+  "Found {count} proxies.": "プロキシが{count}件見つかりました。",
+  "{count} of them have a profile already.": "うち{count}件はすでにほかのプロファイルが使っています。",
+  "{count} of them go to the Proxies page without a profile.": "うち{count}件はプロファイルに割り当てず、「プロキシ」のページに保存します。",
+  "The proxies are enough for {own_count} of {count} profiles. The others get:": "プロキシは{count}個中{own_count}個のプロファイル分です。残りのプロファイル：",
+  "The same proxies again": "同じプロキシをもう一度使う"
 }

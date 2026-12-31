@@ -236,7 +236,6 @@
     "other": "Etiquetar {count} perfiles"
   },
   "Tag": "Etiqueta",
-  "Add tag": "Añadir etiqueta",
   "All": "Todos",
   "profiles|Running": "Abiertos",
   "Problems": "Problemas",
@@ -3216,5 +3215,31 @@
   "api scripts token port python curl developers": "api scripts token puerto python curl desarrolladores",
   "folder data path disk developers": "carpeta datos ruta disco desarrolladores",
   "path binary own build abs google chrome developers": "ruta ejecutable compilación compilacion propia abs google chrome desarrolladores",
-  "the browser asks a person whether to keep it, as it does with programs": "el navegador pregunta a una persona si quiere conservarlo, como hace con los programas"
+  "the browser asks a person whether to keep it, as it does with programs": "el navegador pregunta a una persona si quiere conservarlo, como hace con los programas",
+  "New tag": "Nueva etiqueta",
+  "Tags are changed in {count} profiles.": {
+    "one": "Etiquetas cambiadas en {count} perfil.",
+    "other": "Etiquetas cambiadas en {count} perfiles."
+  },
+  "{count} profiles did not start.": {
+    "one": "{count} perfil no se abrió.",
+    "other": "{count} perfiles no se abrieron."
+  },
+  "Found {count} proxies.": {
+    "one": "{count} proxy encontrado.",
+    "other": "{count} proxies encontrados."
+  },
+  "{count} of them have a profile already.": {
+    "one": "{count} de ellos ya tiene un perfil.",
+    "other": "{count} de ellos ya tienen un perfil."
+  },
+  "{count} of them go to the Proxies page without a profile.": {
+    "one": "{count} de ellos irá sin perfil a la página Proxies.",
+    "other": "{count} de ellos irán sin perfil a la página Proxies."
+  },
+  "The proxies are enough for {own_count} of {count} profiles. The others get:": {
+    "one": "Hay proxies para {own_count} de {count} perfil. Los demás tendrán:",
+    "other": "Hay proxies para {own_count} de {count} perfiles. Los demás tendrán:"
+  },
+  "The same proxies again": "Los mismos proxies otra vez"
 }

@@ -267,7 +267,6 @@
     "other": "Теги для {count} профилей"
   },
   "Tag": "Тег",
-  "Add tag": "Добавить тег",
   "All": "Все",
   "profiles|Running": "Работают",
   "Problems": "Проблемы",
@@ -3451,5 +3450,43 @@
   "api scripts token port python curl developers": "api апи скрипты токен порт python питон curl разработчикам",
   "folder data path disk developers": "папка папки данные данных путь диск разработчикам",
   "path binary own build abs google chrome developers": "путь файл своя сборка abs google chrome хром разработчикам",
-  "the browser asks a person whether to keep it, as it does with programs": "браузер спрашивает человека, сохранить ли его, как и с программами"
+  "the browser asks a person whether to keep it, as it does with programs": "браузер спрашивает человека, сохранить ли его, как и с программами",
+  "New tag": "Новый тег",
+  "Tags are changed in {count} profiles.": {
+    "one": "Теги изменены у {count} профиля.",
+    "few": "Теги изменены у {count} профилей.",
+    "many": "Теги изменены у {count} профилей.",
+    "other": "Теги изменены у {count} профилей."
+  },
+  "{count} profiles did not start.": {
+    "one": "{count} профиль не запустился.",
+    "few": "{count} профиля не запустились.",
+    "many": "{count} профилей не запустились.",
+    "other": "{count} профиля не запустились."
+  },
+  "Found {count} proxies.": {
+    "one": "В списке {count} прокси.",
+    "few": "В списке {count} прокси.",
+    "many": "В списке {count} прокси.",
+    "other": "В списке {count} прокси."
+  },
+  "{count} of them have a profile already.": {
+    "one": "{count} из них уже занят другим профилем.",
+    "few": "{count} из них уже заняты другими профилями.",
+    "many": "{count} из них уже заняты другими профилями.",
+    "other": "{count} из них уже заняты другими профилями."
+  },
+  "{count} of them go to the Proxies page without a profile.": {
+    "one": "{count} из них останется без профиля на странице «Прокси».",
+    "few": "{count} из них останутся без профиля на странице «Прокси».",
+    "many": "{count} из них останутся без профиля на странице «Прокси».",
+    "other": "{count} из них останутся без профиля на странице «Прокси»."
+  },
+  "The proxies are enough for {own_count} of {count} profiles. The others get:": {
+    "one": "Прокси хватит на {own_count} из {count} профиля. Остальным достанется:",
+    "few": "Прокси хватит на {own_count} из {count} профилей. Остальным достанется:",
+    "many": "Прокси хватит на {own_count} из {count} профилей. Остальным достанется:",
+    "other": "Прокси хватит на {own_count} из {count} профилей. Остальным достанется:"
+  },
+  "The same proxies again": "Те же прокси ещё раз"
 }

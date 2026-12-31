@@ -236,7 +236,6 @@
     "other": "Tags für {count} Profile"
   },
   "Tag": "Tag",
-  "Add tag": "Tag hinzufügen",
   "All": "Alle",
   "profiles|Running": "Aktiv",
   "Problems": "Probleme",
@@ -3219,5 +3218,31 @@
   "api scripts token port python curl developers": "api skripte token port python curl entwickler",
   "folder data path disk developers": "ordner daten pfad festplatte speicherort entwickler",
   "path binary own build abs google chrome developers": "pfad programmdatei eigener build abs google chrome entwickler",
-  "the browser asks a person whether to keep it, as it does with programs": "der Browser fragt einen Menschen, ob er sie behalten soll, wie bei Programmen"
+  "the browser asks a person whether to keep it, as it does with programs": "der Browser fragt einen Menschen, ob er sie behalten soll, wie bei Programmen",
+  "New tag": "Neuer Tag",
+  "Tags are changed in {count} profiles.": {
+    "one": "Tags in {count} Profil geändert.",
+    "other": "Tags in {count} Profilen geändert."
+  },
+  "{count} profiles did not start.": {
+    "one": "{count} Profil ist nicht gestartet.",
+    "other": "{count} Profile sind nicht gestartet."
+  },
+  "Found {count} proxies.": {
+    "one": "{count} Proxy gefunden.",
+    "other": "{count} Proxys gefunden."
+  },
+  "{count} of them have a profile already.": {
+    "one": "{count} davon hat schon ein Profil.",
+    "other": "{count} davon haben schon ein Profil."
+  },
+  "{count} of them go to the Proxies page without a profile.": {
+    "one": "{count} davon kommt ohne Profil auf die Seite „Proxys“.",
+    "other": "{count} davon kommen ohne Profil auf die Seite „Proxys“."
+  },
+  "The proxies are enough for {own_count} of {count} profiles. The others get:": {
+    "one": "Die Proxys reichen für {own_count} von {count} Profil. Die anderen bekommen:",
+    "other": "Die Proxys reichen für {own_count} von {count} Profilen. Die anderen bekommen:"
+  },
+  "The same proxies again": "Noch einmal dieselben Proxys"
 }

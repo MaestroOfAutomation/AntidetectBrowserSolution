@@ -267,7 +267,6 @@
     "other": "Теги для {count} профілів"
   },
   "Tag": "Тег",
-  "Add tag": "Додати тег",
   "All": "Усі",
   "profiles|Running": "Працюють",
   "Problems": "Проблеми",
@@ -2385,7 +2384,7 @@
   "Bring your profiles": "Перенесіть свої профілі",
   "Use with your AI agent": "Підключити свого ШІ-агента",
   "Claude Code, Codex, Cursor and others: they open profiles and work in them.": "Claude Code, Codex, Cursor та інші: вони відкривають профілі й працюють у них.",
-  "Paste a list of proxies": "Вставте список проксі",
+  "Paste a list of proxies": "Вставити список проксі",
   "Many accounts? Get a profile for each proxy at once.": "Багато акаунтів? Створіть профіль для кожного проксі одразу.",
   "Or begin another way": "Або почніть інакше",
   "Import profiles…": "Імпорт профілів…",
@@ -3466,5 +3465,43 @@
   "api scripts token port python curl developers": "api апі скрипти токен порт python пайтон curl розробникам",
   "folder data path disk developers": "папка тека дані шлях диск де зберігається розробникам",
   "path binary own build abs google chrome developers": "шлях файл програми власна збірка abs google chrome хром розробникам",
-  "the browser asks a person whether to keep it, as it does with programs": "браузер питає людину, чи зберегти його, як і з програмами"
+  "the browser asks a person whether to keep it, as it does with programs": "браузер питає людину, чи зберегти його, як і з програмами",
+  "New tag": "Новий тег",
+  "Tags are changed in {count} profiles.": {
+    "one": "Теги змінено в {count} профілю.",
+    "few": "Теги змінено в {count} профілів.",
+    "many": "Теги змінено в {count} профілів.",
+    "other": "Теги змінено в {count} профілів."
+  },
+  "{count} profiles did not start.": {
+    "one": "{count} профіль не запустився.",
+    "few": "{count} профілі не запустилися.",
+    "many": "{count} профілів не запустилися.",
+    "other": "{count} профілів не запустилися."
+  },
+  "Found {count} proxies.": {
+    "one": "У списку {count} проксі.",
+    "few": "У списку {count} проксі.",
+    "many": "У списку {count} проксі.",
+    "other": "У списку {count} проксі."
+  },
+  "{count} of them have a profile already.": {
+    "one": "{count} з них уже зайнятий іншим профілем.",
+    "few": "{count} з них уже зайняті іншими профілями.",
+    "many": "{count} з них уже зайняті іншими профілями.",
+    "other": "{count} з них уже зайняті іншими профілями."
+  },
+  "{count} of them go to the Proxies page without a profile.": {
+    "one": "{count} з них залишиться без профілю на сторінці «Проксі».",
+    "few": "{count} з них залишаться без профілю на сторінці «Проксі».",
+    "many": "{count} з них залишаться без профілю на сторінці «Проксі».",
+    "other": "{count} з них залишаться без профілю на сторінці «Проксі»."
+  },
+  "The proxies are enough for {own_count} of {count} profiles. The others get:": {
+    "one": "Проксі вистачить на {own_count} із {count} профілю. Решта отримає:",
+    "few": "Проксі вистачить на {own_count} із {count} профілів. Решта отримає:",
+    "many": "Проксі вистачить на {own_count} із {count} профілів. Решта отримає:",
+    "other": "Проксі вистачить на {own_count} із {count} профілів. Решта отримає:"
+  },
+  "The same proxies again": "Ті самі проксі ще раз"
 }
