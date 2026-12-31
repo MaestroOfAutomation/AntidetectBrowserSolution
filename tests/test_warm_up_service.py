@@ -83,6 +83,7 @@ async def test_queue_keeps_order_and_limit(stand):
     await wait_until(lambda: len(stand.visitors) == 2, message='Two warm-ups have not begun')
     await asyncio.sleep(0.02)
     assert [run.status for run in runs] == [WarmUpStatus.WORKING] * 2 + [WarmUpStatus.WAITING] * 2
+    assert stand.manager.sleep_guard.reasons == {'warm-up'}
     await stand.service.stop(runs[1].profile_id)
     await stand.wait_for(runs[2], WarmUpStatus.WORKING)
     assert runs[3].status is WarmUpStatus.WAITING
@@ -90,6 +91,7 @@ async def test_queue_keeps_order_and_limit(stand):
     names = [launch['name'] for launch in stand.launches]
     # Первые два запускаются разом, кто из них откроется раньше, решает система.
     assert (sorted(names[:2]), names[2:]) == (['a', 'b'], ['c', 'd'])
+    assert not stand.manager.sleep_guard.reasons
 
 
 async def test_stop_of_waiting_opens_nothing(stand):

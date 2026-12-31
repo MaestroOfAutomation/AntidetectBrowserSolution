@@ -2421,6 +2421,8 @@ class LaunchPlan(NamedTuple):
     muted: bool = False
     local_proxy: Proxy | None = None
     hides_files: bool = False
+    native_downloads: bool = False
+    asks_for_files: bool = True
 
     @property
     def reached_proxy(self) -> Proxy | None:

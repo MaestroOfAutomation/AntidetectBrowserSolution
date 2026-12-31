@@ -42,6 +42,7 @@ from antidetect.constants import (
     AI_MODEL_CLASS_ARG,
     AI_MODEL_CPU_AUDIO_FEATURE,
     AXES_TABLE,
+    BLANK_PASSWORD_FEATURES,
     BROWSER_SHORT_TITLE_BY_KIND,
     BROWSERS_DIR,
     BROWSERS_PATH_ENV,
@@ -54,6 +55,7 @@ from antidetect.constants import (
     CLIENT_HINTS_ENV,
     CONTAINER_HOST_PATTERN,
     CONTAINER_MARK_PATHS,
+    CONTENT_SETTING_ALLOW,
     COUNTRY_ARG,
     CPU_TIER_PREFERENCE,
     DATABASE_LOCKS_PATTERN,
@@ -96,6 +98,7 @@ from antidetect.constants import (
     MISSING_EXECUTABLE_TEXT,
     MISSING_LIBRARY_HINT,
     MISSING_LIBRARY_PATTERN,
+    NATIVE_DOWNLOADS_ENV,
     NETWORK_SANDBOX_FEATURE,
     NETWORK_TIME_FEATURE,
     NO_SANDBOX_ENV,
@@ -122,6 +125,7 @@ from antidetect.constants import (
     SCREEN_INFO_ARG,
     SCREEN_INFO_VERSION,
     SEED_OFF_VALUES,
+    SEVERAL_FILES_SETTING,
     SOCKS_RESOLVER_RULES_ARG,
     TABLE_BY_REVISION,
     TASKBAR_HEIGHT_BY_PLATFORM,
@@ -1616,6 +1620,8 @@ class ChromeSetup:
         muted: bool = False,
         local_proxy: Proxy | None = None,
         hides_files: bool = False,
+        native_downloads: bool = False,
+        asks_for_files: bool = True,
     ) -> LaunchPlan:
         """
         Generate the plan of one launch from the profile and the location of its exit IP.
@@ -1626,6 +1632,8 @@ class ChromeSetup:
         window can cover the one of the profile.
         is_virtual: the window has an Xvfb display of its own.
         local_proxy: the end of the tunnel of a server link.
+        native_downloads: Chrome saves the files of sites itself, not the driver.
+        asks_for_files: a person answers when a page gives several files at once.
         """
         # The start saves this table: with another one the second start would change the languages.
         profile = profile.model_copy(
@@ -1726,6 +1734,8 @@ class ChromeSetup:
             muted=muted,
             local_proxy=local_proxy,
             hides_files=hides_files,
+            native_downloads=native_downloads,
+            asks_for_files=asks_for_files,
         )
 
     @staticmethod
@@ -1823,6 +1833,8 @@ class ChromeSetup:
             features.append(EXTENSIONS_EXCEPT_FEATURE)
         if sys.platform == 'win32' and plan.profile.browser is BrowserKind.CHROMIUM:
             features.append(NETWORK_SANDBOX_FEATURE)
+        if sys.platform == 'win32':
+            features += BLANK_PASSWORD_FEATURES
         if plan.browser_proxy and plan.profile.browser is BrowserKind.ABS:
             features.append(DNS_UPGRADE_FEATURE)
         # A second after its start Chrome gets the time from http://clients2.google.com/time/1/current
@@ -2244,6 +2256,8 @@ class ChromeSetup:
             env['LANGUAGE'] = plan.display_language
         if plan.client_hints:
             env[CLIENT_HINTS_ENV] = json.dumps(plan.client_hints.metadata)
+        if plan.native_downloads:
+            env[NATIVE_DOWNLOADS_ENV] = '1'
         proxy: Proxy | None = plan.reached_proxy
         if plan.profile.browser is not BrowserKind.ABS or not proxy:
             return env
@@ -2401,6 +2415,24 @@ class ChromeSetup:
         for name in ('url_blocklist', 'url_allowlist'):
             preferences.get('policy', {}).pop(name, None)
 
+    @staticmethod
+    def _write_file_question(preferences: dict, asks_for_files: bool):
+        """
+        Let pages give several files at once where nobody answers, or let Chrome ask again.
+        """
+        # Chrome gives the first file of five and shows 'Download multiple files' for the others.
+        profile_preferences: dict = preferences.setdefault('profile', {})
+        settings: dict[str, int] = profile_preferences.get(
+            'default_content_setting_values',
+            {},
+        )
+        if not asks_for_files:
+            settings.setdefault(SEVERAL_FILES_SETTING, CONTENT_SETTING_ALLOW)
+            profile_preferences['default_content_setting_values'] = settings
+        # The page of settings has only 'ask' and 'block': 'allow' is from a start without a person.
+        elif settings.get(SEVERAL_FILES_SETTING) == CONTENT_SETTING_ALLOW:
+            del settings[SEVERAL_FILES_SETTING]
+
     def write_preferences(self, plan: LaunchPlan):
         """
         Write languages and the WebRTC policy into Default/Preferences the way Chrome keeps them.
@@ -2466,6 +2498,10 @@ class ChromeSetup:
         self._write_page_limits(
             preferences=preferences,
             hides_files=plan.hides_files,
+        )
+        self._write_file_question(
+            preferences=preferences,
+            asks_for_files=plan.asks_for_files,
         )
         # Without a clean exit Chrome greets the next start with "Restore pages?".
         profile_preferences: dict = preferences.setdefault('profile', {})

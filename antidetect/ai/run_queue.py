@@ -55,8 +55,13 @@ class RunQueue:
     Queue of the runs of all starts, a few of them work at once.
     """
 
-    def __init__(self, is_paused: Callable[[AiRun], bool]):
+    def __init__(
+        self,
+        is_paused: Callable[[AiRun], bool],
+        on_work: Callable[[bool], None] | None = None,
+    ):
         self.is_paused: Callable[[AiRun], bool] = is_paused
+        self.on_work: Callable[[bool], None] | None = on_work
         self.slots: list[RunSlot] = []
         self.given_count: int = 0
         self.last_given_by_batch: dict[str, int] = {}
@@ -166,7 +171,7 @@ class RunQueue:
 
     def give_places(self):
         """
-        Give the free places to the runs that wait.
+        Give the free places to the runs that wait and say if any run works.
         """
         while slot := self._find_next():
             self.given_count += 1
@@ -174,3 +179,5 @@ class RunQueue:
             slot.has_begun = True
             slot.is_held = True
             slot.place.set_result(None)
+        if self.on_work:
+            self.on_work(any(slot.is_held for slot in self.slots))

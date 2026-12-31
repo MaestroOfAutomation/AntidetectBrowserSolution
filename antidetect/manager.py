@@ -64,6 +64,7 @@ from antidetect.profile_check import ProfileChecker
 from antidetect.profile_writer import ProfileWriter
 from antidetect.saved_passwords import SavedPasswordDesk
 from antidetect.shared_bookmarks import SharedFolder
+from antidetect.sleep_guard import SleepGuard
 from antidetect.sticky import (
     ExitUnavailableError,
     ExitWatcher,
@@ -205,6 +206,7 @@ class ProfileManager:
         self.passkeys: PasskeyDesk = PasskeyDesk(self.logins)
         self.saved_passwords: SavedPasswordDesk = SavedPasswordDesk(self.logins)
         self.shared_folder: SharedFolder = SharedFolder(self.store)
+        self.sleep_guard: SleepGuard = SleepGuard()
         self.state_by_id: dict[str, RuntimeState] = {}
         self.listeners: list[Callable[[ProfileEvent], None]] = []
         self.deletion_listeners: list[Callable[[], None]] = []
@@ -927,6 +929,7 @@ class ProfileManager:
         allow_own_ip: bool,
         muted: bool,
         allow_older_browser: bool,
+        is_task: bool,
     ) -> BrowserSession:
         """
         Start the browser of a profile and open its tabs or its start pages.
@@ -979,7 +982,11 @@ class ProfileManager:
 
                 finally:
                     await Launcher.close(first_session)
-            session: BrowserSession = await launch(hides_files=self.hides_files)
+            session: BrowserSession = await launch(
+                hides_files=self.hides_files,
+                native_downloads=not self.hides_files,
+                asks_for_files=headless is False and not is_task,
+            )
 
         except GeoLookupError as error:
             login: StickyLogin = self.sticky.determine_login(profile)
@@ -1042,6 +1049,7 @@ class ProfileManager:
             allow_own_ip=allow_own_ip,
             muted=muted,
             allow_older_browser=allow_older_browser,
+            is_task=is_task,
         )
 
     @staticmethod
@@ -1290,6 +1298,7 @@ class ProfileManager:
         allow_own_ip: bool = False,
         is_warm_up: bool = False,
         allow_older_browser: bool = False,
+        is_task: bool = False,
     ) -> BrowserSession:
         """
         Start the browser of a profile, with its tabs or without, in the country of `known_geo`.
@@ -1334,6 +1343,7 @@ class ProfileManager:
                     allow_own_ip=allow_own_ip,
                     muted=is_warm_up,
                     allow_older_browser=allow_older_browser,
+                    is_task=is_task,
                 ),
             )
             try:

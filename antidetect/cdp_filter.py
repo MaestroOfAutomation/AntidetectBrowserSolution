@@ -12,7 +12,8 @@ A page notices these commands, and every client sends them on its own:
 - Network.setCacheDisabled comes with a route: Chrome then adds 'Pragma: no-cache' to each request;
 - Fetch.failRequest with 'Aborted' is what a route of Playwright does with /favicon.ico;
 - Target.setAutoAttach attaches to service workers, and an attached one never stops when idle;
-- a key or a click comes before the page shows anything. In a window Chrome drops it.
+- a key or a click comes before the page shows anything. In a window Chrome drops it;
+- a press of the mouse without 'force' has PointerEvent.pressure 0, the one of a person 0.5.
 
 The client gets an isolated world as the world of the page: it shares the DOM with the page and no
 JavaScript objects. Without Runtime.enable Chrome still runs Page.createIsolatedWorld,
@@ -45,6 +46,8 @@ from antidetect.constants import (
     CDP_INPUT_METHODS,
     CDP_MISSING_NAME_HINT,
     CDP_MISSING_NAME_PATTERN,
+    CDP_MOUSE_FORCE,
+    CDP_MOUSE_FORCE_TYPES,
     CDP_NO_SCREENSHOT_TEXT,
     CDP_PAGE_WORLD,
     CDP_PAINT_LIMIT_S,
@@ -887,10 +890,25 @@ class CdpFilter:
             message['params'] = {'requestId': request_id}
         self.send_to_browser(json.dumps(message))
 
+    @staticmethod
+    def _add_force(message: CdpMessage):
+        """
+        Give a button of the mouse the force that Chrome itself takes for a real one.
+        """
+        params: dict[str, Any] = message['params']
+        if (
+            message['method'] == 'Input.dispatchMouseEvent'
+            and params.get('type') in CDP_MOUSE_FORCE_TYPES
+            and params.get('pointerType') != 'pen'
+        ):
+            # Chrome gives a move without a button PointerEvent.pressure 0 with any 'force'.
+            params.setdefault('force', CDP_MOUSE_FORCE)
+
     def _send_input(self, session: CdpSession, message: CdpMessage):
         """
         Pass input on, or keep it until the page shows something.
         """
+        self._add_force(message)
         # Chrome lets the moves of the mouse through before the first paint.
         is_move: bool = message['params'].get('type') == 'mouseMoved'
         if session.paint_timer is None or (is_move and not session.held_inputs):

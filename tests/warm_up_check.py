@@ -20,6 +20,7 @@ from warm_up_web import SITES, TRAP_PATHS, FakeWeb, SiteEvent
 from window_check import Journal
 
 from antidetect import AsyncAntidetect
+from antidetect.downloads import SiteDownloads
 from antidetect.warm_up import search, videos, visitor
 from antidetect.warm_up.clock import Clock
 from antidetect.warm_up.persona import PersonaMaker
@@ -97,6 +98,7 @@ class WarmUpCheck:
         )
         guest = visitor.Visitor(
             context=context,
+            downloads=SiteDownloads(context),
             run=run,
             persona=persona.model_copy(update={'sites': [*plan.sites, *SITES]}),
             gate=SearchGate(),

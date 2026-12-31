@@ -11,9 +11,14 @@ class Places:
 
     def __init__(self):
         self.paused_models: set[str] = set()
-        self.queue = RunQueue(is_paused=lambda run: run.model in self.paused_models)
+        self.queue = RunQueue(is_paused=lambda run: run.model in self.paused_models, on_work=self.take_work)
+        self.is_working = False
         self.begun: list[str] = []
         self.jobs: list[asyncio.Task] = []
+
+    def take_work(self, is_working: bool):
+        """Работает ли хоть один прогон: пока да, компьютер не засыпает."""
+        self.is_working = is_working
 
     async def work(self, slot: RunSlot):
         """Ждёт место и записывает, что дождался."""
@@ -163,3 +168,20 @@ async def test_stopped_run_leaves_no_hole(places: Places):
     assert not places.queue.last_given_by_batch.keys() - {'a'}
     slots[3].leave()
     assert (places.queue.slots, places.queue.last_given_by_batch) == ([], {})
+
+
+async def test_waiting_runs_let_computer_sleep(places: Places):
+    """Прогон ждёт ответа человека или свою нейросеть: компьютер может уснуть. Работает хоть один: не может."""
+    places.paused_models.add('silent')
+    asking = places.add(name='a0', batch='a', limit=1)
+    places.add(name='b0', batch='b', limit=1, model='silent')
+    await places.find_begun()
+    assert places.is_working
+    asking.release()
+    assert not places.is_working
+    places.paused_models.clear()
+    places.queue.give_places()
+    assert places.is_working
+    for slot in list(places.queue.slots):
+        slot.leave()
+    assert not places.is_working

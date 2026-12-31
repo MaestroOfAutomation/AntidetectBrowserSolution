@@ -748,6 +748,9 @@ MOVED_NAME_PATTERN: re.Pattern[str] = re.compile(
     r'(?!(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$))[^\\/:*?"<>|\x00-\x1f]{0,254}[^\\/:*?"<>|\x00-\x20.]',
     re.IGNORECASE,
 )
+# chrome://settings/content/automaticDownloads, 'profile.default_content_setting_values'.
+SEVERAL_FILES_SETTING = 'automatic_downloads'
+CONTENT_SETTING_ALLOW = 1
 SHORT_ID_PATTERN: re.Pattern[str] = re.compile(r'[0-9a-f]{8}')
 OPEN_PROFILE_EXPORT_TEXT = '{profile} is open: close it before the export'
 THROWAWAY_EXPORT_TEXT = (
@@ -2575,6 +2578,13 @@ NETWORK_TIME_FEATURE = 'NetworkTimeServiceQuerying'
 # access executable ...\ms-playwright\chromium-1248\...\chrome.exe ... Access is denied. (0x5)".
 # The service starts again without the container, and the first page fails with net::ERR_ABORTED.
 NETWORK_SANDBOX_FEATURE = 'NetworkServiceSandbox'
+# Chrome 159 and later try to log in to Windows with an empty password once in every new profile,
+# to learn if the computer has one. Windows writes 'An account failed to log on', event 4625, and
+# a watched company computer raises an alarm. Both only fill in passes of Google Wallet.
+BLANK_PASSWORD_FEATURES: tuple[str, ...] = (
+    'AutofillAiWalletPrivatePasses',
+    'AutofillAmbientAutofill',
+)
 # PlayReady of Chrome, which only Windows has: abs before ABS_PROTECTED_VIDEO_VERSION offers it to
 # sites with every identity.
 PLAYREADY_FEATURE = 'HardwareSecureDecryption'
@@ -4049,6 +4059,9 @@ WINDOWLESS_LINUX_ARGS: tuple[str, ...] = (
 # sends the hints of this variable, see antidetect/driver.py.
 CLIENT_HINTS_ENV = 'ANTIDETECT_CLIENT_HINTS'
 CLIENT_HINTS_PATH: Path = Path.home() / HOME_DATA_DIR / 'client-hints.json'
+# The driver makes Chrome save files as '83f0f264-e224-4d2b-…' in a temporary folder and deletes
+# them when the browser closes. With this variable it leaves them alone, see antidetect/driver.py.
+NATIVE_DOWNLOADS_ENV = 'ANTIDETECT_NATIVE_DOWNLOADS'
 # Chrome has navigator.userAgentData only in secure pages, 'about:blank' is not one.
 CLIENT_HINTS_URL = 'chrome://version/'
 CLIENT_HINTS_SCRIPT = """async () => ({
@@ -4486,10 +4499,41 @@ CDP_INPUT_METHODS: frozenset[str] = frozenset({
     'Input.synthesizeScrollGesture',
     'Input.synthesizeTapGesture',
 })
+CDP_MOUSE_FORCE = 0.5
+CDP_MOUSE_FORCE_TYPES: frozenset[str] = frozenset({
+    'mouseMoved',
+    'mousePressed',
+    'mouseReleased',
+})
 CDP_TARGET_LIMIT_S = 0.5
 CDP_PAINT_LIMIT_S = 3.0
 CDP_CONTENT_LIMIT_S = 0.5
 CDP_CONTENT_LIMIT_EVENTS: frozenset[str] = frozenset({'firstPaint', 'load'})
+
+# Each ends with its 'cat', and that one with the app. GNOME falls asleep without a look at the
+# locks of systemd, and other desktops do not know the ones of GNOME.
+AWAKE_COMMANDS_BY_PLATFORM: dict[str, tuple[tuple[str, ...], ...]] = {
+    'darwin': (('/usr/bin/caffeinate', '-i', '/bin/cat'),),
+    'linux': (
+        (
+            'systemd-inhibit',
+            '--what=idle',
+            '--who=AntidetectBrowserSolution',
+            '--why=A task or a warm-up works',
+            'cat',
+        ),
+        (
+            'gnome-session-inhibit',
+            '--inhibit',
+            'suspend',
+            '--reason',
+            'A task or a warm-up works',
+            'cat',
+        ),
+    ),
+}
+ES_CONTINUOUS = 0x80000000
+ES_SYSTEM_REQUIRED = 0x00000001
 
 # A person needs a second or more to read a dialog and answer it, a client of CDP 10 ms.
 DIALOG_ANSWER_MIN_S = 1.0

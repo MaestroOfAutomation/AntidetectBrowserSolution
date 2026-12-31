@@ -11,6 +11,7 @@ import pytest
 from antidetect.browser import ChromeSetup
 from antidetect.cookie_jar import CookieJar
 from antidetect.display import VirtualDisplay
+from antidetect.downloads import SiteDownloads
 from antidetect.launcher import BrowserSession, Launcher
 from antidetect.manager import ProfileManager
 from antidetect.structures import GeoInfo, Profile, ProxyCheck, SiteCookie, StickyExit
@@ -77,7 +78,7 @@ class WarmContext(FakeContext):
 class FakeVisitor:
     """Человек прогрева: делает дела из теста и живёт, пока его не отпустят."""
 
-    def __init__(self, stand: 'WarmUpStand', context: WarmContext, run: WarmUpRun, persona: Persona, gate: SearchGate, on_change: Callable):
+    def __init__(self, stand: 'WarmUpStand', context: WarmContext, downloads: SiteDownloads, run: WarmUpRun, persona: Persona, gate: SearchGate, on_change: Callable):
         self.stand = stand
         self.context = context
         self.run = run

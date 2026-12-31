@@ -512,6 +512,52 @@ def test_network_sandbox_off_in_chromium(
     assert UPTIME_FEATURE in disabled
 
 
+@pytest.mark.parametrize('browser', list(BrowserKind))
+@pytest.mark.parametrize(('platform', 'is_off'), [('win32', True), ('darwin', False), ('linux', False)])
+def test_no_login_with_empty_password(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, platform: str, browser: BrowserKind, is_off: bool,
+):
+    """
+    Chrome на Windows в каждом новом профиле пробует войти с пустым паролем: в журнале событие 4625. Обе функции,
+    которым нужен ответ, выключены, а на других системах всё как у обычного Chrome.
+    """
+    monkeypatch.setattr(sys, 'platform', platform)
+    plan = make_plan(tmp_path, Profile(name='Shop', browser=browser))
+    disabled = ChromeSetup(Settings()).determine_disabled_features(plan=plan, field_trials=[])
+    assert ({'AutofillAiWalletPrivatePasses', 'AutofillAmbientAutofill'} <= set(disabled)) is is_off
+
+
+@pytest.mark.parametrize('is_native', [True, False])
+def test_driver_learns_who_saves_files(tmp_path: Path, is_native: bool):
+    """Метку для драйвера ставит только запуск, который её просит: библиотека обещает page.expect_download()."""
+    plan = make_plan(tmp_path, Profile(name='Shop'))
+    env = ChromeSetup(Settings()).generate_env(plan._replace(native_downloads=is_native))
+    assert env.get('ANTIDETECT_NATIVE_DOWNLOADS') == ('1' if is_native else None)
+
+
+@pytest.mark.parametrize(('saved', 'asks_for_files', 'expected'), [
+    ({}, True, None),
+    ({}, False, {'automatic_downloads': 1}),
+    ({'automatic_downloads': 1, 'cookies': 4}, True, {'cookies': 4}),
+    # Человек сам запретил сайтам скачивать несколько файлов подряд.
+    ({'automatic_downloads': 2}, False, {'automatic_downloads': 2}),
+    ({'automatic_downloads': 2}, True, {'automatic_downloads': 2}),
+])
+def test_several_files_without_person(tmp_path: Path, saved: dict, asks_for_files: bool, expected: dict | None):
+    """
+    Кнопка отдаёт пять файлов: Chrome скачивает первый и спрашивает про остальные. Где отвечать некому, они идут
+    без вопроса, а в окне человека вопрос возвращается.
+    """
+    preferences_path = tmp_path / 'Default' / 'Preferences'
+    preferences_path.parent.mkdir()
+    if saved:
+        preferences_path.write_text(json.dumps({'profile': {'default_content_setting_values': saved}}))
+    plan = make_plan(tmp_path, Profile(name='Shop'))._replace(asks_for_files=asks_for_files)
+    ChromeSetup(Settings()).write_preferences(plan)
+    preferences = json.loads(preferences_path.read_text(encoding='utf-8'))
+    assert preferences['profile'].get('default_content_setting_values') == expected
+
+
 def has_field_trial_switches(folder: Path, browser: BrowserKind) -> bool:
     """Есть ли среди ключей запуска исследования Google: либо все, либо ни одного."""
     args = ChromeSetup(Settings()).generate_args(make_plan(folder, Profile(name='Shop', browser=browser)))

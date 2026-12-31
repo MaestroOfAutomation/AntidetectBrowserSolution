@@ -8,7 +8,6 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-from pyee import EventEmitter
 
 from antidetect.ai.agent import Agent
 from antidetect.ai.constants import START_ANSWERS
@@ -30,6 +29,7 @@ from antidetect.ai.structures import (
     Verdict,
 )
 from antidetect.ai.value_book import ValueBook
+from antidetect.downloads import SiteDownloads
 from antidetect.geo import GeoLookupError
 from antidetect.launcher import ExitMovedError
 from antidetect.manager import ProfileManager
@@ -43,7 +43,7 @@ from antidetect.structures import (
     StickyExit,
 )
 from tests.conftest import wait_until
-from tests.test_ai_files import StubDownload
+from tests.download_tools import FileBrowser, make_tab
 
 Trouble = tuple[int, dict, float]
 
@@ -117,7 +117,8 @@ class Stand:
         self.start_delay_s: float = 0.0
         self.exit_geo: GeoInfo = make_geo(ip='203.0.113.7', city='Berlin')
         self.proxy_check: ProxyCheck | None = None
-        self.context = EventEmitter()
+        self.browser = FileBrowser(folder / 'Downloads')
+        self.downloads = SiteDownloads(self.browser)
         self.connect(source_id='s1', name='Venice', key='k1')
         self.connect(source_id='s2', name='OpenRouter', key='k2')
         for number in range(1, 5):
@@ -150,6 +151,7 @@ class Stand:
             proxy_check=self.proxy_check,
             plan=SimpleNamespace(proxy='proxy'),
             login_ids_by_run_id={},
+            downloads=self.downloads,
         )
 
     def tell_news(self, profile_id: str):
@@ -199,8 +201,7 @@ async def stand(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterato
     async def open_reader(book: ValueBook, **_) -> SimpleNamespace:
         return SimpleNamespace(
             book=book,
-            context=stand.context,
-            own_pages=['own'],
+            own_pages=[make_tab('own')],
             attach=Mock(),
             detach=Mock(),
             catch_choosers=Mock(),
@@ -663,11 +664,12 @@ async def test_last_file_of_run_is_awaited(stand: Stand):
     """Файл пошёл на последнем шаге: прогон дожидается его раньше, чем закроет браузер, и больше тот не слушает."""
     def send_file(key: str, text: str):
         if text == 'work':
-            stand.context.emit('download', StubDownload('report.pdf', delay_s=0.03))
+            guid = stand.browser.begin('report.pdf')
+            asyncio.get_running_loop().call_later(0.03, stand.browser.finish, guid)
 
     stand.fail = send_file
     [run] = await stand.start(['p1'])
     assert await stand.finish([run]) == [GOOD]
     assert run.files == ['report.pdf']
     assert (stand.service.get_files_folder(run) / 'report.pdf').is_file()
-    assert not stand.context.listeners('download')
+    assert not stand.downloads.listeners
