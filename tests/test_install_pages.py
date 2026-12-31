@@ -72,10 +72,16 @@ async def start(
     *urls: str,
     opener: object | None = None,
     referrer: str = '',
+    is_last_time: bool = False,
 ) -> list[str]:
     """Один старт профиля: расширение или человек открывает вкладки. Возвращает те, что остались."""
     context = FakeContext()
-    guard = InstallPageGuard(context=context, user_data_dir=profile_path, extension_paths=[str(extension_path)])
+    guard = InstallPageGuard(
+        context=context,
+        user_data_dir=profile_path,
+        extension_paths=[str(extension_path)],
+        is_last_time=is_last_time,
+    )
     guard.watch_s = 0.2
     guard.attach()
     await wait_until(lambda: context.listeners('page'), 'Приложение не следит за вкладками')
@@ -89,7 +95,7 @@ async def start(
 @pytest.mark.parametrize('kind', ['site', 'own page'])
 async def test_page_shown_once(tmp_path: Path, wallet_path: Path, kind: str):
     """Первый старт показывает страницу, следующие её закрывают, даже когда метка в адресе другая."""
-    guard = InstallPageGuard(context=FakeContext(), user_data_dir=tmp_path, extension_paths=[str(wallet_path)])
+    guard = InstallPageGuard(context=FakeContext(), user_data_dir=tmp_path, extension_paths=[str(wallet_path)], is_last_time=False)
     guard._load()
     url = HELP_URL if kind == 'site' else f'chrome-extension://{guard.new_extensions[0].extension_id}/hi.html?id=1#top'
     assert await start(tmp_path, wallet_path, url) == [url]
@@ -143,11 +149,33 @@ async def test_last_tab_stays(tmp_path: Path, wallet_path: Path):
     await start(tmp_path, wallet_path, HELP_URL)
     context = FakeContext()
     context.pages = [FakePage(context, HELP_URL)]
-    guard = InstallPageGuard(context=context, user_data_dir=tmp_path, extension_paths=[str(wallet_path)])
+    guard = InstallPageGuard(context=context, user_data_dir=tmp_path, extension_paths=[str(wallet_path)], is_last_time=False)
     guard.watch_s = 0.05
     guard.attach()
     await asyncio.sleep(0.2)
     assert context.list_urls() == [HELP_URL]
+
+
+async def test_page_closed_at_first_start_of_new_abs(tmp_path: Path, wallet_path: Path):
+    """
+    Новая ABS ставит расширения прежнего профиля ещё раз, на первом старте: известная страница закрыта. Дальше ABS помнит
+    расширения сама, и приложение вкладки не трогает.
+    """
+    assert await start(tmp_path, wallet_path, HELP_URL) == [HELP_URL]
+    assert await start(tmp_path, wallet_path, HELP_URL, is_last_time=True) == []
+    assert not (tmp_path / 'install-pages.json').exists()
+
+
+def test_new_abs_watches_no_new_profile(tmp_path: Path, wallet_path: Path):
+    """Профиль, который другого браузера не видел: приложение за его вкладками не следит."""
+    context = FakeContext()
+    InstallPageGuard(
+        context=context,
+        user_data_dir=tmp_path,
+        extension_paths=[str(wallet_path)],
+        is_last_time=True,
+    ).attach()
+    assert not context.listeners('close')
 
 
 @pytest.mark.parametrize('content', ['', '[]', '{"wallet": 1}', '\x00\x00'])
@@ -161,7 +189,7 @@ async def test_damaged_file_starts_anew(tmp_path: Path, wallet_path: Path, conte
 async def test_closed_browser_ends_watch(tmp_path: Path, wallet_path: Path):
     """Браузер закрыли через секунду: слежение кончается с ним, а расширение остаётся новым."""
     context = FakeContext()
-    guard = InstallPageGuard(context=context, user_data_dir=tmp_path, extension_paths=[str(wallet_path)])
+    guard = InstallPageGuard(context=context, user_data_dir=tmp_path, extension_paths=[str(wallet_path)], is_last_time=False)
     guard.attach()
     await wait_until(lambda: context.listeners('page'), 'Приложение не следит за вкладками')
     context.emit('close', context)
@@ -175,14 +203,14 @@ async def test_closed_browser_ends_watch(tmp_path: Path, wallet_path: Path):
     (BrowserKind.ABS, frozenset(), False),
     (BrowserKind.CHROME, frozenset({'extensions_stay'}), False),
 ])
-def test_new_abs_needs_no_guard(
+def test_new_abs_keeps_extensions(
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     browser: BrowserKind,
     features: frozenset[str],
     expected: bool,
 ):
-    """ABS с этой возможностью ставит расширение один раз сама: приложение вкладки не закрывает."""
+    """ABS с этой возможностью ставит расширение один раз сама."""
     monkeypatch.setattr(AbsFeatures, 'list_names', lambda _features: features)
     manager = ProfileManager(tmp_path / 'data')
     assert manager._has_lasting_extensions(Profile(name='Shop', browser=browser)) is expected

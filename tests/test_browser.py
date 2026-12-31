@@ -1648,6 +1648,31 @@ def test_abs_small_screen_takes_fitting_window(tmp_path: Path):
     assert make_plan(tmp_path, profile).window == (1280, 720)
 
 
+@pytest.mark.parametrize(('version', 'color', 'own_keys', 'expected'), [
+    ((160, 0, 8195, 85), 'teal', {}, {'profile_name': 'Shop 17', 'profile_color': '#1d8a8a'}),
+    ((160, 0, 8195, 85), 'none', {}, {'profile_name': 'Shop 17'}),
+    ((160, 0, 8195, 85), 'teal', {'profile_name': None}, {'profile_name': None, 'profile_color': '#1d8a8a'}),
+    ((159, 0, 8154, 113, 6), 'teal', {}, {}),
+])
+def test_abs_shows_name_and_color(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    version: tuple[int, ...],
+    color: str,
+    own_keys: dict,
+    expected: dict,
+):
+    """Имя и цвет профиля в окне ABS видит человек. Отпечаток, который показывает приложение, о них не говорит."""
+    monkeypatch.setattr(ChromeSetup, '_find_abs_version', lambda _: version)
+    profile = Profile(name='Shop 17', browser=BrowserKind.ABS, color=color, fingerprint_config=own_keys)
+    plan = make_plan(tmp_path, profile)
+    setup = ChromeSetup(Settings())
+    setup.write_fingerprint(plan)
+    written = json.loads((plan.user_data_dir / 'fingerprint.json').read_text(encoding='utf-8'))
+    assert {key: value for key, value in written.items() if key.startswith('profile_')} == expected
+    assert setup.generate_fingerprint(plan).keys() & {'profile_name', 'profile_color'} == own_keys.keys()
+
+
 def test_fingerprint_config_keys_normalized():
     """Ключи конфига принимаются в любом виде ключа abs, неизвестный ключ — ошибка."""
     config = ChromeSetup.parse_fingerprint_config({'Fingerprint-Device-Memory': 8, 'webgl-extensions': ['-A']})

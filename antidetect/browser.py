@@ -22,6 +22,7 @@ from pydantic import JsonValue
 from antidetect.abs_install import AbsInstallation
 from antidetect.constants import (
     ABS_BUNDLE_ID,
+    ABS_FEATURES_VERSION,
     ABS_FONTS_VERSION,
     ABS_HOME_WEBRTC_VERSION,
     ABS_IDENTITY_VERSION,
@@ -2573,6 +2574,20 @@ class ChromeSetup:
 
         CookieConverter(plan.user_data_dir / 'Default').convert(tag)
 
+    def _generate_look(self, profile: Profile) -> dict[str, JsonValue]:
+        """
+        Generate the name and the color that abs shows a person in its toolbar and on its icon.
+        """
+        if not self._is_abs_since(ABS_FEATURES_VERSION):
+            return {}
+
+        look: dict[str, JsonValue] = {'profile_name': profile.name}
+        color: str = ProfileColors().determine_hex(profile)
+        if color:
+            look['profile_color'] = color
+
+        return look
+
     def write_fingerprint(self, plan: LaunchPlan):
         """
         Write the identity file that abs reads at its start.
@@ -2580,9 +2595,13 @@ class ChromeSetup:
         if plan.profile.browser is not BrowserKind.ABS:
             return
 
+        identity: dict[str, JsonValue] = (
+            self._generate_look(plan.profile)
+            | self.generate_fingerprint(plan)
+        )
         Store.write_atomic(
             path=plan.user_data_dir / FINGERPRINT_FILE,
-            text=json.dumps(self.generate_fingerprint(plan), indent=2),
+            text=json.dumps(identity, indent=2),
         )
 
     def determine_executable(self, browser: BrowserKind) -> str | None:
