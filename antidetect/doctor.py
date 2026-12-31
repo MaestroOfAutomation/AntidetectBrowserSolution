@@ -42,6 +42,7 @@ class Doctor:
         proxy: str | None,
         fingerprint_platform: FingerprintPlatform | None,
         connector: AgentConnector | None,
+        settings: Settings,
     ):
         self.proxy: str | None = proxy
         self.fingerprint_platform: FingerprintPlatform | None = (
@@ -49,6 +50,7 @@ class Doctor:
         )
         # None: nobody has opened the app here, so no agent uses it.
         self.connector: AgentConnector | None = connector
+        self.settings: Settings = settings
         self.facts: list[HealthFact] = []
         self.needed_bytes: int = 1_000_000_000
 
@@ -98,7 +100,7 @@ class Doctor:
         """
         Check that abs is here and not older than the one of the package.
         """
-        setup: ChromeSetup = ChromeSetup(Settings())
+        setup: ChromeSetup = ChromeSetup(self.settings)
         problem: str | None = setup.check_browser(BrowserKind.ABS)
         if problem == ABS_MISSING_HINT:
             problem = f'No ABS here yet. antidetect fetch downloads it, {ABS_VERSION}'
@@ -205,6 +207,7 @@ class Doctor:
             ignore_cleanup_errors=True,
         ) as folder:
             manager: ProfileManager = ProfileManager(Path(folder))
+            manager.store.update_settings({'abs_path': self.settings.abs_path})
             started_at: float = monotonic()
             try:
                 profile: Profile = manager.writer.create_profile(

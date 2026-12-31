@@ -44,7 +44,7 @@ the previous build.
 [releases](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/releases). An archive
 unpacked by a double click keeps the download mark of macOS, and macOS refuses to start ABS until
 you allow it in System Settings → Privacy & Security. For a copy of ABS in another place,
-Settings → **Use another binary** takes abs.app, its folder or its binary.
+Settings → For developers → **Use another binary** takes abs.app, its folder or its binary.
 
 On Windows the archive is `abs-<version>-windows-x64.tar.xz`, and the binary is its `chrome.exe`. Install it with
 the command rather than by unpacking: the app lets the sandboxes of the browser read the folder, as the installer
@@ -407,8 +407,10 @@ Google Chrome with this app still makes sense: on the device of your computer it
 - In a window all macOS profiles share your real display. On Windows all profiles do, also without a window.
 - A window of a Windows or Linux profile is never larger than the screen of the profile: on a bigger monitor the
   green button and stretching by hand stop there, a second click on the button brings the old size back. Full screen
-  from the menu, the keyboard or a page fills the monitor, and a page sees the size of the monitor then. When the
-  screen of the profile is larger than your monitor, a popup stops at the edge of the monitor.
+  from the menu or the keyboard fills the monitor, and a page sees the size of the monitor then. When the screen of
+  the profile is larger than your monitor, a popup stops at the edge of the monitor.
+- A video that you put on the whole screen fills only the tab. So it is in ABS 159, Google Chrome and Chromium when
+  the app or a script opens them. The next ABS, 160, fills the monitor.
 - A site can offer to bind a login to the browser. On a Mac ABS answers only with
   [`bound_keys`](#logins-bound-to-the-browser-experimental), and the key then lies unencrypted in the
   profile folder. On Windows it lies in the TPM of the PC, and the login stays on that PC.

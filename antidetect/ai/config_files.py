@@ -2,7 +2,7 @@ import asyncio
 import codecs
 import time
 from base64 import b64encode
-from collections.abc import Collection
+from contextlib import closing
 from io import BytesIO
 from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
@@ -22,18 +22,24 @@ from antidetect.ai.structures import (
     PlannedStart,
 )
 from antidetect.ai.value_lists import ValueListError, ValueLists
-from antidetect.constants import BACKUPS_DIR, LOCAL_SETTINGS_FIELDS
+from antidetect.constants import (
+    BACKUPS_DIR,
+    LOCAL_SETTINGS_FIELDS,
+    SEALED_CONFIG_FORMAT,
+)
 from antidetect.extension_files import (
     ExtensionFormatError,
     ExtensionPackage,
     ExtensionReader,
 )
 from antidetect.extensions import ExtensionCatalog
+from antidetect.leftovers import finish
+from antidetect.sealed_file import SealedFileError, SealedReader, SealedWriter
 from antidetect.store import Store
 from antidetect.structures import Extension, Settings, utc_now
 
 
-class ConfigFormatError(ValueError):
+class ConfigFormatError(SealedFileError):
     """
     File that is no export of the app, or one of a newer version.
     """
@@ -86,11 +92,7 @@ class ConfigFiles:
 
         return packed, problems
 
-    def _generate_text(
-        self,
-        extensions: list[ConfigExtension],
-        left_out_lists: Collection[str] = (),
-    ) -> str:
+    def _generate_text(self, extensions: list[ConfigExtension]) -> str:
         """
         Generate a file with what the app has, the profiles and the runs stay out of it.
         """
@@ -108,7 +110,6 @@ class ConfigFiles:
             lines_by_list={
                 list_name: lists.read(list_name)
                 for list_name in lists.list_names()
-                if list_name not in left_out_lists
             },
             site_notes=list(self.service.sites.notes_by_host.values()),
             extensions=extensions,
@@ -121,7 +122,7 @@ class ConfigFiles:
 
     async def export(self) -> ConfigExport:
         """
-        Return the file for another computer.
+        Return what goes to another computer.
         """
         extensions, problems = await asyncio.to_thread(self._pack_extensions)
         lists: ValueLists = self.service.lists
@@ -129,23 +130,46 @@ class ConfigFiles:
             problem: str | None = lists.find_problem(list_name)
             if problem:
                 problems.append(problem)
-        key_lists: set[str] = {
-            list_name
-            for task in self.service.list_tasks()
-            for list_name in task.two_factor_lists
-        }
-        problems += [
-            f'The list {list_name} is left out: it has 2FA keys and this file has no password.'
-            for list_name in sorted(key_lists)
-        ]
 
         return ConfigExport(
-            text=self._generate_text(
-                extensions=extensions,
-                left_out_lists=key_lists,
-            ),
+            text=self._generate_text(extensions),
             problems=problems,
         )
+
+    @staticmethod
+    def _seal(path: Path, password: str, text: str):
+        """
+        Write a text into a new file under a password.
+        """
+        sealed: SealedWriter = SealedWriter(
+            path=path,
+            password=password,
+            version=antidetect.__version__,
+            format_number=SEALED_CONFIG_FORMAT,
+        )
+        try:
+            sealed.write(text.encode())
+            sealed.finish()
+
+        except BaseException:
+            sealed.drop()
+            raise
+
+    async def write(self, path: Path, password: str) -> list[str]:
+        """
+        Write the file for another computer and return what could not go into it.
+        """
+        exported: ConfigExport = await self.export()
+        await finish(
+            asyncio.to_thread(
+                self._seal,
+                path=path,
+                password=password,
+                text=exported.text,
+            ),
+        )
+
+        return exported.problems
 
     def parse(self, content: bytes) -> ConfigFile:
         """
@@ -182,6 +206,26 @@ class ConfigFiles:
                 raise ConfigFormatError('The file is damaged: export it again.')
 
         return config
+
+    def _unseal(self, path: Path, password: str) -> ConfigFile:
+        """
+        Open and parse a file under a password.
+        """
+        content: bytearray = bytearray()
+        with closing(SealedReader(path)) as sealed:
+            sealed.unlock(password)
+            while part := sealed.read(sealed.sealed_size):
+                content += part
+
+        return self.parse(bytes(content))
+
+    async def read(self, path: Path, password: str) -> ConfigFile:
+        """
+        Return what a file under a password has.
+        """
+        return await finish(
+            asyncio.to_thread(self._unseal, path=path, password=password),
+        )
 
     def _take_settings(self, settings: Settings) -> dict[str, str]:
         """

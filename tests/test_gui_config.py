@@ -7,13 +7,15 @@ from pathlib import Path
 
 import pytest
 from nicegui import ui
-from nicegui.testing import User, user_simulation
+from nicegui.testing import User, UserInteraction, user_simulation
 
 from antidetect.ai.config_files import ConfigFiles
 from antidetect.ai.structures import AiTask, StartPlan
 from antidetect.gui.config_files import ConfigSection
 from antidetect.gui.constants import (
+    CONFIG_EXPORT_TEXT,
     CONFIG_FILE_SIZE_ERROR,
+    CONFIG_PASSWORD_TEXT,
     CONFIG_PLANS_TITLE,
     CONFIG_SECRET_TEXT,
     EXTENSION_TRUST_TEXT,
@@ -23,8 +25,16 @@ from antidetect.manager import ProfileManager
 from antidetect.store import Store
 from antidetect.structures import AiSource, ProxyEntry
 from tests.test_gui_cookies import find_one, give_file, make_patient, press_button
+from tests.test_gui_moved_profiles import list_kept, see_error, type_password
+from tests.transfer_files import PASSWORD, quicken_keys
 
 PROXY_URL = 'socks5://ann:Kq7-secret@203.0.113.7:1080'
+
+
+@pytest.fixture(autouse=True)
+def quick_keys(monkeypatch: pytest.MonkeyPatch):
+    """Ключ из пароля за миллисекунду."""
+    quicken_keys(monkeypatch)
 
 
 @pytest.fixture
@@ -52,13 +62,28 @@ async def open_section(state: GuiState) -> AsyncIterator[User]:
         yield make_patient(user)
 
 
-async def test_export_gives_file_with_everything(old: GuiState):
-    """Кнопка отдаёт файл, который читает импорт, предупреждение о паролях на виду."""
+async def test_export_gives_file_with_everything(old: GuiState, tmp_path: Path):
+    """Слабый пароль и опечатка остаются в своих полях, с хорошим паролем кнопка отдаёт файл, который читает импорт."""
     async with open_section(old) as user:
         await user.should_see(CONFIG_SECRET_TEXT)
+        press_button(user, title='Export…')
+        await user.should_see(CONFIG_EXPORT_TEXT)
+        type_password(user, password='short')
+        press_button(user, title='Export')
+        await see_error(user, text='Take a password of 8 characters or more')
+        type_password(user, password=PASSWORD)
+        with user:
+            max(user.find(ui.input).elements, key=lambda field: field.id).set_value('correct hors')
+        press_button(user, title='Export')
+        await see_error(user, text='The two passwords are not the same')
+        type_password(user, password=PASSWORD)
         press_button(user, title='Export')
         saved = await user.download.next()
-    config = ConfigFiles(old.ai).parse(saved.text.encode())
+        await user.should_see('The file is ready')
+    path = tmp_path / 'saved'
+    path.write_bytes(saved.content)
+    assert not list_kept(old)
+    config = await ConfigFiles(old.ai).read(path=path, password=PASSWORD)
     assert [entry.url for entry in config.proxies] == [PROXY_URL]
     assert [task.prompt for task in config.tasks] == ['Read the mail']
 
@@ -79,6 +104,43 @@ async def test_import_asks_first(old: GuiState, state: GuiState):
         await user.should_see('Choose profiles of this computer in these tasks: Read the mail')
         await user.should_see('before-import-')
     assert [task.prompt for task in state.ai.list_tasks()] == ['Read the mail']
+
+
+async def test_import_asks_for_password(old: GuiState, state: GuiState, tmp_path: Path):
+    """Пустой и чужой пароль: причина у поля, пароль можно ввести снова. С верным видно, что в файле."""
+    path = tmp_path / 'settings.absconfig'
+    await ConfigFiles(old.ai).write(path=path, password=PASSWORD)
+    async with open_section(state) as user:
+        await give_file(user, content=path.read_bytes())
+        await user.should_see(CONFIG_PASSWORD_TEXT)
+        press_button(user, title='Continue')
+        await see_error(user, text='Type the password of the file')
+        type_password(user, password='correct hors')
+        press_button(user, title='Continue')
+        await see_error(user, text='The password does not fit this file')
+        assert not state.ai.list_tasks()
+        type_password(user, password=PASSWORD)
+        press_button(user, title='Continue')
+        await user.should_see('Import this file?')
+        await user.should_see('Read the mail')
+        [question] = [dialog for dialog in user.find(ui.dialog).elements if not dialog.value]
+        UserInteraction(user=user, elements={question}, target=None).trigger('hide')
+        assert not list_kept(state)
+        press_button(user, title='Import')
+        await user.should_see('Imported')
+    assert [task.prompt for task in state.ai.list_tasks()] == ['Read the mail']
+
+
+async def test_damaged_file_is_named(old: GuiState, state: GuiState, tmp_path: Path):
+    """Файл скопирован не целиком: сказано скопировать или экспортировать его снова."""
+    path = tmp_path / 'settings.absconfig'
+    await ConfigFiles(old.ai).write(path=path, password=PASSWORD)
+    async with open_section(state) as user:
+        await give_file(user, content=path.read_bytes()[:-1])
+        await user.should_see(CONFIG_PASSWORD_TEXT)
+        type_password(user, password=PASSWORD)
+        press_button(user, title='Continue')
+        await see_error(user, text='The file is damaged or not whole: copy it again, or export it again')
 
 
 async def test_cancel_changes_nothing(old: GuiState, state: GuiState):
@@ -154,5 +216,8 @@ async def test_broken_part_is_named_at_export(old: GuiState, monkeypatch: pytest
     problems = (await ConfigFiles(old.ai).export()).problems
     assert len(problems) == 1
     async with open_section(old) as user:
+        press_button(user, title='Export…')
+        await user.should_see(CONFIG_EXPORT_TEXT)
+        type_password(user, password=PASSWORD)
         press_button(user, title='Export')
         await user.should_see(problems[0])

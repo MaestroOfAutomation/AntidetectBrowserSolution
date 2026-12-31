@@ -95,8 +95,13 @@ cookies and no [logins](#logins): delete it when everything works. Versions befo
 one pasted login have session ids of their own: after a return to one of them they share one IP again. Update, and
 each profile gets its IP back.
 
-The log is `logs/app.log` of the data folder. Versions before 3.0 could write proxy passwords into
-`logs/gui.log`: the app offers once to delete the old logs, and the **Logs** page does it later.
+The log is `logs/app.log` of the data folder, **Logs** in the Help menu shows its last lines. Versions before 3.0
+could write proxy passwords into `logs/gui.log`: the app offers once to delete the old logs, and **Logs** does it later.
+
+Something does not work? **Problem report…** in the Help menu checks this computer, starts ABS once without a window
+and shows a text for your message to the [Telegram group](https://t.me/maestroofautomation). The names of your
+profiles, logins, proxies, IPs, the time zone and your folders are not in it. The app sends it to nobody: read it,
+press **Copy** and add what went wrong. `antidetect doctor` makes the same checks in a terminal and prints the folders.
 
 A checkout updates itself on start. The check is one request to `pypi.org/simple/antidetect/`
 and one to the releases of this repository on GitHub, without your profiles or settings.
@@ -124,9 +129,17 @@ A switch in Settings → Behaviour turns it off, the text about the versions the
   in its row.
 - **⋮** in the row of a profile has what people do every day. **Copy** in it has the clone, the template, the export and
   the addresses of the proxy and of CDP, **More** has the rest. The arrow keys open and close both.
+  A right click on the row opens the same menu, also on the **Proxies** page. On selected text the menu of the
+  system stays.
 - The bar of selected profiles has **Start**, **Stop**, **Proxy…** and **Tag…**, and under **More**
   **Start without a window**, **Warm up…**, **Export with logins…**, **New fingerprint…**,
-  **Reset browser data…** and **Delete…**.
+  **Reset browser data…** and **Delete…**. A click with `Shift` selects or clears all rows between the last one
+  and this one, as they stand on the screen.
+- **Tag…** lists the tags of the selected profiles. A tick gives a tag to all of them, an empty box takes it away, a dash
+  leaves it to the ones that have it.
+- The tags stand above the list with their counts. A click shows the profiles of a tag, a second one shows all
+  again. **+7** at the end lists every tag, there you pick several.
+- When several profiles start and some fail, **Show** in the message lists only those.
 - **Save memory** is a switch per profile: tabs of one site share a process and a new profile skips the
   payment app of Google, about a fifth less memory with several tabs of a site. Pages see no difference,
   unlike low-end or battery-saver modes.
@@ -247,8 +260,9 @@ settings are gone: it does not go into the trash either. Files that you download
 start pages, extensions, language, time zone, window size. Cookies, logins, notes and the proxy stay out of it, and each
 profile made from a template gets a device of its own.
 
-- **⋮ → Several new profiles…** makes up to 500 of them at once, with a template or without one, and then offers
-  proxies for them. It deletes a template too, the profiles made from it stay.
+- **⋮ → Several new profiles…** makes up to 500 of them at once, with a template or without one. With **Paste a list of
+  proxies** each profile gets the next proxy of the list. The window names the lines that are not proxies, and when
+  the proxies are too few, you say what the other profiles get. It deletes a template too, the profiles made from it stay.
 - The panel **New profile**, **Create profiles** on the **Proxies** page and the import of a table offer the saved
   templates. A line of a table keeps its own proxy, notes and start pages, and its tags join those of the template.
 - A login in the address of a start page stays out too: `https://shop.example/?lang=de&token=ab12` becomes
@@ -303,6 +317,15 @@ The app draws it in the blank tab, writes nothing of it to the disk and loads no
 and usual extensions cannot read it. An extension with the `debugger` permission can, as it reads any tab. Two
 links open browserleaks.com, where a site tells what it sees.
 **Settings → Behaviour → New window** opens the new tab page or your own pages instead.
+
+### Files that you download
+
+A file of a site goes into your downloads folder under its own name, as in any Chrome, and stays there when you close the
+profile. **Settings → Downloads** of the browser picks another folder for one profile. What is still on its way when
+the profile closes is dropped.
+
+While a [script](#connect-a-script) of Playwright or Puppeteer is connected, it can send the files of the profile to a
+folder of its own. Once it has left, they land in your downloads folder again.
 
 ### Check a profile
 
@@ -509,12 +532,12 @@ On one IP Fingerprint Pro usually takes macOS or Windows profiles with the same 
 [Links between profiles](abs.md#links-between-profiles). New profiles take a device that no other profile shows,
 on Windows first of all another number of cores than the profiles on the same IP have. Older ones can share one:
 on a Mac, macOS profiles from before 3.0.0 all show your real Mac, and on Windows the profiles with **This PC** all
-show your PC. The filter **Alike** lists the profiles with one device while this computer has other devices to give.
+show your PC. The filter **Same device** lists the profiles with one device while this computer has other devices to give.
 
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-alike-dark.png">
-  <img alt="The filter Alike and the question which profiles get a new device: the oldest one of each device and those with browser data are not picked" src="screenshots/gui-alike-light.png">
+  <img alt="The filter Same device and the question which profiles get a new device: the oldest one of each device and those with browser data are not picked" src="screenshots/gui-alike-light.png">
 </picture>
 </p>
 
@@ -774,9 +797,10 @@ Copy cells in Excel or Google Sheets and paste them into a cell of the table: th
 *Up to 20 min later* adds a random delay to each start, so it does not come at the same minute every time. The list on
 the left shows the next start.
 
-- The app has to be open, and the computer awake. When it was not, a task with times of the day waits for you: the page
-  says which one has missed its time, with **Start now**. A task with an interval starts once, as soon as the app is open
-  again.
+- The app has to be open, and the computer awake. While a task or a warm-up works, the app does not let the computer fall
+  asleep by itself. Between the starts, and with the laptop closed, it sleeps as always.
+- When it was asleep or the app was closed, a task with times of the day waits for you: the page says which one has missed
+  its time, with **Start now**. A task with an interval starts once, as soon as the app is open again.
 - **New profiles** makes new ones at every start. A task that has to go on in the same account needs **My profiles**.
 - A start is left out while the runs of the one before still work or wait for your answer. A task with an interval tries
   again at its next time.
@@ -805,7 +829,8 @@ in it as all others do. A script never changes the profiles, the values and the 
 exit IP, the model and the cost, and **AI talk** every question to the AI with its answer. The AI asks you for a code
 from a letter, a captcha, a choice that costs money, and before a payment, unless the task itself says to pay. Type
 the answer below, Enter sends it. After the end the same field takes what to do next, in the same browser if it is
-still open. A file that a site gives stays in the folder of the run: **Open the folder** under the steps shows it.
+still open. A file that a site gives stays in the folder of the run: **Open the folder** under the steps shows it. The
+downloads folder has it too. A program that Chrome asks you about before it keeps it is no reason for the task to wait.
 
 A task that finds a thing by its look, "my stolen bike: blue frame, flat handlebar", is decided by photos. The AI looks
 closer at the photo of each ad before it writes to somebody, and the step shows this photo with what the AI saw on it.
@@ -1017,7 +1042,8 @@ what you want there, and it opens the pages, reads them, clicks and types. No ke
 - Sites get files from it only out of the folder where you have started it and out of the folder in **Settings → AI
   agents**, where you can add more. It opens websites and `localhost`, your router and disks only when you allow it
   there.
-- What it downloads stays with the profile and is deleted with it: let it copy what you want to keep.
+- What it downloads is in your downloads folder. The copy that it works with stays with the profile and is deleted with
+  it.
 - A page can try to mislead it, as any AI. Watch the first tasks, and keep logins that matter in a profile that it does
   not need.
 
@@ -1119,6 +1145,7 @@ IP behind it stays, the provider decides.
 - **Use for profiles…** gives one or several proxies to many profiles: those with a tag, those without a
   proxy, or all. It names the profiles, says whether each gets its own IP, and how many lose another proxy.
 - **Proxy…** on the Profiles page asks the same for the selected profiles.
+- A profile whose proxy does not work has **Choose a proxy…** in its row, and under **Problems** also **Check again**.
 - **Create profiles…** makes one profile per selected proxy, or as many as you ask for from one proxy.
   It warns when several of the proxies lead to one exit IP. On ABS you choose their system: this
   computer, Windows, macOS, Linux, or Windows and macOS together. A Windows PC offers only Windows,
@@ -1142,9 +1169,7 @@ proxy login has a session id. Paste the address as the provider shows it: the ap
 host and adds an id of its own for each profile. The switch **Keep one IP** under the proxy is on then, turn
 it off for a new IP with each request. A profile from a script or a terminal needs it turned on. While the
 browser runs, the app checks the exit IP and says when the provider has changed it, the pages go on with the new
-one. A switch in **Settings** stops the pages of your windows and of the runs of AI automation instead, until you
-press **Go on with the new IP** in the row of the profile. An IP whose home connection has gone offline does not
-answer: wait for it or press **New IP**.
+one. An IP whose home connection has gone offline does not answer: wait for it or press **New IP**.
 
 - **An address with a session id in it**, `user-session-abc123`, works with any provider. The first profile
   keeps it, the next ones get their own id in the same place. **New IP** puts a new id there.
@@ -1188,10 +1213,14 @@ of your own, every port is taken, or **Keep one IP** is off.
 
 ## Move to another computer
 
-**Settings → Another computer → Export** writes one file with the settings, the AIs, the proxies, the AI tasks with all
+**Settings → Another computer → Export…** writes one file with the settings, the AIs, the proxies, the AI tasks with all
 that they have learned, the lists and the extensions. **Import…** in the app of the other computer adds it there. The
-file has your passwords and keys in plain text: delete it after the import.
+file has your passwords and keys, so the app asks for a password of 8 characters or more: nobody opens the file without
+it, and nobody can restore it.
 
+- The app on the other computer has to be 6.2 or newer too: an older one does not open this file.
+- A file of an older version without a password works as before. It has your passwords in plain text: delete it after the
+  import.
 - The settings of the file replace those there, the rest is added. A proxy or a key that is there already does not come
   twice.
 - A second import from the same computer brings the changes since the first one.
@@ -1211,7 +1240,7 @@ from a Mac to Windows or Linux and back. **Settings → Another computer → Imp
 
 - The file has the settings of the profile, its device, proxy, tags, note, cookies, what sites keep in the browser
   (localStorage, IndexedDB and files), extensions with their data, visited pages, bookmarks, open tabs and its accounts of the page [Logins](#logins).
-  It has no caches. The window asks about the other logins, and has an export of the logins alone under **More**.
+  It has no caches. The window asks about the other logins, and has an export of the logins alone under **⋮**.
 - On ABS sites see the same device there. The picture that a page draws comes from the graphics card and the fonts of
   the computer: on another system or graphics card it can differ. A profile on Google Chrome or Chromium shows the new
   computer. Then a site can notice the change and ask you to confirm the login.

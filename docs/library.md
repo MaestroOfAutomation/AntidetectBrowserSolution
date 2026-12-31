@@ -20,6 +20,7 @@ API works as is. Scripts in other languages, a browser server, Docker and the mo
 - [Tabs and focus](#tabs-and-focus)
 - [Dialogs](#dialogs)
 - [Permission prompts and file dialogs](#permission-prompts-and-file-dialogs)
+- [Files that a site gives](#files-that-a-site-gives)
 - [Google Chrome and Chromium without a window](#google-chrome-and-chromium-without-a-window)
 - [HTTP requests with the identity of the browser](#http-requests-with-the-identity-of-the-browser)
 
@@ -554,6 +555,20 @@ without one. To refuse it, name both `loopback-network` and `local-network`.
 
 A file dialog that no script answers closes by itself after 1.5–4 seconds, as if a person changed
 their mind. `page.expect_file_chooser()` and `locator.set_input_files(path)` choose a file.
+
+## Files that a site gives
+
+`page.expect_download()` works as in Playwright: the file is a temporary one without its name and goes away with the
+browser. Keep it with `save_as`:
+
+```python
+async with page.expect_download() as waiting:
+    await page.get_by_text('Export').click()
+download = await waiting.value
+await download.save_as(Path.home() / 'Downloads' / download.suggested_filename)
+```
+
+In a profile that the app has opened files go into the downloads folder of the computer, as for a person.
 
 ## Google Chrome and Chromium without a window
 

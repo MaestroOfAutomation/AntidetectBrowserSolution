@@ -8,10 +8,9 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
-from pyee import EventEmitter
 
 from antidetect.ai.agent import Agent
-from antidetect.ai.constants import EXIT_ANSWERS, START_ANSWERS
+from antidetect.ai.constants import START_ANSWERS
 from antidetect.ai.model import ModelClient, ProviderError
 from antidetect.ai.pause_book import PauseBook, SourcePause
 from antidetect.ai.run_model import RunModel
@@ -30,6 +29,7 @@ from antidetect.ai.structures import (
     Verdict,
 )
 from antidetect.ai.value_book import ValueBook
+from antidetect.downloads import SiteDownloads
 from antidetect.geo import GeoLookupError
 from antidetect.launcher import ExitMovedError
 from antidetect.manager import ProfileManager
@@ -43,7 +43,7 @@ from antidetect.structures import (
     StickyExit,
 )
 from tests.conftest import wait_until
-from tests.test_ai_files import StubDownload
+from tests.download_tools import FileBrowser, make_tab
 
 Trouble = tuple[int, dict, float]
 
@@ -64,7 +64,6 @@ class StubAgent(Agent):
     async def work(self):
         """Один вопрос, и задача сделана."""
         self.run.status = RunStatus.RUNNING
-        await self.check_exit()
         await self.model.ask(prompt='', text='work')
         self.run.entries.append(RunEntry(kind=EntryKind.RESULT, text='Done'))
         self.run.status = RunStatus.DONE
@@ -107,16 +106,6 @@ def make_geo(ip: str, city: str) -> GeoInfo:
     return GeoInfo(ip=ip, country_code='DE', city=city, timezone='Europe/Berlin', source='test')
 
 
-class StoppedExit:
-    """Наблюдатель за IP профиля: провайдер сменил адрес, страницы стоят."""
-
-    def __init__(self):
-        self.known_geo = make_geo(ip='203.0.113.7', city='Berlin')
-        self.geo = make_geo(ip='192.0.2.8', city='Munich')
-        self.pages_stopped = True
-        self.report = SimpleNamespace(warnings=['WebRTC still shows the old IP 203.0.113.7.'])
-
-
 class Stand:
     """Служба с четырьмя профилями и двумя нейросетями, у которых можно вызвать сбой."""
 
@@ -128,7 +117,8 @@ class Stand:
         self.start_delay_s: float = 0.0
         self.exit_geo: GeoInfo = make_geo(ip='203.0.113.7', city='Berlin')
         self.proxy_check: ProxyCheck | None = None
-        self.context = EventEmitter()
+        self.browser = FileBrowser(folder / 'Downloads')
+        self.downloads = SiteDownloads(self.browser)
         self.connect(source_id='s1', name='Venice', key='k1')
         self.connect(source_id='s2', name='OpenRouter', key='k2')
         for number in range(1, 5):
@@ -161,23 +151,12 @@ class Stand:
             proxy_check=self.proxy_check,
             plan=SimpleNamespace(proxy='proxy'),
             login_ids_by_run_id={},
+            downloads=self.downloads,
         )
-
-    def stop_pages(self, profile_id: str) -> StoppedExit:
-        """Меняет IP профиля, страницы ждут человека."""
-        watcher = StoppedExit()
-        self.service.manager.sticky.watcher_by_id[profile_id] = watcher
-
-        return watcher
 
     def tell_news(self, profile_id: str):
         """Наблюдатель за IP сообщает приложению новость."""
         self.service.manager._emit(profile_id=profile_id, status=ProfileStatus.RUNNING, message='Exit IP news')
-
-    async def load_pages(self, profile_id: str):
-        """Страницы снова идут: человек принял новый IP."""
-        self.service.manager.sticky.watcher_by_id[profile_id].pages_stopped = False
-        self.tell_news(profile_id)
 
     async def start(self, profile_ids: list[str], source_id: str = 's1', parallel: int = 3, **fields) -> list[AiRun]:
         """Запускает новую задачу в этих профилях."""
@@ -222,8 +201,7 @@ async def stand(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterato
     async def open_reader(book: ValueBook, **_) -> SimpleNamespace:
         return SimpleNamespace(
             book=book,
-            context=stand.context,
-            own_pages=['own'],
+            own_pages=[make_tab('own')],
             attach=Mock(),
             detach=Mock(),
             catch_choosers=Mock(),
@@ -238,7 +216,6 @@ async def stand(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> AsyncIterato
     monkeypatch.setattr(service, '_open_browser', stand.open_browser)
     monkeypatch.setattr(service, '_open_reader', open_reader)
     monkeypatch.setattr(service, '_describe_browser', lambda **_: None)
-    monkeypatch.setattr(service.manager, 'accept_exit', stand.load_pages)
     yield stand
     await service.stop_all()
 
@@ -473,81 +450,36 @@ async def test_busy_profile_is_waited_for(stand: Stand):
     assert await stand.finish(seconds) == [GOOD] * 2
 
 
-async def ask_about_new_ip(stand: Stand) -> AiRun:
-    """Прогон, который спросил о новом IP."""
-    stand.stop_pages('p1')
+async def test_new_ip_is_written_into_run(stand: Stand):
+    """Провайдер сменил IP посреди работы: прогон идёт дальше без вопроса, в нём новый адрес."""
+    stand.fail = lambda key, text: NO_MONEY
     [run] = await stand.start(['p1'])
-    await wait_until(lambda: run.status is RunStatus.ASKING, 'вопроса нет')
-    assert run.entries[-1].text == (
-        'The IP of ann 1 has changed: 203.0.113.7 (DE) → 192.0.2.8 (DE). Its pages are stopped. '
-        'WebRTC still shows the old IP 203.0.113.7. Go on with the new one?'
-    )
-    assert run.entries[-1].answers == EXIT_ANSWERS
-    assert not stand.questions
-
-    return run
-
-
-async def test_new_ip_needs_word_of_person(stand: Stand):
-    """IP сменился посреди работы: прогон спрашивает сам, непонятный ответ не согласие, после «Yes» в итоге новый адрес."""
-    run = await ask_about_new_ip(stand)
-    stand.service.say(run=run, text='What is it?', source_id='s1', model='m')
-    await wait_until(lambda: [entry.kind for entry in run.entries].count(EntryKind.QUESTION) == 2, 'второго вопроса нет')
-    stand.service.say(run=run, text=EXIT_ANSWERS[0], source_id='s1', model='m')
+    await stand.wait_for_pause(count=1)
+    stand.service.manager.sticky.watcher_by_id['p1'] = SimpleNamespace(geo=make_geo(ip='192.0.2.8', city='Munich'))
+    stand.tell_news('p1')
+    stand.fail = lambda key, text: None
+    stand.service.retry_source('s1')
     assert await stand.finish([run]) == [GOOD]
     assert (run.exit_ip, run.exit_place) == ('192.0.2.8', 'DE Munich')
+    assert EntryKind.QUESTION not in [entry.kind for entry in run.entries]
 
 
-async def test_refused_ip_ends_run(stand: Stand):
-    """«No»: прогон кончается понятными словами, успехом его никто не назовёт, модель больше не спрашивают."""
-    run = await ask_about_new_ip(stand)
-    stand.service.say(run=run, text='No', source_id='s1', model='m')
-    [(status, verdict)] = await stand.finish([run])
-    assert (status, verdict) == (RunStatus.STOPPED, None)
-    assert (run.verdict_reason, stand.questions) == ('The IP of ann 1 has changed', [])
-
-
-async def test_ip_taken_in_row_of_profile(stand: Stand):
-    """Новый IP приняли кнопкой в строке профиля: вопрос в прогоне снимается сам, раньше этого нет."""
-    run = await ask_about_new_ip(stand)
-    stand.tell_news('p1')
-    await asyncio.sleep(0.01)
-    assert (run.status, len(run.entries)) == (RunStatus.ASKING, 2)
-    await stand.load_pages('p1')
-    assert await stand.finish([run]) == [GOOD]
-    assert run.entries[2].text == 'The pages load again'
-
-
-@pytest.mark.parametrize(('is_opened_by_person', 'stops_pages_on_new_ip', 'is_guarded'), [
-    (False, True, True),
-    (False, False, False),
-    # Своё окно человек открыл из списка профилей, там остановку включает оно само.
-    (True, True, False),
-])
-async def test_own_browser_stops_on_new_ip(
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    is_opened_by_person: bool,
-    stops_pages_on_new_ip: bool,
-    is_guarded: bool,
-):
-    """Настройка останавливает и страницы браузера, который прогон открыл сам."""
+@pytest.mark.parametrize('is_opened_by_person', [False, True])
+async def test_hand_of_run_belongs_to_profile(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_opened_by_person: bool):
+    """Рука в своём и в чужом окне одна: по языкам и числу профиля."""
     service = Stand(tmp_path / 'data').service
     store = service.manager.store
-    store.save_settings(store.settings.model_copy(update={'stops_pages_on_new_ip': stops_pages_on_new_ip}))
     session = SimpleNamespace(
         profile=store.get_profile('p1'),
         plan=SimpleNamespace(display_language='de-CH', languages=['de-DE']),
         context=None,
         run_id=None,
     )
-    guard_pages, attach_humanize = Mock(), Mock()
+    attach_humanize = Mock()
     monkeypatch.setattr('antidetect.ai.service.attach_humanize', attach_humanize)
     monkeypatch.setattr(service.manager, 'get_session', lambda profile_id: session if is_opened_by_person else None)
     monkeypatch.setattr(service.manager, 'start', AsyncMock(return_value=session))
-    monkeypatch.setattr(service.manager.sticky, 'guard_pages', guard_pages)
     await service._open_browser(AiRun(task_id='t', profile_id='p1', profile_name='ann', model='m'), known_geo=None, allow_own_ip=False)
-    assert guard_pages.called is is_guarded
     assert attach_humanize.call_args.kwargs['languages'] == ['de-CH', 'de-DE']
     assert attach_humanize.call_args.kwargs['seed'] == store.get_profile('p1').seed
 
@@ -732,11 +664,12 @@ async def test_last_file_of_run_is_awaited(stand: Stand):
     """Файл пошёл на последнем шаге: прогон дожидается его раньше, чем закроет браузер, и больше тот не слушает."""
     def send_file(key: str, text: str):
         if text == 'work':
-            stand.context.emit('download', StubDownload('report.pdf', delay_s=0.03))
+            guid = stand.browser.begin('report.pdf')
+            asyncio.get_running_loop().call_later(0.03, stand.browser.finish, guid)
 
     stand.fail = send_file
     [run] = await stand.start(['p1'])
     assert await stand.finish([run]) == [GOOD]
     assert run.files == ['report.pdf']
     assert (stand.service.get_files_folder(run) / 'report.pdf').is_file()
-    assert not stand.context.listeners('download')
+    assert not stand.downloads.listeners

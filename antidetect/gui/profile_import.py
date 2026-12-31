@@ -316,7 +316,11 @@ class ProfileImportDialog:
         """
         async with aclosing(event.files[0].iterate(chunk_size=1024)) as chunks:
             start: bytes = await anext(chunks, b'')
-        if len(event.files) > 1 or not SealedReader.is_sealed(start):
+        has_profiles: bool = (
+            SealedReader.is_sealed(start)
+            and not SealedReader.has_settings(start)
+        )
+        if len(event.files) > 1 or not has_profiles:
             return False
 
         with self.dialog.parent_slot:

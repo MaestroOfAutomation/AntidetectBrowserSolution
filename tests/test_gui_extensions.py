@@ -342,7 +342,7 @@ async def test_wrong_file_can_be_changed(manager: ProfileManager):
     ('method_name', 'error', 'problem'),
     [
         ('add', OSError(28, 'No space left on device'), 'The disk is full, free some space'),
-        ('add', RuntimeError(), 'An error that the app does not know: RuntimeError. The page Logs has its details.'),
+        ('add', RuntimeError(), 'An error that the app does not know: RuntimeError. Logs under Help has its details.'),
         ('find_twin', PermissionError(13, 'Permission denied'), 'Permission denied'),
     ],
     ids=['disk', 'no text', 'reading'],

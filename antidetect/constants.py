@@ -319,7 +319,10 @@ SITE_BY_ISSUER: dict[str, str] = {
 # {"kind": "abs-profiles", "format_number": 1, "version": "6.0.0", "salt": "pB1...", ...}
 SEALED_FILE_KIND = 'abs-profiles'
 SEALED_FILE_FORMAT = 1
+# Trap: 6.0 and 6.1 answer to number 2 'The file is from version 6.2.0: update the app…'.
+SEALED_CONFIG_FORMAT = 2
 SEALED_FILE_SUFFIX = '.absprofiles'
+SEALED_CONFIG_SUFFIX = '.absconfig'
 PASSWORDS_DIFFER_TEXT = 'The two passwords are not the same.'
 TRANSFER_PASSWORD_ENV = 'ANTIDETECT_FILE_PASSWORD'
 TRANSFERS_DIR = 'transfers'
@@ -745,6 +748,9 @@ MOVED_NAME_PATTERN: re.Pattern[str] = re.compile(
     r'(?!(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$))[^\\/:*?"<>|\x00-\x1f]{0,254}[^\\/:*?"<>|\x00-\x20.]',
     re.IGNORECASE,
 )
+# chrome://settings/content/automaticDownloads, 'profile.default_content_setting_values'.
+SEVERAL_FILES_SETTING = 'automatic_downloads'
+CONTENT_SETTING_ALLOW = 1
 SHORT_ID_PATTERN: re.Pattern[str] = re.compile(r'[0-9a-f]{8}')
 OPEN_PROFILE_EXPORT_TEXT = '{profile} is open: close it before the export'
 THROWAWAY_EXPORT_TEXT = (
@@ -1254,6 +1260,15 @@ SAVED_PORT_RANGE_PATTERN = r'(.+:\d+)-(\d+)'
 # No DNS has a name in '.invalid' (RFC 2606): a profile does not start through these proxies.
 DELETED_PROXY_URL = 'http://deleted.invalid:1'
 BROKEN_PROXY_URL = 'http://not-a-proxy.invalid:1'
+# What a report for a complaint hides: 'socks5://bob:***@203.0.113.7:1080', 'vmess://eyJhZGQi…',
+# 'bob@mail.example', 'C:\\Users\\bob', 'Europe/Berlin', '2001:db8::7'.
+REPORT_PROXY_PATTERN = r'\w+://\S*@\S+|\b(?!https?:|file:|chrome:)\w+://\S+'
+REPORT_EMAIL_PATTERN = r'[\w.+-]+@[\w-]+(?:\.[\w-]+)+'
+REPORT_HOME_PATTERN = r'(?i:/Users|/home|[a-z]:\\+Users)[/\\]+[^/\\\s\'"]+'
+REPORT_ZONE_PATTERN = r'[A-Z]\w+(?:/[\w+-]+)+'
+REPORT_IP_PATTERN = (
+    r'(?<![\d.])\d{1,3}(?:\.\d{1,3}){3}(?![\d.]*\d)|(?:[0-9a-fA-F]{0,4}:){2,7}[0-9a-fA-F]{1,4}'
+)
 # What version 2.10 gets in place of 'vless://…': it opens no page of its GUI with that.
 LINK_PROXY_URL = 'http://needs-a-newer-version.invalid:1'
 # '1.2.3.4:80:user:pass https://a.example/change', '1.2.3.4:80:user:pass[https://a.example/change]'.
@@ -1504,7 +1519,6 @@ MOVED_EXIT_WARM_UP_TEXT = (
 OPENED_WARM_UP_TEXT = 'The profile was opened for other work'
 CLOSED_WARM_UP_TEXT = 'Its browser was closed'
 DELETED_PROFILE_TEXT = 'The profile was deleted'
-NEW_IP_WARM_UP_TEXT = 'The exit IP has changed'
 EMPTY_WARM_UP_TEXT = 'No page has opened'
 COOKIES_BUSY_TEXT = (
     'Another program works with the cookies of {profile}: try again in a moment'
@@ -4038,6 +4052,9 @@ WINDOWLESS_LINUX_ARGS: tuple[str, ...] = (
 # sends the hints of this variable, see antidetect/driver.py.
 CLIENT_HINTS_ENV = 'ANTIDETECT_CLIENT_HINTS'
 CLIENT_HINTS_PATH: Path = Path.home() / HOME_DATA_DIR / 'client-hints.json'
+# The driver makes Chrome save files as '83f0f264-e224-4d2b-…' in a temporary folder and deletes
+# them when the browser closes. With this variable it leaves them alone, see antidetect/driver.py.
+NATIVE_DOWNLOADS_ENV = 'ANTIDETECT_NATIVE_DOWNLOADS'
 # Chrome has navigator.userAgentData only in secure pages, 'about:blank' is not one.
 CLIENT_HINTS_URL = 'chrome://version/'
 CLIENT_HINTS_SCRIPT = """async () => ({
@@ -4475,10 +4492,41 @@ CDP_INPUT_METHODS: frozenset[str] = frozenset({
     'Input.synthesizeScrollGesture',
     'Input.synthesizeTapGesture',
 })
+CDP_MOUSE_FORCE = 0.5
+CDP_MOUSE_FORCE_TYPES: frozenset[str] = frozenset({
+    'mouseMoved',
+    'mousePressed',
+    'mouseReleased',
+})
 CDP_TARGET_LIMIT_S = 0.5
 CDP_PAINT_LIMIT_S = 3.0
 CDP_CONTENT_LIMIT_S = 0.5
 CDP_CONTENT_LIMIT_EVENTS: frozenset[str] = frozenset({'firstPaint', 'load'})
+
+# Each ends with its 'cat', and that one with the app. GNOME falls asleep without a look at the
+# locks of systemd, and other desktops do not know the ones of GNOME.
+AWAKE_COMMANDS_BY_PLATFORM: dict[str, tuple[tuple[str, ...], ...]] = {
+    'darwin': (('/usr/bin/caffeinate', '-i', '/bin/cat'),),
+    'linux': (
+        (
+            'systemd-inhibit',
+            '--what=idle',
+            '--who=AntidetectBrowserSolution',
+            '--why=A task or a warm-up works',
+            'cat',
+        ),
+        (
+            'gnome-session-inhibit',
+            '--inhibit',
+            'suspend',
+            '--reason',
+            'A task or a warm-up works',
+            'cat',
+        ),
+    ),
+}
+ES_CONTINUOUS = 0x80000000
+ES_SYSTEM_REQUIRED = 0x00000001
 
 # A person needs a second or more to read a dialog and answer it, a client of CDP 10 ms.
 DIALOG_ANSWER_MIN_S = 1.0

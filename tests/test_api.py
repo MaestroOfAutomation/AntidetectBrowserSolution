@@ -954,7 +954,7 @@ def test_identity_without_browser(client, manager, host_mac: Callable):
     assert not {'fonts', 'font_aliases'} & set(identity['fingerprint'])
     assert (identity['timezone'], identity['languages'][0]) == ('Europe/Berlin', 'de-DE')
     assert identity['exit']['ip'] == '203.0.113.9'
-    assert {'Device', 'Graphics', 'Time zone', 'WebRTC'} <= {line['title'] for line in identity['summary']}
+    assert {'Device', 'Graphics', 'Place', 'Time zone', 'WebRTC'} <= {line['title'] for line in identity['summary']}
     client.put('/api/profiles/plain', json={'browser': 'chromium'})
     plain = client.get('/api/profiles/plain/identity').json()
     assert (plain['fingerprint'], plain['exit'], plain['timezone']) == ({}, None, None)

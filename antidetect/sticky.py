@@ -1,7 +1,6 @@
 import asyncio
 import hashlib
 import re
-import time
 from collections.abc import Callable
 from fnmatch import fnmatch
 from functools import lru_cache, partial
@@ -688,19 +687,7 @@ class ExitWatcher:
         self.silent_after: int = 2
         self.failure_count: int = 0
         self.confirm_pauses_s: tuple[float, ...] = (0.5, 2.0)
-        self.fresh_s: float = 20.0
-        self.stale_s: float = 45.0
-        self.doubt_s: float = 5.0
-        self.hold_s: float = 10.0
-        # The monotonic clock of macOS stands still while the computer sleeps.
-        self.looked_at: float = time.time()
-        self.is_look_wanted: asyncio.Event = asyncio.Event()
-        self.is_exit_known: asyncio.Event = asyncio.Event()
-        self.is_exit_known.set()
-        self.on_stop: Callable[[], None] | None = None
-        self.new_ip: str = ''
         self.geo: GeoInfo = session.proxy_check.geo
-        self.known_geo: GeoInfo = self.geo
         version: int = ip_address(self.geo.ip).version
         self.ip_by_version: dict[int, str] = {version: self.geo.ip}
         self.last_report: ExitReport = self._generate_report(
@@ -715,18 +702,11 @@ class ExitWatcher:
         return self.session.plan
 
     @property
-    def pages_stopped(self) -> bool:
-        """
-        Check if the pages wait until a person takes the new IP.
-        """
-        return bool(self.new_ip)
-
-    @property
     def report(self) -> ExitReport:
         """
         Return the report about the exit, silent after failed checks in a row.
         """
-        if self.pages_stopped or self.failure_count < self.silent_after:
+        if self.failure_count < self.silent_after:
             return self.last_report
 
         text: str = f'The exit {self.geo.ip} does not answer.'
@@ -791,7 +771,6 @@ class ExitWatcher:
             return report
 
         warnings: list[str] = self._generate_warnings()
-        stop_text: str = ' Pages are stopped.' if self.pages_stopped else ''
         changes: dict[str, object] = {
             'state': ExitState.CHANGED,
             'previous_ip': previous_geo.ip,
@@ -799,11 +778,10 @@ class ExitWatcher:
             'changed_at': utc_now(),
             'text': (
                 f'The exit IP changed: {previous_geo.ip} ({previous_geo.country_code}) → '
-                f'{self.geo.ip} ({self.geo.country_code}).{stop_text}'
+                f'{self.geo.ip} ({self.geo.country_code}).'
             ),
             'warnings': warnings,
             'needs_restart': bool(warnings),
-            'pages_stopped': self.pages_stopped,
         }
 
         return report.model_copy(update=changes)
@@ -868,54 +846,22 @@ class ExitWatcher:
 
         return True
 
-    async def _use_exit(self, exit_ip: str):
-        """
-        Give the pages a new exit.
-        """
-        previous_geo: GeoInfo = self.known_geo
-        self.new_ip = ''
-        self.known_geo = self.geo
-        self.ip_by_version = {ip_address(exit_ip).version: exit_ip}
-        self.last_report = self._generate_report(previous_geo)
-        await self._move_position()
-
-    async def accept_exit(self):
-        """
-        Let the pages go on with the new exit IP.
-        """
-        if self.pages_stopped:
-            await self._use_exit(self.new_ip)
-
     async def _compare_exit(self, exit_ip: str) -> bool:
         """
         Compare an exit IP with the known one and return True when there is news.
         """
-        if self._is_known(exit_ip):
-            is_back: bool = self.pages_stopped
-            if is_back:
-                self.new_ip = ''
-                self.geo = self.known_geo
-                self.last_report = self.describe_exit(self.geo)
-
-            return is_back
-
-        self.is_exit_known.clear()
-        if exit_ip == self.new_ip or not await self._is_moved():
+        if self._is_known(exit_ip) or not await self._is_moved():
             return False
 
+        previous_geo: GeoInfo = self.geo
         geo: GeoInfo = await self.locator.get_geo(self.plan.proxy)
-        if geo.ip == self.known_geo.ip:
+        if geo.ip == previous_geo.ip:
             return False
 
         self.geo = geo
-        if not self.on_stop:
-            await self._use_exit(exit_ip)
-            return True
-
-        self.new_ip = exit_ip
-        self.last_report = self._generate_report(self.known_geo)
-        self.session.relay.close_tunnels()
-        self.on_stop()
+        self.ip_by_version = {ip_address(exit_ip).version: exit_ip}
+        self.last_report = self._generate_report(previous_geo)
+        await self._move_position()
 
         return True
 
@@ -932,11 +878,6 @@ class ExitWatcher:
             self.failure_count += 1
             return self.failure_count == self.silent_after
 
-        finally:
-            self.looked_at = time.time()
-            self.is_look_wanted.clear()
-            self.is_exit_known.set()
-
         self.failure_count = 0
         self.last_report = self.last_report.model_copy(
             update={'checked_at': utc_now()},
@@ -944,53 +885,13 @@ class ExitWatcher:
 
         return is_changed or was_silent
 
-    async def _allow_tunnel(self) -> bool:
-        """
-        Check that a new connection of the browser goes out through the known exit.
-        """
-        age_s: float = time.time() - self.looked_at
-        if age_s > self.fresh_s:
-            self.is_look_wanted.set()
-        if age_s > self.stale_s and not self.failure_count:
-            self.is_exit_known.clear()
-        if not self.pages_stopped:
-            try:
-                async with asyncio.timeout(self.hold_s):
-                    await self.is_exit_known.wait()
-
-            except TimeoutError:
-                logger.debug('Exit IP not known in time', profile=self.plan.profile.name)
-
-        return not self.pages_stopped
-
-    def _raise_doubt(self):
-        """
-        Look at the exit soon after the proxy has refused a connection of the browser.
-        """
-        if time.time() - self.looked_at > self.doubt_s:
-            self.is_look_wanted.set()
-
-    def guard_pages(self, on_stop: Callable[[], None]):
-        """
-        Stop the pages when the provider gives another IP, until a person takes it.
-        """
-        self.on_stop = on_stop
-        self.session.relay.allow_tunnel = self._allow_tunnel
-        self.session.relay.on_doubt = self._raise_doubt
-
     async def watch_worker(self, on_news: Callable[['ExitWatcher'], None]):
         """
         Check the exit IP until the browser closes.
         """
         interval_s: float = min(self.interval_s, self.first_interval_s)
         while not self.session.closed.is_set():
-            try:
-                async with asyncio.timeout(interval_s):
-                    await self.is_look_wanted.wait()
-
-            except TimeoutError:
-                pass
-
+            await asyncio.sleep(interval_s)
             interval_s = self.interval_s
             try:
                 if await self.check():
@@ -1000,7 +901,7 @@ class ExitWatcher:
                 logger.exception('Exit IP check failed', profile=self.plan.profile.name)
                 continue
 
-            if self.failure_count or self.pages_stopped:
+            if self.failure_count:
                 interval_s = min(self.interval_s, self.retry_interval_s)
 
 
@@ -1807,7 +1708,7 @@ class StickySessions:
         profile: Profile = watcher.plan.profile
         report: ExitReport = watcher.report
         logger.warning('Exit IP news', profile=profile.name, news=report.text)
-        if report.state is not ExitState.SILENT and not report.pages_stopped:
+        if report.state is not ExitState.SILENT:
             self.save_check(
                 profile_id=profile.profile_id,
                 proxy=watcher.plan.proxy,
@@ -1855,24 +1756,6 @@ class StickySessions:
         self.task_by_id[profile.profile_id] = asyncio.create_task(
             watcher.watch_worker(partial(self._tell_news, on_news)),
         )
-
-    def guard_pages(self, session: BrowserSession, on_stop: Callable[[], None]):
-        """
-        Stop the pages of a profile that keeps one IP when the provider changes it.
-        """
-        profile: Profile = session.profile
-        is_own: bool = profile.sticky_session or bool(profile.proxy_port)
-        if is_own and session.relay and self.keeps_ip(profile):
-            self.watcher_by_id[profile.profile_id].guard_pages(on_stop)
-
-    async def accept_exit(self, profile_id: str, on_news: Callable[[str, str], None]):
-        """
-        Let the stopped pages of a running profile go on with its new exit IP.
-        """
-        watcher: ExitWatcher | None = self.watcher_by_id.get(profile_id)
-        if watcher and watcher.pages_stopped:
-            await watcher.accept_exit()
-            self._tell_news(on_news=on_news, watcher=watcher)
 
     def stop_watch(self, profile_id: str):
         """

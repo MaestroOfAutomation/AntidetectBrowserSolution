@@ -1902,6 +1902,7 @@ class Cli:
             proxy=arguments.proxy,
             fingerprint_platform=platform,
             connector=connector,
+            settings=Settings(),
         )
         facts: list[HealthFact] = await doctor.examine()
         if arguments.json:
@@ -1912,7 +1913,7 @@ class Cli:
             self.write(json.dumps(raw_facts, indent=2))
         else:
             for fact in facts:
-                self.write(f'{fact.state.value:<8} {fact.name:<14} {fact.text}')
+                self.write(fact.line)
         if not doctor.is_healthy:
             self.flush_output()
             raise SystemExit(1)

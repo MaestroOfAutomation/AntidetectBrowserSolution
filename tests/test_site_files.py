@@ -7,13 +7,13 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
-from patchright.async_api import Error as PlaywrightError
 
 from antidetect.ai.actions import ActionRunner
 from antidetect.ai.page_desk import StepRunner
 from antidetect.ai.site_files import SiteFiles, StepError
 from antidetect.ai.structures import AgentAction
 from antidetect.ai.value_book import ValueBook
+from antidetect.downloads import DownloadError
 from antidetect.manager import ProfileManager
 from antidetect.store import Store
 from antidetect.structures import Profile
@@ -186,13 +186,13 @@ async def test_downloads_are_kept(files: SiteFiles, home: Path):
         path.write_text('new', encoding='utf-8')
 
     for name in ('report.csv', '../../report.csv', '.bashrc'):
-        files.receive(SimpleNamespace(suggested_filename=name, save_as=save))
+        files.receive(SimpleNamespace(name=name, save_as=save))
     folder = home / 'shop' / 'data' / 'profiles' / 'p1' / 'files'
     assert await files.take_new() == [str(folder / name) for name in ('report (2).csv', 'report (3).csv', 'bashrc')]
     assert await files.take_new() == []
     assert (folder / 'report.csv').read_text(encoding='utf-8') == 'x'
-    failing = AsyncMock(side_effect=PlaywrightError('canceled'))
-    files.receive(SimpleNamespace(suggested_filename='gone.csv', save_as=failing))
+    failing = AsyncMock(side_effect=DownloadError('the browser has stopped it'))
+    files.receive(SimpleNamespace(name='gone.csv', save_as=failing))
     assert await files.take_new() == []
 
 

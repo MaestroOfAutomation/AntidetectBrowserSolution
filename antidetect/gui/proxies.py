@@ -29,6 +29,7 @@ from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.proxy_children import ChildActions
 from antidetect.gui.proxy_dialog import IpPreview, ProxyDialog
 from antidetect.gui.proxy_field import ProxyActions, ProxyEditDialog
+from antidetect.gui.proxy_list import BadLines
 from antidetect.gui.rows import RowGenerator
 from antidetect.gui.slots import PROXY_BODY_SLOT, PROXY_COLUMNS
 from antidetect.gui.state import GuiState
@@ -45,7 +46,7 @@ from antidetect.gui.widgets import (
     Toast,
 )
 from antidetect.profile_templates import ProfileTemplates
-from antidetect.proxy import ProxyFormatError, ProxyParser, ProxyPartError
+from antidetect.proxy import ProxyParser
 from antidetect.proxy_family import ProxyFamilies
 from antidetect.sticky import StickySessions
 from antidetect.store import (
@@ -103,27 +104,6 @@ class ProxyPaste:
 
         return '\n'.join(shown_lines)
 
-    def _describe_bad_line(self, number: int, line: str) -> str:
-        """
-        Return which line is not a proxy and why: 'Line 3 is not a proxy: socks4://1.2.3.4:80. …'.
-        """
-        text: str = say(
-            'Line {number} is not a proxy: {line}',
-            number=number,
-            line=line[:60],
-        )
-        try:
-            self.page.store.parser.parse_line(line)
-
-        except ProxyPartError as error:
-            return Formatter.sentences([
-                Formatter.sentence(text),
-                Formatter.sentence(say_finished(str(error))),
-            ])
-
-        except ProxyFormatError:
-            return text
-
     def _show_count(self):
         """
         Show how many proxies the text has, their IPs and the lines that are not proxies.
@@ -150,16 +130,13 @@ class ProxyPaste:
         if exits_text:
             notes.append(exits_text)
         self.exits_label.set_text('\n'.join(notes))
-        text_lines: list[str] = [line.strip() for line in (self.form.text or '').splitlines()]
-        shown_lines: list[str] = [
-            self._describe_bad_line(number=number, line=line)
-            for number, line in enumerate(text_lines, start=1)
-            if line in bad_lines
-        ][:3]
-        left_count: int = len(bad_lines) - len(shown_lines)
-        if left_count:
-            shown_lines.append(say('{count} more lines are not proxies.', count=left_count))
-        self.bad_label.set_text('\n'.join(shown_lines))
+        self.bad_label.set_text(
+            BadLines.generate_text(
+                parser=self.page.store.parser,
+                text=self.form.text or '',
+                bad_lines=bad_lines,
+            ),
+        )
 
     @staticmethod
     def _report_repeats(saved_ids: set[str], added_ids: set[str]):

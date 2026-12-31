@@ -497,7 +497,10 @@ class Formatter:
 
         driver_text: str = re.sub(rf'^{DRIVER_CALL_PATTERN}', '', error.strip())
 
-        first_line: str = next(iter(driver_text.splitlines()), 'Unknown error, see Logs.')
+        first_line: str = next(
+            iter(driver_text.splitlines()),
+            'Unknown error, see Logs under Help.',
+        )
 
         return say_finished(first_line)
 

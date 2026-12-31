@@ -33,7 +33,7 @@ ENGLISH_CONSTANT_PATTERN = (
     r'.*_(SCRIPT|PATTERN|CSS|URL|HANDLER|COLOR|PREFIX|ENV|KEY|HTML|FIELDS?|EVENTS|DISABLE|CELLS)'
     r'|.*_(COMMAND|CSS|SCRIPT|LOOK|CELL|FIELD|OPENER)_BY_.*|LANGUAGES?_.*|[A-Z_]+_(LANGUAGES|TAGS)|QUASAR_.*|BRAND_.*'
     r'|EXAMPLE_(PROFILE|HEADLESS_TEXTS|BY_CLIENT)|CDP_ADDRESS|CHANGELOG_FILE|RECENT_COMMANDS_FILE|MIXED_.*|USUAL_PLACE'
-    r'|SILENT_FAILURES|MODEL_ADVICE_STARTS|RUN_GROUP_BY_STATUS|START_NOTE_TONES'
+    r'|DEVELOPER_PARTS|SILENT_FAILURES|MODEL_ADVICE_STARTS|RUN_GROUP_BY_STATUS|START_NOTE_TONES'
     r'|SERVER_CLOCK_NAMES|BROWSER_ENDED_ERROR|CERTAIN_FINDINGS|RESULT_MEDIA_TYPE_BY_FORMAT'
     r'|MESSAGE_HINT|STICKY_TEMPLATE_PLACEHOLDER|PROXY_LINES_PLACEHOLDER|FINGERPRINT_CONFIG_PLACEHOLDER'
     r'|FIX_CHANGES_BY_NAME|DOCUMENT_ELEMENTS|MAC_MENU_NAME_BY_ACTION|(PLACE|SAID)_VALUES'
@@ -158,10 +158,6 @@ GLUED_TEXTS: dict[str, tuple[str, ...]] = {
         'Shop keeps one exit IP for this profile.',
         'Shop keeps one exit IP for this profile, up to 30 minutes.',
     ),
-    'The exit IP changed: {ip} ({country_code}) → {ip_2} ({country_code_2}).{stop_text}': (
-        'The exit IP changed: 203.0.113.7 (DE) → 198.51.100.4 (FR).',
-        'The exit IP changed: 203.0.113.7 (DE) → 198.51.100.4 (FR). Pages are stopped.',
-    ),
     '{neighbours} the same device on the same IP': (
         'Shop shows the same device on the same IP',
         '3 other profiles show the same device on the same IP',
@@ -195,7 +191,7 @@ SYSTEM_TEXTS = (
     'NAME', 'TASK', 'VALUES', 'made up by the AI', '… and 5 more', 'its address changed',
     'ABS was closed or the computer slept', 'Skipped shop.example: asks for a captcha',
     'The file price.pdf is downloaded', 'The file price.pdf is not downloaded: timed out',
-    'The file price.pdf is not downloaded, the run has ended', 'Unknown error, see Logs.',
+    'The file price.pdf is not downloaded, the run has ended', 'Unknown error, see Logs under Help.',
     'timed out. Try again.',
 )
 

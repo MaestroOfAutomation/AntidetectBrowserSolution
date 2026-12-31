@@ -161,29 +161,6 @@ class StartPage:
                 self._update_worker(session=session, tab=tab),
             )
 
-    async def _open_stop_tab(self, session: BrowserSession):
-        """
-        Open the page of a profile over the pages that do not load any more.
-        """
-        try:
-            page: Page = await session.context.new_page()
-
-        except PlaywrightError as error:
-            logger.warning(
-                'Tab about the new IP not opened',
-                profile=session.profile.name,
-                error=error.message,
-            )
-            return
-
-        await self._update_worker(session=session, tab=StartTab(page))
-
-    def show_stop(self, session: BrowserSession):
-        """
-        Show the person at the window why the pages do not load.
-        """
-        asyncio.create_task(self._open_stop_tab(session))
-
     async def open_first_tab(self, session: BrowserSession):
         """
         Open the first tab of a window that a person has started, saved tabs and pages stay.

@@ -7,7 +7,7 @@
       "name": "GitHub issues",
       "url": "https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/issues"
     },
-    "version": "6.1.0"
+    "version": "6.2.0"
   },
   "servers": [
     {
@@ -10325,7 +10325,7 @@
           "pages_stopped": {
             "type": "boolean",
             "title": "Pages Stopped",
-            "description": "The pages of a window that a person opened get no connection until the person takes the new IP in the app.",
+            "description": "Always false since 6.2: a new IP stops no pages. Scripts can still read it.",
             "default": false
           }
         },

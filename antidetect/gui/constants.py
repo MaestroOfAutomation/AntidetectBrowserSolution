@@ -543,6 +543,11 @@ SILENT_FAILURES: frozenset[ExitFailure | None] = frozenset({
     ExitFailure.DOWN,
     ExitFailure.DEAD,
 })
+FEW_PROXIES_TEXT = 'The proxies are enough for {own_count} of {count} profiles. The others get:'
+USED_LINES_TEXT = '{count} of them have a profile already.'
+LEFT_PROXIES_TEXT = '{count} of them go to the Proxies page without a profile.'
+FAILED_STARTS_TEXT = '{count} profiles did not start.'
+TAGS_CHANGED_TEXT = 'Tags are changed in {count} profiles.'
 DEAD_PROXY_TEXT = 'The proxy did not answer: pages will not load until it does.'
 RUNNING_HEADLESS_TEXT = 'Running, no window'
 STATUS_TITLE_BY_NAME: dict[ProfileStatus, str] = {
@@ -717,9 +722,9 @@ LONG_MONTH_TITLES: tuple[str, ...] = (
     'September', 'October', 'November', 'December',
 )
 THEME_TITLE_BY_NAME: dict[GuiTheme, str] = {
-    GuiTheme.SYSTEM: 'Theme: system',
-    GuiTheme.LIGHT: 'Theme: light',
-    GuiTheme.DARK: 'Theme: dark',
+    GuiTheme.SYSTEM: 'As on this computer',
+    GuiTheme.LIGHT: 'Light',
+    GuiTheme.DARK: 'Dark',
 }
 DARK_MODE_BY_THEME: dict[GuiTheme, bool | None] = {
     GuiTheme.SYSTEM: None,
@@ -1408,9 +1413,9 @@ BROWSER_ENDED_ERROR = 'browser has been closed'
 # '[pid=7526][err] libnss3.so: cannot open shared object file'
 BROWSER_OUTPUT_PATTERN = r'(?m)^\[pid=\d+\]\[err\] (.+)$'
 BROWSER_NOT_DOWNLOADED_TEXT = '{title} did not download: {reason}'
-BROWSER_ENDED_TEXT = 'The browser closed as soon as it started. Its output is in Logs.'
+BROWSER_ENDED_TEXT = 'The browser closed as soon as it started. Its output is in Logs under Help.'
 BROWSER_ENDED_WORDS_TEXT = (
-    'The browser closed as soon as it started: {words}. Its whole output is in Logs.'
+    'The browser closed as soon as it started: {words}. Its whole output is in Logs under Help.'
 )
 # "[Errno 13] Permission denied: '/data/profiles/7945fe87/.tmp-ccpswohk'"
 SYSTEM_ERROR_PATTERN = r"\[(?:Errno|WinError) (\d+)\] (.+?)(?:: '(.+)')?"
@@ -1610,7 +1615,7 @@ addEventListener('DOMContentLoaded', () => {
 HEADER_FIT_SCRIPT = """
 <script>
 (() => {
-  const steps = ['split', 'title', 'main', 'tags', 'counts', 'wrap'];
+  const steps = ['split', 'title', 'main', 'counts', 'wrap'];
   const isFull = (header) => {
     const padding = parseFloat(getComputedStyle(header).paddingRight);
     const right = header.getBoundingClientRect().right - padding;
@@ -1635,6 +1640,40 @@ HEADER_FIT_SCRIPT = """
       for (const part of [header, ...header.children]) sizes.observe(part);
       header.dataset.tight = '';
       fit(header);
+    }
+  }).observe(document.documentElement, {childList: true, subtree: true});
+})();
+</script>
+"""
+TAG_ROW_SCRIPT = """
+<script>
+(() => {
+  const isPicked = (tag) => tag.ariaPressed === 'true';
+  const isUseful = (tag) => isPicked(tag) || tag.querySelector('.count').textContent !== '0';
+  const fit = (row) => {
+    if (!row.offsetParent) return;
+    const more = row.querySelector('.tag-more');
+    const tags = [...row.querySelectorAll('.tag-pick')];
+    for (const tag of tags) tag.hidden = false;
+    const widths = new Map(tags.map((tag) => [tag, tag.offsetWidth + 2]));
+    let left = row.clientWidth - 64 - 12;
+    let hiddenCount = Number(row.dataset.rest);
+    for (const tag of tags.toSorted((one, other) => isPicked(other) - isPicked(one))) {
+      if (isUseful(tag)) left -= widths.get(tag);
+      tag.hidden = left < 0 || !isUseful(tag);
+      hiddenCount += tag.hidden;
+    }
+    more.dataset.count = hiddenCount ? `+${hiddenCount}` : '';
+  };
+  const sizes = new ResizeObserver((changes) => changes.forEach((change) => fit(change.target)));
+  new MutationObserver(() => {
+    for (const row of document.querySelectorAll('.tag-row:not([data-fit])')) {
+      row.dataset.fit = '';
+      sizes.observe(row);
+      new MutationObserver(() => fit(row)).observe(row, {
+        childList: true, characterData: true, subtree: true,
+        attributeFilter: ['aria-pressed', 'data-rest'],
+      });
     }
   }).observe(document.documentElement, {childList: true, subtree: true});
 })();
@@ -1744,10 +1783,42 @@ document.addEventListener('keydown', (event) => {
     const search = document.querySelector('.search input');
     if (search) { event.preventDefault(); search.focus(); }
   } else if (event.code === 'KeyN') {
-    const button = document.querySelector('.page-main-action');
+    const buttons = [...document.querySelectorAll('.page-main-action')];
+    const button = buttons.find((shown) => shown.offsetParent);
     if (button) { event.preventDefault(); button.click(); }
   }
 });
+</script>
+"""
+# Trap: Chrome on macOS selects the word under a right click before 'contextmenu'.
+# Shift+F10 and the menu key send 'contextmenu' too, to the focused element.
+ROW_MENU_SCRIPT = """
+<script>
+(() => {
+  let isTextPicked = false;
+  document.addEventListener('mousedown', (event) => {
+    const selection = getSelection();
+    isTextPicked = !selection.isCollapsed && selection.containsNode(event.target, true);
+  }, true);
+  document.addEventListener('keydown', () => { isTextPicked = false; }, true);
+  document.addEventListener('contextmenu', (event) => {
+    const button = event.target.closest('.ledger tbody tr')?.querySelector('.row-menu');
+    if (!button || isTextPicked) return;
+    if (event.target.closest('a, input, textarea, [contenteditable="true"]')) return;
+    event.preventDefault();
+    getSelection().empty();
+    button.click();
+    requestAnimationFrame(() => {
+      const menu = [...document.querySelectorAll('.q-menu')].at(-1);
+      if (!menu) return;
+      menu.classList.add('at-pointer');
+      const left = Math.min(event.clientX, innerWidth - menu.offsetWidth - 8);
+      const top = Math.min(event.clientY, innerHeight - menu.offsetHeight - 8);
+      menu.style.setProperty('--pointer-left', `${Math.max(left, 8)}px`);
+      menu.style.setProperty('--pointer-top', `${Math.max(top, 8)}px`);
+    });
+  });
+})();
 </script>
 """
 # Pictures come only while the card is on the screen of a visible tab: the server takes none before.
@@ -1787,6 +1858,7 @@ PLAIN_LETTERS: dict[int, str] = str.maketrans({'ı': 'i', 'đ': 'd'})
 JOINED_SIGN_PATTERN = '[々\u3040-\u30ff\u3400-\u9fff]'
 JOINED_PARTS_PATTERN = rf'{JOINED_SIGN_PATTERN}|(?:(?!{JOINED_SIGN_PATTERN}).)+'
 JOINED_PARTICLES: frozenset[str] = frozenset('をのにでがはと的')
+DEVELOPER_PARTS: frozenset[str] = frozenset({'api', 'folders', 'paths'})
 PALETTE_WORDS: dict[str, str] = {
     'open': 'start open run launch',
     'show': 'show window open focus front',
@@ -1841,6 +1913,7 @@ PALETTE_WORDS: dict[str, str] = {
     'arrange-windows': 'arrange order tile grid windows',
     'help': 'help support guide manual question how docs telegram contact',
     'news': 'news what is new changelog version release update',
+    'report': 'report problem bug complaint support doctor broken does not work',
     'agents': (
         'ai agent claude code codex cursor opencode gemini desktop vs code mcp connect automation'
     ),
@@ -1856,9 +1929,10 @@ PALETTE_WORDS: dict[str, str] = {
     'webhook': 'webhook messages notify notifications slack discord n8n',
     'ai': 'connect ai model key api openai openrouter gemini ollama',
     'phone-numbers': 'phone numbers sms code 5sim',
-    'browsers': 'browser abs google chrome chromium path binary',
-    'api': 'api scripts token port python curl',
-    'folders': 'folder data path disk',
+    'browsers': 'browser abs google chrome chromium',
+    'api': 'api scripts token port python curl developers',
+    'folders': 'folder data path disk developers',
+    'paths': 'path binary own build abs google chrome developers',
     'logs': 'logs errors problems debug',
     'task': 'task ai automation',
 }
@@ -1973,11 +2047,6 @@ START_SILENT_NOTE = SummaryNote(
     text='Pages do not load now. Wait for it or check it in the ABS app.',
     tone='bad',
 )
-START_STOPPED_NOTE = SummaryNote(
-    title='New IP, the pages are stopped',
-    text='Take the new IP in the ABS app: the button is in the row of this profile.',
-    tone='bad',
-)
 START_WEBRTC_NOTE = SummaryNote(
     title='Sites can see your real IP',
     text=(
@@ -2076,7 +2145,17 @@ OLD_COOKIES_TEXT = (
 DELETE_OLD_COOKIES_HINT = 'Turn it on when a site still shows the old login.'
 OLD_COOKIES_KEPT_TEXT = '{profile} keeps the cookies it had.'
 RELOAD_TABS_TEXT = 'Reload its open tabs to use them.'
-UNKNOWN_ERROR_TEXT = 'An error that the app does not know: {reason}. The page Logs has its details.'
+UNKNOWN_ERROR_TEXT = (
+    'An error that the app does not know: {reason}. Logs under Help has its details.'
+)
+REPORT_TITLE = 'Problem report'
+REPORT_BUTTON_TITLE = f'{REPORT_TITLE}…'
+REPORT_WAIT_TEXT = 'ABS starts once without a window, this takes some seconds.'
+REPORT_HIDDEN_TEXT = (
+    'This is the whole report, the app sends it to nobody. Names of profiles, logins, proxies, IPs '
+    'and your folders are not in it.'
+)
+REPORT_NEXT_TEXT = 'Copy it, add what went wrong and send it to us:'
 MOVED_LOGIN_TEXT = (
     'Sites see this login from another device and IP and can ask to confirm it. A proxy in the old '
     'country helps.'
@@ -2172,7 +2251,13 @@ CONFIG_LOGINS_TEXT = (
     'choose Export with logins… under More. Import… here takes that file too.'
 )
 CONFIG_SECRET_TEXT = (
-    'The file has your passwords and keys in plain text: delete it after the import.'
+    'The file has your passwords and keys, so it gets a password: the other computer asks for it.'
+)
+CONFIG_EXPORT_TEXT = (
+    'The file has the passwords of your proxies, the keys of your AIs and all of your lists.'
+)
+CONFIG_PASSWORD_TEXT = (
+    'It is the password that the export asked for. If you have lost it, export the file again.'
 )
 CONFIG_FILE_SIZE_LIMIT = 500_000_000
 CONFIG_FILE_SIZE_ERROR = 'The file is over 500 MB: this is no export of the app.'

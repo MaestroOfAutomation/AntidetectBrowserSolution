@@ -3,11 +3,13 @@ import random
 import re
 from collections import Counter
 from collections.abc import Awaitable, Callable
+from pathlib import Path
 from time import monotonic
 
 import pytest
 from patchright.async_api import Error as PlaywrightError
 
+from antidetect.downloads import SiteDownloads
 from antidetect.humanize import PAGE_ATTRIBUTE
 from antidetect.warm_up.clock import Clock
 from antidetect.warm_up.constants import SEARCH_ENGINES
@@ -15,6 +17,7 @@ from antidetect.warm_up.reading import VisitError
 from antidetect.warm_up.search_gate import SearchGate
 from antidetect.warm_up.structures import Deed, DeedKind, Persona, WarmUpPlan, WarmUpRun
 from antidetect.warm_up.visitor import Visitor, WarmUpError
+from tests.download_tools import FileBrowser
 from tests.warm_up_tools import FakeBrowser
 
 PERSONA = Persona(
@@ -66,6 +69,7 @@ def make_visitor(work_s: float = 0.4, gate: SearchGate | None = None, **plan) ->
     changes = []
     visitor = Visitor(
         context=FakeBrowser(),
+        downloads=SiteDownloads(FileBrowser(Path('Downloads'))),
         run=run,
         persona=PERSONA,
         gate=gate or SearchGate(),

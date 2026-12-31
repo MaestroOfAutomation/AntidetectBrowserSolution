@@ -1,9 +1,9 @@
 import asyncio
 import dataclasses
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from functools import partial
 
-from nicegui import ui
+from nicegui import Client, background_tasks, ui
 
 from antidetect.gui.constants import (
     BROWSER_TITLE_BY_KIND,
@@ -13,12 +13,20 @@ from antidetect.gui.constants import (
     TEMPLATE_TEXT,
 )
 from antidetect.gui.formatter import Formatter
-from antidetect.gui.language import say
+from antidetect.gui.language import say, say_finished
+from antidetect.gui.proxy_field import ProxyActions
+from antidetect.gui.proxy_list import ProxyListField
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import SeveralProfilesForm
 from antidetect.gui.widgets import Buttons, PropertySheet, Toast
 from antidetect.profile_templates import ProfileTemplates
-from antidetect.store import DuplicateNameError, Store
+from antidetect.store import (
+    DuplicateNameError,
+    ProfileNotFoundError,
+    ProxyNotFoundError,
+    ProxyPortsTakenError,
+    Store,
+)
 from antidetect.structures import (
     BrowserKind,
     FingerprintPlatform,
@@ -278,12 +286,18 @@ class SeveralProfilesDialog:
         state: GuiState,
         on_created: Callable[[str], None],
         open_proxies: Callable[[list[str]], None],
+        check_proxies: Callable[[list[str]], Awaitable[None]] | None = None,
     ):
         self.state: GuiState = state
         self.store: Store = state.manager.store
         self.on_created: Callable[[str], None] = on_created
         self.open_proxies: Callable[[list[str]], None] = open_proxies
+        self.check_proxies: Callable[[list[str]], Awaitable[None]] | None = (
+            check_proxies
+        )
+        self.proxy_actions: ProxyActions = ProxyActions(state)
         self.form: SeveralProfilesForm = SeveralProfilesForm()
+        self.proxy_list: ProxyListField | None = None
         self.template_field: TemplateField = TemplateField(
             state=state,
             on_change=self._take_template,
@@ -330,11 +344,80 @@ class SeveralProfilesDialog:
         Say on the button how many profiles it makes.
         """
         is_right: bool = not ProfileCount.find_problem(self.form.profile_count)
-        self.create_button.set_enabled(is_right)
+        count: int = int(self.form.profile_count) if is_right else 0
+        self.proxy_list.show(count)
+        self.create_button.set_enabled(
+            is_right and self.proxy_list.is_ready(count),
+        )
         if is_right:
             self.create_button.set_text(
-                say('Create {count} profiles', count=int(self.form.profile_count)),
+                say('Create {count} profiles', count=count),
             )
+
+    async def _create_profile(self, base: str, proxy_id: str | None) -> Profile:
+        """
+        Create a profile with a free device and its proxy.
+        """
+        draft: Profile = self._generate_draft(base)
+        if proxy_id:
+            draft = draft.model_copy(update={'proxy_id': proxy_id})
+            switches: dict[str, bool] = (
+                self.state.manager.sticky.determine_switches(
+                    profile=draft,
+                    keep_one_ip=self.proxy_list.preview.is_kept,
+                )
+            )
+            draft = draft.model_copy(update=switches)
+        seed: int = await asyncio.to_thread(self.store.draw_seed, draft)
+        changes: dict[str, object] = {
+            'name': self.store.generate_name(base=base, first_index=1),
+            'seed': seed,
+        }
+
+        return self.store.save_profile(draft.model_copy(update=changes))
+
+    def _check_new_proxies(self, client: Client):
+        """
+        Check the pasted proxies in the background, those that the app has checked stay.
+        """
+        proxy_ids: list[str] = [
+            entry.proxy_id
+            for entry in self.proxy_list.saved_entries
+            if not entry.check
+        ]
+        if self.check_proxies and proxy_ids:
+            background_tasks.create(
+                self.check_proxies(proxy_ids),
+                context=client,
+            )
+
+    def _give_exits(
+        self,
+        proxy_by_profile: dict[str, str],
+        client: Client,
+    ) -> str:
+        """
+        Give the profiles their ports and sessions, return what went wrong.
+        """
+        try:
+            self.state.families.assign(
+                proxy_by_profile=proxy_by_profile,
+                keep_one_ip=self.proxy_list.preview.is_kept,
+            )
+
+        except (
+            ProfileNotFoundError,
+            ProxyNotFoundError,
+            ProxyPortsTakenError,
+        ) as error:
+            return say_finished(str(error))
+
+        self.proxy_actions.try_sessions(
+            profile_ids=list(proxy_by_profile),
+            client=client,
+        )
+
+        return ''
 
     async def _create(self, dialog: ui.dialog, sheet: ui.element):
         """
@@ -349,7 +432,9 @@ class SeveralProfilesDialog:
         base: str = form.name.strip() or 'Profile'
         count: int = int(form.profile_count)
         profile_ids: list[str] = []
+        proxy_by_profile: dict[str, str] = {}
         problem: str = ''
+        proxy_ids: list[str] = self.proxy_list.save(count)
         for index in range(count):
             if not dialog.value:
                 break
@@ -357,22 +442,31 @@ class SeveralProfilesDialog:
             self.create_button.set_text(
                 say('Created {number} of {total}…', number=index, total=count),
             )
-            draft: Profile = self._generate_draft(base)
-            seed: int = await asyncio.to_thread(self.store.draw_seed, draft)
+            proxy_id: str | None = (
+                proxy_ids[index]
+                if index < len(proxy_ids)
+                else None
+            )
             try:
-                changes: dict[str, object] = {
-                    'name': self.store.generate_name(base=base, first_index=1),
-                    'seed': seed,
-                }
-                profile: Profile = self.store.save_profile(
-                    draft.model_copy(update=changes),
+                profile: Profile = await self._create_profile(
+                    base=base,
+                    proxy_id=proxy_id,
                 )
 
-            except (DuplicateNameError, OSError) as error:
+            except (DuplicateNameError, ProxyNotFoundError, OSError) as error:
                 problem = Formatter.save_error(error)
                 break
 
             profile_ids.append(profile.profile_id)
+            if proxy_id:
+                proxy_by_profile[profile.profile_id] = proxy_id
+        if proxy_by_profile:
+            exits_problem: str = self._give_exits(
+                proxy_by_profile=proxy_by_profile,
+                client=dialog.client,
+            )
+            problem = problem or exits_problem
+        self._check_new_proxies(dialog.client)
         self.state.mark_changed()
         if dialog.is_deleted:
             return
@@ -384,6 +478,10 @@ class SeveralProfilesDialog:
             return
 
         self.on_created(profile_ids[0])
+        if proxy_by_profile:
+            Toast.show(say('Created {count} profiles.', count=len(profile_ids)))
+            return
+
         Toast.show_button(
             text=say(
                 '{count} profiles are added. They have no proxy yet.',
@@ -396,9 +494,14 @@ class SeveralProfilesDialog:
 
     def show(self, template_name: str = ''):
         """
-        Ask for the template, the name and the number.
+        Ask for the template, the name, the number and the proxies.
         """
         self.form = SeveralProfilesForm()
+        self.proxy_list = ProxyListField(
+            state=self.state,
+            form=self.form,
+            on_change=self._show_button,
+        )
         self.template_field.chosen = None
         with ui.dialog() as dialog, ui.card().props('flat').classes('dialog'):
             ui.label(say('Several new profiles')).classes('dialog-title')
@@ -414,6 +517,7 @@ class SeveralProfilesDialog:
                     self.device_hint = ui.label(
                         say('Each profile gets a device of its own.'),
                     ).classes('hint')
+                self.proxy_list.render()
             with ui.element('div').classes('dialog-buttons'):
                 Buttons.quiet(say('Cancel'), on_click=dialog.close)
                 self.create_button = Buttons.primary(

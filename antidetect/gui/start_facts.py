@@ -21,7 +21,6 @@ from antidetect.gui.constants import (
     START_RESTART_TEXT,
     START_SAME_TEXT,
     START_SILENT_NOTE,
-    START_STOPPED_NOTE,
     START_VANISH_NOTE,
     START_WEBRTC_NOTE,
 )
@@ -226,8 +225,6 @@ class StartFactsGenerator:
         notes: list[SummaryNote] = []
         if self.check and not self.check.is_ok:
             notes.append(self._say_note(START_DEAD_NOTE))
-        elif self.watcher and self.watcher.pages_stopped:
-            notes.append(self._say_note(START_STOPPED_NOTE))
         elif self.is_silent:
             notes.append(self._say_note(START_SILENT_NOTE))
         elif self.start and self.start.ip_changes:
@@ -347,7 +344,7 @@ class StartFactsGenerator:
             and own_timezone != self.geo.timezone,
         )
         place: StartGroup = StartGroup(
-            title=say('Place'),
+            title=say('Location'),
             value=say('Your real place'),
             mark=say('New') if self.is_place_new else '',
             lines=[

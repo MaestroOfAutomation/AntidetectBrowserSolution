@@ -1,11 +1,11 @@
 import asyncio
 import re
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from functools import partial
 
 from nicegui import ui
-from nicegui.events import GenericEventArguments, ValueChangeEventArguments
+from nicegui.events import GenericEventArguments
 
 from antidetect.ai.structures import AiRun, AiTask
 from antidetect.browser import ChromeSetup
@@ -25,10 +25,12 @@ from antidetect.gui.constants import (
     DELETE_OPEN_TEXT,
     DELETE_PLANNED_TEXT,
     DELETE_QUESTION_COUNT,
+    FAILED_STARTS_TEXT,
     ONE_TIME_VANISH_TEXT,
     SEARCHED_CELLS,
     TRASH_MANY_TEXT,
     TRASH_ONE_TEXT,
+    TUNNEL_WAITS_TEXT,
     WINDOW_NEEDED_TEXT,
 )
 from antidetect.gui.cookies import CookiesDialog
@@ -42,6 +44,7 @@ from antidetect.gui.missed_warm_ups import MissedWarmUps
 from antidetect.gui.moved_profiles import ExportDialog
 from antidetect.gui.one_time import OneTimeProfile
 from antidetect.gui.profile_import import ProfileImportDialog
+from antidetect.gui.proxy_children import ChildActions
 from antidetect.gui.proxy_dialog import ProxyDialog
 from antidetect.gui.proxy_field import ProxyActions, ProxyField
 from antidetect.gui.rows import RowGenerator
@@ -65,6 +68,8 @@ from antidetect.gui.sticky_field import (
 )
 from antidetect.gui.structures import Deletion, FirstWay, PagePlace, ProfileForm
 from antidetect.gui.table_page import TablePage
+from antidetect.gui.tag_dialog import TagDialog
+from antidetect.gui.tag_row import TagRow
 from antidetect.gui.templates import SaveTemplateDialog, SeveralProfilesDialog
 from antidetect.gui.trash import TrashDialog
 from antidetect.gui.tunnel_setup import TunnelSetup
@@ -278,16 +283,23 @@ class ProfilesPage(TablePage):
         open_run: Callable[[AiRun], None],
         open_logins: Callable[[str], None],
         open_agent_connection: Callable[[], None] | None = None,
+        open_profiles: Callable[[], None] | None = None,
+        check_proxies: Callable[[list[str]], Awaitable[None]] | None = None,
     ):
         super().__init__(state=state, row_key='profile_id', noun='profile')
+        self.open_profiles: Callable[[], None] | None = open_profiles
         self.connect_script: Callable[[str], None] = connect_script
         self.open_run: Callable[[AiRun], None] = open_run
         self.open_logins: Callable[[str], None] = open_logins
-        self.starter: ProfileStarter = ProfileStarter(state)
+        self.starter: ProfileStarter = ProfileStarter(
+            state=state,
+            show_failed=self.show_failed,
+        )
         self.rows: RowGenerator = RowGenerator(state)
         self.fingerprint: FingerprintActions = FingerprintActions(state)
         self.sticky_actions: StickyActions = StickyActions(state)
         self.proxy_actions: ProxyActions = ProxyActions(state)
+        self.child_actions: ChildActions = ChildActions(state)
         self.editor: ProfileEditor = ProfileEditor(
             state=state,
             starter=self.starter,
@@ -308,6 +320,7 @@ class ProfilesPage(TablePage):
             state=state,
             on_created=self._show_created,
             open_proxies=self._open_proxy_dialog,
+            check_proxies=check_proxies,
         )
         self.one_time: OneTimeProfile = OneTimeProfile(
             state=state,
@@ -350,7 +363,8 @@ class ProfilesPage(TablePage):
         )
         self.view: str = 'list'
         self.view_switch: ViewSwitch = ViewSwitch(self.show_view)
-        self.tag_filter: list[str] = []
+        self.tag_row: TagRow = TagRow(self.refresh)
+        self.failed_ids: list[str] = []
         self.alike_by_id: dict[str, AlikeProfiles] = {}
         self.run_by_profile_id: dict[str, AiRun] = {}
         self.code_owner_ids: set[str] = set()
@@ -360,38 +374,48 @@ class ProfilesPage(TablePage):
         self.seen_stopping_ids: list[str] = []
         self.seen_run_texts: dict[str, str] = {}
         self.header_tools: list[ui.element] = []
-        self.tag_select: ui.select | None = None
         self.filter_box: ui.element | None = None
         self.first_run_box: ui.element | None = None
         self.alike_bar: ui.element | None = None
         self.alike_label: ui.label | None = None
+        self.failed_bar: ui.element | None = None
+        self.failed_label: ui.label | None = None
         self.devices_button: ui.button | None = None
         self.headless_item: ui.menu_item | None = None
 
     def _is_found(self, profile: Profile) -> bool:
         """
-        Check a profile against the tags and the search.
+        Check a profile against the search.
         """
-        if self.tag_filter and not set(self.tag_filter) & set(profile.tags):
-            return False
+        if not self.search.strip():
+            return True
 
         return self.is_text_found(self.rows.generate_profile_text(profile))
+
+    def _is_in_filter(self, profile: Profile) -> bool:
+        """
+        Check a profile against the pressed filter.
+        """
+        if self.shown_filter == 'running':
+            return self.state.manager.is_running(profile.profile_id)
+
+        if self.shown_filter == 'problems':
+            return self.rows.is_problem(profile)
+
+        if self.shown_filter == 'alike':
+            return profile.profile_id in self.alike_by_id
+
+        return self.shown_filter != 'failed' or profile.profile_id in self.failed_ids
 
     def _is_shown(self, profile: Profile) -> bool:
         """
         Check a profile against the filter, the tags and the search.
         """
-        if not self._is_found(profile):
-            return False
-
-        is_running: bool = self.state.manager.is_running(profile.profile_id)
-        if self.shown_filter == 'running' and not is_running:
-            return False
-
-        if self.shown_filter == 'problems' and not self.rows.is_problem(profile):
-            return False
-
-        return self.shown_filter != 'alike' or profile.profile_id in self.alike_by_id
+        return (
+            self.tag_row.is_fitting(profile)
+            and self._is_in_filter(profile)
+            and self._is_found(profile)
+        )
 
     def can_start_headless(self, profile: Profile) -> bool:
         """
@@ -428,7 +452,11 @@ class ProfilesPage(TablePage):
                     return {
                         'match': f'{title}: {excerpt}',
                         'match_title': f'{title}: {text}',
-                        'match_class': f'match-{title.lower()}',
+                        'match_class': (
+                            'match-note'
+                            if title == say('Note')
+                            else ''
+                        ),
                     }
 
         return {}
@@ -446,6 +474,10 @@ class ProfilesPage(TablePage):
             run=self.run_by_profile_id.get(profile.profile_id),
         )
         row['has_code'] = profile.profile_id in self.code_owner_ids
+        row['is_check_offered'] = (
+            self.shown_filter == 'problems'
+            and row.get('can_check_proxy', False)
+        )
         row['can_start_headless'] = (
             self.can_start_headless(profile)
             and not row['is_busy']
@@ -453,18 +485,6 @@ class ProfilesPage(TablePage):
         )
 
         return row | self._generate_match_cells(profile=profile, row=row)
-
-    def _show_tags(self, profiles: list[Profile]):
-        """
-        Show the tag filter while profiles have tags.
-        """
-        tags: list[str] = sorted(
-            {tag for profile in profiles for tag in profile.tags},
-        )
-        self.tag_filter = [tag for tag in self.tag_filter if tag in tags]
-        if tags != self.tag_select.options:
-            self.tag_select.set_options(tags, value=self.tag_filter)
-        self.tag_select.set_visibility(bool(tags))
 
     def _show_alike(self):
         """
@@ -502,20 +522,33 @@ class ProfilesPage(TablePage):
         except VAULT_ERRORS:
             return set()
 
+    def _show_failed_bar(self):
+        """
+        Show how many profiles did not start while the page shows only them.
+        """
+        is_shown: bool = self.shown_filter == 'failed'
+        self.failed_bar.set_visibility(is_shown)
+        if is_shown:
+            self.failed_label.set_text(
+                say(FAILED_STARTS_TEXT, count=len(self.failed_ids)),
+            )
+
     def _show_wall(self, profiles: list[Profile]):
         """
         Show the running profiles that fit the search and the tags in place of the table.
         """
         self.table.set_visibility(False)
         self.alike_bar.set_visibility(False)
+        self.failed_bar.set_visibility(False)
         self.filter_box.set_visibility(False)
+        found: list[Profile] = list(filter(self._is_found, profiles))
+        self.tag_row.show(
+            profiles=profiles,
+            found=list(filter(self.wall.is_on_wall, found)),
+        )
         self.wall.show(
-            profiles=[
-                profile
-                for profile in profiles
-                if self._is_found(profile)
-            ],
-            has_filter=bool(self.tag_filter or self.search.strip()),
+            profiles=list(filter(self.tag_row.is_fitting, found)),
+            has_filter=bool(self.tag_row.picked or self.search.strip()),
         )
 
     def refresh(self):
@@ -530,17 +563,23 @@ class ProfilesPage(TablePage):
         }
         self.code_owner_ids = self._list_code_owners()
         self._show_alike()
+        self._show_failed_bar()
         self.first_run_box.set_visibility(not profiles)
         self.table.set_visibility(bool(profiles))
         for tool in self.header_tools:
             tool.set_visibility(bool(profiles))
         self.one_time.refresh()
-        self._show_tags(profiles)
         if profiles and self.view == 'wall':
             self._show_wall(profiles)
             return
 
         self.wall.hide()
+        found: list[Profile] = [
+            profile
+            for profile in profiles
+            if self._is_in_filter(profile) and self._is_found(profile)
+        ]
+        self.tag_row.show(profiles=profiles, found=found)
         running_count: int = sum(
             self.state.manager.is_running(profile.profile_id)
             for profile in profiles
@@ -553,8 +592,8 @@ class ProfilesPage(TablePage):
         })
         self.show_rows([
             self._generate_row(profile)
-            for profile in profiles
-            if self._is_shown(profile)
+            for profile in found
+            if self.tag_row.is_fitting(profile)
         ])
         if not profiles:
             self.first_run.refresh()
@@ -635,7 +674,7 @@ class ProfilesPage(TablePage):
         """
         Show every profile again.
         """
-        self.tag_select.set_value([])
+        self.tag_row.set_picked([])
         super().clear_filters()
 
     def _show_problems(self):
@@ -647,12 +686,31 @@ class ProfilesPage(TablePage):
         self.filters.press('problems')
         self.refresh()
 
+    def show_failed(self, profile_ids: list[str]):
+        """
+        Show only the profiles that did not start.
+        """
+        if self.open_profiles:
+            self.open_profiles()
+        self.failed_ids = profile_ids
+        self.view = 'list'
+        self.view_switch.press('list')
+        self.clear_filters()
+        self.shown_filter = 'failed'
+        self.filters.press('failed')
+        self.refresh()
+
     def read_place(self) -> PagePlace:
         """
         Return which profiles the page shows and the one in the open panel.
         """
-        return super().read_place() | PagePlace(
-            tags='\n'.join(self.tag_filter),
+        place: PagePlace = super().read_place()
+        # Trap: a new page at '/?shown_filter=failed' has no list of the failed starts.
+        if self.shown_filter == 'failed':
+            place['shown_filter'] = 'all'
+
+        return place | PagePlace(
+            tags='\n'.join(self.tag_row.picked),
             profile_id=self.editor.opened_id,
             view=self.view if self.view != 'list' else '',
         )
@@ -661,11 +719,7 @@ class ProfilesPage(TablePage):
         """
         Show the profiles of a place and the panel that was open there.
         """
-        self.tag_select.set_value([
-            tag
-            for tag in place.get('tags', '').split('\n')
-            if tag in self.tag_select.options
-        ])
+        self.tag_row.set_picked(place.get('tags', '').split('\n'))
         super().open_place(place)
         if place.get('view') == 'wall':
             self.show_view('wall')
@@ -680,8 +734,6 @@ class ProfilesPage(TablePage):
         self.view = 'list'
         self.view_switch.press('list')
         if not self._is_shown(profile):
-            self.tag_filter = []
-            self.tag_select.set_value([])
             self.clear_filters()
         self.refresh()
         names: list[str] = sorted(row['name_sort'] for row in self.table.rows)
@@ -945,6 +997,26 @@ class ProfilesPage(TablePage):
 
         self._open_wishes(profile_ids)
 
+    async def _check_proxy(self, profile: Profile):
+        """
+        Check the exit IP of a profile again, a proxy that works takes its old error away.
+        """
+        profile_id: str = profile.profile_id
+        if self.state.tunnel.is_missing(profile.proxy_id):
+            Toast.show(say(TUNNEL_WAITS_TEXT))
+            return
+
+        if self.rows.has_own_exit(profile):
+            await self.child_actions.check(profile_id)
+        else:
+            await self.proxy_actions.check(profile.proxy_id)
+        if (
+            profile_id in self.store.profile_by_id
+            and not self.rows.is_proxy_dead(profile)
+        ):
+            self.state.forget_problem(profile_id)
+            self.state.mark_changed()
+
     async def _renew_ip(self, profile: Profile):
         """
         Give a profile another exit IP and say when it applies.
@@ -954,45 +1026,15 @@ class ProfilesPage(TablePage):
         if status:
             Toast.show(f'{profile.name}: {actions.describe_new_ip(status)}')
 
-    def _add_tag(self, tag_input: ui.input, dialog: ui.dialog):
-        """
-        Add a tag to the selected profiles.
-        """
-        tag: str = (tag_input.value or '').strip()
-        if not tag:
-            return
-
-        for profile_id in self.list_selected_ids():
-            profile: Profile = self.store.get_profile(profile_id)
-            if tag not in profile.tags:
-                self.store.update_profile(
-                    profile_id=profile_id,
-                    changes={'tags': [*profile.tags, tag]},
-                )
-        dialog.close()
-        self.state.mark_changed()
-
     def _open_tag_dialog(self):
         """
-        Ask which tag the selected profiles get.
+        Ask which tags the selected profiles get and lose.
         """
-        tags: set[str] = {
-            tag
-            for profile in self.store.list_profiles()
-            for tag in profile.tags
-        }
-        with ui.dialog() as dialog, ui.card().props('flat').classes('dialog'):
-            title: str = say('Tag {count} profiles', count=len(self.table.selected))
-            ui.label(title).classes('dialog-title')
-            tag_input: ui.input = ui.input(autocomplete=sorted(tags)).classes('w-full')
-            tag_input.props('autofocus')
-            PropertySheet.name_control(control=tag_input, title=say('Tag'))
-            add_tag = partial(self._add_tag, tag_input=tag_input, dialog=dialog)
-            tag_input.on('keydown.enter', add_tag)
-            with ui.element('div').classes('dialog-buttons'):
-                Buttons.quiet(say('Cancel'), on_click=dialog.close)
-                Buttons.primary(say('Add tag'), on_click=add_tag)
-        dialog.open()
+        profiles: list[Profile] = [
+            self.store.get_profile(profile_id)
+            for profile_id in self.list_selected_ids()
+        ]
+        TagDialog(state=self.state, profiles=profiles).show()
 
     async def _start_selected(self):
         """
@@ -1039,8 +1081,6 @@ class ProfilesPage(TablePage):
             await self.starter.stop(profile_id)
         elif event_name == 'restart':
             await self.starter.restart(profile_id)
-        elif event_name == 'go_on':
-            await self.state.manager.accept_exit(profile_id)
         elif event_name == 'open_run' and profile_id in self.run_by_profile_id:
             self.open_run(self.run_by_profile_id[profile_id])
         elif event_name == 'edit':
@@ -1051,6 +1091,8 @@ class ProfilesPage(TablePage):
             self.history_dialog.show(profile_id)
         elif event_name == 'proxy':
             self._open_proxy_dialog([profile_id])
+        elif event_name == 'check_proxy':
+            await self._check_proxy(self.store.get_profile(profile_id))
         elif event_name == 'download_tunnel':
             await self.starter.start_with_tunnel(profile_id)
         elif event_name == 'connect':
@@ -1101,15 +1143,6 @@ class ProfilesPage(TablePage):
             profile_id=event.args['profile_id'],
         )
 
-    def _filter_by_tags(self, event: ValueChangeEventArguments):
-        """
-        Filter the table by the picked tags.
-        """
-        self.tag_filter = event.value or []
-        self.tag_select.props['display-value'] = ', '.join(self.tag_filter) or say('Tags')
-        self.tag_select.classes(toggle='used' if self.tag_filter else None)
-        self.refresh()
-
     def save_table(self):
         """
         Give a table of all profiles to the browser of the user, Excel needs the mark of UTF-8.
@@ -1131,17 +1164,9 @@ class ProfilesPage(TablePage):
                     'all': say('All'),
                     'running': say('profiles|Running'),
                     'problems': say('Problems'),
-                    'alike': say('Alike'),
+                    'alike': say('Same device'),
                 })
             self.add_search(say('Search name, tag, IP, country'))
-            self.tag_select = ui.select(
-                [],
-                multiple=True,
-                on_change=self._filter_by_tags,
-            )
-            self.tag_select.props['display-value'] = say('Tags')
-            self.tag_select.classes('tags')
-            PropertySheet.name_control(control=self.tag_select, title=say('Filter by tags'))
             ui.element('div').classes('space')
             with ui.element('div').classes('view-tools') as view_tools:
                 self.wall.add_arrange_button()
@@ -1195,6 +1220,17 @@ class ProfilesPage(TablePage):
             self.devices_button = Buttons.link(
                 say('New devices…'),
                 on_click=lambda: self.alike_dialog.show(self.alike_by_id),
+            )
+
+    def _add_failed_bar(self):
+        """
+        Add what the list of failed starts means and the way back to every profile.
+        """
+        with ui.element('div').classes('page-notice') as self.failed_bar:
+            self.failed_label = ui.label()
+            Buttons.link(
+                say('Clear search and filters'),
+                on_click=self.clear_filters,
             )
 
     def _export_selected(self):
@@ -1280,7 +1316,9 @@ class ProfilesPage(TablePage):
         self._add_legacy_notice()
         self._add_header()
         self._add_bulk_bar()
+        self.tag_row.render()
         self._add_alike_bar()
+        self._add_failed_bar()
         self.warm_up_bar.render()
         self.missed_warm_ups.render()
         with ui.element('div').classes('page-body') as self.first_run_box:
@@ -1302,12 +1340,12 @@ class ProfilesPage(TablePage):
             'start_headless',
             'stop',
             'restart',
-            'go_on',
             'open_run',
             'edit',
             'check',
             'history',
             'proxy',
+            'check_proxy',
             'download_tunnel',
             'connect',
             'cookies',
@@ -1329,6 +1367,7 @@ class ProfilesPage(TablePage):
                 event_name,
                 partial(self._handle_row_event, event_name),
             )
+        self.table.on('tag', lambda event: self.tag_row.pick(event.args))
         self.wall.render()
         self.start_refresh()
         ui.timer(0.5, self._refresh_download)

@@ -8,7 +8,6 @@ from nicegui.testing import user_simulation
 
 from antidetect.gui.app import GuiShell
 from antidetect.gui.constants import SHORTCUTS_SCRIPT
-from antidetect.gui.rows import RowGenerator
 from antidetect.gui.slots import PROFILE_ACTIONS_SLOT
 from antidetect.gui.state import GuiState
 from antidetect.manager import ProfileManager
@@ -19,7 +18,7 @@ from tests.test_manager import make_session
 
 # Новый пункт добавляют сюда и в список команд: в меню он легко теряется.
 ITEMS_BY_MENU = {
-    '': ['restart', 'go_on', 'edit', 'proxy', 'renew_ip', 'warm_up', 'cookies', 'logins', 'check', 'delete'],
+    '': ['restart', 'edit', 'proxy', 'renew_ip', 'warm_up', 'cookies', 'logins', 'check', 'delete'],
     'Copy': ['clone', 'template', 'export', 'proxy_url', 'cdp_path'],
     'More': ['start_headless', 'connect', 'history', 'visits', 'fingerprint', 'reset'],
 }
@@ -48,8 +47,8 @@ def test_menu_is_short_and_whole():
     items_by_menu = read_menu()
     assert items_by_menu == ITEMS_BY_MENU
     assert items_by_menu[''][-1] == 'delete'
-    # Перезапуск и «Go on with the new IP» появляются, только когда строка сама об этом просит.
-    assert len(set(items_by_menu['']) - {'restart', 'go_on', 'delete'}) == 7
+    # Перезапуск появляется, только когда строка сама об этом просит.
+    assert len(set(items_by_menu['']) - {'restart', 'delete'}) == 7
 
 
 async def test_menu_is_in_palette(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -69,7 +68,6 @@ async def test_menu_is_in_palette(tmp_path: Path, monkeypatch: pytest.MonkeyPatc
         session = make_session(tmp_path, profile, pages=[SitePage('https://shop.example/')], headless=True)
         session.cdp_url = 'ws://127.0.0.1:9222/devtools/browser/1'
         show_running(state, session)
-        monkeypatch.setattr(RowGenerator, 'is_new_ip_offered', lambda self, profile: True)
         commands += shell.palette.list_commands()
         heard = {listener.type for listener in page.table._event_listeners.values()}
     items = {item for items in read_menu().values() for item in items}
@@ -103,5 +101,23 @@ def test_arrows_open_and_close_submenu(code: str, place: str, pressed: list[str]
           closest: (selector) => selector === {json.dumps(place)} ? {{querySelectorAll: () => []}} : null,
         }};
         handlers.keydown.forEach((handler) => handler({{code: {json.dumps(code)}, target, preventDefault() {{}}}}));
+        console.log(JSON.stringify(pressed));
+    """) == pressed
+
+
+@pytest.mark.parametrize(('shown', 'pressed'), [([True, False], ['0']), ([False, True], ['1']), ([False, False], [])])
+def test_shortcut_n_presses_visible_button(shown: list[bool], pressed: list[str]):
+    """На пустой странице кнопка шапки скрыта: клавиша N нажимает ту, что на экране."""
+    script = SHORTCUTS_SCRIPT.replace('<script>', '').replace('</script>', '')
+    assert run_node(f"""
+        const pressed = [], handlers = {{click: [], keydown: []}};
+        const buttons = {json.dumps(shown)}.map((isShown, index) => ({{offsetParent: isShown ? {{}} : null, click: () => pressed.push(`${{index}}`)}}));
+        const document = {{
+          addEventListener: (name, handler) => handlers[name].push(handler), querySelector: () => null,
+          querySelectorAll: (selector) => selector === '.page-main-action' ? buttons : [],
+        }};
+        {script}
+        const target = {{matches: () => false, closest: () => null}};
+        handlers.keydown.forEach((handler) => handler({{code: 'KeyN', target, preventDefault() {{}}}}));
         console.log(JSON.stringify(pressed));
     """) == pressed

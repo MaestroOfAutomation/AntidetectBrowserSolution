@@ -1,14 +1,17 @@
 import asyncio
 from collections.abc import AsyncIterator
 from functools import partial
+from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 
+from antidetect.downloads import SiteDownloads
 from antidetect.warm_up.clock import Clock
 from antidetect.warm_up.site_windows import SiteWindows
 from antidetect.warm_up.tabs import Tabs
+from tests.download_tools import FileBrowser, make_tab
 from tests.warm_up_tools import FakeBrowser, FakeTab
 
 SITE_URL = 'https://shop.example/'
@@ -21,11 +24,17 @@ def browser() -> FakeBrowser:
 
 
 @pytest.fixture
-async def tabs(browser: FakeBrowser, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Tabs]:
+def files(tmp_path: Path) -> FileBrowser:
+    """То, что браузер рассказывает о файлах сайтов."""
+    return FileBrowser(tmp_path / 'Downloads')
+
+
+@pytest.fixture
+async def tabs(browser: FakeBrowser, files: FileBrowser, monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[Tabs]:
     """Вкладки прогрева без человеческих пауз."""
     monkeypatch.setattr('antidetect.warm_up.tabs.random.uniform', lambda *_: 0.0)
-    tabs = Tabs(context=browser, windows=SiteWindows(Clock()))
-    tabs.attach()
+    tabs = Tabs(context=browser, downloads=SiteDownloads(files), windows=SiteWindows(Clock()))
+    await tabs.attach()
     yield tabs
     tabs.detach()
 
@@ -141,13 +150,18 @@ async def test_leave_question_minimizes_window_again(tabs: Tabs, browser: FakeBr
     assert browser.window.state == state
 
 
-async def test_download_is_refused(tabs: Tabs):
-    """Файл, который страница шлёт сама, не скачивается."""
-    page = await tabs.open_new()
-    download = SimpleNamespace(cancel=AsyncMock())
-    page.send('download', download)
+async def test_download_is_refused(tabs: Tabs, files: FileBrowser):
+    """Файл, который страница шлёт сама, не остаётся в «Загрузках», а файл из вкладки человека скачивается дальше."""
+    tabs.pages.append(make_tab('own'))
+    own_path = files.give('ad.zip')
+    person_path = files.give('contract.pdf', frame_id='person')
+    guid = files.begin('ad.apk', frame_id='own-inner')
+    files.begin('film.mp4', frame_id='person')
     await finish_jobs(tabs)
-    download.cancel.assert_awaited_once()
+    assert (own_path.exists(), person_path.exists()) == (False, True)
+    stopped = [parameters['guid'] for method, parameters in files.commands if method == 'Browser.cancelDownload']
+    assert guid in stopped
+    assert not any('film' in name or 'contract' in name for name in stopped)
 
 
 class Link:

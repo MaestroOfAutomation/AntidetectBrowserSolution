@@ -678,6 +678,25 @@ async def test_input_goes_at_once(chrome: FakeChrome, page_kind: str):
     assert chrome.list_sent('Input.insertText') == [{'text': 'a'}]
 
 
+@pytest.mark.parametrize(('params', 'force'), [
+    ({'type': 'mousePressed', 'button': 'left'}, 0.5),
+    ({'type': 'mouseMoved', 'buttons': 1}, 0.5),
+    ({'type': 'mouseReleased', 'button': 'left'}, 0.5),
+    ({'type': 'mousePressed', 'force': 0}, 0),
+    ({'type': 'mousePressed', 'force': 0.8}, 0.8),
+    ({'type': 'mousePressed', 'pointerType': 'pen'}, None),
+    ({'type': 'mouseWheel', 'deltaY': 100}, None),
+])
+def test_mouse_is_pressed_as_by_hand(chrome: FakeChrome, params: dict[str, Any], force: float | None):
+    """
+    Кнопка настоящей мыши даёт pressure 0.5, а нажатие чужого скрипта в Google Chrome ноль. Силу, которую скрипт
+    назвал сам, фильтр не меняет.
+    """
+    chrome.send('Input.dispatchMouseEvent', {'x': 1, 'y': 1, **params})
+    [sent] = chrome.list_sent('Input.dispatchMouseEvent')
+    assert sent.get('force') == force
+
+
 async def test_closed_tab_gets_no_input(new_page: FakeChrome, monkeypatch: pytest.MonkeyPatch):
     """Вкладку закрыли, пока ввод ждал отрисовки: команд в закрытую сессию Chrome не получает."""
     monkeypatch.setattr(cdp_filter, 'CDP_PAINT_LIMIT_S', 0.01)

@@ -918,7 +918,7 @@ agent believes:
 - Hidden files and folders, such as `.ssh` and `.env`, and the data of the app stay closed in every folder, also behind
   a link.
 - What a site gives for download in the steps stays with the profile, the answer names it in `files`. A site can get it
-  back in the same profile. It is deleted with the profile: copy what you want to keep.
+  back in the same profile. It is deleted with the profile, the copy in the downloads folder is not.
 - Websites and `localhost` are open. Addresses of your own network, such as a router, open after the switch in
   **Settings → AI agents**. The window of the app itself is always closed. A public name that leads into your network is
   not noticed.
@@ -1409,6 +1409,7 @@ curl -X PATCH 127.0.0.1:8188/api/profiles/shop-1/sticky -H 'content-type: applic
   Sites do not see it.
 - `current_exit.state` is `changed` after the provider gave another IP and `silent` after two failed
   checks. The app sees a change after it happens and cannot stop it: a site can see the new IP first.
+  `pages_stopped` is always `false` since 6.2.
 - `current_exit.warnings` names what the open browser still shows of the old exit: the time zone, the
   language, and in an ABS before 159.0.8154.113-6 the WebRTC IP. Only a restart changes them.
 

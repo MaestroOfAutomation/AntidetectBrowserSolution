@@ -9,7 +9,7 @@ from nicegui import ui
 from nicegui.events import UploadEventArguments
 
 from antidetect.ai.text_decoder import TextDecoder
-from antidetect.constants import SEALED_FILE_SUFFIX
+from antidetect.constants import SEALED_FILE_SUFFIX, SETTINGS_FILE_TEXT
 from antidetect.gui.constants import FILE_PICK_HANDLER
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_finished
@@ -33,6 +33,7 @@ from antidetect.login_files import LoginReader
 from antidetect.login_vault import VAULT_ERRORS, LoginVaultError
 from antidetect.logins import LoginBook
 from antidetect.qr_codes import QrCodeError, QrReader
+from antidetect.sealed_file import SealedReader
 from antidetect.structures import (
     LoginChange,
     LoginColumn,
@@ -417,6 +418,10 @@ class LoginImport:
         self.upload.reset()
         self.text_input.error = None
         content: bytes = await event.file.read()
+        if SealedReader.has_settings(content):
+            self.text_input.error = say(SETTINGS_FILE_TEXT)
+            return
+
         if event.file.name.casefold().endswith(SEALED_FILE_SUFFIX):
             self.text_input.error = say(IMPORT_PROFILES_ERROR)
             return

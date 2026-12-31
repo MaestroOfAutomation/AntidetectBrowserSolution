@@ -72,9 +72,11 @@ from antidetect.gui.constants import (
     PALETTE_SCRIPT,
     QUASAR_LANGUAGE_BY_CODE,
     REFRESH_INTERVAL_S,
+    REPORT_BUTTON_TITLE,
+    ROW_MENU_SCRIPT,
     SHORTCUTS_SCRIPT,
     START_CSS_BY_THEME,
-    THEME_TITLE_BY_NAME,
+    TAG_ROW_SCRIPT,
     USUAL_PLACE,
     WARM_UPS_STOP_TEXT,
     WINDOWS_THEME_KEY,
@@ -92,6 +94,7 @@ from antidetect.gui.logins import LoginsPage
 from antidetect.gui.native_menu import set_menu_titles
 from antidetect.gui.palette import CommandPalette
 from antidetect.gui.palette_search import RecentCommands
+from antidetect.gui.problem_report import ProblemReportDialog
 from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.proxies import ProxiesPage
 from antidetect.gui.run_news import RunNews, SystemNotice, WarmUpNews
@@ -199,6 +202,7 @@ class GuiShell:
         )
         self.panels: ui.tab_panels | None = None
         self.proxies_page: ProxiesPage | None = None
+        self.show_failed: Callable[[list[str]], None] | None = None
         self.logins_page: LoginsPage = LoginsPage(state)
         self.extensions_page: ExtensionsPage = ExtensionsPage(state)
         self.handover_bar: HandoverBar = HandoverBar(state)
@@ -206,10 +210,16 @@ class GuiShell:
             state=state,
             on_connect_agent=self.agents_dialog.show,
         )
+        self.report_dialog: ProblemReportDialog = ProblemReportDialog(
+            state=state,
+            api_port=api_port,
+            api_token=api_token,
+        )
         self.settings_page: SettingsPage = SettingsPage(
             state=state,
             api_port=api_port,
             api_token=api_token,
+            choose_theme=self._choose_theme,
         )
         self.logs_page: LogsPage = LogsPage(state)
         self.changelog_dialog: ChangelogDialog = ChangelogDialog(state)
@@ -226,7 +236,6 @@ class GuiShell:
         self.asking_label: ui.label | None = None
         self.update_item: SideItem | None = None
         self.help_menu: ui.menu | None = None
-        self.theme_item: SideItem | None = None
         self.dark: ui.dark_mode | None = None
         self.update_pause_s: float = 1.0
         self.end_text: str = APP_CLOSED_TEXT
@@ -550,7 +559,10 @@ class GuiShell:
         self.state.reopen_ids = []
         if profile_ids:
             background_tasks.create(
-                ProfileStarter(self.state).start_many(profile_ids),
+                ProfileStarter(
+                    state=self.state,
+                    show_failed=self.show_failed,
+                ).start_many(profile_ids),
                 context=ui.context.client,
             )
 
@@ -560,7 +572,6 @@ class GuiShell:
         """
         theme: GuiTheme = self.store.settings.theme
         self.dark.set_value(DARK_MODE_BY_THEME[theme])
-        self.theme_item.show_title(say(THEME_TITLE_BY_NAME[theme]))
 
     @staticmethod
     def _generate_address(place: PagePlace) -> str:
@@ -665,19 +676,9 @@ class GuiShell:
         self.store.update_settings({'theme': theme})
         self._show_theme()
 
-    def _switch_theme(self):
-        """
-        Take the next theme and remember it.
-        """
-        themes: list[GuiTheme] = list(GuiTheme)
-        theme: GuiTheme = themes[
-            (themes.index(self.store.settings.theme) + 1) % len(themes)
-        ]
-        self._choose_theme(theme)
-
     def _add_sidebar(self):
         """
-        Add the navigation with the update, the theme, the help and the quit.
+        Add the navigation with the update, the help and the quit.
         """
         pages: list[tuple[str, str, str]] = [
             ('profiles', say('Profiles'), 'group'),
@@ -686,7 +687,6 @@ class GuiShell:
             ('extensions', say('Extensions'), 'extension'),
             ('tasks', say('AI automation'), 'smart_toy'),
             ('settings', say('Settings'), 'settings'),
-            ('logs', say('Logs'), 'article'),
         ]
         with ui.element('nav').classes('side'):
             with ui.element('div').classes('side-title'):
@@ -728,17 +728,12 @@ class GuiShell:
             self.dark = ui.dark_mode(
                 DARK_MODE_BY_THEME[self.store.settings.theme],
             )
-            self.theme_item = SideItem(
-                title=say(THEME_TITLE_BY_NAME[self.store.settings.theme]),
-                icon='dark_mode',
-                on_click=self._switch_theme,
-            )
-            help_item: SideItem = SideItem(
+            self.item_by_page['logs'] = SideItem(
                 title=say('Help'),
                 icon='help',
                 on_click=None,
             )
-            with help_item, ui.menu() as self.help_menu:
+            with self.item_by_page['logs'], ui.menu() as self.help_menu:
                 ui.menu_item(
                     say(CHANGELOG_BUTTON_TITLE),
                     on_click=self.changelog_dialog.show,
@@ -749,6 +744,12 @@ class GuiShell:
                     link_item: ui.menu_item = ui.menu_item(say(title))
                     link_item.props['href'] = url
                     link_item.props['target'] = '_blank'
+                ui.separator()
+                ui.menu_item(say('Logs'), on_click=partial(self._open_page, 'logs'))
+                ui.menu_item(
+                    say(REPORT_BUTTON_TITLE),
+                    on_click=self.report_dialog.show,
+                )
             if self.state.is_local:
                 SideItem(
                     title=say('Quit'),
@@ -788,7 +789,10 @@ class GuiShell:
             open_run=self._open_run,
             open_logins=self._open_logins,
             open_agent_connection=self.agents_dialog.show,
+            open_profiles=partial(self._open_page, 'profiles'),
+            check_proxies=lambda ids: self.proxies_page.check_proxies(ids),
         )
+        self.show_failed = profiles_page.show_failed
         self.proxies_page = ProxiesPage(
             state=self.state,
             open_profiles=partial(self._open_page, 'profiles'),
@@ -830,6 +834,7 @@ class GuiShell:
                 menu=SideMenu(
                     open_help=self.help_menu.open,
                     show_news=self.changelog_dialog.show,
+                    show_report=self.report_dialog.show,
                     show_setting=self._show_setting,
                     show_agents=self.agents_dialog.show,
                     choose_theme=self._choose_theme,
@@ -1287,6 +1292,8 @@ class GuiServer:
         ui.add_body_html(PAGE_CLOSED_SCRIPT, shared=True)
         ui.add_body_html(CONNECTION_LOST_SCRIPT, shared=True)
         ui.add_body_html(HEADER_FIT_SCRIPT, shared=True)
+        ui.add_body_html(TAG_ROW_SCRIPT, shared=True)
+        ui.add_body_html(ROW_MENU_SCRIPT, shared=True)
         # A window that is minimized for 5 minutes sleeps on macOS, a tab in the background in
         # Chrome: the page answers again days later and goes on as it was.
         ui.page('/', reconnect_timeout=60 * 60 * 24 * 7)(self._render_index)  # 7 days

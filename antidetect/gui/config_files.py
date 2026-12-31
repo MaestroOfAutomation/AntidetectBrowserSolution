@@ -1,37 +1,39 @@
 import asyncio
+import shutil
 from datetime import datetime
 from functools import partial
+from pathlib import Path
 
 from nicegui import ui
 from nicegui.events import UploadEventArguments
 
 from antidetect.ai.config_files import ConfigFiles, ConfigFormatError
-from antidetect.ai.structures import (
-    AiTask,
-    ConfigExport,
-    ConfigFile,
-    ConfigImport,
-)
+from antidetect.ai.structures import AiTask, ConfigFile, ConfigImport
+from antidetect.constants import SEALED_CONFIG_SUFFIX
 from antidetect.gui.constants import (
     CONFIG_BACKUP_TEXT,
+    CONFIG_EXPORT_TEXT,
     CONFIG_FILE_SIZE_ERROR,
     CONFIG_FILE_SIZE_LIMIT,
     CONFIG_IMPORT_TEXT,
     CONFIG_LOGINS_TEXT,
+    CONFIG_PASSWORD_TEXT,
     CONFIG_PLANS_TITLE,
     CONFIG_PROFILES_TEXT,
     CONFIG_SECRET_TEXT,
     CONFIG_TEXT,
+    EXPORT_PASSWORD_HINT,
     EXTENSION_TRUST_TEXT,
     FILE_PICK_HANDLER,
     TRANSFER_FILE_SIZE_LIMIT,
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_finished
-from antidetect.gui.moved_profiles import ProfileUpload
+from antidetect.gui.login_safety import NewPasswordDialog
+from antidetect.gui.moved_profiles import ProfileUpload, TransferDialog
 from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import Buttons, PropertySheet, Toast
-from antidetect.sealed_file import SealedReader
+from antidetect.sealed_file import SealedFileError, SealedReader
 
 
 class ConfigImportDialog:
@@ -176,6 +178,118 @@ class ConfigImportDialog:
         self.dialog.open()
 
 
+class ConfigExportDialog(NewPasswordDialog):
+    """
+    Password of a new file for another computer.
+    """
+
+    def __init__(self, state: GuiState, files: ConfigFiles):
+        super().__init__(state)
+        self.files: ConfigFiles = files
+
+    async def _work(self, password: str):
+        """
+        Write the file and give it to the browser of the person.
+        """
+        folder: Path = TransferDialog.determine_folder(self.state.manager)
+        name: str = f'settings-{datetime.now():%Y-%m-%d}{SEALED_CONFIG_SUFFIX}'
+        path: Path = folder / name
+        try:
+            folder.mkdir(mode=0o700, parents=True)
+            problems: list[str] = await self.files.write(
+                path=path,
+                password=password,
+            )
+            ui.download.content(path.read_bytes(), filename=name)
+
+        finally:
+            shutil.rmtree(folder, ignore_errors=True)
+        Toast.show(say('The file is ready'))
+        for problem in problems:
+            Toast.error(problem)
+
+    def show(self):
+        """
+        Ask for the password of the file.
+        """
+        self._show(
+            title=say('Export for another computer'),
+            texts=[say(CONFIG_EXPORT_TEXT), say(EXPORT_PASSWORD_HINT)],
+            button_title=say('Export'),
+        )
+
+
+class ConfigPasswordDialog(TransferDialog):
+    """
+    Question for the password of a file from another computer.
+    """
+
+    def __init__(self, state: GuiState, files: ConfigFiles, path: Path):
+        super().__init__(state=state, folder=path.parent)
+        self.files: ConfigFiles = files
+        self.path: Path = path
+        self.button: ui.button | None = None
+
+    async def _open(self):
+        """
+        Open the file and show what it has, a wrong password can be typed again.
+        """
+        password: str = self.password_input.value or ''
+        self.password_input.error = None
+        if not password:
+            self.password_input.error = say('Type the password of the file.')
+            return
+
+        self.button.props('loading')
+        try:
+            config: ConfigFile = await self.files.read(
+                path=self.path,
+                password=password,
+            )
+
+        except (SealedFileError, OSError) as error:
+            self.password_input.error = say_finished(
+                Formatter.save_error(error),
+            )
+            return
+
+        finally:
+            self.button.props(remove='loading')
+
+        if not self._is_open():
+            return
+
+        with self.dialog.parent_slot:
+            ConfigImportDialog(
+                state=self.state,
+                files=self.files,
+                config=config,
+            ).show()
+        self.dialog.close()
+
+    def show(self):
+        """
+        Ask for the password of the file.
+        """
+        with ui.dialog() as self.dialog, ui.card().props('flat').classes('dialog'):
+            ui.label(say('Import from another computer')).classes('dialog-title')
+            with ui.element('div').classes('sheet'):
+                self.password_input = self.add_password(
+                    title=say('Password'),
+                    on_enter=self._open,
+                )
+            self.password_input.props('autofocus')
+            ui.label(say(CONFIG_PASSWORD_TEXT)).classes('hint')
+            with ui.element('div').classes('dialog-buttons'):
+                Buttons.quiet(say('Cancel'), on_click=self.dialog.close)
+                self.button = Buttons.primary(
+                    say('Continue'),
+                    on_click=self._open,
+                )
+        self.dialog.on('hide', self._finish)
+        self.dialog.open()
+
+
 class ConfigSection:
     """
     Export of the settings, AIs, proxies and tasks for another computer and the import there.
@@ -187,18 +301,23 @@ class ConfigSection:
         self.profile_upload: ProfileUpload = ProfileUpload(state)
         self.upload: ui.upload | None = None
 
-    async def _export(self):
+    def _ask_new_password(self):
         """
-        Give the file to the browser of the user.
+        Ask for the password of a new file.
         """
-        exported: ConfigExport = await self.files.export()
-        ui.download.content(
-            exported.text,
-            filename=f'abs-config-{datetime.now():%Y-%m-%d}.json',
-            media_type='application/json',
-        )
-        for problem in exported.problems:
-            Toast.error(problem)
+        ConfigExportDialog(state=self.state, files=self.files).show()
+
+    async def _ask_password(self, event: UploadEventArguments):
+        """
+        Ask for the password of a chosen file.
+        """
+        path: Path | None = await self.profile_upload.save_file(event)
+        if path:
+            ConfigPasswordDialog(
+                state=self.state,
+                files=self.files,
+                path=path,
+            ).show()
 
     async def _take_file(self, event: UploadEventArguments):
         """
@@ -206,13 +325,18 @@ class ConfigSection:
         """
         self.upload.reset()
         start: bytes = await anext(event.file.iterate(chunk_size=100), b'')
-        if SealedReader.is_sealed(start):
+        has_settings: bool = SealedReader.has_settings(start)
+        if SealedReader.is_sealed(start) and not has_settings:
             await self.profile_upload.take_file(event)
             return
 
         self.profile_upload.hide_reading()
         if event.file.size() > CONFIG_FILE_SIZE_LIMIT:
             Toast.error(say(CONFIG_FILE_SIZE_ERROR))
+            return
+
+        if has_settings:
+            await self._ask_password(event)
             return
 
         content: bytes = await event.file.read()
@@ -250,7 +374,7 @@ class ConfigSection:
             PropertySheet.add_title(say('Another computer'))
             ui.label(say(CONFIG_TEXT))
             with ui.element('div').classes('sheet-line'):
-                Buttons.default(say('Export'), on_click=self._export)
+                Buttons.default(say('Export…'), on_click=self._ask_new_password)
                 Buttons.default(say('Import…')).on(
                     'click',
                     js_handler=FILE_PICK_HANDLER.replace('UPLOAD_ID', str(self.upload.id)),

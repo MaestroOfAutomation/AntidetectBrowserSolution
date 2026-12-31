@@ -350,6 +350,7 @@ class LoginsPage:
         self.profile_id: str = ''
         self.shown: tuple[object, ...] = ()
         self.header_tools: list[ui.element] = []
+        self.more_button: ui.button | None = None
         self.search_input: ui.input | None = None
         self.profile_chip: ui.element | None = None
         self.profile_label: ui.label | None = None
@@ -478,9 +479,9 @@ class LoginsPage:
             )
         self.profile_chip.set_visibility(bool(profile))
         self.body.set_visibility(is_open)
-        self.search_input.set_visibility(has_logins)
+        self.more_button.set_visibility(is_open)
         for tool in self.header_tools:
-            tool.set_visibility(is_open)
+            tool.set_visibility(has_logins)
         self.empty_box.set_visibility(is_open and not has_logins)
         self.list_box.set_visibility(has_logins)
         self.password_line.set_visibility(
@@ -562,21 +563,17 @@ class LoginsPage:
         """
         Add the actions that people need once.
         """
-        with Buttons.quiet(say('More')) as more_button, ui.menu():
+        with Buttons.icon(icon='more_vert', label=say('More')) as self.more_button, ui.menu():
             for title, handler in (
                     (
                         say('Export…'),
-                        lambda: LoginExport(
-                            state=self.state,
-                            on_change=self.refresh,
-                        ).show(),
+                        lambda: LoginExport(self.state).show(),
                     ),
                     (say('Recovery password…'), self.open_recovery),
                     (say('Bring back a copy…'), self.closed.copies.show),
                     (say('Trash'), self.trash_dialog.show),
             ):
                 ui.menu_item(title, on_click=handler)
-        self.header_tools.append(more_button)
 
     def open_recovery(self):
         """
@@ -603,19 +600,20 @@ class LoginsPage:
                     label=say('Show the logins of all profiles'),
                     on_click=self._show_all,
                 )
-            placeholder: str = say('Search site, login, profile')
+            search_label: str = say('Search site, login, profile')
             self.search_input = ui.input(
-                placeholder=placeholder,
+                placeholder=say('Search'),
                 on_change=self.refresh,
             )
             self.search_input.props('clearable clear-icon=sym_o_close debounce=200')
-            self.search_input.classes('search').props['aria-label'] = placeholder
-            self.search_input.props['title'] = say('Shortcut: /')
+            self.search_input.classes('search').props['aria-label'] = search_label
+            shortcut: str = say('Shortcut: /')
+            self.search_input.props['title'] = f'{search_label}\n{shortcut}'
             self.search_input.add_slot('prepend', '<q-icon name="sym_o_search"></q-icon>')
             ui.element('div').classes('space')
-            self._add_more_menu()
-            self.header_tools.append(
-                Buttons.default(say('Import…'), on_click=self.open_import_dialog),
+            import_button: ui.button = Buttons.default(
+                say('Import…'),
+                on_click=self.open_import_dialog,
             )
             add_button: ui.button = Buttons.primary(
                 say('Add login'),
@@ -625,7 +623,8 @@ class LoginsPage:
             add_button.classes('page-main-action')
             add_button.props['aria-label'] = say('Add login')
             add_button.props['title'] = say('Add a login, shortcut N')
-            self.header_tools.append(add_button)
+            self._add_more_menu()
+        self.header_tools = [self.search_input, import_button, add_button]
 
     def _add_notices(self):
         """
@@ -647,7 +646,11 @@ class LoginsPage:
                 ui.label(say('No logins yet')).classes('page-title')
                 ui.label(say(LOGINS_EMPTY_TEXT))
             with ui.element('div').classes('sheet-line'):
-                Buttons.primary(say('Add login'), on_click=self.open_add_dialog)
+                add_button: ui.button = Buttons.primary(
+                    say('Add login'),
+                    on_click=self.open_add_dialog,
+                )
+                add_button.classes('page-main-action')
                 Buttons.default(say('Import…'), on_click=self.open_import_dialog)
             ui.label(say(LOGINS_EMPTY_HINT)).classes('hint')
 

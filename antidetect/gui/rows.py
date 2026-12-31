@@ -244,11 +244,17 @@ class RowGenerator:
             'location_sort': '~',
         }
 
-    def _is_proxy_dead(self, profile: Profile) -> bool:
+    def has_own_exit(self, profile: Profile) -> bool:
+        """
+        Check if a profile has a session or a port of its own on its proxy.
+        """
+        return bool(self._find_session(profile))
+
+    def is_proxy_dead(self, profile: Profile) -> bool:
         """
         Check if the last check of the exit IP of a profile failed.
         """
-        if self._find_session(profile):
+        if self.has_own_exit(profile):
             return self.families.get_child(profile.profile_id).is_alive is False
 
         entry: ProxyEntry | None = self.store.proxy_by_id.get(
@@ -256,6 +262,24 @@ class RowGenerator:
         )
 
         return bool(entry and entry.check and not entry.check.is_ok)
+
+    def _is_proxy_gone(self, profile: Profile) -> bool:
+        """
+        Check if the proxy of a profile was deleted.
+        """
+        return bool(
+            profile.proxy_id
+            and profile.proxy_id not in self.store.proxy_by_id,
+        )
+
+    def _is_proxy_checked(self, profile: Profile) -> bool:
+        """
+        Check if a check of the exit IP of a profile goes on.
+        """
+        return (
+            profile.proxy_id in self.state.checking_proxy_ids
+            or profile.profile_id in self.state.checking_profile_ids
+        )
 
     def is_problem(self, profile: Profile) -> bool:
         """
@@ -271,18 +295,17 @@ class RowGenerator:
         if not profile.proxy_id:
             return False
 
-        if profile.proxy_id not in self.store.proxy_by_id:
+        if self._is_proxy_gone(profile):
             return True
 
         news: ExitReport | None = self.state.find_exit_news(profile)
         if news and (
                 news.needs_restart
-                or news.pages_stopped
                 or news.state is ExitState.SILENT
         ):
             return True
 
-        return self._is_proxy_dead(profile)
+        return self.is_proxy_dead(profile)
 
     @staticmethod
     def _generate_browser_title(profile: Profile) -> str:
@@ -298,16 +321,6 @@ class RowGenerator:
             return title
 
         return f'{title} · {say(FINGERPRINT_PLATFORM_TITLE_BY_NAME[platform])}'
-
-    def is_new_ip_offered(self, profile: Profile) -> bool:
-        """
-        Check if the pages of a profile wait until a person agrees to its new exit IP.
-        """
-        news: ExitReport | None = self.state.find_exit_news(profile)
-        if not news or not news.pages_stopped:
-            return False
-
-        return not self.state.manager.is_proxy_changed(profile)
 
     def _generate_tunnel_cells(self) -> dict:
         """
@@ -361,20 +374,18 @@ class RowGenerator:
         news: ExitReport | None = self.state.find_exit_news(profile)
         if news:
             is_silent: bool = news.state is ExitState.SILENT
-            is_stuck: bool = is_silent or news.pages_stopped
             sentences: list[str] = list(
                 map(say_finished, [news.text, *news.warnings]),
             )
 
             return {
                 'reason': sentences[0],
-                'reason_class': 'bad' if is_stuck else 'warn',
+                'reason_class': 'bad' if is_silent else 'warn',
                 'reason_title': Formatter.sentences(sentences),
                 'is_restart_offered': news.needs_restart or (
-                    is_stuck
+                    is_silent
                     and is_proxy_changed
                 ),
-                'is_new_ip_offered': self.is_new_ip_offered(profile),
                 'is_renew_offered': is_silent and bool(status),
             }
 
@@ -388,17 +399,35 @@ class RowGenerator:
         reason: str = self.formatter.start_error(
             self.state.find_problem(profile_id),
         )
-        if is_running and self._is_proxy_dead(profile) and not is_proxy_changed:
+        is_dead: bool = self.is_proxy_dead(profile)
+        if is_running and is_dead and not is_proxy_changed:
             reason = say(DEAD_PROXY_TEXT)
 
         return {
             'reason': reason,
             'reason_class': 'bad',
             'reason_title': reason,
-            'is_proxy_offered': (
-                bool(reason) and self.state.manager.own_ip.is_forbidden(profile)
+            'is_proxy_offered': bool(reason) and (
+                is_dead
+                or self._is_proxy_gone(profile)
+                or self.state.manager.own_ip.is_forbidden(profile)
             ),
+            'can_check_proxy': bool(reason) and is_dead,
         }
+
+    def _generate_repair_cells(self, profile: Profile, row: dict) -> dict:
+        """
+        Generate the buttons under the location of a closed profile whose proxy does not work.
+        """
+        is_closed: bool = (
+            row['status'] == ProfileStatus.STOPPED.value
+            and not row['is_busy']
+        )
+        is_gone: bool = self._is_proxy_gone(profile)
+        if not is_closed or not (is_gone or self.is_proxy_dead(profile)):
+            return {}
+
+        return {'is_repair_offered': True, 'can_check_proxy': not is_gone}
 
     @staticmethod
     def generate_alike_text(alike: AlikeProfiles) -> str:
@@ -500,6 +529,7 @@ class RowGenerator:
             'is_busy': is_busy,
             'is_stopping': is_stopping,
             'is_queued': profile_id in self.state.queued_profile_ids,
+            'is_proxy_checked': self._is_proxy_checked(profile),
             'is_restart_needed': self.state.manager.is_restart_needed(profile),
             'can_renew_ip': self.texts.can_renew(profile),
             'is_ip_busy': (
@@ -623,8 +653,9 @@ class RowGenerator:
             row['vanish_text'] = say(
                 CRASHED_THROWAWAY_NOTE if is_crashed else THROWAWAY_NOTE,
             )
+        row |= self._generate_repair_cells(profile=profile, row=row)
         row_classes: list[str] = []
-        if row['reason'] or profile.throwaway:
+        if row['reason'] or profile.throwaway or 'is_repair_offered' in row:
             row_classes.append('row-tall')
         if profile.profile_id == new_profile_id:
             row_classes.append('row-new')

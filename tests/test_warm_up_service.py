@@ -9,7 +9,7 @@ from pydantic import ValidationError
 
 from antidetect.ai.service import AiService
 from antidetect.ai.structures import AiRun, AiTask
-from antidetect.constants import DELETED_PROFILE_TEXT, NEW_IP_WARM_UP_TEXT
+from antidetect.constants import DELETED_PROFILE_TEXT
 from antidetect.cookie_jar import CookieJar
 from antidetect.launcher import BrowserSession, ExitMovedError
 from antidetect.manager import ProfileOpenElsewhereError, ProfileOpenError
@@ -83,6 +83,7 @@ async def test_queue_keeps_order_and_limit(stand):
     await wait_until(lambda: len(stand.visitors) == 2, message='Two warm-ups have not begun')
     await asyncio.sleep(0.02)
     assert [run.status for run in runs] == [WarmUpStatus.WORKING] * 2 + [WarmUpStatus.WAITING] * 2
+    assert stand.manager.sleep_guard.reasons == {'warm-up'}
     await stand.service.stop(runs[1].profile_id)
     await stand.wait_for(runs[2], WarmUpStatus.WORKING)
     assert runs[3].status is WarmUpStatus.WAITING
@@ -90,6 +91,7 @@ async def test_queue_keeps_order_and_limit(stand):
     names = [launch['name'] for launch in stand.launches]
     # Первые два запускаются разом, кто из них откроется раньше, решает система.
     assert (sorted(names[:2]), names[2:]) == (['a', 'b'], ['c', 'd'])
+    assert not stand.manager.sleep_guard.reasons
 
 
 async def test_stop_of_waiting_opens_nothing(stand):
@@ -358,21 +360,6 @@ async def test_uncounted_cookies_are_no_new_ones(stand, monkeypatch: pytest.Monk
     monkeypatch.setattr(CookieJar, 'list_open', list_open)
     run = await stand.finish(stand.start(stand.add_profile('Shop')))
     assert (run.status, run.new_cookie_count, len(calls)) == (WarmUpStatus.DONE, 0, 2)
-
-
-@pytest.mark.parametrize('is_on', [True, False])
-async def test_new_ip_ends_warm_up(stand, monkeypatch: pytest.MonkeyPatch, is_on: bool):
-    """Провайдер сменил IP. Человек велел останавливать страницы: прогрев на чужом IP не продолжается."""
-    guards: list[dict] = []
-    monkeypatch.setattr(stand.manager.sticky, 'guard_pages', lambda **options: guards.append(options))
-    stand.manager.store.update_settings({'stops_pages_on_new_ip': is_on})
-    run = stand.start(stand.add_profile('Shop'))
-    await stand.wait_for(run, WarmUpStatus.WORKING)
-    assert [guard['session'] for guard in guards] == [stand.session_by_profile[run.profile_id]] * is_on
-    if is_on:
-        guards[0]['on_stop']()
-        await stand.service.wait(run.profile_id)
-        assert (run.status, run.reason) == (WarmUpStatus.FAILED, NEW_IP_WARM_UP_TEXT)
 
 
 @pytest.mark.parametrize(('minutes', 'parallel', 'passed_s', 'left_s'), [

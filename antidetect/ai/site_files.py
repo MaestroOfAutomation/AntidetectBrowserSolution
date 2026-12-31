@@ -5,16 +5,13 @@ from collections.abc import Iterator
 from pathlib import Path
 
 from loguru import logger
-from patchright.async_api import (
-    Download,
-    Error as PlaywrightError,
-)
 
 from antidetect.ai.actions import ActionError
 from antidetect.ai.api_structures import StepRefusal
 from antidetect.ai.constants import CLOSED_FILE_TEXT
 from antidetect.ai.run_files import RunFiles
 from antidetect.constants import AGENT_FILES_DIR
+from antidetect.downloads import DownloadError, SiteDownload
 from antidetect.store import Store
 from antidetect.structures import Profile
 
@@ -146,22 +143,23 @@ class SiteFiles:
             text=CLOSED_FILE_TEXT.format(file=text, folders=folders),
         )
 
-    async def _save(self, download: Download, path: Path):
+    async def _save(self, download: SiteDownload, path: Path):
         """
         Copy a file of a site once the browser has all of it.
         """
         try:
             await download.save_as(path)
 
-        except PlaywrightError as error:
-            self.new_paths.remove(path)
-            logger.warning('A file of a site is not saved', error=error.message)
+        except DownloadError as error:
+            if path in self.new_paths:
+                self.new_paths.remove(path)
+            logger.warning('A file of a site is not saved', error=str(error))
 
-    def receive(self, download: Download):
+    def receive(self, download: SiteDownload):
         """
         Keep a file that a step has got from a site.
         """
-        name: Path = Path(RunFiles.clean_name(download.suggested_filename))
+        name: Path = Path(RunFiles.clean_name(download.name))
         path: Path = self.download_path / name
         number: int = 1
         while path.exists() or path in self.new_paths:

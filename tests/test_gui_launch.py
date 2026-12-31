@@ -7,7 +7,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 from types import ModuleType, SimpleNamespace
-from unittest.mock import AsyncMock, MagicMock, Mock
+from unittest.mock import MagicMock, Mock
 
 import pytest
 from nicegui import Client, app, ui
@@ -18,7 +18,7 @@ from antidetect.abs_install import AbsInstallation, AbsInstallError
 from antidetect.browser import BrowserUnavailableError, ChromeSetup
 from antidetect.constants import DISPLAY_ENVS, HEADLESS_ABS_WARNING, PAGE_ENV
 from antidetect.geo import GeoLookupError
-from antidetect.gui.app import GuiServer, GuiShell
+from antidetect.gui.app import GuiServer, GuiShell, SideItem
 from antidetect.gui.constants import (
     DARK_MODE_BY_THEME,
     DARK_PAGE_COLOR,
@@ -138,31 +138,6 @@ def replace_download(state: GuiState, monkeypatch: pytest.MonkeyPatch, error: Ex
     monkeypatch.setattr(state, 'install_latest_abs', install)
 
     return downloads
-
-
-@pytest.mark.parametrize(
-    ('headless', 'stops_pages_on_new_ip', 'is_guarded'),
-    [(False, True, True), (False, False, False), (True, True, False), ('virtual', True, False)],
-)
-async def test_window_stops_on_new_ip(
-    state: GuiState,
-    monkeypatch: pytest.MonkeyPatch,
-    headless: HeadlessMode,
-    stops_pages_on_new_ip: bool,
-    is_guarded: bool,
-):
-    """Страницы останавливает только окно, у которого сидит человек, и только при включённой настройке."""
-    store = state.manager.store
-    store.save_settings(store.settings.model_copy(update={'stops_pages_on_new_ip': stops_pages_on_new_ip}))
-    guarded = []
-    monkeypatch.setattr(state.manager.sticky, 'guard_pages', lambda session, on_stop: guarded.append(session.profile.name))
-    starter = ProfileStarter(state)
-    monkeypatch.setattr(starter.start_page, 'open_first_tab', AsyncMock())
-    profile = add_profile(state, browser=BrowserKind.CHROMIUM)
-    monkeypatch.setattr(ChromeSetup, 'check_browser', lambda self, browser: None)
-    await starter.start(profile.profile_id, headless=headless)
-    assert state.manager.modes == [headless]
-    assert guarded == (['Shop'] if is_guarded else [])
 
 
 async def test_start_downloads_abs_first(state: GuiState, monkeypatch: pytest.MonkeyPatch):
@@ -431,10 +406,12 @@ async def test_theme_changed_in_another_tab(state: GuiState):
     async with user_simulation(render) as user:
         await user.open('/')
         with user:
-            shells[0]._switch_theme()
+            shells[0].settings_page.theme_segments._pick(GuiTheme.DARK)
             shells[1]._show_state()
-    assert shells[0].dark.value == shells[1].dark.value == DARK_MODE_BY_THEME[state.manager.store.settings.theme]
-    assert shells[0].theme_item.word.text == shells[1].theme_item.word.text
+            shells[1].settings_page._refresh()
+    assert state.manager.store.settings.theme is GuiTheme.DARK
+    assert shells[0].dark.value is shells[1].dark.value is DARK_MODE_BY_THEME[GuiTheme.DARK]
+    assert [shell.settings_page.theme_segments.value for shell in shells] == [GuiTheme.DARK] * 2
 
 
 async def test_bulk_stop_ends_bulk_start(state: GuiState, monkeypatch: pytest.MonkeyPatch, toasts: list[str]):
@@ -514,8 +491,25 @@ async def test_error_of_button_is_told(state: GuiState, monkeypatch: pytest.Monk
     async with user_simulation(shell.render) as user:
         await user.open('/')
         monkeypatch.setattr(state.manager.store, 'save_settings', Mock(side_effect=error))
-        UserInteraction(user, {shell.theme_item}, None).click()
+        theme_button = shell.settings_page.theme_segments.button_by_value[GuiTheme.DARK]
+        UserInteraction(user, {theme_button}, None).click()
         assert user.notify.messages == [text] * bool(text)
+
+
+async def test_logs_open_from_help(state: GuiState):
+    """В меню слева остались разделы для работы, журнал открывают в Help: он и отмечен, пока журнал на экране."""
+    shell = GuiShell(state=state, api_port=8188, api_token=None)
+    async with user_simulation(shell.render) as user:
+        await user.open('/')
+        titles = {item.props['title'] for item in user.find(kind=SideItem).elements}
+        assert titles == {
+            'Profiles', 'Proxies', 'Logins', 'Extensions', 'AI automation', 'Settings', 'Find', 'AI agents', 'Help', 'Quit',
+        }
+        [title] = [element for element in shell.help_menu.descendants() if getattr(element, 'text', '') == 'Logs']
+        UserInteraction(user, {title.parent_slot.parent}, None).click()
+        assert shell.panels.value == 'logs'
+        assert [name for name, item in shell.item_by_page.items() if 'active' in item.classes] == ['logs']
+        assert shell.item_by_page['logs'].word.text == 'Help'
 
 
 async def test_quit_counts_every_open_browser(state: GuiState):
@@ -807,6 +801,31 @@ async def test_bulk_start_counts_failures(state: GuiState, monkeypatch: pytest.M
     profile_ids = [add_profile(state, name=f'Shop {index}').profile_id for index in range(2)]
     await ProfileStarter(state).start_many(profile_ids)
     assert toasts == ['Started 0 of 2. 2 failed, see Problems.']
+
+
+@pytest.mark.parametrize(('count', 'is_offered'), [(1, False), (2, True)])
+async def test_failed_starts_are_shown(
+    state: GuiState,
+    monkeypatch: pytest.MonkeyPatch,
+    toasts: list[str],
+    count: int,
+    is_offered: bool,
+):
+    """После запуска пачки кнопка «Show» открывает именно тех, кто не запустился. У одного профиля причина и так в строке."""
+    shown: list[list[str]] = []
+    buttons: list[tuple[str, str, Callable[[], None]]] = []
+    monkeypatch.setattr(ChromeSetup, 'check_browser', lambda self, browser: None)
+    monkeypatch.setattr(GuiState, 'is_abs_available', lambda self: False)
+    monkeypatch.setattr(
+        Toast, 'show_button', lambda text, button_title, on_click: buttons.append((text, button_title, on_click)),
+    )
+    profile_ids = [add_profile(state, name=f'Shop {index}').profile_id for index in range(count)]
+    await ProfileStarter(state=state, show_failed=shown.append).start_many(profile_ids)
+    assert (bool(buttons), toasts) == (is_offered, [])
+    for text, button_title, show in buttons:
+        assert (text, button_title) == ('Started 0 of 2. 2 failed, see Problems.', 'Show')
+        show()
+    assert shown == [profile_ids] * is_offered
 
 
 async def test_deleted_profile_leaves_line(state: GuiState, monkeypatch: pytest.MonkeyPatch, toasts: list[str]):

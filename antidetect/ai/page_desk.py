@@ -13,7 +13,6 @@ from patchright.async_api import (
     BrowserContext,
     CDPSession,
     Dialog,
-    Download,
     Error as PlaywrightError,
     Page,
     TimeoutError as PlaywrightTimeoutError,
@@ -369,12 +368,6 @@ class PageDesk:
         if self.reader.dialog is dialog:
             self.reader.dialog = None
 
-    def _receive(self, download: Download):
-        """
-        Take a file that a site gives during the steps.
-        """
-        self.files.receive(download)
-
     async def _open_reader(self):
         """
         Take over the newest tab of the browser with the hand of the profile.
@@ -423,12 +416,12 @@ class PageDesk:
                 await self._open_reader()
             self.reader.own_pages = self.session.context.pages
             self.reader.attach()
-            self.session.context.on('download', self._receive)
             try:
+                await self.session.downloads.listen(self.files.receive)
                 yield
 
             finally:
-                self.session.context.remove_listener('download', self._receive)
+                self.session.downloads.leave(self.files.receive)
                 self.reader.detach()
                 await self.reader.mouse.leave()
 

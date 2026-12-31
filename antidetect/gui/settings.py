@@ -1,6 +1,7 @@
 import asyncio
 import sys
 import time
+from collections.abc import Callable
 from functools import partial
 from pathlib import Path
 
@@ -28,6 +29,7 @@ from antidetect.gui.constants import (
     CHANGELOG_BUTTON_TITLE,
     CHROME_DOWNLOAD_URL,
     DELETE_LOGS_TITLE,
+    DEVELOPER_PARTS,
     EXTENSIONS_FOLDER_HINT,
     LOG_LINES_LIMIT,
     MODEL_MISSING_TEXT,
@@ -39,6 +41,7 @@ from antidetect.gui.constants import (
     START_PAGE_ORDER_HINT,
     START_PAGE_TITLE_BY_KIND,
     SYSTEM_TITLE_BY_PLATFORM,
+    THEME_TITLE_BY_NAME,
     TYPED_SETTINGS_FIELDS,
     WIDEVINE_MISSING_TEXT,
 )
@@ -64,6 +67,7 @@ from antidetect.structures import (
     AbsRelease,
     BrowserKind,
     GoogleParts,
+    GuiTheme,
     Settings,
     StartPageKind,
 )
@@ -74,7 +78,13 @@ class SettingsPage:
     Browsers, behaviour, automation, folders and the version, saved as they change.
     """
 
-    def __init__(self, state: GuiState, api_port: int, api_token: str | None):
+    def __init__(
+        self,
+        state: GuiState,
+        api_port: int,
+        api_token: str | None,
+        choose_theme: Callable[[GuiTheme], None],
+    ):
         self.state: GuiState = state
         self.ai_settings: AiSettings = AiSettings(state)
         self.webhook_field: WebhookField = WebhookField(state)
@@ -95,10 +105,15 @@ class SettingsPage:
         self.save_status: SaveStatus = SaveStatus(self.autosave)
         self.shown_key: tuple[object, ...] | None = None
         self.browsers_box: ui.element | None = None
-        self.paths_expansion: ui.expansion | None = None
+        self.developer_expansion: ui.expansion | None = None
         self.path_problem_by_name: dict[str, str] = {}
         self.chrome_input: ui.input | None = None
         self.abs_input: ui.input | None = None
+        self.theme_segments: Segments = Segments(
+            titles=say_titles(THEME_TITLE_BY_NAME),
+            on_pick=choose_theme,
+            label=say('Theme'),
+        )
         self.start_segments: Segments = Segments(
             titles=say_titles(START_PAGE_TITLE_BY_KIND),
             on_pick=self._pick_start_page,
@@ -147,7 +162,6 @@ class SettingsPage:
                 if line.strip()
             ],
             'never_own_ip': self.form.never_own_ip,
-            'stops_pages_on_new_ip': self.form.stops_pages_on_new_ip,
             'check_updates': self.form.check_updates,
         }
         problems: dict[str, str] = {}
@@ -436,7 +450,7 @@ class SettingsPage:
         self.chrome_input.error = chrome_problem or None
         self.abs_input.error = abs_problem or None
         if is_new:
-            self.paths_expansion.open()
+            self.developer_expansion.open()
 
     def _refresh(self):
         """
@@ -458,14 +472,17 @@ class SettingsPage:
         self._show_path_problems()
         self.save_status.show()
         self._show_browsers()
+        if self.theme_segments.value != settings.theme:
+            self.theme_segments.press(settings.theme)
         if self.shown_start_page is not self.form.start_page:
             self._show_start_page()
 
-    @staticmethod
-    def show_part(name: str):
+    def show_part(self, name: str):
         """
-        Scroll the page to one of its parts: 'webhook'.
+        Scroll the page to one of its parts, also to one of the closed section: 'webhook', 'api'.
         """
+        if name in DEVELOPER_PARTS:
+            self.developer_expansion.open()
         ui.run_javascript(
             f'document.querySelector(\'[data-part="{name}"]\')'
             '.scrollIntoView({block: "center"})',
@@ -480,9 +497,9 @@ class SettingsPage:
         for client in list(Client.instances.values()):
             client.run_javascript('location.reload()')
 
-    def _add_language_section(self):
+    def _add_look_section(self):
         """
-        Add the language of the window, its English name is there in every language.
+        Add the language of the window, its English name is there in every language, and the theme.
         """
         title: str = say('Language')
         chosen: str = self.store.settings.language
@@ -499,17 +516,18 @@ class SettingsPage:
             )
             language_select.classes('language')
             PropertySheet.name_control(control=language_select, title=title)
+            PropertySheet.add_title(say('Theme'))
+            self.theme_segments.render(self.store.settings.theme)
 
-    def _add_path_rows(self):
+    def _add_paths_section(self):
         """
-        Add the paths of other builds of the browsers, collapsed.
+        Add the paths of other builds of the browsers.
         """
         setup: ChromeSetup = ChromeSetup(Settings())
         chrome_path: str = setup.find_chrome_path() or say('Not found')
         abs_path: str = setup.find_abs_path() or say('Not found')
-        self.paths_expansion = ui.expansion(say('Use another binary')).classes('w-full')
-        self.paths_expansion.props('dense expand-icon=sym_o_expand_more')
-        with self.paths_expansion, ui.element('div').classes('sheet'):
+        with ui.element('div').classes('settings-section').props('data-part=paths'):
+            PropertySheet.add_title(say('Use another binary'))
             with PropertySheet.add_row('Google Chrome'):
                 self.chrome_input = ui.input(placeholder=chrome_path)
                 self.chrome_input.bind_value(self.form, 'chrome_path').classes('mono')
@@ -599,10 +617,6 @@ class SettingsPage:
             own_ip_switch.bind_value(self.form, 'never_own_ip')
             own_ip_switch.props('dense data-part=own-ip')
             ui.label(say(NEVER_OWN_IP_HINT)).classes('hint')
-            ip_switch: ui.switch = ui.switch(
-                say('Stop the pages of a profile that keeps one IP when the IP changes'),
-            )
-            ip_switch.bind_value(self.form, 'stops_pages_on_new_ip').props('dense')
             with ui.element('div').classes('sheet-line'):
                 updates_switch: ui.switch = ui.switch(
                     say('Check for updates and download new builds of ABS'),
@@ -665,6 +679,19 @@ class SettingsPage:
                         )
             ui.label(say(EXTENSIONS_FOLDER_HINT)).classes('hint')
 
+    def _add_developer_section(self):
+        """
+        Add what a person without scripts does not need, collapsed.
+        """
+        self.developer_expansion = ui.expansion(say('For developers'))
+        self.developer_expansion.classes('settings-section').props(
+            'dense expand-icon=sym_o_expand_more header-class=section-title',
+        )
+        with self.developer_expansion:
+            self._add_api_section()
+            self._add_folders_section()
+            self._add_paths_section()
+
     def _add_about_section(self):
         """
         Add the version and the command that updates the app.
@@ -701,18 +728,16 @@ class SettingsPage:
             with ui.element('div').classes('sheet-line hint'):
                 self.save_status.render()
         with ui.element('div').classes('page-body'), ui.element('div').classes('settings'):
-            self._add_language_section()
+            self._add_look_section()
             with ui.element('div').classes('settings-section').props('data-part=browsers'):
                 PropertySheet.add_title(say('Browser of new profiles'))
                 self.browsers_box = ui.element('div').classes('w-full')
-                self._add_path_rows()
             self._add_behaviour_section()
             self.ai_settings.render()
             self.webhook_field.render()
             self.agent_settings.render()
             self.config_section.render()
-            self._add_api_section()
-            self._add_folders_section()
+            self._add_developer_section()
             self._add_about_section()
         self._refresh()
         ui.timer(0.25, self._refresh)

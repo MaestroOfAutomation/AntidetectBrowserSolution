@@ -10,13 +10,13 @@ from patchright.async_api import (
     BrowserContext,
     CDPSession,
     Dialog,
-    Download,
     ElementHandle,
     Error as PlaywrightError,
     Page,
 )
 
 from antidetect.ai.constants import ERROR_PAGE_URL
+from antidetect.downloads import SiteDownload, SiteDownloads
 from antidetect.launcher import Launcher
 from antidetect.warm_up.constants import FULL_PAGE_AD_MARK, START_URLS
 from antidetect.warm_up.site_windows import SiteWindows
@@ -27,8 +27,14 @@ class Tabs:
     Tabs of a warm-up, the ones of a person are left alone.
     """
 
-    def __init__(self, context: BrowserContext, windows: SiteWindows):
+    def __init__(
+        self,
+        context: BrowserContext,
+        downloads: SiteDownloads,
+        windows: SiteWindows,
+    ):
         self.context: BrowserContext = context
+        self.downloads: SiteDownloads = downloads
         self.windows: SiteWindows = windows
         self.pages: list[Page] = []
         self.dead_pages: list[Page] = []
@@ -118,13 +124,12 @@ class Tabs:
         if was_minimized and dialog.page:
             await self._minimize(dialog.page)
 
-    @staticmethod
-    async def _refuse(download: Download):
+    async def _refuse(self, download: SiteDownload):
         """
-        Cancel a file that a page sends by itself.
+        Leave nothing of a file that a page sends by itself, the ones of a person go on.
         """
-        with contextlib.suppress(PlaywrightError):
-            await download.cancel()
+        if await self.downloads.is_from(download=download, pages=self.pages):
+            await self.downloads.refuse(download)
 
     def _receive_crash(self, page: Page):
         """
@@ -138,7 +143,7 @@ class Tabs:
         """
         self._start_job(asyncio.ensure_future(self._answer(dialog)))
 
-    def _receive_download(self, download: Download):
+    def _receive_download(self, download: SiteDownload):
         """
         Refuse a file.
         """
@@ -151,7 +156,6 @@ class Tabs:
         self.pages.append(page)
         page.on('crash', self._receive_crash)
         page.on('dialog', self._receive_dialog)
-        page.on('download', self._receive_download)
 
     def _is_own(self, opener: PageImpl | None) -> bool:
         """
@@ -180,16 +184,18 @@ class Tabs:
         elif opener:
             self._start_job(asyncio.ensure_future(self._close_popup(page)))
 
-    def attach(self):
+    async def attach(self):
         """
-        Listen to new tabs of the browser.
+        Listen to new tabs and files of the browser.
         """
         self.context.on('page', self._receive_page)
+        await self.downloads.listen(self._receive_download)
 
     def detach(self):
         """
         Stop to listen.
         """
+        self.downloads.leave(self._receive_download)
         self.context.remove_listener('page', self._receive_page)
         for job in self.jobs:
             job.cancel()

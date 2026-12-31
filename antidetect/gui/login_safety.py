@@ -32,9 +32,8 @@ class NewPasswordDialog:
     Question for a new password that is typed twice.
     """
 
-    def __init__(self, state: GuiState, on_change: Callable[[], object]):
+    def __init__(self, state: GuiState):
         self.state: GuiState = state
-        self.on_change: Callable[[], object] = on_change
         self.book: LoginBook = state.manager.logins
         self.dialog: ui.dialog | None = None
         self.button: ui.button | None = None
@@ -107,6 +106,10 @@ class RecoveryDialog(NewPasswordDialog):
     """
     Password that opens the logins on another computer.
     """
+
+    def __init__(self, state: GuiState, on_change: Callable[[], object]):
+        super().__init__(state)
+        self.on_change: Callable[[], object] = on_change
 
     async def _work(self, password: str):
         """
