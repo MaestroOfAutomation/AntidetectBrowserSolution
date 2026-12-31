@@ -42,6 +42,7 @@ from antidetect.constants import (
     AI_MODEL_CLASS_ARG,
     AI_MODEL_CPU_AUDIO_FEATURE,
     AXES_TABLE,
+    BLANK_PASSWORD_FEATURES,
     BROWSER_SHORT_TITLE_BY_KIND,
     BROWSERS_DIR,
     BROWSERS_PATH_ENV,
@@ -1832,6 +1833,8 @@ class ChromeSetup:
             features.append(EXTENSIONS_EXCEPT_FEATURE)
         if sys.platform == 'win32' and plan.profile.browser is BrowserKind.CHROMIUM:
             features.append(NETWORK_SANDBOX_FEATURE)
+        if sys.platform == 'win32':
+            features += BLANK_PASSWORD_FEATURES
         if plan.browser_proxy and plan.profile.browser is BrowserKind.ABS:
             features.append(DNS_UPGRADE_FEATURE)
         # A second after its start Chrome gets the time from http://clients2.google.com/time/1/current
