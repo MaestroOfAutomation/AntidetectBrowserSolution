@@ -478,12 +478,12 @@ class ProfileUpload:
             timeout=None,
         )
 
-    async def take_file(self, event: UploadEventArguments):
+    async def save_file(self, event: UploadEventArguments) -> Path | None:
         """
-        Keep a chosen file until its password is there.
+        Save a chosen file into a folder of its own, return None after an error on the screen.
         """
         folder: Path = TransferDialog.determine_folder(self.state.manager)
-        path: Path = folder / f'file{SEALED_FILE_SUFFIX}'
+        path: Path = folder / 'file'
         try:
             folder.mkdir(mode=0o700, parents=True)
             await event.file.save(path)
@@ -491,9 +491,17 @@ class ProfileUpload:
         except OSError as error:
             shutil.rmtree(folder, ignore_errors=True)
             Toast.error(say_finished(Formatter.save_error(error)))
-            return
+            return None
 
         finally:
             self.hide_reading()
 
-        ImportDialog(state=self.state, path=path).show()
+        return path
+
+    async def take_file(self, event: UploadEventArguments):
+        """
+        Keep a chosen file until its password is there.
+        """
+        path: Path | None = await self.save_file(event)
+        if path:
+            ImportDialog(state=self.state, path=path).show()

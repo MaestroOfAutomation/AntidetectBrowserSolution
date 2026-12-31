@@ -32,6 +32,7 @@ from antidetect.ai.structures import (
 from antidetect.ai.value_book import ValueBook
 from antidetect.ai.value_lists import ValueLists
 from antidetect.constants import NEW_PROFILE_ID
+from antidetect.sealed_file import SealedReader
 from antidetect.structures import AiSource
 
 
@@ -407,7 +408,10 @@ class TaskSharing:
         except ValidationError:
             head = FileHead(kind='', version='')
 
-        if head.kind == 'abs-config':
+        is_sealed_config: bool = SealedReader.has_settings(
+            text[:100].encode(errors='replace'),
+        )
+        if head.kind == 'abs-config' or is_sealed_config:
             raise ConfigFormatError(
                 'This file has the settings of a computer: import it in Settings.',
             )

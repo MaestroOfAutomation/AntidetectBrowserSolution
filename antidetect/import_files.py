@@ -64,6 +64,9 @@ class ImportFileReader:
         """
         Read a table, a text of AdsPower or a file with the cookies of one profile.
         """
+        if SealedReader.has_settings(file.content):
+            raise CellFileError(SETTINGS_FILE_TEXT)
+
         if SealedReader.is_sealed(file.content):
             raise CellFileError(SEALED_FILE_TEXT)
 

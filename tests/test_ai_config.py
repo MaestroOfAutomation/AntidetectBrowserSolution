@@ -22,8 +22,10 @@ from antidetect.ai.structures import (
 )
 from antidetect.gui.state import GuiState
 from antidetect.manager import ProfileManager
+from antidetect.sealed_file import SealedFileError, WrongPasswordError
 from antidetect.structures import AiSource, BrowserKind, Profile, ProxyEntry, utc_now
 from tests.test_extensions import MANIFEST, open_wallet
+from tests.transfer_files import PASSWORD, quicken_keys
 
 SECRET = 'Kq7-secret'
 PROXY_URL = f'socks5://ann:{SECRET}@203.0.113.7:1080'
@@ -297,6 +299,52 @@ async def test_file_saved_again_in_notepad(old: GuiState, new: GuiState):
     """Из файла убрали лишний прокси в старом Блокноте, а он ставит в начало метку UTF-8: файл принят."""
     content = codecs.BOM_UTF8 + change_file(await export(old), proxies=[])
     assert ConfigFiles(new.ai).parse(content).proxies == []
+
+
+async def test_gone_setting_of_old_file(old: GuiState, new: GuiState):
+    """Файл прежней версии с настройкой, которой больше нет: остальные настройки приезжают."""
+    settings = json.loads(await export(old))['settings'] | {'stops_pages_on_new_ip': True}
+    await move(change_file(await export(old), settings=settings), new)
+    assert new.manager.store.settings.ai_rules == 'Never subscribe'
+
+
+async def test_file_under_password(old: GuiState, new: GuiState, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """В файле не видно ни ключей, ни прокси, а с паролем приезжает то же, что в прежнем открытом файле."""
+    quicken_keys(monkeypatch)
+    path = tmp_path / 'settings.absconfig'
+    assert await ConfigFiles(old.ai).write(path=path, password=PASSWORD) == []
+    content = path.read_bytes()
+    assert all(secret not in content for secret in (SECRET.encode(), b'sk-old', b'sim-key', b'ann@mail.example'))
+    files = ConfigFiles(new.ai)
+    config = await files.read(path=path, password=PASSWORD)
+    open_config = files.parse(await export(old))
+    assert config.model_dump(exclude={'created_at'}) == open_config.model_dump(exclude={'created_at'})
+
+
+@pytest.mark.parametrize(('password', 'size', 'error', 'reason'), [
+    ('correct hors', None, WrongPasswordError, 'The password does not fit this file'),
+    ('', None, WrongPasswordError, 'The password does not fit this file'),
+    (PASSWORD, -1, SealedFileError, 'damaged or not whole: copy it again, or export it again'),
+    (PASSWORD, 300, SealedFileError, 'damaged or not whole: copy it again, or export it again'),
+])
+async def test_sealed_file_does_not_open(
+    old: GuiState,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    password: str,
+    size: int | None,
+    error: type[Exception],
+    reason: str,
+):
+    """Пароль не тот или файл скопирован не целиком: причина и что делать."""
+    quicken_keys(monkeypatch)
+    path = tmp_path / 'settings.absconfig'
+    files = ConfigFiles(old.ai)
+    await files.write(path=path, password=PASSWORD)
+    path.write_bytes(path.read_bytes()[:size])
+    with pytest.raises(error, match=reason) as caught:
+        await files.read(path=path, password=password)
+    assert type(caught.value) is error
 
 
 @pytest.mark.parametrize('content', [b'', b'\xff\xfe', b'[]', b'name,email\r\n'])

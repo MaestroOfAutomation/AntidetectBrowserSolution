@@ -16,6 +16,8 @@ from antidetect.constants import (
     CLOSED_LOGINS_TEXT,
     NEWER_BROWSER_TEXT,
     NEWER_FILE_TEXT,
+    SEALED_CONFIG_FORMAT,
+    SETTINGS_FILE_TEXT,
     SHORT_ID_PATTERN,
 )
 from antidetect.extension_files import (
@@ -35,7 +37,7 @@ from antidetect.profile_parts import (
     TransferProgress,
 )
 from antidetect.proxy import ProxyFormatError
-from antidetect.sealed_file import NewerFileError, SealedReader
+from antidetect.sealed_file import NewerFileError, SealedFileError, SealedReader
 from antidetect.shown_identity import MovedIdentity
 from antidetect.store import Store
 from antidetect.structures import (
@@ -49,6 +51,7 @@ from antidetect.structures import (
     Profile,
     ProxyEntry,
     SavedCookies,
+    SealedFileHead,
     SiteCookie,
     TakenLogins,
     TransferredProfile,
@@ -78,13 +81,16 @@ class ProfileImport:
             united_count=0,
         )
 
-    def _check_version(self, sealed: SealedReader):
+    def _check_head(self, sealed: SealedReader):
         """
-        Raise for a file of a newer version, this one does not know all of its fields.
+        Raise for a file with settings and for one of a newer version with fields unknown here.
         """
-        version: str = sealed.read_head().version
-        if self.store.is_newer(version):
-            raise NewerFileError(NEWER_FILE_TEXT.format(version=version))
+        head: SealedFileHead = sealed.read_head()
+        if head.format_number == SEALED_CONFIG_FORMAT:
+            raise SealedFileError(SETTINGS_FILE_TEXT)
+
+        if self.store.is_newer(head.version):
+            raise NewerFileError(NEWER_FILE_TEXT.format(version=head.version))
 
     def _read_profile(
         self,
@@ -470,7 +476,7 @@ class ProfileImport:
         transferred: list[TransferredProfile] = []
         with self.manager.hold_job(), closing(SealedReader(path)) as sealed:
             await finish(asyncio.to_thread(self.folders.delete_cut))
-            self._check_version(sealed)
+            self._check_head(sealed)
             await finish(asyncio.to_thread(sealed.unlock, password))
             reader: PartReader = PartReader(sealed)
             contents: PackedContents = await progress.finish(

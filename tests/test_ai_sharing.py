@@ -353,6 +353,7 @@ def test_file_is_read_too(ann: GuiState, bob: GuiState):
     ('abs-automation:', 'cut off'),
     ('abs-automation:Kq7%', 'cut off'),
     ('{"kind": "abs-config", "version": "4.1.0"}', 'import it in Settings'),
+    ('{"kind":"abs-profiles","format_number":2,"version":"6.2.0"}\n\ufffd\ufffd', 'import it in Settings'),
     ('{"kind": "abs-automation", "version": "1.0.0"}', 'damaged'),
     ('{"kind": "abs-automation", "version": "1.0.0", "task": {"source_by_name": {"email": 5}}}', 'damaged'),
     ('{"kind": "abs-automation", "version": "99.0.0"}', 'from version 99.0.0: update the app'),

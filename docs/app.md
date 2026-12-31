@@ -1191,10 +1191,14 @@ of your own, every port is taken, or **Keep one IP** is off.
 
 ## Move to another computer
 
-**Settings → Another computer → Export** writes one file with the settings, the AIs, the proxies, the AI tasks with all
+**Settings → Another computer → Export…** writes one file with the settings, the AIs, the proxies, the AI tasks with all
 that they have learned, the lists and the extensions. **Import…** in the app of the other computer adds it there. The
-file has your passwords and keys in plain text: delete it after the import.
+file has your passwords and keys, so the app asks for a password of 8 characters or more: nobody opens the file without
+it, and nobody can restore it.
 
+- The app on the other computer has to be 6.2 or newer too: an older one does not open this file.
+- A file of an older version without a password works as before. It has your passwords in plain text: delete it after the
+  import.
 - The settings of the file replace those there, the rest is added. A proxy or a key that is there already does not come
   twice.
 - A second import from the same computer brings the changes since the first one.

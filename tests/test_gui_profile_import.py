@@ -217,6 +217,19 @@ async def test_import_knows_files(state: GuiState):
         assert [(row['name'], row['cookies']) for row in table.rows] == [('News', 1)]
 
 
+async def test_settings_file_is_named(state: GuiState):
+    """Файл настроек под паролем: сказано, где его импортировать, пароль не спрашивают."""
+    dialog = ProfileImportDialog(state)
+    sealed = b'{"kind":"%b","format_number":2,"version":"6.2.0"}\n' % SEALED_FILE_KIND.encode() + bytes(3000)
+    async with user_simulation(lambda: None) as user:
+        await user.open('/')
+        with user:
+            dialog.show()
+        await upload_files(user, {'settings.absconfig': sealed})
+        await user.should_see('import it in Settings', retries=20)
+    assert dialog.found is None
+
+
 async def test_import_opens_sealed_file(state: GuiState, monkeypatch: pytest.MonkeyPatch):
     """Файл с логинами под паролем уходит в своё окно вместе с содержимым и под любым именем."""
     contents: list[bytes] = []

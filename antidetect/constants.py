@@ -319,7 +319,10 @@ SITE_BY_ISSUER: dict[str, str] = {
 # {"kind": "abs-profiles", "format_number": 1, "version": "6.0.0", "salt": "pB1...", ...}
 SEALED_FILE_KIND = 'abs-profiles'
 SEALED_FILE_FORMAT = 1
+# Trap: 6.0 and 6.1 answer to number 2 'The file is from version 6.2.0: update the app…'.
+SEALED_CONFIG_FORMAT = 2
 SEALED_FILE_SUFFIX = '.absprofiles'
+SEALED_CONFIG_SUFFIX = '.absconfig'
 PASSWORDS_DIFFER_TEXT = 'The two passwords are not the same.'
 TRANSFER_PASSWORD_ENV = 'ANTIDETECT_FILE_PASSWORD'
 TRANSFERS_DIR = 'transfers'

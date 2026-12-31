@@ -14,6 +14,7 @@ from pydantic import ValidationError
 
 from antidetect.constants import (
     NEWER_FILE_TEXT,
+    SEALED_CONFIG_FORMAT,
     SEALED_FILE_FORMAT,
     SEALED_FILE_KIND,
 )
@@ -76,7 +77,13 @@ class SealedWriter:
     New file under a password, it is encrypted in chunks and never lies open on the disk.
     """
 
-    def __init__(self, path: Path, password: str, version: str):
+    def __init__(
+        self,
+        path: Path,
+        password: str,
+        version: str,
+        format_number: int = SEALED_FILE_FORMAT,
+    ):
         self.path: Path = path
         self.chunk_size: int = 1 << 20
         self.chunk_index: int = 0
@@ -85,7 +92,7 @@ class SealedWriter:
         self.keys: FileKeys = FileKeys(password=password, salt=salt)
         head: SealedFileHead = SealedFileHead(
             kind=SEALED_FILE_KIND,
-            format_number=SEALED_FILE_FORMAT,
+            format_number=format_number,
             version=version,
             salt=base64.b64encode(salt).decode(),
             password_mark=base64.b64encode(self.keys.password_mark).decode(),
@@ -169,6 +176,16 @@ class SealedReader:
         """
         return start.startswith(b'{"kind":"%b"' % SEALED_FILE_KIND.encode())
 
+    @staticmethod
+    def has_settings(start: bytes) -> bool:
+        """
+        Check if a file under a password has settings and no profiles by its first bytes.
+        """
+        return start.startswith(
+            b'{"kind":"%b","format_number":%d,'
+            % (SEALED_FILE_KIND.encode(), SEALED_CONFIG_FORMAT),
+        )
+
     @property
     def passed_share(self) -> float:
         """
@@ -202,7 +219,7 @@ class SealedReader:
         if head.kind != SEALED_FILE_KIND:
             raise SealedFileError('This is not a file of Export with logins.')
 
-        if head.format_number > SEALED_FILE_FORMAT:
+        if head.format_number > SEALED_CONFIG_FORMAT:
             raise NewerFileError(NEWER_FILE_TEXT.format(version=head.version))
 
         return head

@@ -14,7 +14,7 @@ from loguru import logger
 from pydantic import JsonValue
 
 from antidetect.browser import ChromeProcess, ChromeSetup
-from antidetect.constants import SCREEN_KEYS
+from antidetect.constants import SCREEN_KEYS, SEALED_CONFIG_FORMAT
 from antidetect.extension_files import ExtensionReader
 from antidetect.extensions import ExtensionCatalog
 from antidetect.import_folders import ImportFolders
@@ -698,6 +698,14 @@ async def test_file_of_newer_app(new: ProfileManager, tmp_path: Path, monkeypatc
     monkeypatch.undo()
     with pytest.raises(NewerFileError, match='from version 99.0.0: update the app on this computer first'):
         await take(new, path)
+
+
+async def test_settings_file_is_named(new: ProfileManager, tmp_path: Path):
+    """Файл настроек вместо профилей: сказано, что его берут в настройках, пароль тут ни при чём."""
+    sealed = SealedWriter(path=tmp_path / 'file', password=PASSWORD, version='6.2.0', format_number=SEALED_CONFIG_FORMAT)
+    sealed.finish()
+    with pytest.raises(SealedFileError, match='import it in Settings'):
+        await take(new, tmp_path / 'file', password='')
 
 
 @pytest.mark.parametrize(('version', 'version_here', 'reason'), [

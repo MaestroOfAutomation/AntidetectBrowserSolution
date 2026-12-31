@@ -566,10 +566,7 @@ class LoginsPage:
             for title, handler in (
                     (
                         say('Export…'),
-                        lambda: LoginExport(
-                            state=self.state,
-                            on_change=self.refresh,
-                        ).show(),
+                        lambda: LoginExport(self.state).show(),
                     ),
                     (say('Recovery password…'), self.open_recovery),
                     (say('Bring back a copy…'), self.closed.copies.show),

@@ -267,17 +267,17 @@ async def test_wrong_key_of_list_is_named(state: GuiState, line: str, reason: st
 
 
 async def test_files_leave_without_keys(state: GuiState):
-    """Общая задача и файл для другого компьютера уходят без списка с ключами, и об этом сказано."""
+    """Общая задача уходит без списка с ключами, и об этом сказано, а в файле под паролем для себя список есть."""
     task = make_list_task()
     state.ai.save_task(task)
     shared_tasks = TaskSharing(state.ai)
     shared = shared_tasks.share(task=task, has_experience=True, has_values=True)
     exported = await ConfigFiles(state.ai).export()
-    for text in (shared_tasks.generate_file(shared), shared_tasks.describe(shared), exported.text):
+    for text in (shared_tasks.generate_file(shared), shared_tasks.describe(shared)):
         assert KEY not in text
     assert 'the 2FA key for {code}' in shared_tasks.list_missing(shared)
-    assert exported.problems == ['The list accounts is left out: it has 2FA keys and this file has no password.']
-    assert json.loads(exported.text)['lines_by_list'] == {}
+    assert exported.problems == []
+    assert KEY in json.loads(exported.text)['lines_by_list']['accounts'][0]
 
 
 async def test_form_takes_code_of_named_site(state: GuiState):

@@ -10,6 +10,7 @@ from antidetect.store import Store
 from antidetect.structures import ImportFile, ProfileList
 
 SEALED = b'{"kind":"%b","format_number":1}\n' % SEALED_FILE_KIND.encode()
+SEALED_SETTINGS = b'{"kind":"%b","format_number":2,"version":"6.2.0"}\n' % SEALED_FILE_KIND.encode()
 COOKIES = b'[{"name": "sid", "value": "1", "domain": "shop.example"}]'
 STATE = b'{"cookies": [{"name": "sid", "value": "1", "domain": "shop.example", "path": "/"}], "origins": []}'
 NETSCAPE = b'# Netscape HTTP Cookie File\n.shop.example\tTRUE\t/\tFALSE\t0\tsid\t1\n'
@@ -61,6 +62,7 @@ def test_file_is_known_by_content(
     pytest.param(b'\x89PNG\r\n\x1a\n' + bytes(range(256)), 'cannot be read', id='picture'),
     pytest.param(SEALED, 'its own password', id='sealed'),
     pytest.param(b'{"kind": "abs-config"}', 'settings of a computer', id='settings'),
+    pytest.param(SEALED_SETTINGS, 'settings of a computer', id='sealed settings'),
     pytest.param(
         b'[{"name": "a", "value": "b", "domain": "x.example", "expirationDate": 1}]',
         'No cookie of this file is good',

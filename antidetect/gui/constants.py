@@ -2180,7 +2180,13 @@ CONFIG_LOGINS_TEXT = (
     'choose Export with logins… under More. Import… here takes that file too.'
 )
 CONFIG_SECRET_TEXT = (
-    'The file has your passwords and keys in plain text: delete it after the import.'
+    'The file has your passwords and keys, so it gets a password: the other computer asks for it.'
+)
+CONFIG_EXPORT_TEXT = (
+    'The file has the passwords of your proxies, the keys of your AIs and all of your lists.'
+)
+CONFIG_PASSWORD_TEXT = (
+    'It is the password that the export asked for. If you have lost it, export the file again.'
 )
 CONFIG_FILE_SIZE_LIMIT = 500_000_000
 CONFIG_FILE_SIZE_ERROR = 'The file is over 500 MB: this is no export of the app.'
