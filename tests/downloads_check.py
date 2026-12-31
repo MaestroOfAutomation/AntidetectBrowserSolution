@@ -14,6 +14,7 @@ python tests/downloads_check.py window-report/logins chrome --logins
 import asyncio
 import contextlib
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -21,6 +22,7 @@ import time
 from argparse import ArgumentParser, Namespace
 from collections.abc import AsyncIterator
 from pathlib import Path
+from unittest.mock import patch
 
 import uvicorn
 from aiohttp import web
@@ -306,25 +308,26 @@ class DownloadsCheck:
                 (self.downloads / f'{PREFIX}{name}').unlink()
 
 
-def count_failed_logins() -> int:
-    """Сколько раз Windows записала неудачный вход."""
+def list_failed_logins() -> list[str]:
+    """Неудачные входы из журнала Windows: когда, какая программа, вид входа и код ошибки."""
     events = subprocess.run(
         ['wevtutil', 'qe', 'Security', f'/q:{FAILED_LOGIN_QUERY}', '/f:xml'],
         capture_output=True, text=True, encoding='utf-8', errors='replace',
     )
     assert events.returncode == 0, f'нужна командная строка администратора: {events.stderr}'
 
-    return events.stdout.count('<EventID>4625')
+    return [
+        ' '.join(re.findall(r"(?<=SystemTime=')[^']+|(?<='SubStatus'>)[^<]+|(?<='LogonType'>)[^<]+|(?<='ProcessName'>)[^<]+", event))
+        for event in events.stdout.split('</Event>')
+        if '<EventID>4625' in event
+    ]
 
 
-async def check_logins(options: Namespace, journal: Journal):
-    """Открывает три новых профиля и смотрит, прибавилось ли неудачных входов в Windows."""
-    manager = ProfileManager(options.folder.resolve() / 'data')
-    if options.abs:
-        manager.store.update_settings({'abs_path': options.abs})
-    count = count_failed_logins()
+async def open_new_profiles(options: Namespace, manager: ProfileManager, name: str) -> list[str]:
+    """Открывает три новых профиля и отдаёт неудачные входы, которых до них не было."""
+    known = set(list_failed_logins())
     for number in range(3):
-        profile = manager.store.save_profile(Profile(name=f'New {number}', browser=BrowserKind(options.browser)))
+        profile = manager.store.save_profile(Profile(name=f'{name} {number}', browser=BrowserKind(options.browser)))
         session = await manager.start(profile.profile_id, headless=not options.window)
         page = await session.context.new_page()
         with contextlib.suppress(PlaywrightError):
@@ -332,9 +335,21 @@ async def check_logins(options: Namespace, journal: Journal):
             await page.click('[name=email]')
         await asyncio.sleep(8.0)
         await manager.stop(profile.profile_id)
-    new_count = count_failed_logins()
-    journal.expect(options.browser, 'no failed logins in Windows', new_count == count, [count, new_count])
-    print('failed logins before and after:', count, new_count)
+    logins = [login for login in list_failed_logins() if login not in known]
+    print(f'{name}:', len(logins), *logins, sep='\n  ', flush=True)
+
+    return logins
+
+
+async def check_logins(options: Namespace, journal: Journal):
+    """Сравнивает новые профили с такими же, где браузер пробует пустой пароль: без них проверка ничего не значит."""
+    manager = ProfileManager(options.folder.resolve() / 'data')
+    if options.abs:
+        manager.store.update_settings({'abs_path': options.abs})
+    logins = await open_new_profiles(options=options, manager=manager, name='As the app starts it')
+    with patch('antidetect.browser.BLANK_PASSWORD_FEATURES', ()):
+        await open_new_profiles(options=options, manager=manager, name='With the features of Google Wallet')
+    journal.expect(options.browser, 'no failed logins in Windows', not logins, len(logins))
 
 
 async def main():
