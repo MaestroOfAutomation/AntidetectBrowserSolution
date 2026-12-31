@@ -821,8 +821,6 @@ body:has(.tasks:not(.one, .hidden, .hidden *)) .q-notification { max-width: 220p
   .page-header { gap: 8px; }
   .page-header .search { min-width: 72px; }
 }
-@media (max-width: 999px) {
-}
 @media (max-width: 829px) {
   .col-spent, .child > span { display: none; }
   .child { grid-template-columns: minmax(100px, 1fr) minmax(170px, 1.4fr) 148px; }
@@ -836,6 +834,7 @@ body:has(.tasks:not(.one, .hidden, .hidden *)) .q-notification { max-width: 220p
   .page-header { flex-wrap: wrap; height: auto; min-height: 48px; padding-block: 8px; }
   .page-header .search { flex: 1 1 120px; }
   .page-header > .space { flex-grow: 0; }
+  .page-header .segments.plain { flex-wrap: wrap; }
 }
 @media (min-width: 1440px) { .match-note, .row-note { display: none; } }
 @layer overrides {
