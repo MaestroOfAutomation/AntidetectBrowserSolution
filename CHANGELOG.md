@@ -3,6 +3,29 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+The app for ABS 160: you see at once which profile a window belongs to, passkeys work without a switch, and a video fills
+the whole screen.
+
+### Added
+
+- **The name of the profile stands in the window of its browser**, in the toolbar on the color of the profile. The icon in
+  the Dock or on the taskbar of Windows has its number, `17` for `Shop 17`, or its first letters. Sites see none of it. The
+  key `"profile_name": null` turns the name off.
+- **Passkeys of the app are on in ABS 160**: create one in one profile and sign in with it in another. Sites do not notice
+  them there.
+- **A password that you save in ABS 160 goes to the page Logins** by itself, for this profile only. A switch on that page
+  turns it off.
+- `"touch_points": 10` in the fingerprint keys gives a profile of a Windows laptop its touch screen.
+
+### Fixed
+
+- With ABS 160 an extension is installed once and no longer at every start, so its menus, timers and settings stay. The
+  page "Thank you for installing" does not come back in the profiles that you have.
+- With ABS 160 a video that you put on the whole screen fills the screen and not only the tab.
+- With ABS 160 on Windows `document.lastModified` has the time zone of the profile and not that of your computer.
+
 ## [6.2.0] - 2026-12-31
 
 Files that you download stay on your computer, and the list of profiles does more without extra windows.

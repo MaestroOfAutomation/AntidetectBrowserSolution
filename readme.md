@@ -25,7 +25,7 @@ no telemetry.
 <sub>An animated story with accounts that we made up, not a test at Instagram, which has nothing to do with this project.</sub>
 
 **New in 6:** Claude Code, Codex and Cursor work in your profiles, profiles move in from eight antidetect browsers, one place for
-logins and 2FA codes, 13 languages. [All changes](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/CHANGELOG.md)
+logins, passkeys and 2FA codes, 13 languages. [All changes](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/CHANGELOG.md)
 
 ## What it does
 
@@ -178,8 +178,7 @@ Save a login once, and any profile signs in with it. Everything is encrypted on 
 </p>
 
 - **Sign in** types the login, the password and the 2FA code in any profile, and only on the site that they belong to.
-- **Save a password in the browser**, and the login is on the page Logins at once, for this profile only. It needs the next
-  ABS, 160.
+- **Save a password in the browser**, and the login is on the page Logins at once, for this profile only.
 - **One passkey** signs you in from every profile, a switch on the page Logins turns that on.
 - **Move to another computer** with all logins, also from a Mac to Windows: one file under a password.
 - **Trash:** a deleted profile or login waits 30 days.
@@ -294,8 +293,8 @@ Does an AI agent write your scripts? Give it `http://127.0.0.1:8188/llms.txt`.
 - **On Windows** all profiles show your real screen, and we tested ABS on one PC with an NVIDIA card.
 - **Google can tell ABS from Google Chrome** by five headers that Chrome sends only to Google.
 - **Keep payment cards out of AI tasks**, and look at the first runs before you start many: the AI makes mistakes.
-- **Passkeys of the app:** on ABS 159 sites can notice them, so they are off at first. The next ABS, 160, will have them on.
-- **Passwords saved in the browser** go to the page Logins only from the next ABS, 160, not from ABS 159, Google Chrome or Chromium.
+- **Passkeys of the app and passwords saved in the browser** need ABS 160. In Google Chrome and Chromium sites can notice the
+  passkeys, so they are off there, and saved passwords stay in the browser.
 - **Many sites forbid automation**, Instagram among them, and can close an account for it. What you do there is your decision.
 - **The app and ABS have no signature.** Windows 11 with Smart App Control can refuse to start them.
 

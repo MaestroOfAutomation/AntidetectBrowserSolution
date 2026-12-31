@@ -143,8 +143,10 @@ A switch in Settings → Behaviour turns it off, the text about the versions the
 - **Save memory** is a switch per profile: tabs of one site share a process and a new profile skips the
   payment app of Google, about a fifth less memory with several tabs of a site. Pages see no difference,
   unlike low-end or battery-saver modes.
-- Every profile has a color in the table, on the wall and in the frame of its browser, and the profile menu of the
-  browser shows its name. **Color** in the editor changes it, the frame follows at the next start. Sites see neither.
+- Every profile has a color in the table, on the wall and in the frame of its browser. In ABS from 160 on its name stands
+  on this color in the toolbar, and the icon of the browser in the Dock or on the taskbar of Windows has the number of the
+  profile, `17` for `Shop 17`, or its first letters. In other browsers the profile menu shows the name. **Color** in the
+  editor changes the color, the browser follows at its next start. Sites see none of it.
 - `Ctrl+K`, on a Mac `⌘K`, or **Find** on the left finds a profile, a proxy, an extension, a task, an action or a setting
   by any word for it and does it: `start shop 1`, `import`, `own ip`, `dark`. Without a word it shows what you did last.
   `delete`, `stop`, `restart` and `new ip` without the whole name of a profile ask first.
@@ -647,17 +649,17 @@ Create a passkey on a site as usual: the app shows a window with the site and th
 press the button. The passkey then signs you in from every profile that may use the login. **Use a phone or a security
 key** in that window gives the site the usual window of the browser, on a Mac only for a security key.
 
-The next ABS, 160, will have it on. In ABS 159 and other browsers sites can notice that the browser keeps passkeys in
-its own way, so it is off there, and the switch at the end of the page Logins turns it on. A passkey of the app says what
-it is: made by software, without the name of another maker. A site that wants only keys of hardware refuses it.
+It is on in ABS from 160 on. In an older ABS and in other browsers sites can notice that the browser keeps passkeys in its
+own way, so it is off there, and the switch at the end of the page Logins turns it on. A passkey of the app says what it
+is: made by software, without the name of another maker. A site that wants only keys of hardware refuses it.
 
 ### Passwords that you save in ABS
 
-The next ABS, 160, does this, ABS 159 does not. Press **Save** when ABS offers to save a password: the login appears on
-the page Logins at once, only for the profile where you have saved it. A new password of the same login replaces the old
-one there, a password that you delete in the browser stays. Sites do not notice any of this. The switch at the end of the
-page Logins turns it off. One-time profiles, Google Chrome and Chromium keep their passwords to themselves, **Import…**
-takes the file that their password manager exports.
+Press **Save** when ABS offers to save a password: the login appears on the page Logins at once, only for the profile where
+you have saved it. A new password of the same login replaces the old one there, a password that you delete in the browser
+stays. Sites do not notice any of this. The switch at the end of the page Logins turns it off. It needs ABS 160 or newer.
+One-time profiles, Google Chrome and Chromium keep their passwords to themselves, **Import…** takes the file that their
+password manager exports.
 
 ### Where the logins are
 
