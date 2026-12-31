@@ -189,6 +189,9 @@ NETWORK_WINDOW_TEXT = (
     'This address is in the network of your person, such as a router or a disk, and it is not open '
     'to you. Only they can open it: Settings, AI agents, in the window of the app.'
 )
+HELD_FILE_TEXT = (
+    'is not downloaded: the browser asks a person whether to keep it, as it does with programs'
+)
 SILENT_SITE_TEXT = (
     'the site has not answered in 20 seconds, the page of before is back. What was sent can have '
     'arrived: look before you send it again'

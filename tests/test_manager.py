@@ -22,6 +22,7 @@ from patchright.async_api import (
 
 from antidetect.browser import BrowserUnavailableError, ChromeSetup, OpenInContainerError
 from antidetect.constants import REROUTE_S_BY_HOST
+from antidetect.display import VirtualDisplay
 from antidetect.geo import GeoLocator, GeoLookupError
 from antidetect.launcher import LAUNCH_ERRORS, BrowserSession, ExitMovedError, Launcher
 from antidetect.manager import (
@@ -651,6 +652,42 @@ async def test_closed_pages_wait_for_setting(
     assert [is_closed for is_closed, _ in launches] == expected
     assert session is launches[-1][1]
     assert [call.args[0] for call in close.await_args_list] == [opened for _, opened in launches[:-1]]
+
+
+@pytest.mark.parametrize(('hides_files', 'headless', 'is_task', 'expected'), [
+    (False, False, False, (True, True)),
+    (False, True, False, (True, False)),
+    (False, 'virtual', False, (True, False)),
+    (False, False, True, (True, False)),
+    # Папку загрузок сервера для чужих выбирает он сам.
+    (True, True, False, (False, False)),
+])
+async def test_files_of_sites_stay_with_person(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, hides_files: bool, headless: bool | str, is_task: bool,
+    expected: tuple[bool, bool],
+):
+    """
+    Файлы сайтов Chrome кладёт сам, в «Загрузки» человека. О нескольких файлах подряд он спрашивает только в окне,
+    которое открыл человек: у задачи и без окна ответить некому.
+    """
+    manager = ProfileManager(tmp_path)
+    manager.hides_files = hides_files
+    profile = manager.store.save_profile(Profile(name='Shop'))
+    launches = []
+
+    async def launch(*_, **options) -> BrowserSession:
+        launches.append((options.get('native_downloads', False), options.get('asks_for_files', True)))
+
+        return make_session(tmp_path, profile, pages=[], headless=True)
+
+    monkeypatch.setattr(ChromeSetup, 'is_startup_setting_needed', lambda _: False)
+    monkeypatch.setattr(Launcher, 'keep_session_cookies', AsyncMock())
+    monkeypatch.setattr(VirtualDisplay, 'determine_mode', lambda mode: mode)
+    monkeypatch.setattr(Launcher, 'launch', launch)
+    monkeypatch.setattr(Launcher, 'open_pages', AsyncMock())
+    await manager.start(profile.profile_id, headless=headless, is_task=is_task)
+    await manager.stop(profile.profile_id)
+    assert launches == [expected]
 
 
 async def test_first_start_takes_steady_home(

@@ -108,6 +108,33 @@ def test_new_context_gets_hints(bundle_text: str, options: dict, user_agent: str
     assert created == {'userAgent': user_agent, **({'env': HINTS_ENV} if has_hints else {})}
 
 
+@pytest.mark.parametrize(('env', 'behaviors'), [
+    ([{'name': 'PATH', 'value': '/bin'}], ['allowAndName']),
+    (None, ['allowAndName']),
+    ([{'name': 'ANTIDETECT_NATIVE_DOWNLOADS', 'value': '1'}], []),
+])
+def test_browser_saves_files_itself(bundle_text: str, env: list[dict] | None, behaviors: list[str]):
+    """С меткой драйвер не забирает файлы сайтов в свою папку, без неё page.expect_download() работает как раньше."""
+    sent = run_node(f"""
+        const assert = value => {{ if (!value) throw new Error('assert'); }};
+        const sent = [];
+        class Context {{ async initialize() {{}} }}
+        class CRContext extends Context {{
+          {cut_driver(bundle_text, 'async initialize() {', '_crPages() {')}
+        }}
+        const context = Object.assign(new CRContext(), {{
+          _options: {{ acceptDownloads: 'accept', ...{json.dumps({'env': env} if env else {})} }},
+          _browser: {{
+            _crPages: new Map(),
+            options: {{ name: 'chromium', downloadsPath: '/tmp/x' }},
+            _session: {{ send: async (method, params) => sent.push(params.behavior) }},
+          }},
+        }});
+        context.initialize().then(() => console.log(JSON.stringify(sent)));
+    """)
+    assert sent == behaviors
+
+
 @pytest.mark.parametrize(('switches', 'opened'), [(['--no-startup-window'], 1), ([], 0)])
 def test_driver_opens_first_tab(bundle_text: str, switches: list[str], opened: int):
     """Chrome с --no-startup-window запускается без вкладок: первую открывает драйвер, у остальных она своя."""

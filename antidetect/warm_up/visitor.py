@@ -11,6 +11,7 @@ from patchright.async_api import (
 )
 
 from antidetect.ai.page_reader import PageReader
+from antidetect.downloads import SiteDownloads
 from antidetect.humanize import PAGE_ATTRIBUTE
 from antidetect.warm_up.clock import Clock
 from antidetect.warm_up.constants import (
@@ -51,6 +52,7 @@ class Visitor:
     def __init__(
         self,
         context: BrowserContext,
+        downloads: SiteDownloads,
         run: WarmUpRun,
         persona: Persona,
         gate: SearchGate,
@@ -61,7 +63,11 @@ class Visitor:
         self.on_change: Callable[[], None] = on_change
         self.clock: Clock = Clock()
         windows: SiteWindows = SiteWindows(self.clock)
-        self.tabs: Tabs = Tabs(context=context, windows=windows)
+        self.tabs: Tabs = Tabs(
+            context=context,
+            downloads=downloads,
+            windows=windows,
+        )
         self.pages: list[Page] = self.tabs.pages
         word_filter: WordFilter = WordFilter(persona.language)
         self.reader: SiteReader = SiteReader(
@@ -398,8 +404,8 @@ class Visitor:
         """
         self.clock.start(self.run.plan.minutes * 60.0 - self.end_reserve_s)
         self.context.on('close', self._receive_close)
-        self.tabs.attach()
         try:
+            await self.tabs.attach()
             async with asyncio.timeout(self.clock.left_s):
                 page: Page = await self.tabs.open_new()
                 if not hasattr(page, PAGE_ATTRIBUTE):

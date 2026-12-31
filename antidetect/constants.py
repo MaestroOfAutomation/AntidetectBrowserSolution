@@ -745,6 +745,9 @@ MOVED_NAME_PATTERN: re.Pattern[str] = re.compile(
     r'(?!(?:con|prn|aux|nul|com\d|lpt\d)(?:\.|$))[^\\/:*?"<>|\x00-\x1f]{0,254}[^\\/:*?"<>|\x00-\x20.]',
     re.IGNORECASE,
 )
+# chrome://settings/content/automaticDownloads, 'profile.default_content_setting_values'.
+SEVERAL_FILES_SETTING = 'automatic_downloads'
+CONTENT_SETTING_ALLOW = 1
 SHORT_ID_PATTERN: re.Pattern[str] = re.compile(r'[0-9a-f]{8}')
 OPEN_PROFILE_EXPORT_TEXT = '{profile} is open: close it before the export'
 THROWAWAY_EXPORT_TEXT = (
@@ -4038,6 +4041,9 @@ WINDOWLESS_LINUX_ARGS: tuple[str, ...] = (
 # sends the hints of this variable, see antidetect/driver.py.
 CLIENT_HINTS_ENV = 'ANTIDETECT_CLIENT_HINTS'
 CLIENT_HINTS_PATH: Path = Path.home() / HOME_DATA_DIR / 'client-hints.json'
+# The driver makes Chrome save files as '83f0f264-e224-4d2b-…' in a temporary folder and deletes
+# them when the browser closes. With this variable it leaves them alone, see antidetect/driver.py.
+NATIVE_DOWNLOADS_ENV = 'ANTIDETECT_NATIVE_DOWNLOADS'
 # Chrome has navigator.userAgentData only in secure pages, 'about:blank' is not one.
 CLIENT_HINTS_URL = 'chrome://version/'
 CLIENT_HINTS_SCRIPT = """async () => ({

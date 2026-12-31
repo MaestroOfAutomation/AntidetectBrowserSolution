@@ -100,6 +100,7 @@ class WebStoreWindow:
                 headless=False,
                 cdp=False,
                 extension_paths=[],
+                native_downloads=True,
             )
             try:
                 await self.launcher.open_pages(

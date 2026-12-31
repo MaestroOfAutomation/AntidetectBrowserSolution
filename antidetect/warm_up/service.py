@@ -303,6 +303,7 @@ class WarmUpService:
         )
         visitor: Visitor = Visitor(
             context=session.context,
+            downloads=session.downloads,
             run=run,
             persona=persona,
             gate=self._find_gate(session),

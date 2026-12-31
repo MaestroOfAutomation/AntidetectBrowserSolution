@@ -43,6 +43,7 @@ from antidetect.constants import (
 )
 from antidetect.dialog import DialogGuard
 from antidetect.display import VirtualDisplay, VirtualDisplayError
+from antidetect.downloads import SiteDownloads
 from antidetect.driver import DriverPatcher
 from antidetect.focus import FocusGuard
 from antidetect.geo import GeoLocator, GeoLookupError
@@ -134,6 +135,7 @@ class BrowserSession:
         self.started_at: datetime = utc_now()
         self.browser_version: str = plan.abs_build or context.browser.version
         self.closed: asyncio.Event = asyncio.Event()
+        self.downloads: SiteDownloads = SiteDownloads(context)
         self.failed_url_by_page: dict[Page, str] = {}
         self.run_id: str | None = None
         self.pages_by_run_id: dict[str, list[Page]] = {}
@@ -924,11 +926,27 @@ class Launcher:
         return playwright, context
 
     @staticmethod
+    async def _watch_downloads(session: BrowserSession):
+        """
+        Learn about the files that sites give, a browser that tells nothing goes on without it.
+        """
+        try:
+            await session.downloads.attach()
+
+        except PlaywrightError as error:
+            logger.warning(
+                'Browser does not tell about its downloads',
+                profile=session.profile.name,
+                error=error.message,
+            )
+
+    @staticmethod
     async def _close_parts(session: BrowserSession):
         """
         Close the browser, patchright, the relay and the tunnel of a session.
         """
         steps: list[Callable[[], Awaitable[None]]] = [
+            session.downloads.stop_all,
             session.context.close,
             # The driver kills a Chrome that quits by itself and still writes its cookies.
             session.process.wait_exit,
@@ -976,6 +994,8 @@ class Launcher:
         keeps_ip: bool = False,
         muted: bool = False,
         hides_files: bool = False,
+        native_downloads: bool = False,
+        asks_for_files: bool = True,
         allow_older_browser: bool = False,
     ) -> BrowserSession:
         """
@@ -1021,6 +1041,8 @@ class Launcher:
                 muted=muted,
                 local_proxy=route.local_proxy,
                 hides_files=hides_files,
+                native_downloads=native_downloads,
+                asks_for_files=asks_for_files,
             )
             if headless == 'virtual':
                 screen: str = self.setup.determine_virtual_screen(plan)
@@ -1075,6 +1097,8 @@ class Launcher:
         )
         try:
             await self._load_extensions(session)
+            if plan.native_downloads:
+                await self._watch_downloads(session)
             if plan.cdp:
                 session.cdp_url = await self.read_cdp_url(user_data_dir)
 

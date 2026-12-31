@@ -100,7 +100,8 @@ def make_desk(reader: FakeReader, outcomes: list[str | Exception] | None = None,
     """Рабочее место с подставной вкладкой, шаги отвечают по списку."""
     new_page = SimpleNamespace(url='about:blank', close=AsyncMock())
     session = SimpleNamespace(
-        context=SimpleNamespace(pages=reader.pages, new_page=AsyncMock(return_value=new_page), on=Mock(), remove_listener=Mock()),
+        context=SimpleNamespace(pages=reader.pages, new_page=AsyncMock(return_value=new_page), on=Mock()),
+        downloads=SimpleNamespace(listen=AsyncMock(), leave=Mock()),
         profile=SimpleNamespace(profile_id='p1', name='shop-1'),
         plan=SimpleNamespace(headless=is_headless),
         display=None,

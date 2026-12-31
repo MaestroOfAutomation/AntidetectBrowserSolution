@@ -885,6 +885,7 @@ class AiService:
                 opens_pages=False,
                 known_geo=known_geo,
                 allow_own_ip=allow_own_ip,
+                is_task=True,
             )
 
         except ProfileAlreadyRunningError:
@@ -1589,10 +1590,10 @@ class AiService:
             files: RunFiles = RunFiles(
                 run=run,
                 reader=reader,
+                downloads=session.downloads,
                 folder=self.get_files_folder(run),
                 on_change=partial(self._save_run, run),
             )
-            files.attach()
             reader.attach()
             session.login_ids_by_run_id[run.run_id] = set(
                 run.login_id_by_name.values(),
@@ -1600,6 +1601,7 @@ class AiService:
             model.paused_s = 0.0
             started_at: float = monotonic()
             try:
+                await files.attach()
                 asked: ResultNames = await self._find_asked_names(
                     run=run,
                     agent=agent,

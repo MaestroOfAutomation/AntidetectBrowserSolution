@@ -304,6 +304,15 @@ and usual extensions cannot read it. An extension with the `debugger` permission
 links open browserleaks.com, where a site tells what it sees.
 **Settings → Behaviour → New window** opens the new tab page or your own pages instead.
 
+### Files that you download
+
+A file of a site goes into your downloads folder under its own name, as in any Chrome, and stays there when you close the
+profile. **Settings → Downloads** of the browser picks another folder for one profile. What is still on its way when
+the profile closes is dropped.
+
+While a [script](#connect-a-script) of Playwright or Puppeteer is connected, it can send the files of the profile to a
+folder of its own. Once it has left, they land in your downloads folder again.
+
 ### Check a profile
 
 **Check…** in the menu of a profile, or **Check profile…** in the editor, opens a copy of the profile without a
@@ -805,7 +814,8 @@ in it as all others do. A script never changes the profiles, the values and the 
 exit IP, the model and the cost, and **AI talk** every question to the AI with its answer. The AI asks you for a code
 from a letter, a captcha, a choice that costs money, and before a payment, unless the task itself says to pay. Type
 the answer below, Enter sends it. After the end the same field takes what to do next, in the same browser if it is
-still open. A file that a site gives stays in the folder of the run: **Open the folder** under the steps shows it.
+still open. A file that a site gives stays in the folder of the run: **Open the folder** under the steps shows it. The
+downloads folder has it too. A program that Chrome asks you about before it keeps it is no reason for the task to wait.
 
 A task that finds a thing by its look, "my stolen bike: blue frame, flat handlebar", is decided by photos. The AI looks
 closer at the photo of each ad before it writes to somebody, and the step shows this photo with what the AI saw on it.
@@ -1017,7 +1027,8 @@ what you want there, and it opens the pages, reads them, clicks and types. No ke
 - Sites get files from it only out of the folder where you have started it and out of the folder in **Settings → AI
   agents**, where you can add more. It opens websites and `localhost`, your router and disks only when you allow it
   there.
-- What it downloads stays with the profile and is deleted with it: let it copy what you want to keep.
+- What it downloads is in your downloads folder. The copy that it works with stays with the profile and is deleted with
+  it.
 - A page can try to mislead it, as any AI. Watch the first tasks, and keep logins that matter in a profile that it does
   not need.
 

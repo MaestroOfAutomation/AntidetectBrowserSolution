@@ -28,6 +28,9 @@ A copy of the driver of patchright without the traces of automation that pages c
 - the driver opens the first tab of a Chrome that starts with --no-startup-window: it waited for a
   tab of Chrome until the timeout;
 - headless Chrome keeps its own fonts: the driver sets Courier for monospace, Chrome has Menlo;
+- Chrome saves the files of sites itself, under their names in the folder of a person, when
+  ANTIDETECT_NATIVE_DOWNLOADS is set: the driver put them into a temporary folder until the end.
+  There are no 'download' events then, see antidetect/downloads.py;
 - a route leaves the cache on and the icon of a site alone. Without the cache Chrome adds
   'Pragma: no-cache' and 'Cache-Control: no-cache' to every request of the page, and the driver
   stopped the request for favicon.ico;
@@ -80,6 +83,7 @@ from antidetect.constants import (
     DRIVER_LOCAL_BROWSERS,
     DRIVER_PATCHED_MARKER,
     DRIVER_USED_FILE,
+    NATIVE_DOWNLOADS_ENV,
     STOPPED_PRESS,
     STOPPED_PRESS_IN_ORDER,
 )
@@ -158,6 +162,10 @@ HINTS_OF_FIRST_CONTEXT = (
     '        const first = this._defaultContext?._options;\n'
     '        if (first && !options.userAgent)\n'
     '          options = { ...options, userAgent: first.userAgent, env: first.env };\n'
+)
+DOWNLOADS_TAKEN = 'this._options.acceptDownloads !== "internal-browser-default"'
+DOWNLOADS_LEFT = (
+    f'!this._options.env?.some((entry) => entry.name === "{NATIVE_DOWNLOADS_ENV}")'
 )
 FIRST_PAGE_START = 'if (!this.possiblyUninitializedPages().length) {\n'
 FIRST_PAGE = (
@@ -275,6 +283,11 @@ PATCHES: tuple[DriverPatch, ...] = (
     DriverPatch(
         old=f'{FIRST_PAGE_START}          const waitForEvent',
         new=f'{FIRST_PAGE_START}{FIRST_PAGE}          const waitForEvent',
+        count=1,
+    ),
+    DriverPatch(
+        old=f'this._browser.options.name !== "clank" && {DOWNLOADS_TAKEN}',
+        new=f'this._browser.options.name !== "clank" && {DOWNLOADS_LEFT} && {DOWNLOADS_TAKEN}',
         count=1,
     ),
     DriverPatch(old=GRANT, new=GRANT_ONE_BY_ONE, count=1),
