@@ -522,5 +522,13 @@
   "{host}: added {count} servers.": {
     "one": "{host}: added {count} server.",
     "other": "{host}: added {count} servers."
+  },
+  "{count} profiles did not start.": {
+    "one": "{count} profile did not start.",
+    "other": "{count} profiles did not start."
+  },
+  "Tags are changed in {count} profiles.": {
+    "one": "Tags are changed in {count} profile.",
+    "other": "Tags are changed in {count} profiles."
   }
 }

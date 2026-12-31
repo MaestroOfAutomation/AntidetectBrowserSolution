@@ -9,9 +9,10 @@ from nicegui import ui
 from nicegui.testing import user_simulation
 
 from antidetect.ai.structures import AiRun, AiTask, RunStatus, StartPlan
-from antidetect.gui.constants import DOUBLE_CLICK_SCRIPT, WINDOW_NEEDED_TEXT
+from antidetect.gui.constants import DOUBLE_CLICK_SCRIPT, ROW_MENU_SCRIPT, WINDOW_NEEDED_TEXT
 from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.proxy_field import ProxyActions
+from antidetect.gui.slots import PICK_ROWS_HANDLERS
 from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import Toast
 from antidetect.manager import ProfileAlreadyRunningError, ProfileManager
@@ -21,6 +22,7 @@ from antidetect.structures import (
     FamilyKind,
     HeadlessMode,
     Profile,
+    ProxyCheck,
 )
 from tests.conftest import needs_posix, wait_until
 from tests.family_tools import (
@@ -377,3 +379,128 @@ def test_second_click_opens_nothing_twice(selector: str, text: str, title: str, 
         }});
         console.log(JSON.stringify(stopped));
     """) == ([2] if is_stopped else [])
+
+
+@pytest.mark.parametrize(('selected', 'last', 'clicked', 'added', 'shift', 'keys'), [
+    ('', '', 'c', True, False, 'c'),
+    ('', '', 'c', True, True, 'c'),
+    ('b', 'b', 'e', True, True, 'cde'),
+    ('e', 'e', 'b', True, True, 'bcd'),
+    ('b', 'b', 'e', True, False, 'e'),
+    ('abcde', 'e', 'b', False, True, 'bcde'),
+    # Выделение уже снято кнопкой «Clear»: тянуть его не от чего.
+    ('', 'b', 'e', True, True, 'e'),
+    # Последней отмеченной строки поиск не показывает.
+    ('z', 'z', 'c', True, True, 'c'),
+])
+def test_shift_click_takes_rows_between(selected: str, last: str, clicked: str, added: bool, shift: bool, keys: str):
+    """Галочка с Shift отмечает и снимает всё от прошлой до этой в том порядке, какой на экране."""
+    [handler] = re.findall(r'@update:model-value="(.+?)"\n', PICK_ROWS_HANDLERS, re.DOTALL)
+    [change] = run_node(f"""
+        const changes = [];
+        const $parent = {{
+          rowKey: 'profile_id',
+          filteredSortedRows: [...'abcde'].map((key) => ({{ profile_id: key }})),
+          isRowSelected: (key) => {json.dumps(selected)}.includes(key),
+          $el: {{ dataset: {{ lastPicked: {json.dumps(last)} }} }},
+          $emit: (name, change) => changes.push({{ name, ...change, last: $parent.$el.dataset.lastPicked }}),
+        }};
+        const props = {{ key: {json.dumps(clicked)} }};
+        ({handler})({json.dumps(added)}, {{ shiftKey: {json.dumps(shift)} }});
+        console.log(JSON.stringify(changes));
+    """)
+    assert change == {
+        'name': 'selection',
+        'added': added,
+        'keys': list(keys),
+        'rows': [{'profile_id': key} for key in keys],
+        'last': clicked,
+    }
+
+
+@pytest.mark.parametrize(('place', 'picked_text', 'is_menu'), [
+    ('td', False, True),
+    ('td', True, False),
+    ('input', False, False),
+    ('outside', False, False),
+])
+def test_right_click_opens_menu_of_row(place: str, picked_text: bool, is_menu: bool):
+    """Правая кнопка открывает меню «⋮», а на выделенном тексте, в поле и вне строк остаётся меню системы."""
+    script = ROW_MENU_SCRIPT.replace('<script>', '').replace('</script>', '')
+    assert run_node(f"""
+        const done = [];
+        const handlers = {{}};
+        const [innerWidth, innerHeight] = [800, 600];
+        const menu = {{
+          offsetWidth: 200, offsetHeight: 300,
+          classList: {{ add: () => {{}} }}, style: {{ setProperty: (name, value) => done.push(value) }},
+        }};
+        const document = {{
+          addEventListener: (name, handler) => {{ handlers[name] = handler; }},
+          querySelectorAll: () => [menu],
+        }};
+        const getSelection = () => ({{
+          isCollapsed: !{json.dumps(picked_text)}, containsNode: () => true, empty: () => {{}},
+        }});
+        const requestAnimationFrame = (step) => step();
+        {script}
+        const row = {{ querySelector: () => ({{ click: () => done.push('menu') }}) }};
+        const target = {{ closest: (selectors) => {{
+          if (selectors.startsWith('.ledger')) return {json.dumps(place)} === 'outside' ? null : row;
+          return {json.dumps(place)} === 'input' ? {{}} : null;
+        }} }};
+        handlers.mousedown({{ target }});
+        handlers.contextmenu({{ target, clientX: 700, clientY: 100, preventDefault: () => done.push('own') }});
+        console.log(JSON.stringify(done));
+    """) == (['own', 'menu', '592px', '100px'] if is_menu else [])
+
+
+async def test_failed_list_shows_only_them(tmp_path: Path):
+    """«Show» после запуска пачки показывает только тех, кто не запустился, в адрес этот список не попадает."""
+    manager = ProfileManager(tmp_path)
+    profiles = [manager.store.save_profile(Profile(name=f'Shop {index}')) for index in range(3)]
+    opened: list[bool] = []
+    page = ProfilesPage(
+        state=GuiState(manager),
+        open_proxies=lambda: None,
+        connect_script=lambda profile_id: None,
+        open_run=print,
+        open_logins=print,
+        open_profiles=lambda: opened.append(True),
+    )
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        page.search_input.set_value('nothing')
+        with user:
+            page.show_failed([profiles[1].profile_id])
+        assert ([row['name'] for row in page.table.rows], opened) == (['Shop 1'], [True])
+        await user.should_see('1 profile did not start.')
+        assert page.read_place()['shown_filter'] == 'all'
+        with user:
+            page.clear_filters()
+        assert (len(page.table.rows), page.failed_bar.visible) == (3, False)
+
+
+@pytest.mark.parametrize('shown_filter', ['all', 'problems'])
+async def test_check_again_is_for_problems(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shown_filter: str):
+    """«Check again» стоит в строке только на фильтре Problems и проверяет прокси этого профиля."""
+    manager = ProfileManager(tmp_path)
+    [entry] = manager.store.add_proxies([ProxyParser().parse('203.0.113.7:8080')], tags=[])
+    failed = ProxyCheck(is_ok=False, error='timeout')
+    manager.store.save_proxy_check(proxy_id=entry.proxy_id, check=failed)
+    profile = manager.store.save_profile(Profile(name='Shop', proxy_id=entry.proxy_id))
+    checked: list[str] = []
+
+    async def check(self: ProxyActions, proxy_id: str):
+        checked.append(proxy_id)
+
+    monkeypatch.setattr(ProxyActions, 'check', check)
+    page = ProfilesPage(state=GuiState(manager), open_proxies=lambda: None, connect_script=lambda profile_id: None, open_run=print, open_logins=print)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page._set_filter(shown_filter)
+            [row] = page.table.rows
+            assert (row['is_repair_offered'], row['is_check_offered']) == (True, shown_filter == 'problems')
+            await page._handle_row_event('check_proxy', SimpleNamespace(args={'profile_id': profile.profile_id}))
+    assert checked == [entry.proxy_id]

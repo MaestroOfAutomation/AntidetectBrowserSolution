@@ -543,6 +543,8 @@ SILENT_FAILURES: frozenset[ExitFailure | None] = frozenset({
     ExitFailure.DOWN,
     ExitFailure.DEAD,
 })
+FAILED_STARTS_TEXT = '{count} profiles did not start.'
+TAGS_CHANGED_TEXT = 'Tags are changed in {count} profiles.'
 DEAD_PROXY_TEXT = 'The proxy did not answer: pages will not load until it does.'
 RUNNING_HEADLESS_TEXT = 'Running, no window'
 STATUS_TITLE_BY_NAME: dict[ProfileStatus, str] = {
@@ -1610,7 +1612,7 @@ addEventListener('DOMContentLoaded', () => {
 HEADER_FIT_SCRIPT = """
 <script>
 (() => {
-  const steps = ['split', 'title', 'main', 'tags', 'counts', 'wrap'];
+  const steps = ['split', 'title', 'main', 'counts', 'wrap'];
   const isFull = (header) => {
     const padding = parseFloat(getComputedStyle(header).paddingRight);
     const right = header.getBoundingClientRect().right - padding;
@@ -1635,6 +1637,40 @@ HEADER_FIT_SCRIPT = """
       for (const part of [header, ...header.children]) sizes.observe(part);
       header.dataset.tight = '';
       fit(header);
+    }
+  }).observe(document.documentElement, {childList: true, subtree: true});
+})();
+</script>
+"""
+TAG_ROW_SCRIPT = """
+<script>
+(() => {
+  const isPicked = (tag) => tag.ariaPressed === 'true';
+  const isUseful = (tag) => isPicked(tag) || tag.querySelector('.count').textContent !== '0';
+  const fit = (row) => {
+    if (!row.offsetParent) return;
+    const more = row.querySelector('.tag-more');
+    const tags = [...row.querySelectorAll('.tag-pick')];
+    for (const tag of tags) tag.hidden = false;
+    const widths = new Map(tags.map((tag) => [tag, tag.offsetWidth + 2]));
+    let left = row.clientWidth - 64 - 12;
+    let hiddenCount = Number(row.dataset.rest);
+    for (const tag of tags.toSorted((one, other) => isPicked(other) - isPicked(one))) {
+      if (isUseful(tag)) left -= widths.get(tag);
+      tag.hidden = left < 0 || !isUseful(tag);
+      hiddenCount += tag.hidden;
+    }
+    more.dataset.count = hiddenCount ? `+${hiddenCount}` : '';
+  };
+  const sizes = new ResizeObserver((changes) => changes.forEach((change) => fit(change.target)));
+  new MutationObserver(() => {
+    for (const row of document.querySelectorAll('.tag-row:not([data-fit])')) {
+      row.dataset.fit = '';
+      sizes.observe(row);
+      new MutationObserver(() => fit(row)).observe(row, {
+        childList: true, characterData: true, subtree: true,
+        attributeFilter: ['aria-pressed', 'data-rest'],
+      });
     }
   }).observe(document.documentElement, {childList: true, subtree: true});
 })();
@@ -1748,6 +1784,37 @@ document.addEventListener('keydown', (event) => {
     if (button) { event.preventDefault(); button.click(); }
   }
 });
+</script>
+"""
+# Trap: Chrome on macOS selects the word under a right click before 'contextmenu'.
+# Shift+F10 and the menu key send 'contextmenu' too, to the focused element.
+ROW_MENU_SCRIPT = """
+<script>
+(() => {
+  let isTextPicked = false;
+  document.addEventListener('mousedown', (event) => {
+    const selection = getSelection();
+    isTextPicked = !selection.isCollapsed && selection.containsNode(event.target, true);
+  }, true);
+  document.addEventListener('keydown', () => { isTextPicked = false; }, true);
+  document.addEventListener('contextmenu', (event) => {
+    const button = event.target.closest('.ledger tbody tr')?.querySelector('.row-menu');
+    if (!button || isTextPicked) return;
+    if (event.target.closest('a, input, textarea, [contenteditable="true"]')) return;
+    event.preventDefault();
+    getSelection().empty();
+    button.click();
+    requestAnimationFrame(() => {
+      const menu = [...document.querySelectorAll('.q-menu')].at(-1);
+      if (!menu) return;
+      menu.classList.add('at-pointer');
+      const left = Math.min(event.clientX, innerWidth - menu.offsetWidth - 8);
+      const top = Math.min(event.clientY, innerHeight - menu.offsetHeight - 8);
+      menu.style.setProperty('--pointer-left', `${Math.max(left, 8)}px`);
+      menu.style.setProperty('--pointer-top', `${Math.max(top, 8)}px`);
+    });
+  });
+})();
 </script>
 """
 # Pictures come only while the card is on the screen of a visible tab: the server takes none before.

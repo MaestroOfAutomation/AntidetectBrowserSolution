@@ -405,3 +405,37 @@ def test_open_profile_with_dead_proxy(state: GuiState, entry: ProxyEntry, sticky
     store.save_proxy_check(proxy_id=other.proxy_id, check=failed)
     store.update_profile(profile_id=profile.profile_id, changes={'proxy_id': other.proxy_id})
     assert get_reason() == ''
+
+
+@pytest.mark.parametrize('sticky', [False, True])
+def test_dead_proxy_is_repaired_in_row(state: GuiState, entry: ProxyEntry, sticky: bool):
+    """У закрытого профиля с мёртвым прокси есть «Choose a proxy…», после удачной проверки кнопки уходят."""
+    store = state.manager.store
+    profile = store.save_profile(Profile(name='Shop', proxy_id=entry.proxy_id, sticky_session=sticky))
+    proxy, _ = state.manager.determine_proxy(profile)
+    rows = RowGenerator(state)
+
+    def get_cells() -> tuple[bool, bool]:
+        row = rows.generate_profile_row(profile=store.get_profile(profile.profile_id), new_profile_id=None)
+
+        return row.get('is_repair_offered', False), row.get('can_check_proxy', False)
+
+    assert get_cells() == (False, False)
+    save_check = store.save_proxy_check
+    if sticky:
+        save_check = partial(state.manager.sticky.save_check, profile_id=profile.profile_id, proxy=proxy)
+    else:
+        save_check = partial(save_check, proxy_id=entry.proxy_id)
+    save_check(check=ProxyCheck(is_ok=False, error='Connection refused'))
+    assert get_cells() == (True, True)
+    save_check(check=ProxyCheck(is_ok=True, geo=make_geo('198.51.100.7')))
+    assert get_cells() == (False, False)
+
+
+def test_deleted_proxy_is_not_checked(state: GuiState, entry: ProxyEntry):
+    """Удалённый прокси проверить нельзя, можно только выбрать другой."""
+    store = state.manager.store
+    profile = store.save_profile(Profile(name='Shop', proxy_id=entry.proxy_id))
+    store.delete_proxies([entry.proxy_id])
+    row = RowGenerator(state).generate_profile_row(profile=store.get_profile(profile.profile_id), new_profile_id=None)
+    assert (row['is_repair_offered'], row['can_check_proxy']) == (True, False)

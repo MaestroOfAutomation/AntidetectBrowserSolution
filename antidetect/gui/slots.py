@@ -4,11 +4,33 @@ TABLE_PROPS = (
     ':table-row-class-fn="(row) => row.row_class"'
 )
 TABLE_PAGE_SIZE = 100
+# A click with Shift goes on from the last checked row over every page in the order of the table.
+# Trap: Chrome selects the text between two clicks with Shift.
+PICK_ROWS_HANDLERS = """:model-value="props.selected"
+              @mousedown="(event) => { if (event.shiftKey) event.preventDefault(); }"
+              @update:model-value="(added, event) => {
+                const key = $parent.rowKey;
+                const keys = $parent.filteredSortedRows.map((row) => row[key]);
+                const last = keys.indexOf($parent.$el.dataset.lastPicked);
+                const index = keys.indexOf(props.key);
+                const isRange = event.shiftKey && last >= 0
+                  && (!added || $parent.isRowSelected(keys[last]));
+                const start = isRange ? Math.min(last, index) : index;
+                const end = isRange ? Math.max(last, index) : index;
+                const picked = keys
+                  .slice(start, end + 1)
+                  .filter((rowKey) => $parent.isRowSelected(rowKey) !== added);
+                $parent.$el.dataset.lastPicked = props.key;
+                $parent.$emit('selection', {
+                  added, keys: picked, rows: picked.map((rowKey) => ({[key]: rowKey})),
+                });
+              }"
+"""
 # Quasar calls every one of them 'Select row'.
-SELECTION_SLOT = """
-  <q-checkbox v-model="props.selected"
-              :aria-label="'[[Select {name}]]'
-                .replace('{name}', () => props.row.name || props.row.address)"></q-checkbox>
+SELECTION_SLOT = f"""
+  <q-checkbox {PICK_ROWS_HANDLERS}
+              :aria-label="'[[Select {{name}}]]'
+                .replace('{{name}}', () => props.row.name || props.row.address)"></q-checkbox>
 """
 
 PROFILE_COLUMNS: list[dict] = [
@@ -338,7 +360,15 @@ LOCATION_TEMPLATE = """
       <span v-else class="mono muted ip">{{ props.row.ip }}</span>
 """
 
-PROFILE_NAME_SLOT = """
+PROXY_REPAIR_TEMPLATE = """
+      <span v-if="props.row.is_proxy_checked" class="muted">[[Checking…]]</span>
+      <button v-else-if="props.row.is_check_offered" type="button" class="text-button link"
+              @click="() => $parent.$emit('check_proxy', props.row)">[[Check again]]</button>
+      <button type="button" class="text-button link"
+              @click="() => $parent.$emit('proxy', props.row)">[[Choose a proxy…]]</button>
+"""
+
+PROFILE_NAME_SLOT = f"""
 <q-td :props="props">
   <div class="cell">
     <span class="state" :title="props.row.status_text">
@@ -349,49 +379,65 @@ PROFILE_NAME_SLOT = """
       </q-icon>
     </span>
     <span v-if="props.row.color" class="profile-color"
-          :style="{'--profile-color': props.row.color}"></span>
+          :style="{{'--profile-color': props.row.color}}"></span>
     <button type="button" class="text-button name cut" :title="props.row.name"
             :data-profile="props.row.profile_id"
-            @click="() => $parent.$emit('edit', props.row)">{{ props.row.name }}</button>
+            @click="() => $parent.$emit('edit', props.row)">{{{{ props.row.name }}}}</button>
     <q-btn v-if="props.row.has_code" flat icon="sym_o_key" class="btn-icon"
            title="[[Copy the 2FA code]]" :data-code-of="props.row.profile_id"
-           :aria-label="'[[Copy the 2FA code of {name}]]'.replace('{name}', () => props.row.name)">
+           :aria-label="'[[Copy the 2FA code of {{name}}]]'
+             .replace('{{name}}', () => props.row.name)">
     </q-btn>
     <span v-if="props.row.match" class="hint cut match" :class="props.row.match_class"
-          :title="props.row.match_title">{{ props.row.match }}</span>
+          :title="props.row.match_title">{{{{ props.row.match }}}}</span>
+    <span v-else-if="props.row.notes" class="hint cut row-note" :title="props.row.notes">
+      {{{{ props.row.notes }}}}</span>
   </div>
   <div v-if="props.row.reason || props.row.vanish_text" class="row-reason"
-       :class="props.row.reason_class" :title="props.row.reason_title">
-    <span v-if="props.row.reason" class="cut">{{ props.row.reason }}</span>
+       :class="[props.row.reason_class, {{beside: props.row.is_repair_offered}}]"
+       :title="props.row.reason_title">
+    <span v-if="props.row.reason" class="cut">{{{{ props.row.reason }}}}</span>
     <button v-if="props.row.is_restart_offered" type="button" class="text-button link"
             @click="() => $parent.$emit('restart', props.row)">
-      {{ props.row.restart_title || '[[Restart]]' }}</button>
+      {{{{ props.row.restart_title || '[[Restart]]' }}}}</button>
     <button v-else-if="props.row.is_new_ip_offered" type="button" class="text-button link"
             @click="() => $parent.$emit('go_on', props.row)">[[Go on with the new IP]]</button>
     <button v-else-if="props.row.is_renew_offered" type="button" class="text-button link"
             @click="() => $parent.$emit('renew_ip', props.row)">[[New IP]]</button>
-    <button v-else-if="props.row.is_proxy_offered" type="button" class="text-button link"
-            @click="() => $parent.$emit('proxy', props.row)">[[Choose a proxy…]]</button>
+    <template v-else-if="props.row.is_proxy_offered">{PROXY_REPAIR_TEMPLATE}</template>
     <button v-else-if="props.row.tunnel_title" type="button" class="text-button link"
             @click="() => $parent.$emit('download_tunnel', props.row)">
-      {{ props.row.tunnel_title }}</button>
+      {{{{ props.row.tunnel_title }}}}</button>
     <button v-else-if="props.row.run_title" type="button" class="text-button link"
-            @click="() => $parent.$emit('open_run', props.row)">{{ props.row.run_title }}</button>
+            @click="() => $parent.$emit('open_run', props.row)">
+      {{{{ props.row.run_title }}}}</button>
     <button v-else-if="props.row.has_warm_up" type="button" class="text-button link"
             @click="() => $parent.$emit('warm_up_journal', props.row)">[[Show]]</button>
     <button v-else-if="props.row.schedule_title" type="button" class="text-button link"
             @click="() => $parent.$emit('warm_up', props.row)">
-      {{ props.row.schedule_title }}</button>
-    <span v-if="props.row.vanish_text" class="vanish muted">{{ props.row.vanish_text }}</span>
+      {{{{ props.row.schedule_title }}}}</button>
+    <span v-if="props.row.vanish_text" class="vanish muted">{{{{ props.row.vanish_text }}}}</span>
     <button v-if="props.row.vanish_text" type="button" class="text-button link"
             title="[[Keep this profile with its cookies and logins]]"
             @click="() => $parent.$emit('keep', props.row)">[[Keep]]</button>
   </div>
+  <div v-else-if="props.row.is_repair_offered" class="row-reason bad no-location">
+    <span class="cut">{{{{ props.row.location_text }}}}</span>{PROXY_REPAIR_TEMPLATE}
+  </div>
 </q-td>
 """
 
-TAGS_SLOT = f"""
-<q-td :props="props"><div class="cell">{TAGS_TEMPLATE}</div></q-td>
+TAGS_SLOT = """
+<q-td :props="props">
+  <div class="cell">
+    <button v-for="tag in props.row.shown_tags" :key="tag" type="button"
+            class="text-button tag cut" :title="tag"
+            @click="() => $parent.$emit('tag', tag)">{{ tag }}</button>
+    <span v-if="props.row.more_tags" class="hint" :title="props.row.all_tags">
+      +{{ props.row.more_tags }}
+    </span>
+  </div>
+</q-td>
 """
 
 PROFILE_LOCATION_SLOT = f"""
@@ -405,6 +451,7 @@ PROFILE_LOCATION_SLOT = f"""
            :aria-label="'[[New IP for {{name}}]]'.replace('{{name}}', () => props.row.name)"
            @click="() => $parent.$emit('renew_ip', props.row)"></q-btn>
   </div>
+  <div v-if="props.row.is_repair_offered" class="row-repair">{PROXY_REPAIR_TEMPLATE}</div>
 </q-td>
 """
 
@@ -450,7 +497,7 @@ PROFILE_ACTIONS_SLOT = """
            class="btn-default btn-row btn-start start-button"
            :aria-label="'[[Start {name}]]'.replace('{name}', () => props.row.name)"
            @click="() => $parent.$emit('start', props.row)"></q-btn>
-    <q-btn flat icon="sym_o_more_vert" class="btn-icon"
+    <q-btn flat icon="sym_o_more_vert" class="btn-icon row-menu"
            :aria-label="'[[More actions for {name}]]'.replace('{name}', () => props.row.name)">
       <q-menu auto-close anchor="center left" self="center right" max-height="95vh">
         <q-list style="min-width: 200px">
@@ -632,7 +679,7 @@ PROXY_CHILDREN_TEMPLATE = f"""
 PROXY_BODY_SLOT = f"""
 <q-tr :props="props" :class="[props.row.row_class, {{ selected: props.selected }}]">
   <q-td class="q-table--col-auto-width">
-    <q-checkbox v-model="props.selected"
+    <q-checkbox {PICK_ROWS_HANDLERS}
                 :aria-label="'[[Select {{name}}]]'
                   .replace('{{name}}', () => props.row.host)"></q-checkbox>
   </q-td>
@@ -692,7 +739,7 @@ PROXY_BODY_SLOT = f"""
              :aria-label="'[[Copy {{name}}]]'.replace('{{name}}', () => props.row.host)"
              :title="props.row.copy_hint"
              :data-copy-note="props.row.copy_note"></q-btn>
-      <q-btn flat icon="sym_o_more_vert" class="btn-icon"
+      <q-btn flat icon="sym_o_more_vert" class="btn-icon row-menu"
              :aria-label="'[[More actions for {{name}}]]'
                .replace('{{name}}', () => props.row.host)">
         <q-menu auto-close anchor="bottom right" self="top right">
