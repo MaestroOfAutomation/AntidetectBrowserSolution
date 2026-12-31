@@ -69,6 +69,14 @@ jobs:
         if: ${{ !cancelled() }}
         shell: bash
         run: python tests/tasks_check.py window-report/tasks chrome
+      - name: Files of sites, for a person, a task and a script
+        if: ${{ !cancelled() }}
+        shell: bash
+        run: python tests/downloads_check.py window-report/downloads chrome window
+      - name: New profiles leave no failed logins in the log of Windows
+        if: ${{ !cancelled() && runner.os == 'Windows' }}
+        shell: bash
+        run: python tests/downloads_check.py window-report/logins chrome window --logins
       # Ubuntu 24.04 gives a sandbox only to browsers that came as a package.
       - name: Chromium with its sandbox gets a refusal that names the sandbox
         if: ${{ !cancelled() && runner.os == 'Linux' }}
