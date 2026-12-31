@@ -562,10 +562,10 @@ their mind. `page.expect_file_chooser()` and `locator.set_input_files(path)` cho
 browser. Keep it with `save_as`:
 
 ```python
-with page.expect_download() as waiting:
-    page.get_by_text('Export').click()
-download = waiting.value
-download.save_as(Path.home() / 'Downloads' / download.suggested_filename)
+async with page.expect_download() as waiting:
+    await page.get_by_text('Export').click()
+download = await waiting.value
+await download.save_as(Path.home() / 'Downloads' / download.suggested_filename)
 ```
 
 In a profile that the app has opened files go into the downloads folder of the computer, as for a person.

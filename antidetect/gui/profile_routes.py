@@ -6,6 +6,7 @@ from pydantic import JsonValue
 from antidetect.browser import ChromeSetup
 from antidetect.cookie_files import CookieFileParser, CookieFileWriter
 from antidetect.gui.api_constants import (
+    API_TITLE_BY_LINE,
     COMMON_ERROR_CODES,
     COOKIE_ERROR_CODES,
     FONT_TABLE_KEYS,
@@ -471,7 +472,10 @@ class ProfileRoutes:
             languages=plan.languages,
             exit=geo,
             summary=[
-                IdentityLine(title=line.title, value=line.value)
+                IdentityLine(
+                    title=API_TITLE_BY_LINE.get(line.title, line.title),
+                    value=line.value,
+                )
                 for line in summary.lines
             ],
             notes=[

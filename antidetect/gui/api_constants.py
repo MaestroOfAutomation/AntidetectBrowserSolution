@@ -511,6 +511,8 @@ LIST_FORM_TEXT = (
     'The body of the request is a form. Send the file itself: requests.post(url, data=file) or '
     'curl --data-binary @profiles.csv'
 )
+# Scripts look for 'Place', the window has said 'Location' since 6.2.
+API_TITLE_BY_LINE: dict[str, str] = {'Location': 'Place'}
 FONT_TABLE_KEYS: frozenset[str] = frozenset({'font_aliases', 'fonts'})
 API_METHODS: tuple[str, ...] = (
     'GET',
