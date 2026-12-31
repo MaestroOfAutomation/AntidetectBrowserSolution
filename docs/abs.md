@@ -410,8 +410,7 @@ Google Chrome with this app still makes sense: on the device of your computer it
   from the menu or the keyboard fills the monitor, and a page sees the size of the monitor then. When the screen of
   the profile is larger than your monitor, a popup stops at the edge of the monitor.
 - A video that you put on the whole screen fills only the tab. So it is in ABS 159, Google Chrome and Chromium when
-  the app or a script opens them. The next ABS, 160, fills the monitor. Until then press F11 first, on a Mac
-  Ctrl+⌘F.
+  the app or a script opens them. The next ABS, 160, fills the monitor.
 - A site can offer to bind a login to the browser. On a Mac ABS answers only with
   [`bound_keys`](#logins-bound-to-the-browser-experimental), and the key then lies unencrypted in the
   profile folder. On Windows it lies in the TPM of the PC, and the login stays on that PC.
