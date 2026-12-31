@@ -4488,6 +4488,12 @@ CDP_INPUT_METHODS: frozenset[str] = frozenset({
     'Input.synthesizeScrollGesture',
     'Input.synthesizeTapGesture',
 })
+CDP_MOUSE_FORCE = 0.5
+CDP_MOUSE_FORCE_TYPES: frozenset[str] = frozenset({
+    'mouseMoved',
+    'mousePressed',
+    'mouseReleased',
+})
 CDP_TARGET_LIMIT_S = 0.5
 CDP_PAINT_LIMIT_S = 3.0
 CDP_CONTENT_LIMIT_S = 0.5
