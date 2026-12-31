@@ -543,6 +543,9 @@ SILENT_FAILURES: frozenset[ExitFailure | None] = frozenset({
     ExitFailure.DOWN,
     ExitFailure.DEAD,
 })
+FEW_PROXIES_TEXT = 'The proxies are enough for {own_count} of {count} profiles. The others get:'
+USED_LINES_TEXT = '{count} of them have a profile already.'
+LEFT_PROXIES_TEXT = '{count} of them go to the Proxies page without a profile.'
 FAILED_STARTS_TEXT = '{count} profiles did not start.'
 TAGS_CHANGED_TEXT = 'Tags are changed in {count} profiles.'
 DEAD_PROXY_TEXT = 'The proxy did not answer: pages will not load until it does.'

@@ -530,5 +530,21 @@
   "Tags are changed in {count} profiles.": {
     "one": "Tags are changed in {count} profile.",
     "other": "Tags are changed in {count} profiles."
+  },
+  "Found {count} proxies.": {
+    "one": "Found {count} proxy.",
+    "other": "Found {count} proxies."
+  },
+  "{count} of them have a profile already.": {
+    "one": "{count} of them has a profile already.",
+    "other": "{count} of them have a profile already."
+  },
+  "{count} of them go to the Proxies page without a profile.": {
+    "one": "{count} of them goes to the Proxies page without a profile.",
+    "other": "{count} of them go to the Proxies page without a profile."
+  },
+  "The proxies are enough for {own_count} of {count} profiles. The others get:": {
+    "one": "The proxies are enough for {own_count} of {count} profile. The others get:",
+    "other": "The proxies are enough for {own_count} of {count} profiles. The others get:"
   }
 }

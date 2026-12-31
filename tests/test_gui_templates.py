@@ -4,7 +4,7 @@ from pathlib import Path
 
 import pytest
 from nicegui import ui
-from nicegui.testing import User, user_simulation
+from nicegui.testing import User, UserInteraction, user_simulation
 
 from antidetect.abs_install import AbsInstallation
 from antidetect.gui.editor import ProfileEditor
@@ -12,6 +12,7 @@ from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.profile_import import ProfileImportDialog
 from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.proxies import ProxiesPage
+from antidetect.gui.proxy_field import ProxyActions
 from antidetect.gui.state import GuiState
 from antidetect.gui.templates import SaveTemplateDialog, TemplateField
 from antidetect.gui.widgets import Toast
@@ -135,6 +136,129 @@ async def test_new_profiles_get_proxy(state: GuiState, monkeypatch: pytest.Monke
         with user:
             buttons[0]()
         await user.should_see('Proxy for 3 profiles')
+
+
+def list_new_proxies(state: GuiState) -> dict[str, str]:
+    """Прокси новых профилей по их именам: 'Profile 1' -> '203.0.113.1:8080', '' без прокси."""
+    store = state.manager.store
+    proxies = {
+        profile.name: store.parse_proxy(store.get_proxy(profile.proxy_id)) if profile.proxy_id else None
+        for profile in store.list_profiles()
+        if profile.name.startswith('Profile')
+    }
+
+    return {name: f'{proxy.host}:{proxy.port}' if proxy else '' for name, proxy in proxies.items()}
+
+
+@needs_posix
+@pytest.mark.parametrize(('text', 'count', 'rest', 'hosts', 'notes'), [
+    # Число профилей следует за списком, пока его никто не правил.
+    ('203.0.113.1:8080\n203.0.113.2:8080', None, '', ['203.0.113.1:8080', '203.0.113.2:8080'],
+     ['Found 2 proxies.', 'Each profile gets a proxy of its own.']),
+    # Лишние прокси не теряются.
+    ('203.0.113.1:8080\n203.0.113.2:8080', 1, '', ['203.0.113.1:8080'],
+     ['Found 2 proxies. 1 of them goes to the Proxies page without a profile.']),
+    ('203.0.113.1:8080\n203.0.113.2:8080', 3, 'No proxy', ['203.0.113.1:8080', '203.0.113.2:8080', ''],
+     ['The proxies are enough for 2 of 3 profiles. The others get:']),
+    ('203.0.113.1:8080\n203.0.113.2:8080', 3, 'The same proxies again',
+     ['203.0.113.1:8080', '203.0.113.2:8080', '203.0.113.1:8080'],
+     ['3 profiles on 2 proxies: several of them get the same IP, and sites can link them.']),
+    # У диапазона свой порт для каждого профиля.
+    ('203.0.113.1:8001-8003', None, '', ['203.0.113.1:8001'] * 3,
+     ['Found 1 proxy.', 'Each profile gets its own IP.']),
+    # Обычный прокси берёт один профиль, остальные получают свои сессии у провайдера.
+    ('203.0.113.1:8080\nhttp://user:pass@v2.proxyempire.io:5000', 4, '',
+     ['203.0.113.1:8080', *['v2.proxyempire.io:5000'] * 3], ['Found 2 proxies.', 'Each profile gets its own IP.']),
+    # Прокси, который уже отдан другому профилю, молча второй раз не раздаётся.
+    ('203.0.113.7:8080\n203.0.113.2:8080', None, '', ['203.0.113.2:8080'],
+     ['Found 2 proxies. 1 of them has a profile already.']),
+])
+async def test_pasted_proxies_go_one_by_one(
+    state: GuiState,
+    toasts: list[str],
+    monkeypatch: pytest.MonkeyPatch,
+    text: str,
+    count: int | None,
+    rest: str,
+    hosts: list[str],
+    notes: list[str],
+):
+    """Прокси из списка достаются профилям по порядку, чего не хватает, решает человек до создания."""
+    tried_ids: list[str] = []
+    monkeypatch.setattr(ProxyActions, 'try_sessions', lambda self, profile_ids, client: tried_ids.extend(profile_ids))
+    state.manager.store.save_profile(Profile(name='Mine', proxy_id=add_proxy(state, '203.0.113.7:8080').proxy_id))
+    page = make_page(state)
+    dialog = page.several_dialog
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            dialog.show()
+        await user.should_not_see(kind=ui.textarea)
+        user.find('Paste a list of proxies').click()
+        [area] = user.find(kind=ui.textarea).elements
+        assert not dialog.create_button.enabled
+        area.set_value(text)
+        if count:
+            [count_input] = user.find(kind=ui.number).elements
+            count_input.set_value(count)
+        if rest:
+            assert not dialog.create_button.enabled
+            buttons = user.find(kind=ui.button, content=rest).elements
+            button = max(buttons, key=lambda found: found.id)
+            UserInteraction(user, {button}, None).click()
+        for note in notes:
+            await user.should_see(note)
+        await user.should_see(f'Create {len(hosts)} profile')
+        user.find(f'Create {len(hosts)} profile').click()
+        await wait_until(lambda: toasts, 'Профили не созданы')
+    assert list(list_new_proxies(state).values()) == hosts
+    assert toasts == [f'Created {len(hosts)} profile{"s" * (len(hosts) > 1)}.']
+    assert len(tried_ids) == len(list(filter(None, hosts)))
+    saved_count = len(state.manager.store.list_proxies())
+    assert saved_count == len({'203.0.113.7:8080', *text.splitlines()})
+
+
+@needs_posix
+async def test_bad_lines_are_named_first(state: GuiState, toasts: list[str]):
+    """Строки, которые не похожи на прокси, названы до создания, а один мусор ничего не создаёт."""
+    state.manager.store.save_profile(Profile(name='Mine'))
+    page = make_page(state)
+    dialog = page.several_dialog
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            dialog.show()
+        user.find('Paste a list of proxies').click()
+        [area] = user.find(kind=ui.textarea).elements
+        area.set_value('203.0.113.1:8080\nhello\nsocks4://203.0.113.9:80')
+        await user.should_see('Found 1 proxy.')
+        assert dialog.proxy_list.bad_label.text.splitlines()[0].startswith('Line 2 is not a proxy: hello')
+        assert dialog.proxy_list.bad_label.text.splitlines()[1].startswith('Line 3 is not a proxy: socks4://')
+        assert (dialog.create_button.text, dialog.create_button.enabled) == ('Create 1 profile', True)
+        area.set_value('hello')
+        assert (dialog.form.profile_count, dialog.create_button.enabled) == (5, False)
+        user.find(kind=ui.button, content='No proxy').click()
+        assert (dialog.create_button.text, dialog.create_button.enabled) == ('Create 5 profiles', True)
+        user.find('Create 5 profiles').click()
+        await wait_until(lambda: toasts, 'Профили не созданы')
+    assert toasts == ['5 profiles are added. They have no proxy yet.']
+    assert state.manager.store.list_proxies() == []
+
+
+@needs_posix
+async def test_full_range_stops_creation(state: GuiState):
+    """В диапазоне заняты все порты: окно говорит об этом и не создаёт профили без своего порта."""
+    entry = add_proxy(state, '203.0.113.1:8001-8002')
+    for index, port in enumerate((8001, 8002)):
+        state.manager.store.save_profile(Profile(name=f'Old {index}', proxy_id=entry.proxy_id, proxy_port=port))
+    dialog = make_page(state).several_dialog
+    async with user_simulation(dialog.show) as user:
+        await user.open('/')
+        user.find('Paste a list of proxies').click()
+        [area] = user.find(kind=ui.textarea).elements
+        area.set_value('203.0.113.1:8001-8002')
+        await user.should_see('Every port of this proxy has another profile. Add ports or pick another proxy.')
+        assert not dialog.create_button.enabled
 
 
 @needs_posix

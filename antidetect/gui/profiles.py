@@ -1,6 +1,6 @@
 import asyncio
 import re
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from datetime import datetime
 from functools import partial
 
@@ -284,6 +284,7 @@ class ProfilesPage(TablePage):
         open_logins: Callable[[str], None],
         open_agent_connection: Callable[[], None] | None = None,
         open_profiles: Callable[[], None] | None = None,
+        check_proxies: Callable[[list[str]], Awaitable[None]] | None = None,
     ):
         super().__init__(state=state, row_key='profile_id', noun='profile')
         self.open_profiles: Callable[[], None] | None = open_profiles
@@ -319,6 +320,7 @@ class ProfilesPage(TablePage):
             state=state,
             on_created=self._show_created,
             open_proxies=self._open_proxy_dialog,
+            check_proxies=check_proxies,
         )
         self.one_time: OneTimeProfile = OneTimeProfile(
             state=state,

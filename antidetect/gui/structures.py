@@ -196,11 +196,15 @@ class ProfileForm:
 @dataclass
 class SeveralProfilesForm:
     """
-    Fields of the dialog that makes many profiles, 'offered_name' is the one nobody has typed.
+    Fields of the dialog that makes many profiles, nobody has typed 'offered_name' and its number.
     """
     name: str = 'Profile'
     offered_name: str = 'Profile'
     profile_count: float | None = 5
+    offered_count: float | None = 5
+    has_proxies: bool = False
+    proxy_text: str = ''
+    is_shared: bool | None = None
 
 
 @dataclass
