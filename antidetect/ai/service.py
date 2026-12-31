@@ -158,6 +158,7 @@ class AiService:
         )
         self.queue: RunQueue = RunQueue(
             is_paused=lambda run: self.pauses.find(run) is not None,
+            on_work=partial(manager.sleep_guard.keep, reason='task'),
         )
         self.catalog: ModelCatalog = ModelCatalog()
         self.handovers: HandoverBook = HandoverBook()

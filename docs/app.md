@@ -783,9 +783,10 @@ Copy cells in Excel or Google Sheets and paste them into a cell of the table: th
 *Up to 20 min later* adds a random delay to each start, so it does not come at the same minute every time. The list on
 the left shows the next start.
 
-- The app has to be open, and the computer awake. When it was not, a task with times of the day waits for you: the page
-  says which one has missed its time, with **Start now**. A task with an interval starts once, as soon as the app is open
-  again.
+- The app has to be open, and the computer awake. While a task or a warm-up works, the app does not let the computer fall
+  asleep by itself. Between the starts, and with the laptop closed, it sleeps as always.
+- When it was asleep or the app was closed, a task with times of the day waits for you: the page says which one has missed
+  its time, with **Start now**. A task with an interval starts once, as soon as the app is open again.
 - **New profiles** makes new ones at every start. A task that has to go on in the same account needs **My profiles**.
 - A start is left out while the runs of the one before still work or wait for your answer. A task with an interval tries
   again at its next time.

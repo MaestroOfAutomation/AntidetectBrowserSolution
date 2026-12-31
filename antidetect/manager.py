@@ -64,6 +64,7 @@ from antidetect.profile_check import ProfileChecker
 from antidetect.profile_writer import ProfileWriter
 from antidetect.saved_passwords import SavedPasswordDesk
 from antidetect.shared_bookmarks import SharedFolder
+from antidetect.sleep_guard import SleepGuard
 from antidetect.sticky import (
     ExitUnavailableError,
     ExitWatcher,
@@ -205,6 +206,7 @@ class ProfileManager:
         self.passkeys: PasskeyDesk = PasskeyDesk(self.logins)
         self.saved_passwords: SavedPasswordDesk = SavedPasswordDesk(self.logins)
         self.shared_folder: SharedFolder = SharedFolder(self.store)
+        self.sleep_guard: SleepGuard = SleepGuard()
         self.state_by_id: dict[str, RuntimeState] = {}
         self.listeners: list[Callable[[ProfileEvent], None]] = []
         self.deletion_listeners: list[Callable[[], None]] = []

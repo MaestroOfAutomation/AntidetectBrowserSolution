@@ -4499,6 +4499,31 @@ CDP_PAINT_LIMIT_S = 3.0
 CDP_CONTENT_LIMIT_S = 0.5
 CDP_CONTENT_LIMIT_EVENTS: frozenset[str] = frozenset({'firstPaint', 'load'})
 
+# Each ends with its 'cat', and that one with the app. GNOME falls asleep without a look at the
+# locks of systemd, and other desktops do not know the ones of GNOME.
+AWAKE_COMMANDS_BY_PLATFORM: dict[str, tuple[tuple[str, ...], ...]] = {
+    'darwin': (('/usr/bin/caffeinate', '-i', '/bin/cat'),),
+    'linux': (
+        (
+            'systemd-inhibit',
+            '--what=idle',
+            '--who=AntidetectBrowserSolution',
+            '--why=A task or a warm-up works',
+            'cat',
+        ),
+        (
+            'gnome-session-inhibit',
+            '--inhibit',
+            'suspend',
+            '--reason',
+            'A task or a warm-up works',
+            'cat',
+        ),
+    ),
+}
+ES_CONTINUOUS = 0x80000000
+ES_SYSTEM_REQUIRED = 0x00000001
+
 # A person needs a second or more to read a dialog and answer it, a client of CDP 10 ms.
 DIALOG_ANSWER_MIN_S = 1.0
 DIALOG_ANSWER_MAX_S = 3.0

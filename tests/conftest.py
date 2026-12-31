@@ -31,6 +31,7 @@ from antidetect.constants import (
 from antidetect.device import HostDevice
 from antidetect.gui.changelog import Changelog
 from antidetect.relay import SocksRelay
+from antidetect.sleep_guard import SleepGuard
 from antidetect.store import Store
 from antidetect.structures import AbsBuild, DisplayCard, HostDisplay, KeyPlace, Profile
 from antidetect.vault_keys import ComputerKeys, KeyFile
@@ -166,6 +167,16 @@ def network_guard(monkeypatch: pytest.MonkeyPatch) -> Iterator[NetworkGuard]:
         guard.guard_lookup(name=name, monkeypatch=monkeypatch)
     yield guard
     assert not guard.attempts, f'The test left this computer: {guard.attempts}'
+
+
+@pytest.fixture(autouse=True)
+def sleep_requests(monkeypatch: pytest.MonkeyPatch) -> list[bool]:
+    """Просьбы к Windows не засыпать. Программы других систем, которые держат их на ногах, тесты не запускают."""
+    requests: list[bool] = []
+    monkeypatch.setattr('antidetect.sleep_guard.AWAKE_COMMANDS_BY_PLATFORM', {})
+    monkeypatch.setattr(SleepGuard, '_request_windows', requests.append)
+
+    return requests
 
 
 @pytest.fixture(autouse=True)
