@@ -82,7 +82,7 @@ class RunFiles:
         try:
             await download.settled.wait()
             if download.is_held:
-                outcome = HELD_FILE_TEXT
+                outcome = f'is not downloaded: {HELD_FILE_TEXT}'
                 self._write(entry=entry, text=f'The file {name} {outcome}')
             await download.save_as(self.folder / name)
             outcome = 'is downloaded'
