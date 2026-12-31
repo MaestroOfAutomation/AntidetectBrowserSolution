@@ -225,6 +225,8 @@ Each profile keeps its own cookies, logins, tabs, proxy and device.
 - **Cookies:** import and export as a file. **Browsing history:** import from another browser.
 - **One library of extensions** for all profiles, also from the Chrome Web Store. They update by themselves.
 - **One-time profile:** a clean browser that vanishes when you close it.
+- **Hundreds of profiles at once:** paste a list of proxies, and each new profile takes the next one. Tags with their
+  counts find them again.
 - **Templates, shared bookmarks, a color for every profile, a wall of live screens** and **Ctrl+K** to find anything.
 - **Headless** profiles show sites the same screen as profiles with a window.
 - **13 languages:** English, Russian, Ukrainian, Chinese (simplified and traditional), Spanish, Portuguese, French, German,
