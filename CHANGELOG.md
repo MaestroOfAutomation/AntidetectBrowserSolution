@@ -3,6 +3,49 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [6.2.0] - 2026-12-31
+
+Files that you download stay on your computer, and the list of profiles does more without extra windows.
+
+### Added
+
+- **Tags with their counts stand above the profiles.** A click shows the profiles of a tag. **Tag…** for several
+  profiles now takes tags away too, and **Undo** brings them back.
+- **Several new profiles…** takes a list of proxies: each profile gets the next one. The window names the lines that are
+  not proxies and asks what to do when the proxies are too few.
+- **A right click on a row** opens its menu, for profiles and proxies. A click with `Shift` selects all rows in between.
+- The note of a profile stands beside its name.
+- A profile whose proxy does not work has **Choose a proxy…** in its row, and under **Problems** also **Check again**.
+- When several profiles start and some of them fail, **Show** in the message lists only those.
+- **Help → Problem report…** checks the app and your browser and shows a text that you can send us when something does
+  not work. You see all of it before you copy it. Names of profiles, logins, proxies, IPs and your folders are not in
+  it, and the app sends it to nobody.
+- **The computer does not fall asleep by itself while an AI task or a warm-up works.** The screen can still go off.
+
+### Changed
+
+- **The file of Settings → Another computer has a password.** Your proxies, keys and lists no longer lie in it in plain
+  text, and lists with 2FA keys go along now. Files of older versions still work. The new file needs 6.2 on the other
+  computer.
+- **Logs** are in the menu **Help**, and the theme is in **Settings** under the language. Ctrl+K or ⌘K finds both.
+- **Settings** are shorter: the API, the folders and the paths of the browsers are under **For developers** at the end.
+- The filter **Alike** is called **Same device**.
+
+### Fixed
+
+- **Files that you download in a profile stay in your downloads folder under their own names.** Before, they were gone
+  when the profile closed.
+- An AI task leaves the files that you download yourself alone, and no longer waits 10 minutes for a program that Chrome
+  asks you about.
+- A profile with a download on its way closes at once. The part that has come is deleted.
+- Windows: new profiles no longer leave failed logins, event 4625, in the security log.
+- Google Chrome and Chromium: a mouse press of a script over CDP has the pressure of a real mouse.
+
+### Removed
+
+- The setting that stopped the pages of a profile when its IP changed. Pages go on loading, and the page of the profile
+  in its first tab still marks a new IP. `pages_stopped` in the API is always `false`.
+
 ## [6.1.0] - 2026-12-29
 
 A password that you save in the browser goes to the page Logins by itself.
