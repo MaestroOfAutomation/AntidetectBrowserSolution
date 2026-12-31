@@ -11,6 +11,7 @@ from nicegui.testing import User, user_simulation
 from antidetect.ai.structures import AiTask
 from antidetect.gui.app import GuiShell
 from antidetect.gui.constants import (
+    DEVELOPER_PARTS,
     PALETTE_SCRIPT,
     PALETTE_WORDS,
     RECENT_COMMANDS_FILE,
@@ -392,6 +393,7 @@ async def test_palette_opens_extension(shell: GuiShell):
     ('another computer proxies', 'config'),
     ('api', 'api'),
     ('data folder', 'folders'),
+    ('another binary', 'paths'),
 ])
 async def test_palette_opens_setting(shell: GuiShell, monkeypatch: pytest.MonkeyPatch, query: str, name: str):
     """Настройка открывается на своём месте, а не вверху длинной страницы."""
@@ -406,6 +408,9 @@ async def test_palette_opens_setting(shell: GuiShell, monkeypatch: pytest.Monkey
         assert shell.panels.value == 'settings'
         assert len(places) == 1
         assert [script for script in scripts if f'[data-part="{name}"]' in script]
+        # Прокрутка к месту в свёрнутом разделе не видна: он раскрывается, остальные его не трогают.
+        is_inside = shell.settings_page.developer_expansion in places[0].ancestors()
+        assert shell.settings_page.developer_expansion.value is is_inside is (name in DEVELOPER_PARTS)
 
 
 async def test_palette_knows_words_of_language(shell: GuiShell, monkeypatch: pytest.MonkeyPatch):

@@ -29,6 +29,7 @@ from antidetect.gui.constants import (
     CHANGELOG_BUTTON_TITLE,
     CHROME_DOWNLOAD_URL,
     DELETE_LOGS_TITLE,
+    DEVELOPER_PARTS,
     EXTENSIONS_FOLDER_HINT,
     LOG_LINES_LIMIT,
     MODEL_MISSING_TEXT,
@@ -104,7 +105,7 @@ class SettingsPage:
         self.save_status: SaveStatus = SaveStatus(self.autosave)
         self.shown_key: tuple[object, ...] | None = None
         self.browsers_box: ui.element | None = None
-        self.paths_expansion: ui.expansion | None = None
+        self.developer_expansion: ui.expansion | None = None
         self.path_problem_by_name: dict[str, str] = {}
         self.chrome_input: ui.input | None = None
         self.abs_input: ui.input | None = None
@@ -449,7 +450,7 @@ class SettingsPage:
         self.chrome_input.error = chrome_problem or None
         self.abs_input.error = abs_problem or None
         if is_new:
-            self.paths_expansion.open()
+            self.developer_expansion.open()
 
     def _refresh(self):
         """
@@ -476,11 +477,12 @@ class SettingsPage:
         if self.shown_start_page is not self.form.start_page:
             self._show_start_page()
 
-    @staticmethod
-    def show_part(name: str):
+    def show_part(self, name: str):
         """
-        Scroll the page to one of its parts: 'webhook'.
+        Scroll the page to one of its parts, also to one of the closed section: 'webhook', 'api'.
         """
+        if name in DEVELOPER_PARTS:
+            self.developer_expansion.open()
         ui.run_javascript(
             f'document.querySelector(\'[data-part="{name}"]\')'
             '.scrollIntoView({block: "center"})',
@@ -517,16 +519,15 @@ class SettingsPage:
             PropertySheet.add_title(say('Theme'))
             self.theme_segments.render(self.store.settings.theme)
 
-    def _add_path_rows(self):
+    def _add_paths_section(self):
         """
-        Add the paths of other builds of the browsers, collapsed.
+        Add the paths of other builds of the browsers.
         """
         setup: ChromeSetup = ChromeSetup(Settings())
         chrome_path: str = setup.find_chrome_path() or say('Not found')
         abs_path: str = setup.find_abs_path() or say('Not found')
-        self.paths_expansion = ui.expansion(say('Use another binary')).classes('w-full')
-        self.paths_expansion.props('dense expand-icon=sym_o_expand_more')
-        with self.paths_expansion, ui.element('div').classes('sheet'):
+        with ui.element('div').classes('settings-section').props('data-part=paths'):
+            PropertySheet.add_title(say('Use another binary'))
             with PropertySheet.add_row('Google Chrome'):
                 self.chrome_input = ui.input(placeholder=chrome_path)
                 self.chrome_input.bind_value(self.form, 'chrome_path').classes('mono')
@@ -678,6 +679,19 @@ class SettingsPage:
                         )
             ui.label(say(EXTENSIONS_FOLDER_HINT)).classes('hint')
 
+    def _add_developer_section(self):
+        """
+        Add what a person without scripts does not need, collapsed.
+        """
+        self.developer_expansion = ui.expansion(say('For developers'))
+        self.developer_expansion.classes('settings-section').props(
+            'dense expand-icon=sym_o_expand_more header-class=section-title',
+        )
+        with self.developer_expansion:
+            self._add_api_section()
+            self._add_folders_section()
+            self._add_paths_section()
+
     def _add_about_section(self):
         """
         Add the version and the command that updates the app.
@@ -718,14 +732,12 @@ class SettingsPage:
             with ui.element('div').classes('settings-section').props('data-part=browsers'):
                 PropertySheet.add_title(say('Browser of new profiles'))
                 self.browsers_box = ui.element('div').classes('w-full')
-                self._add_path_rows()
             self._add_behaviour_section()
             self.ai_settings.render()
             self.webhook_field.render()
             self.agent_settings.render()
             self.config_section.render()
-            self._add_api_section()
-            self._add_folders_section()
+            self._add_developer_section()
             self._add_about_section()
         self._refresh()
         ui.timer(0.25, self._refresh)

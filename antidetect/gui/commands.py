@@ -528,6 +528,7 @@ class CommandBook:
             ('webhook', say('Messages about AI tasks')),
             ('api', say('Scripts and API')),
             ('folders', say('Folders')),
+            ('paths', say('Use another binary')),
         ]
 
         return [

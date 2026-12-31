@@ -570,6 +570,8 @@ tr:hover .tag { background: var(--bg); }
 .settings { max-width: 720px; display: flex; flex-direction: column; }
 .settings-section { padding: 24px 0; border-top: 1px solid var(--line); display: flex;
                     flex-direction: column; gap: 8px; }
+.settings-section .settings-section { width: 100%; }
+.settings-section .settings-section:last-child { padding-bottom: 0; }
 .ai-model { width: 100%; }
 .ai-number { width: 120px; }
 .ai-number .q-field__prefix, .typed-line .q-field__prefix { padding: 0 6px 0 0; line-height: 32px; color: var(--text-2); }

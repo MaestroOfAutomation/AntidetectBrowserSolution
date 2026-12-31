@@ -1787,6 +1787,7 @@ PLAIN_LETTERS: dict[int, str] = str.maketrans({'ı': 'i', 'đ': 'd'})
 JOINED_SIGN_PATTERN = '[々\u3040-\u30ff\u3400-\u9fff]'
 JOINED_PARTS_PATTERN = rf'{JOINED_SIGN_PATTERN}|(?:(?!{JOINED_SIGN_PATTERN}).)+'
 JOINED_PARTICLES: frozenset[str] = frozenset('をのにでがはと的')
+DEVELOPER_PARTS: frozenset[str] = frozenset({'api', 'folders', 'paths'})
 PALETTE_WORDS: dict[str, str] = {
     'open': 'start open run launch',
     'show': 'show window open focus front',
@@ -1857,9 +1858,10 @@ PALETTE_WORDS: dict[str, str] = {
     'webhook': 'webhook messages notify notifications slack discord n8n',
     'ai': 'connect ai model key api openai openrouter gemini ollama',
     'phone-numbers': 'phone numbers sms code 5sim',
-    'browsers': 'browser abs google chrome chromium path binary',
-    'api': 'api scripts token port python curl',
-    'folders': 'folder data path disk',
+    'browsers': 'browser abs google chrome chromium',
+    'api': 'api scripts token port python curl developers',
+    'folders': 'folder data path disk developers',
+    'paths': 'path binary own build abs google chrome developers',
     'logs': 'logs errors problems debug',
     'task': 'task ai automation',
 }

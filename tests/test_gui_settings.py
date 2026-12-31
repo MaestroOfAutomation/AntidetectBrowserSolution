@@ -247,6 +247,17 @@ def test_vanished_path_blocks_no_edit(state: GuiState, tmp_path: Path):
     assert (saved.chrome_path, saved.restore_tabs) == (missing_path, False)
 
 
+@pytest.mark.parametrize('has_path', [True, False])
+async def test_wrong_path_opens_its_section(state: GuiState, tmp_path: Path, has_path: bool):
+    """Путь к браузеру не годится: раздел «For developers» раскрыт, причина под полем видна. Без ошибки он свёрнут."""
+    state.manager.store.save_settings(Settings(abs_path=str(tmp_path / 'gone') if has_path else None))
+    page = SettingsPage(state=state, api_port=3000, api_token=None, choose_theme=Mock())
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        assert page.developer_expansion.value is has_path
+        assert page.abs_input.error == ('There is no such file.' if has_path else None)
+
+
 def test_own_pages_saved_line_by_line(state: GuiState, page: SettingsPage):
     """Свои адреса нового окна: по одному в строке, пустые строки и пробелы не сохраняются."""
     assert page.form.start_page is StartPageKind.PROFILE
