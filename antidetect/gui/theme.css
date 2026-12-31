@@ -835,6 +835,8 @@ body:has(.tasks:not(.one, .hidden, .hidden *)) .q-notification { max-width: 220p
   .page-header .search { flex: 1 1 120px; }
   .page-header > .space { flex-grow: 0; }
   .page-header .segments.plain { flex-wrap: wrap; }
+  .browser-row { grid-template-columns: minmax(0, 1fr); row-gap: 4px; }
+  .browser-row > .sheet-line { padding-left: 22px; }
 }
 @media (min-width: 1440px) { .match-note, .row-note { display: none; } }
 @layer overrides {
