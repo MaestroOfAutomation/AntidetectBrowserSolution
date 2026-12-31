@@ -880,7 +880,7 @@ class TasksPage:
             self.tabs.render('tasks')
             ui.element('div').classes('space')
             Buttons.default(say('Import automation…'), on_click=self.import_dialog.show)
-            Buttons.primary(say('New task'), on_click=self._open_new, icon='add')
+            Buttons.default(say('New task'), on_click=self._open_new, icon='add')
         with ui.element('div').classes('tasks') as self.box_by_tab['tasks']:
             self.task_list.render()
             self.view_box = ui.element('div').classes('task-view')
