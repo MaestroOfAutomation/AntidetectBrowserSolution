@@ -457,6 +457,8 @@ class Visit:
         is_same = headers['accept-language'].startswith(page['languages'][0])
         self.expect('language header', is_same, [headers, page['languages']])
         self.expect('webdriver is false', page['webdriver'] is False, page['webdriver'])
+        clock_gap = self.window['clockGapMinutes']
+        self.expect('document.lastModified in the zone of Date', clock_gap == 0, clock_gap)
         # Клиенту с Runtime.enable Chrome шлёт всё, что страница пишет в консоль: таблица ждёт.
         table_ms = self.window['tableMs']
         self.expect('nobody reads the console', table_ms < 2.0, table_ms)

@@ -32,13 +32,19 @@ function limit(promise, ms) {
   return Promise.race([promise.catch((error) => ({ error: String(error) })), timeout]);
 }
 
-function readFrame() {
+function readFrame(address) {
   return new Promise((resolve) => {
-    addEventListener('message', (event) => event.data.frame && resolve(event.data.frame));
-    const frame = document.createElement('iframe');
-    frame.src = 'frame.html';
-    document.body.append(frame);
+    addEventListener('message', (event) => event.data.frame && resolve(event.data.frame), { once: true });
+    document.body.append(Object.assign(document.createElement('iframe'), address));
   });
+}
+
+async function readFrameText() {
+  return (await (await fetch('frame.html')).text()).replace('context.js', new URL('context.js', location));
+}
+
+async function readBlobFrame() {
+  return readFrame({ src: URL.createObjectURL(new Blob([await readFrameText()], { type: 'text/html' })) });
 }
 
 function readWorker() {
@@ -144,6 +150,12 @@ async function readLateVoices(names) {
   return names;
 }
 
+// A document without a header of its server says the time now, in the zone of the computer.
+function readClockGap() {
+  const { lastModified } = new DOMParser().parseFromString('', 'text/html');
+  return Math.round((new Date(lastModified) - Date.now()) / 60000);
+}
+
 async function readPermissions() {
   const states = {};
   for (const name of PERMISSIONS) {
@@ -155,7 +167,15 @@ async function readPermissions() {
 async function readWindow() {
   const voices = readVoices(speechSynthesis);
   const contexts = { page: await describeContext() };
-  for (const [name, read] of Object.entries({ frame: readFrame, worker: readWorker, shared: readShared, service: readService })) {
+  const readers = {
+    frame: () => readFrame({ src: 'frame.html' }),
+    srcdoc: async () => readFrame({ srcdoc: await readFrameText() }),
+    blob: readBlobFrame,
+    worker: readWorker,
+    shared: readShared,
+    service: readService,
+  };
+  for (const [name, read] of Object.entries(readers)) {
     contexts[name] = await limit(read(), 8000);
   }
   const { tableMs, ...traps } = countCdpLeaks();
@@ -191,6 +211,7 @@ async function readWindow() {
     traps,
     patched: [ownNavigatorProps, nonNativeGetters],
     tableMs,
+    clockGapMinutes: readClockGap(),
     cookies: document.cookie,
     storage: localStorage.getItem('login'),
   };
