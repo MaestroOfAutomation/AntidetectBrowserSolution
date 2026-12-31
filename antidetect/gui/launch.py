@@ -66,9 +66,14 @@ class ProfileStarter:
     Start, stop and restart of profiles for the table and the editor.
     """
 
-    def __init__(self, state: GuiState):
+    def __init__(
+        self,
+        state: GuiState,
+        show_failed: Callable[[list[str]], None] | None = None,
+    ):
         self.state: GuiState = state
         self.store: Store = state.manager.store
+        self.show_failed: Callable[[list[str]], None] | None = show_failed
         self.start_page: StartPage = StartPage(state.manager)
         self.browser_repairs: BrowserRepairs = BrowserRepairs(state)
         self.semaphore: asyncio.Semaphore = asyncio.Semaphore(
@@ -800,19 +805,20 @@ class ProfileStarter:
             ),
         )
         started_count: int = outcomes.count(True)
-        failed_count: int = sum(
-            not is_started and bool(self.state.find_problem(profile_id))
+        failed_ids: list[str] = [
+            profile_id
             for profile_id, is_started in zip(
                 stopped_ids,
                 outcomes,
                 strict=True,
             )
-        )
+            if not is_started and self.state.find_problem(profile_id)
+        ]
         change_by_profile: dict[str, StartChange] = self._take_changes(
             stopped_ids,
         )
         count: int = len(stopped_ids) - len(change_by_profile)
-        canceled_count: int = count - started_count - failed_count
+        canceled_count: int = count - started_count - len(failed_ids)
         sentences: list[str] = [
             say(
                 'Started {started_count} of {count}.',
@@ -822,9 +828,15 @@ class ProfileStarter:
         ]
         if canceled_count:
             sentences.append(say('{count} canceled.', count=canceled_count))
-        if failed_count:
-            sentences.append(say('{count} failed, see Problems.', count=failed_count))
-        if count > 1:
+        if failed_ids:
+            sentences.append(say('{count} failed, see Problems.', count=len(failed_ids)))
+        if count > 1 and failed_ids and self.show_failed:
+            Toast.show_button(
+                text=Formatter.sentences(sentences),
+                button_title=say('Show'),
+                on_click=partial(self.show_failed, failed_ids),
+            )
+        elif count > 1:
             Toast.show(Formatter.sentences(sentences))
         self.ask(
             change_by_profile=change_by_profile,

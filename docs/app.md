@@ -129,9 +129,17 @@ A switch in Settings → Behaviour turns it off, the text about the versions the
   in its row.
 - **⋮** in the row of a profile has what people do every day. **Copy** in it has the clone, the template, the export and
   the addresses of the proxy and of CDP, **More** has the rest. The arrow keys open and close both.
+  A right click on the row opens the same menu, also on the **Proxies** page. On selected text the menu of the
+  system stays.
 - The bar of selected profiles has **Start**, **Stop**, **Proxy…** and **Tag…**, and under **More**
   **Start without a window**, **Warm up…**, **Export with logins…**, **New fingerprint…**,
-  **Reset browser data…** and **Delete…**.
+  **Reset browser data…** and **Delete…**. A click with `Shift` selects or clears all rows between the last one
+  and this one, as they stand on the screen.
+- **Tag…** lists the tags of the selected profiles. A tick gives a tag to all of them, an empty box takes it away, a dash
+  leaves it to the ones that have it.
+- The tags stand above the list with their counts. A click shows the profiles of a tag, a second one shows all
+  again. **+7** at the end lists every tag, there you pick several.
+- When several profiles start and some fail, **Show** in the message lists only those.
 - **Save memory** is a switch per profile: tabs of one site share a process and a new profile skips the
   payment app of Google, about a fifth less memory with several tabs of a site. Pages see no difference,
   unlike low-end or battery-saver modes.
@@ -252,8 +260,9 @@ settings are gone: it does not go into the trash either. Files that you download
 start pages, extensions, language, time zone, window size. Cookies, logins, notes and the proxy stay out of it, and each
 profile made from a template gets a device of its own.
 
-- **⋮ → Several new profiles…** makes up to 500 of them at once, with a template or without one, and then offers
-  proxies for them. It deletes a template too, the profiles made from it stay.
+- **⋮ → Several new profiles…** makes up to 500 of them at once, with a template or without one. With **Paste a list of
+  proxies** each profile gets the next proxy of the list. The window names the lines that are not proxies, and when
+  the proxies are too few, you say what the other profiles get. It deletes a template too, the profiles made from it stay.
 - The panel **New profile**, **Create profiles** on the **Proxies** page and the import of a table offer the saved
   templates. A line of a table keeps its own proxy, notes and start pages, and its tags join those of the template.
 - A login in the address of a start page stays out too: `https://shop.example/?lang=de&token=ab12` becomes
@@ -1136,6 +1145,7 @@ IP behind it stays, the provider decides.
 - **Use for profiles…** gives one or several proxies to many profiles: those with a tag, those without a
   proxy, or all. It names the profiles, says whether each gets its own IP, and how many lose another proxy.
 - **Proxy…** on the Profiles page asks the same for the selected profiles.
+- A profile whose proxy does not work has **Choose a proxy…** in its row, and under **Problems** also **Check again**.
 - **Create profiles…** makes one profile per selected proxy, or as many as you ask for from one proxy.
   It warns when several of the proxies lead to one exit IP. On ABS you choose their system: this
   computer, Windows, macOS, Linux, or Windows and macOS together. A Windows PC offers only Windows,

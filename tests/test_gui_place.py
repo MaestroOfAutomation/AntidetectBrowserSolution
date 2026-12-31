@@ -208,6 +208,7 @@ async def test_page_loads_where_it_was(state: GuiState, shells: list[GuiShell], 
 @pytest.mark.parametrize(('address', 'opened'), [
     ('/?page=nothing&profile_id=gone&tags=gone', '/'),
     ('/?shown_filter=nothing&table_page=two', '/'),
+    ('/?shown_filter=failed', '/'),
     ('/?table_page=99', '/'),
     ('/?page=proxies&expanded_ids=gone,,x1&profile_id=gone', '/?page=proxies&expanded_ids=x1'),
     ('/?page=tasks&tab=nothing', '/?page=tasks'),

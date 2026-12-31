@@ -73,8 +73,10 @@ from antidetect.gui.constants import (
     QUASAR_LANGUAGE_BY_CODE,
     REFRESH_INTERVAL_S,
     REPORT_BUTTON_TITLE,
+    ROW_MENU_SCRIPT,
     SHORTCUTS_SCRIPT,
     START_CSS_BY_THEME,
+    TAG_ROW_SCRIPT,
     USUAL_PLACE,
     WARM_UPS_STOP_TEXT,
     WINDOWS_THEME_KEY,
@@ -200,6 +202,7 @@ class GuiShell:
         )
         self.panels: ui.tab_panels | None = None
         self.proxies_page: ProxiesPage | None = None
+        self.show_failed: Callable[[list[str]], None] | None = None
         self.logins_page: LoginsPage = LoginsPage(state)
         self.extensions_page: ExtensionsPage = ExtensionsPage(state)
         self.handover_bar: HandoverBar = HandoverBar(state)
@@ -556,7 +559,10 @@ class GuiShell:
         self.state.reopen_ids = []
         if profile_ids:
             background_tasks.create(
-                ProfileStarter(self.state).start_many(profile_ids),
+                ProfileStarter(
+                    state=self.state,
+                    show_failed=self.show_failed,
+                ).start_many(profile_ids),
                 context=ui.context.client,
             )
 
@@ -783,7 +789,10 @@ class GuiShell:
             open_run=self._open_run,
             open_logins=self._open_logins,
             open_agent_connection=self.agents_dialog.show,
+            open_profiles=partial(self._open_page, 'profiles'),
+            check_proxies=lambda ids: self.proxies_page.check_proxies(ids),
         )
+        self.show_failed = profiles_page.show_failed
         self.proxies_page = ProxiesPage(
             state=self.state,
             open_profiles=partial(self._open_page, 'profiles'),
@@ -1283,6 +1292,8 @@ class GuiServer:
         ui.add_body_html(PAGE_CLOSED_SCRIPT, shared=True)
         ui.add_body_html(CONNECTION_LOST_SCRIPT, shared=True)
         ui.add_body_html(HEADER_FIT_SCRIPT, shared=True)
+        ui.add_body_html(TAG_ROW_SCRIPT, shared=True)
+        ui.add_body_html(ROW_MENU_SCRIPT, shared=True)
         # A window that is minimized for 5 minutes sleeps on macOS, a tab in the background in
         # Chrome: the page answers again days later and goes on as it was.
         ui.page('/', reconnect_timeout=60 * 60 * 24 * 7)(self._render_index)  # 7 days

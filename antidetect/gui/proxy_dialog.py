@@ -42,6 +42,7 @@ class IpPreview:
         self.entries: list[ProxyEntry] = []
         self.profile_count: int = 0
         self.left_count: int = 0
+        self.has_own_ips: bool = False
         self.row: ui.element | None = None
         self.switch_line: ui.element | None = None
         self.label: ui.label | None = None
@@ -108,7 +109,7 @@ class IpPreview:
         if is_single and self._is_session_free(entry):
             return say(FIRST_IP_TEXT)
 
-        if kinds <= OWN_EXIT_KINDS:
+        if self.has_own_ips or kinds <= OWN_EXIT_KINDS:
             return say(OWN_IP_TEXT)
 
         if is_single:
@@ -181,6 +182,7 @@ class IpPreview:
         profile_count: int,
         left_count: int,
         owners: list[Profile],
+        has_own_ips: bool = False,
     ):
         """
         Show what so many profiles get from proxies, 'left_count' of them get no port.
@@ -194,6 +196,7 @@ class IpPreview:
         self.entries = entries
         self.profile_count = profile_count
         self.left_count = left_count
+        self.has_own_ips = has_own_ips
         has_choice: bool = any(map(self.families.has_choice, entries))
         self.switch_line.set_visibility(has_choice and bool(profile_count))
         self._refresh()

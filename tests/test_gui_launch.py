@@ -803,6 +803,31 @@ async def test_bulk_start_counts_failures(state: GuiState, monkeypatch: pytest.M
     assert toasts == ['Started 0 of 2. 2 failed, see Problems.']
 
 
+@pytest.mark.parametrize(('count', 'is_offered'), [(1, False), (2, True)])
+async def test_failed_starts_are_shown(
+    state: GuiState,
+    monkeypatch: pytest.MonkeyPatch,
+    toasts: list[str],
+    count: int,
+    is_offered: bool,
+):
+    """После запуска пачки кнопка «Show» открывает именно тех, кто не запустился. У одного профиля причина и так в строке."""
+    shown: list[list[str]] = []
+    buttons: list[tuple[str, str, Callable[[], None]]] = []
+    monkeypatch.setattr(ChromeSetup, 'check_browser', lambda self, browser: None)
+    monkeypatch.setattr(GuiState, 'is_abs_available', lambda self: False)
+    monkeypatch.setattr(
+        Toast, 'show_button', lambda text, button_title, on_click: buttons.append((text, button_title, on_click)),
+    )
+    profile_ids = [add_profile(state, name=f'Shop {index}').profile_id for index in range(count)]
+    await ProfileStarter(state=state, show_failed=shown.append).start_many(profile_ids)
+    assert (bool(buttons), toasts) == (is_offered, [])
+    for text, button_title, show in buttons:
+        assert (text, button_title) == ('Started 0 of 2. 2 failed, see Problems.', 'Show')
+        show()
+    assert shown == [profile_ids] * is_offered
+
+
 async def test_deleted_profile_leaves_line(state: GuiState, monkeypatch: pytest.MonkeyPatch, toasts: list[str]):
     """Профиль удалили, пока он ждал своей очереди: остальные запускаются дальше."""
     monkeypatch.setattr(ChromeSetup, 'check_browser', lambda self, browser: None)
