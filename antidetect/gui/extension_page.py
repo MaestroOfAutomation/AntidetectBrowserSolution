@@ -33,6 +33,7 @@ from antidetect.gui.widgets import (
     ConfirmDialog,
     FileDrop,
     FolderOpener,
+    PageParts,
     Toast,
 )
 from antidetect.structures import (
@@ -497,18 +498,17 @@ class ExtensionsPage:
         Add the page to the current container.
         """
         self.client = ui.context.client
-        with ui.element('div').classes('page-header'):
-            ui.label(say('Extensions')).classes('page-title')
+        with PageParts.add_header(say('Extensions')):
             ui.element('div').classes('space')
             self.check_button = Buttons.quiet(
                 say('Check for updates'),
                 on_click=self._check,
             )
-            Buttons.primary(
-                say('Add extension'),
+            PageParts.add_main_button(
+                title=say('Add extension'),
+                hint=say('Add an extension, shortcut N'),
                 on_click=self._open_dialog,
-                icon='add',
-            ).classes('page-main-action')
+            )
         with ui.element('div').classes('page-body') as page:
             ui.label(say(EXTENSIONS_PAGE_HINT)).classes('hint library-hint')
             self.box = ui.element('div').classes('library')

@@ -531,6 +531,14 @@
     "one": "Tags are changed in {count} profile.",
     "other": "Tags are changed in {count} profiles."
   },
+  "Browser for {count} profiles": {
+    "one": "Browser for {count} profile",
+    "other": "Browser for {count} profiles"
+  },
+  "The browser is changed in {count} profiles.": {
+    "one": "The browser is changed in {count} profile.",
+    "other": "The browser is changed in {count} profiles."
+  },
   "Found {count} proxies.": {
     "one": "Found {count} proxy.",
     "other": "Found {count} proxies."

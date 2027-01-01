@@ -36,6 +36,7 @@ from antidetect.gui.slots import (
 )
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import NumberRow
+from antidetect.gui.table_columns import TableColumns
 from antidetect.gui.widgets import Buttons, PropertySheet
 from antidetect.store import Store
 
@@ -130,7 +131,14 @@ class OfferTable:
     Services, countries or operators with their prices, a click picks one.
     """
 
-    def __init__(self, title: str, columns: list[dict], on_pick: Callable[[str], object]):
+    def __init__(
+        self,
+        name: str,
+        title: str,
+        columns: list[dict],
+        on_pick: Callable[[str], object],
+    ):
+        self.name: str = name
         self.title: str = title
         self.columns: list[dict] = columns
         self.on_pick: Callable[[str], object] = on_pick
@@ -165,7 +173,7 @@ class OfferTable:
             search_input: ui.input = ui.input(
                 placeholder=say('{title}: search', title=self.title),
             )
-            search_input.props('outlined dense clearable')
+            search_input.props('outlined dense clearable').classes('search')
             PropertySheet.name_control(
                 search_input,
                 say('Search: {title}', title=self.title),
@@ -185,6 +193,7 @@ class OfferTable:
             )
             self.table.classes('events offers')
             self.table.add_slot('body', say_template(OFFER_BODY_SLOT))
+            TableColumns(self.name).attach(self.table)
             search_input.bind_value_to(self.table, 'filter', forward=lambda words: words or '')
 
 
@@ -208,16 +217,19 @@ class NumberPanel:
             on_load=self._show_operators,
         )
         self.service_table: OfferTable = OfferTable(
+            name='services',
             title=say('Service'),
             columns=say_columns(SERVICE_COLUMNS),
             on_pick=self._pick_service,
         )
         self.country_table: OfferTable = OfferTable(
+            name='countries',
             title=say('Country'),
             columns=say_columns(COUNTRY_COLUMNS),
             on_pick=self._pick_country,
         )
         self.operator_table: OfferTable = OfferTable(
+            name='operators',
             title=say('Operator'),
             columns=say_columns(OPERATOR_COLUMNS),
             on_pick=self._pick_operator,

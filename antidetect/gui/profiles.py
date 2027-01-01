@@ -11,6 +11,7 @@ from antidetect.ai.structures import AiRun, AiTask
 from antidetect.browser import ChromeSetup
 from antidetect.constants import TRASH_DAYS
 from antidetect.gui.alike import AlikeDialog
+from antidetect.gui.browser_dialog import BrowserDialog
 from antidetect.gui.browser_field import BrowserField
 from antidetect.gui.check import CheckDialog
 from antidetect.gui.constants import (
@@ -46,7 +47,11 @@ from antidetect.gui.one_time import OneTimeProfile
 from antidetect.gui.profile_import import ProfileImportDialog
 from antidetect.gui.proxy_children import ChildActions
 from antidetect.gui.proxy_dialog import ProxyDialog
-from antidetect.gui.proxy_field import ProxyActions, ProxyField
+from antidetect.gui.proxy_field import (
+    ProxyActions,
+    ProxyEditDialog,
+    ProxyField,
+)
 from antidetect.gui.rows import RowGenerator
 from antidetect.gui.shared_bookmarks import SharedBookmarksDialog
 from antidetect.gui.slots import (
@@ -83,6 +88,7 @@ from antidetect.gui.warm_up_schedules import WarmUpSchedules
 from antidetect.gui.widgets import (
     Buttons,
     ConfirmDialog,
+    PageParts,
     PropertySheet,
     Toast,
 )
@@ -218,6 +224,11 @@ class FirstRun:
             ),
         )
         self.profile = Profile(name='')
+        if profile.browser is not self.state.determine_default_browser():
+            self.store.update_settings({
+                'default_browser': profile.browser,
+                'is_browser_chosen': True,
+            })
         self.state.mark_changed()
         await self.starter.start(profile.profile_id)
 
@@ -242,14 +253,12 @@ class FirstRun:
         """
         Add the form to the current container.
         """
-        with ui.element('div').classes('first-run'):
-            with ui.element('div'):
-                ui.label(say('Create your first profile')).classes('page-title')
-                ui.label(
-                    say(
-                        'Each profile is a separate browser: its own cookies, proxy and device.',
-                    ),
-                )
+        with PageParts.add_empty(
+            title=say('Create your first profile'),
+            text=say(
+                'Each profile is a separate browser: its own cookies, proxy and device.',
+            ),
+        ):
             with ui.element('div').classes('sheet'):
                 with PropertySheet.add_row(say('Browser')):
                     self.browser_field.on_pick = self.refresh
@@ -285,8 +294,13 @@ class ProfilesPage(TablePage):
         open_agent_connection: Callable[[], None] | None = None,
         open_profiles: Callable[[], None] | None = None,
         check_proxies: Callable[[list[str]], Awaitable[None]] | None = None,
+        open_new_task: Callable[[list[str]], None] | None = None,
     ):
         super().__init__(state=state, row_key='profile_id', noun='profile')
+        self.check_proxies: Callable[[list[str]], Awaitable[None]] | None = (
+            check_proxies
+        )
+        self.open_new_task: Callable[[list[str]], None] | None = open_new_task
         self.open_profiles: Callable[[], None] | None = open_profiles
         self.connect_script: Callable[[str], None] = connect_script
         self.open_run: Callable[[AiRun], None] = open_run
@@ -590,6 +604,14 @@ class ProfilesPage(TablePage):
             'problems': sum(map(self.rows.is_problem, profiles)),
             'alike': len(self.alike_by_id),
         })
+        self.columns.hide_same(
+            values_by_column={
+                'tags': {tuple(profile.tags) for profile in profiles},
+                'notes': {profile.notes for profile in profiles},
+                'browser': set(map(self.rows.generate_browser_title, profiles)),
+            },
+            row_count=len(profiles),
+        )
         self.show_rows([
             self._generate_row(profile)
             for profile in found
@@ -1010,12 +1032,69 @@ class ProfilesPage(TablePage):
             await self.child_actions.check(profile_id)
         else:
             await self.proxy_actions.check(profile.proxy_id)
-        if (
-            profile_id in self.store.profile_by_id
-            and not self.rows.is_proxy_dead(profile)
-        ):
-            self.state.forget_problem(profile_id)
-            self.state.mark_changed()
+        self._forget_answered([profile])
+
+    def _forget_answered(self, profiles: list[Profile]):
+        """
+        Take the old error away from the profiles whose proxy works again.
+        """
+        for profile in profiles:
+            if (
+                profile.profile_id in self.store.profile_by_id
+                and not self.rows.is_proxy_dead(profile)
+            ):
+                self.state.forget_problem(profile.profile_id)
+        self.state.mark_changed()
+
+    async def _check_proxies(self, profile_ids: list[str]):
+        """
+        Check the exit IP of every profile once, those of one shared proxy together.
+        """
+        profiles: list[Profile] = [
+            profile
+            for profile in map(self.store.get_profile, profile_ids)
+            if profile.proxy_id in self.store.proxy_by_id
+        ]
+        if not profiles:
+            Toast.show(say('These profiles have no proxy.'))
+            return
+
+        own_ids: list[str] = [
+            profile.profile_id
+            for profile in profiles
+            if self.rows.has_own_exit(profile)
+        ]
+        shared_ids: list[str] = list(dict.fromkeys(
+            profile.proxy_id
+            for profile in profiles
+            if profile.profile_id not in own_ids
+        ))
+        await asyncio.gather(
+            self.check_proxies(shared_ids),
+            *map(self.child_actions.check, own_ids),
+        )
+        self._forget_answered(profiles)
+
+    def _fix_proxy(self, profile: Profile):
+        """
+        Show the address of a dead proxy, the profile starts once it is right.
+        """
+        ProxyEditDialog(
+            state=self.state,
+            start=partial(self.starter.start, profile.profile_id),
+        ).show(profile.proxy_id)
+
+    def _open_browser_dialog(self):
+        """
+        Ask which browser the selected profiles get.
+        """
+        BrowserDialog(
+            state=self.state,
+            profiles=[
+                self.store.get_profile(profile_id)
+                for profile_id in self.list_selected_ids()
+            ],
+        ).show()
 
     async def _renew_ip(self, profile: Profile):
         """
@@ -1025,6 +1104,7 @@ class ProfilesPage(TablePage):
         status: StickyStatus | None = await actions.take_new_ip(profile)
         if status:
             Toast.show(f'{profile.name}: {actions.describe_new_ip(status)}')
+        self._forget_answered([profile])
 
     def _open_tag_dialog(self):
         """
@@ -1093,6 +1173,10 @@ class ProfilesPage(TablePage):
             self._open_proxy_dialog([profile_id])
         elif event_name == 'check_proxy':
             await self._check_proxy(self.store.get_profile(profile_id))
+        elif event_name == 'fix_proxy':
+            self._fix_proxy(self.store.get_profile(profile_id))
+        elif event_name == 'ai_task':
+            self.open_new_task([profile_id])
         elif event_name == 'download_tunnel':
             await self.starter.start_with_tunnel(profile_id)
         elif event_name == 'connect':
@@ -1143,6 +1227,34 @@ class ProfilesPage(TablePage):
             profile_id=event.args['profile_id'],
         )
 
+    def _set_note(self, profile_id: str, text: str):
+        """
+        Save the note of a profile that is still there.
+        """
+        if profile_id in self.store.profile_by_id:
+            self.store.update_profile(
+                profile_id=profile_id,
+                changes={'notes': text},
+            )
+            self.state.mark_changed()
+            self.refresh()
+
+    def _take_note(self, event: GenericEventArguments):
+        """
+        Save the note that a person has changed in the table, the notice takes it back.
+        """
+        profile_id: str = event.args['profile_id']
+        profile: Profile | None = self.store.profile_by_id.get(profile_id)
+        if not profile:
+            return
+
+        old_text: str = profile.notes
+        self._set_note(profile_id=profile_id, text=event.args['text'])
+        Toast.show_undo(
+            text=say('The note of {name} is saved.', name=profile.name),
+            on_undo=partial(self._set_note, profile_id, old_text),
+        )
+
     def save_table(self):
         """
         Give a table of all profiles to the browser of the user, Excel needs the mark of UTF-8.
@@ -1157,8 +1269,7 @@ class ProfilesPage(TablePage):
         """
         Add the title, the filters, the search and the main button.
         """
-        with ui.element('div').classes('page-header') as self.header:
-            ui.label(say('Profiles')).classes('page-title')
+        with PageParts.add_header(say('Profiles')) as self.header:
             with ui.element('div') as self.filter_box:
                 self.add_filters({
                     'all': say('All'),
@@ -1172,14 +1283,11 @@ class ProfilesPage(TablePage):
                 self.wall.add_arrange_button()
                 self.view_switch.render(self.view)
             self.one_time.render()
-            new_button: ui.button = Buttons.primary(
-                say('New profile'),
+            new_button: ui.button = PageParts.add_main_button(
+                title=say('New profile'),
+                hint=say('New profile, shortcut N'),
                 on_click=lambda: self.editor.show(None),
-                icon='add',
             )
-            new_button.classes('page-main-action')
-            new_button.props['aria-label'] = say('New profile')
-            new_button.props['title'] = say('New profile, shortcut N')
             with Buttons.icon(icon='more_vert', label=say('More')), ui.menu():
                 ui.menu_item(
                     say('Several new profiles…'),
@@ -1247,15 +1355,21 @@ class ProfilesPage(TablePage):
         """
         more_place: ui.element = self.add_bulk_bar([
             (say('Start'), self._start_selected),
-            (say('Stop'), self._stop_selected),
+            (say('AI task…'), lambda: self.open_new_task(self.list_selected_ids())),
             (say('Proxy…'), lambda: self._open_proxy_dialog(self.list_selected_ids())),
             (say('Tag…'), self._open_tag_dialog),
         ])
-        with more_place, Buttons.quiet(say('More')), ui.menu():
+        with more_place, Buttons.icon(icon='more_vert', label=say('More')), ui.menu():
+            ui.menu_item(say('Stop'), on_click=self._stop_selected)
             self.headless_item = ui.menu_item(
                 say('Start without a window'),
                 on_click=lambda: self._start_headless(self.list_selected_ids()),
             )
+            ui.menu_item(
+                say('Check proxies'),
+                on_click=lambda: self._check_proxies(self.list_selected_ids()),
+            )
+            ui.menu_item(say('Browser…'), on_click=self._open_browser_dialog)
             ui.menu_item(
                 say('Warm up…'),
                 on_click=lambda: self.open_warm_up(self.list_selected_ids()),
@@ -1355,6 +1469,7 @@ class ProfilesPage(TablePage):
             'warm_up',
             'warm_up_journal',
             'renew_ip',
+            'fix_proxy',
             'fingerprint',
             'reset',
             'clone',
@@ -1368,6 +1483,7 @@ class ProfilesPage(TablePage):
                 partial(self._handle_row_event, event_name),
             )
         self.table.on('tag', lambda event: self.tag_row.pick(event.args))
+        ui.on('profile_note', self._take_note)
         self.wall.render()
         self.start_refresh()
         ui.timer(0.5, self._refresh_download)

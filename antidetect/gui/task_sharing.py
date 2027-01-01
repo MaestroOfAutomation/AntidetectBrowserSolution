@@ -126,7 +126,7 @@ class ShareDialog:
             self.missing_label = ui.label().classes('hint path')
             self.length_warning = ui.label().classes('hint warn')
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.quiet(say('Close'), on_click=self.dialog.close)
+                Buttons.close(self.dialog.close)
                 Buttons.default(say('Download'), on_click=self._download)
                 self.copy_button = Buttons.primary(say('Copy'), on_click=None)
                 self.copy_button.props['data-copy-note'] = say(
@@ -244,7 +244,7 @@ class ShareImportDialog:
                     js_handler=FILE_PICK_HANDLER.replace('UPLOAD_ID', str(self.upload.id)),
                 )
                 ui.element('div').classes('space')
-                Buttons.quiet(say('Close'), on_click=self.dialog.close)
+                Buttons.close(self.dialog.close)
 
     def show(self):
         """

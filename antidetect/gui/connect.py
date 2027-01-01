@@ -153,7 +153,7 @@ class ConnectDialog:
                     ui.link(say('API guide'), API_GUIDE_URL, new_tab=True)
                     ui.link(say('More examples'), EXAMPLES_URL, new_tab=True)
                 ui.element('div').classes('space')
-                Buttons.primary(say('Close'), on_click=dialog.close)
+                Buttons.close(dialog.close)
         dialog.on('hide', dialog.delete)
         self._show_code()
         dialog.open()

@@ -16,6 +16,7 @@ from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_columns, say_template
 from antidetect.gui.slots import HISTORY_COLUMNS, HISTORY_ROW_SLOT
 from antidetect.gui.state import GuiState
+from antidetect.gui.table_columns import TableColumns
 from antidetect.gui.widgets import Buttons
 from antidetect.history import ProfileHistory
 from antidetect.store import Store
@@ -203,6 +204,7 @@ class HistoryDialog:
         )
         table.props('flat hide-bottom').classes('events')
         table.add_slot('body', say_template(HISTORY_ROW_SLOT))
+        TableColumns('history').attach(table)
 
         return table
 
@@ -239,7 +241,7 @@ class HistoryDialog:
             table: ui.table = self._add_table()
             table.set_visibility(False)
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.primary(say('Close'), on_click=dialog.close)
+                Buttons.close(dialog.close)
             show_rows: partial = partial(
                 self._show_rows,
                 profile=profile,

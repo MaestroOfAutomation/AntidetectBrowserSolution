@@ -23,9 +23,23 @@ the whole screen.
   notes and schedule. Scripts that delete a run or a task put it there too, `?forever=true` and `forever=True` delete it
   at once.
 - `"touch_points": 10` in the fingerprint keys gives a profile of a Windows laptop its touch screen.
+- Selected profiles do more together: **AI task…** opens a new task with them, **Check proxies** asks the proxy of each one
+  again, **Browser…** gives them another browser. It says first that the fingerprint changes, and **Undo** takes it back.
+- A profile whose proxy does not work has the repair in its row: **New IP** where that helps, else **Fix the proxy…** with
+  its old address in the field. Enter saves the address and starts the profile. The reason stands there once, without `407`.
+
+### Changed
+
+- **What you have typed or pasted into a dialog stays** when you click beside it or press Esc: a list of twenty proxies is
+  no longer gone with one click. Cancel closes such a dialog.
+- The dialog of a proxy has the cursor in its field, Enter uses what you have typed.
+- The browser that you pick for your first profile becomes the browser of the next ones, and **Several new profiles** names
+  the browser that they get.
 
 ### Fixed
 
+- While an AI agent waits for you, the bar at the top no longer pushes **Start** and the field for an answer below the edge
+  of the window.
 - With ABS 160 an extension is installed once and no longer at every start, so its menus, timers and settings stay. The
   page "Thank you for installing" does not come back in the profiles that you have.
 - With ABS 160 a video that you put on the whole screen fills the screen and not only the tab.

@@ -71,7 +71,7 @@ class ProblemReportDialog:
             ui.label(say(REPORT_NEXT_TEXT)).classes('hint')
             ui.link(say('Telegram group'), COMMUNITY_URL, new_tab=True)
         with ui.element('div').classes('dialog-buttons'):
-            Buttons.quiet(say('Close'), on_click=dialog.close)
+            Buttons.close(dialog.close)
             copy_button: ui.button = Buttons.primary(say('Copy'), on_click=None)
             copy_button.props['data-copy'] = text
             copy_button.props['data-copy-note'] = say('Copied the report')

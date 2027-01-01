@@ -77,6 +77,7 @@ class TasksPage:
         self.trash_dialog: TrashDialog = TrashDialog(state)
         self.results: RunResults = RunResults(
             service=self.service,
+            column_book=state.column_book,
             on_open=self.show_run,
             on_delete=self._move_runs_to_trash,
         )
@@ -831,6 +832,17 @@ class TasksPage:
         """
         self._open_tab('tasks')
         self.open_form(self.form.generate_task())
+
+    def show_new_for(self, profile_ids: list[str]):
+        """
+        Show the form of a new task with its profiles from any tab.
+        """
+        self._open_tab('tasks')
+        self.open_form(
+            self.form.generate_task().model_copy(
+                update={'profile_ids': profile_ids, 'uses_new_profiles': False},
+            ),
+        )
 
     def _read_task(self) -> PagePlace:
         """

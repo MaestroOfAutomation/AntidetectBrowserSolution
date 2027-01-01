@@ -549,6 +549,11 @@ USED_LINES_TEXT = '{count} of them have a profile already.'
 LEFT_PROXIES_TEXT = '{count} of them go to the Proxies page without a profile.'
 FAILED_STARTS_TEXT = '{count} profiles did not start.'
 TAGS_CHANGED_TEXT = 'Tags are changed in {count} profiles.'
+BROWSER_CHANGED_TEXT = 'The browser is changed in {count} profiles.'
+BROWSER_CHANGES_TEXT = (
+    'The fingerprint changes too: from the next start sites see another browser and can ask to '
+    'confirm the login.'
+)
 DEAD_PROXY_TEXT = 'The proxy did not answer: pages will not load until it does.'
 RUNNING_HEADLESS_TEXT = 'Running, no window'
 STATUS_TITLE_BY_NAME: dict[ProfileStatus, str] = {
@@ -1197,6 +1202,8 @@ TRASH_COLUMNS: tuple[dict[str, str], ...] = (
         'label': '',
         'field': 'trash_id',
         'align': 'right',
+        'classes': 'col-actions',
+        'headerClasses': 'col-actions',
         'headerStyle': 'width: 220px',
     },
 )
@@ -1423,6 +1430,8 @@ PROXY_LIST_ERROR = 'These are several proxies. Paste one here, or add the list o
 PROXY_DELETED_TEXT = (
     'This proxy was deleted. Pick another one, the profile does not start without it.'
 )
+# 'wrong login or password: 407 Proxy Authentication Required', the words before say the same.
+PROXY_LOGIN_CODE_PATTERN = r': 407 [^;]*'
 PROXY_FAILED_TEXT = 'The proxy does not answer ({reason}). Check it or pick another one.'
 # 'BrowserType.launch_persistent_context: Target page, context or browser has been closed'
 DRIVER_CALL_PATTERN = r'BrowserType\.\w+: '
@@ -1578,6 +1587,36 @@ document.addEventListener('click', (event) => {
 </script>
 """
 
+# Quasar closes a dialog on 'mousedown' of its backdrop and on 'keyup' of Esc, and the typed text
+# goes with it.
+KEEP_TYPED_SCRIPT = """
+<script>
+(() => {
+  const typed = new WeakSet();
+  const isTyped = (field) => (
+    typed.has(field) && field.value.trim() && !field.closest('.search, .palette')
+  );
+  const keep = (event, dialog) => {
+    const card = dialog?.querySelector('.dialog:not(.saves-itself)');
+    if (!card || document.querySelector('.q-menu')) return;
+    if (![...card.querySelectorAll('input, textarea')].some(isTyped)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    card.animate([{transform: 'none'}, {transform: 'scale(1.02)'}, {transform: 'none'}], 180);
+  };
+  document.addEventListener('input', (event) => typed.add(event.target), true);
+  window.addEventListener('mousedown', (event) => {
+    if (!event.target.matches?.('.q-dialog__backdrop')) return;
+    keep(event, event.target.closest('.q-dialog'));
+  }, true);
+  window.addEventListener('keyup', (event) => {
+    if (event.key === 'Escape') keep(event, [...document.querySelectorAll('.q-dialog')].at(-1));
+  }, true);
+})();
+</script>
+"""
+
 # The address of a tab leaves these out: '/?page=tasks&tab=results', '/' for the first page.
 USUAL_PLACE: PagePlace = PagePlace(
     page='profiles',
@@ -1632,7 +1671,7 @@ addEventListener('DOMContentLoaded', () => {
 HEADER_FIT_SCRIPT = """
 <script>
 (() => {
-  const steps = ['split', 'title', 'main', 'counts', 'wrap'];
+  const steps = ['split', 'counts', 'title', 'main', 'wrap'];
   const isFull = (header) => {
     const padding = parseFloat(getComputedStyle(header).paddingRight);
     const right = header.getBoundingClientRect().right - padding;
@@ -1955,6 +1994,13 @@ RUN_SCREENS_SCRIPT = """
 </script>
 """
 RECENT_COMMANDS_FILE = 'recent-commands.json'
+TABLE_COLUMNS_FILE = 'table-columns.json'
+# The window alone knows whether a column of the usual ones fits it: '@media' of theme.css.
+COLUMN_CHOICE_HANDLER = """(event) => {
+  const item = event.target.closest('.q-item');
+  const isSeen = (part) => getComputedStyle(item.querySelector(part)).display !== 'none';
+  emit([isSeen('.column-mark'), isSeen('.column-room')]);
+}"""
 ACCENTS_PATTERN = '[\u0300-\u036f]'
 # NFKD takes 'ü' apart and leaves 'ı' of Turkish and 'đ' of Vietnamese whole.
 PLAIN_LETTERS: dict[int, str] = str.maketrans({'ı': 'i', 'đ': 'd'})
@@ -1972,6 +2018,7 @@ PALETTE_WORDS: dict[str, str] = {
     'check': 'check test detect what sites see',
     'history': 'history starts log changes',
     'start_headless': 'start open run hidden headless background',
+    'ai_task': 'ai task automation agent do robot',
     'warm_up': 'warm up schedule search youtube',
     'proxy': 'proxy ip country location change replace',
     'renew_ip': 'ip change rotate another address',
@@ -2016,6 +2063,7 @@ PALETTE_WORDS: dict[str, str] = {
     'import-task': 'import open automation shared file',
     'config': 'import export backup save transfer move settings proxies tasks computer file',
     'save-table': 'save download export csv excel table list profiles',
+    'columns': 'columns table width size reset show hide',
     'arrange-windows': 'arrange order tile grid windows',
     'help': 'help support guide manual question how docs telegram contact',
     'news': 'news what is new changelog version release update',

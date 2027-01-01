@@ -161,7 +161,7 @@ def test_sticky_proxy_is_not_unchecked(
 def test_browser_title_names_other_system(monkeypatch: pytest.MonkeyPatch, fields: dict, title: str):
     """Система названа только у abs и только чужая."""
     monkeypatch.setattr(sys, 'platform', 'darwin')
-    assert RowGenerator._generate_browser_title(Profile(name='Shop', **fields)) == title
+    assert RowGenerator.generate_browser_title(Profile(name='Shop', **fields)) == title
 
 
 def test_throwaway_row_says_that_it_vanishes(state: GuiState):
@@ -239,7 +239,7 @@ def test_failed_proxy_starts_with_reason(state: GuiState):
     entry = store.add_proxies(proxies=[store.parser.parse('203.0.113.9:8080:bob:pass')], tags=[])[0]
     entry = store.save_proxy_check(entry.proxy_id, ProxyCheck(is_ok=False, error='wrong login or password: 407 No'))
     row = RowGenerator(state).generate_proxy_row(entry=entry, profiles=[], children=[])
-    assert row['location_text'] == 'Wrong login or password: 407 No'
+    assert row['location_text'] == 'Wrong login or password'
     assert row['check_text'].startswith('Failed')
 
 

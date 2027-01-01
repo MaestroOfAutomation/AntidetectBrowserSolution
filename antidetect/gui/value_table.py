@@ -25,6 +25,7 @@ from antidetect.gui.slots import (
     VALUE_HEADER_SLOT,
     VALUE_PROFILE_COLUMN,
 )
+from antidetect.gui.table_columns import TableColumns
 from antidetect.gui.widgets import Buttons, PropertySheet, Toast
 from antidetect.store import Store
 
@@ -93,6 +94,7 @@ class ValueTable:
                     'label': name,
                     'field': 'row_id',
                     'align': 'left',
+                    'width_name': f'value {name}',
                     'is_secret': ValueBook.is_secret_name(name),
                 }
                 for index, name in enumerate(self.names)
@@ -312,6 +314,7 @@ class ValueTable:
             self.table.on('fill', self._fill_down)
             self.table.on('reveal', self._reveal)
             PropertySheet.name_control(self.table, say('Values of each run'))
+            TableColumns('values').attach(self.table)
             upload: ui.upload = ui.upload(
                 max_file_size=CELLS_FILE_SIZE_LIMIT,
                 on_upload=self._take_file,

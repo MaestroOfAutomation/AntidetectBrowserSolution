@@ -247,7 +247,7 @@ class PlacePicker:
                 value=self.search,
                 on_change=self._type_search,
             )
-            self.search_input.props('clearable debounce=200').classes('w-full')
+            self.search_input.props('clearable debounce=200').classes('search w-full')
             PropertySheet.name_control(
                 control=self.search_input,
                 title=say('Name or tag'),

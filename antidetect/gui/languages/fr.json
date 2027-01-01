@@ -2133,7 +2133,11 @@
   "Stop all running profiles": "Arrêter tous les profils ouverts",
   "Arrange windows in a grid": "Ranger les fenêtres en grille",
   "Check all proxies": "Vérifier tous les proxys",
+  "Check proxies": "Vérifier les proxys",
+  "These profiles have no proxy.": "Ces profils n’ont pas de proxy.",
   "AI task": "Tâche IA",
+  "AI task…": "Tâche IA…",
+  "AI task in {name}": "Tâche IA dans {name}",
   "Start {name} without a window": "Lancer {name} sans fenêtre",
   "Copy the CDP address of {name}": "Copier l’adresse CDP de {name}",
   "Color": "Couleur",
@@ -2621,6 +2625,7 @@
   "Stop updating by itself": "Ne plus mettre à jour toute seule",
   "Update by itself": "Mettre à jour toute seule",
   "Add extension": "Ajouter une extension",
+  "Add an extension, shortcut N": "Ajouter une extension, touche N",
   "Version {version} asks for more: {rights}.": "La version {version} demande plus : {rights}.",
   "Version {version} is here. Close {names} to install it.": "La version {version} est là. Fermez {names} pour l’installer.",
   "Version {version} is out.": "La version {version} est sortie.",
@@ -2840,6 +2845,7 @@
     "other": "{count} profils ajoutés. Ils n’ont pas encore de proxy."
   },
   "Choose a proxy…": "Choisir un proxy…",
+  "Fix the proxy…": "Corriger le proxy…",
   "Delete the template": "Supprimer le modèle",
   "Save as a template": "Enregistrer comme modèle",
   "A number is added to each one.": "Chacun reçoit un numéro.",
@@ -3207,6 +3213,16 @@
   "Tags are changed in {count} profiles.": {
     "one": "Tags modifiés dans {count} profil.",
     "other": "Tags modifiés dans {count} profils."
+  },
+  "Browser…": "Navigateur…",
+  "Browser for {count} profiles": {
+    "one": "Navigateur pour {count} profil",
+    "other": "Navigateur pour {count} profils"
+  },
+  "The fingerprint changes too: from the next start sites see another browser and can ask to confirm the login.": "L’empreinte change aussi : dès le prochain démarrage, les sites voient un autre navigateur et peuvent demander de confirmer la connexion.",
+  "The browser is changed in {count} profiles.": {
+    "one": "Navigateur modifié dans {count} profil.",
+    "other": "Navigateur modifié dans {count} profils."
   },
   "{count} profiles did not start.": {
     "one": "{count} profil ne s’est pas lancé.",

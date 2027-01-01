@@ -257,6 +257,6 @@ class CopiesDialog:
                 for copy in copies:
                     self._add_copy(copy)
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.primary(say('Close'), on_click=self.dialog.close)
+                Buttons.close(self.dialog.close)
         self.dialog.on('hide', self.dialog.delete)
         self.dialog.open()

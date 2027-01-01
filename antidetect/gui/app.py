@@ -57,6 +57,7 @@ from antidetect.gui.constants import (
     HELP_LINKS,
     IMPORT_STOPS_TEXT,
     IMPORTS_STOP_TEXT,
+    KEEP_TYPED_SCRIPT,
     LIGHT_ACCENT_COLOR,
     LIGHT_BAD_COLOR,
     LIGHT_OK_COLOR,
@@ -467,7 +468,7 @@ class GuiShell:
                 )
                 ui.label(Formatter.sentences([running_text, again_text]))
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.quiet(say('Close'), on_click=dialog.close)
+                Buttons.close(dialog.close)
                 if can_update:
                     Buttons.primary(
                         say('Update and restart'),
@@ -766,6 +767,13 @@ class GuiShell:
         self._open_page('tasks')
         self.tasks_page.show_run(run)
 
+    def _open_new_task(self, profile_ids: list[str]):
+        """
+        Show the form of a new task of the AI with profiles picked in the table.
+        """
+        self._open_page('tasks')
+        self.tasks_page.show_new_for(profile_ids)
+
     def _open_logins(self, profile_id: str):
         """
         Show the accounts that a profile may use.
@@ -789,6 +797,7 @@ class GuiShell:
             open_proxies=self._open_proxy_list,
             connect_script=self.connect_dialog.show,
             open_run=self._open_run,
+            open_new_task=self._open_new_task,
             open_logins=self._open_logins,
             open_agent_connection=self.agents_dialog.show,
             open_profiles=partial(self._open_page, 'profiles'),
@@ -934,6 +943,7 @@ class GuiShell:
         ui.on('toggle_palette', lambda: self.palette.toggle())
         ui.add_body_html(say_template(COPY_SCRIPT))
         ui.add_body_html(say_template(NOTICE_SCRIPT))
+        self.state.column_book.render()
         with ui.element('div').classes('shell'):
             self._add_sidebar()
             self._add_pages()
@@ -1288,12 +1298,14 @@ class GuiServer:
         )
         self._set_default_props()
         ui.add_css(Path(__file__).with_name('theme.css'), shared=True)
+        ui.add_css(Path(__file__).with_name('tables.css'), shared=True)
         ui.add_body_html(SHORTCUTS_SCRIPT, shared=True)
         ui.add_body_html(LIVE_PICTURES_SCRIPT, shared=True)
         ui.add_body_html(RUN_SCREENS_SCRIPT, shared=True)
         ui.add_body_html(PALETTE_SCRIPT, shared=True)
         ui.add_body_html(DOUBLE_CLICK_SCRIPT, shared=True)
         ui.add_body_html(CODE_SCRIPT, shared=True)
+        ui.add_body_html(KEEP_TYPED_SCRIPT, shared=True)
         ui.add_body_html(PAGE_CLOSED_SCRIPT, shared=True)
         ui.add_body_html(CONNECTION_LOST_SCRIPT, shared=True)
         ui.add_body_html(HEADER_FIT_SCRIPT, shared=True)

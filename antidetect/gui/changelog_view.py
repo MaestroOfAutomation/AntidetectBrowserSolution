@@ -453,7 +453,7 @@ class ChangelogDialog:
                 with ui.element('div').classes('sheet-line'):
                     ui.link(say('Releases on GitHub'), RELEASES_URL, new_tab=True)
                 ui.element('div').classes('space')
-                Buttons.primary(say('Close'), on_click=dialog.close)
+                Buttons.close(dialog.close)
         dialog.props['aria-label'] = say(CHANGELOG_TITLE)
         dialog.on('hide', dialog.delete)
         dialog.open()

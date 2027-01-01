@@ -159,7 +159,7 @@ class WarmUpSchedules:
             self.box = ui.element('div').classes('schedules')
             ui.timer(0.5, self._refresh)
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.quiet(say('Close'), on_click=self.dialog.close)
+                Buttons.close(self.dialog.close)
         self.dialog.on('hide', self.dialog.delete)
         self._refresh()
         self.dialog.open()

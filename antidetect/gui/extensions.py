@@ -333,7 +333,7 @@ class AddExtensionDialog:
             self._add_problem(problem)
             with ui.element('div').classes('dialog-buttons'):
                 if self.is_library and self.is_same:
-                    Buttons.primary(say('Close'), on_click=self.dialog.close)
+                    Buttons.close(self.dialog.close)
                     return
 
                 Buttons.quiet(say('Cancel'), on_click=self.dialog.close)

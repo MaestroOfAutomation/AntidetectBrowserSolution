@@ -2142,7 +2142,11 @@
   "Stop all running profiles": "Detener todos los perfiles abiertos",
   "Arrange windows in a grid": "Ordenar las ventanas en cuadrícula",
   "Check all proxies": "Comprobar todos los proxies",
+  "Check proxies": "Comprobar proxies",
+  "These profiles have no proxy.": "Estos perfiles no tienen proxy.",
   "AI task": "Tarea de IA",
+  "AI task…": "Tarea de IA…",
+  "AI task in {name}": "Tarea de IA en {name}",
   "Start {name} without a window": "Iniciar {name} sin ventana",
   "Copy the CDP address of {name}": "Copiar la dirección CDP de {name}",
   "Color": "Color",
@@ -2630,6 +2634,7 @@
   "Stop updating by itself": "No actualizar sola",
   "Update by itself": "Actualizar sola",
   "Add extension": "Añadir extensión",
+  "Add an extension, shortcut N": "Añadir una extensión, tecla N",
   "Version {version} asks for more: {rights}.": "La versión {version} pide más: {rights}.",
   "Version {version} is here. Close {names} to install it.": "Ya está aquí la versión {version}. Cierra {names} para instalarla.",
   "Version {version} is out.": "Ha salido la versión {version}.",
@@ -2849,6 +2854,7 @@
     "other": "Se añadieron {count} perfiles. Aún no tienen proxy."
   },
   "Choose a proxy…": "Elegir proxy…",
+  "Fix the proxy…": "Corregir el proxy…",
   "Delete the template": "Eliminar la plantilla",
   "Save as a template": "Guardar como plantilla",
   "A number is added to each one.": "A cada uno se le añade un número.",
@@ -3216,6 +3222,16 @@
   "Tags are changed in {count} profiles.": {
     "one": "Etiquetas cambiadas en {count} perfil.",
     "other": "Etiquetas cambiadas en {count} perfiles."
+  },
+  "Browser…": "Navegador…",
+  "Browser for {count} profiles": {
+    "one": "Navegador para {count} perfil",
+    "other": "Navegador para {count} perfiles"
+  },
+  "The fingerprint changes too: from the next start sites see another browser and can ask to confirm the login.": "La huella también cambia: desde el próximo inicio los sitios ven otro navegador y pueden pedir que confirmes el acceso.",
+  "The browser is changed in {count} profiles.": {
+    "one": "Navegador cambiado en {count} perfil.",
+    "other": "Navegador cambiado en {count} perfiles."
   },
   "{count} profiles did not start.": {
     "one": "{count} perfil no se abrió.",

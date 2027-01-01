@@ -566,6 +566,16 @@ class PagePlace(TypedDict, total=False):
     list_name: str
 
 
+class TableLook(BaseModel):
+    """
+    Columns of a table as a person has set them.
+    """
+    widths: dict[str, int] = Field(default_factory=dict)
+    space: int = 0
+    overflow: int = 0
+    is_shown_by_column: dict[str, bool] = Field(default_factory=dict)
+
+
 class NumberRow(NamedTuple):
     """
     Field for a number, unit_s is how much of the saved value one unit has.

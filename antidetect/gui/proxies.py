@@ -41,6 +41,7 @@ from antidetect.gui.warm_up_hint import WarmUpHint
 from antidetect.gui.widgets import (
     Buttons,
     ConfirmDialog,
+    PageParts,
     PropertySheet,
     TagsField,
     Toast,
@@ -231,9 +232,9 @@ class ProxyPaste:
             )
             await self.page.check_proxies(list(proxy_ids))
 
-    def render(self):
+    def render(self, on_cancel: Callable[[], object] | None = None):
         """
-        Add the field, its options and the button to the current container.
+        Add the field, its options and the buttons to the current container.
         """
         self.area = ui.textarea(placeholder=say(PROXY_LINES_PLACEHOLDER))
         self.area.bind_value(self.form, 'text')
@@ -251,7 +252,9 @@ class ProxyPaste:
                     'dense',
                 )
                 check_switch.bind_value(self.form, 'check_after_add')
-        with ui.element('div').classes('dialog-buttons'):
+        with ui.element('div').classes('dialog-buttons' if on_cancel else 'sheet-line'):
+            if on_cancel:
+                Buttons.quiet(say('Cancel'), on_click=on_cancel)
             self.add_button = Buttons.primary(say('Add proxies'), on_click=self._add)
         self._show_count()
 
@@ -444,6 +447,19 @@ class ProxiesPage(TablePage):
             self.shown_filter == 'failed' and bool(self._list_dead_ids()),
         )
         self._show_check()
+        self.columns.hide_same(
+            values_by_column={
+                'tags': {(entry.label, *entry.tags) for entry in entries},
+                'used_by': {
+                    tuple(
+                        profile.profile_id
+                        for profile in profiles_by_proxy.get(entry.proxy_id, [])
+                    )
+                    for entry in entries
+                },
+            },
+            row_count=len(entries),
+        )
         shown_ids: set[str] = ids_by_filter[self.shown_filter]
         rows: list[dict | None] = [
             self._generate_row(
@@ -655,20 +671,14 @@ class ProxiesPage(TablePage):
             return
 
         with ui.dialog() as self.add_dialog, ui.card().props('flat').classes('dialog'):
-            with ui.element('div').classes('sheet-title w-full'):
-                ui.label(say('Add proxies')).classes('dialog-title')
-                Buttons.icon(
-                    icon='close',
-                    label=say('Close'),
-                    on_click=self.add_dialog.close,
-                )
+            ui.label(say('Add proxies')).classes('dialog-title')
             ui.label(
                 Formatter.sentences([
                     say('One per line, any format.'),
                     say(PROXY_LINKS_HINT),
                 ]),
             ).classes('hint')
-            ProxyPaste(self).render()
+            ProxyPaste(self).render(on_cancel=self.add_dialog.close)
         self.add_dialog.open()
 
     @staticmethod
@@ -1079,8 +1089,7 @@ class ProxiesPage(TablePage):
         """
         Add the title, the filters, the search and the main buttons.
         """
-        with ui.element('div').classes('page-header') as self.header:
-            ui.label(say('Proxies')).classes('page-title')
+        with PageParts.add_header(say('Proxies')) as self.header:
             with ui.element('div') as filter_box:
                 self.add_filters({
                     'all': say('All'),
@@ -1099,29 +1108,28 @@ class ProxiesPage(TablePage):
                 say('Update servers'),
                 on_click=self._update_servers,
             )
-            self.check_button = Buttons.default(say('Check all'), on_click=self._check_all)
-            self.stop_button = Buttons.default(say('Stop'), on_click=self._stop_check)
-            add_button: ui.button = Buttons.primary(
-                say('Add proxies'),
+            self.check_button = Buttons.quiet(say('Check all'), on_click=self._check_all)
+            self.stop_button = Buttons.quiet(say('Stop'), on_click=self._stop_check)
+            add_button: ui.button = PageParts.add_main_button(
+                title=say('Add proxies'),
+                hint=say('Add proxies, shortcut N'),
                 on_click=self.open_add_dialog,
-                icon='add',
             )
-            add_button.classes('page-main-action')
-            add_button.props['aria-label'] = say('Add proxies')
-            add_button.props['title'] = say('Add proxies, shortcut N')
         self.header_tools = [filter_box, self.search_input, add_button]
 
     def _add_empty_state(self):
         """
         Add the paste field shown while there are no proxies.
         """
-        with ui.element('div').classes('page-body') as self.empty_box:
-            with ui.element('div').classes('first-run'):
-                with ui.element('div'):
-                    ui.label(say('No proxies yet')).classes('page-title')
-                    ui.label(say('Paste a list in any format, one proxy per line.'))
-                    ui.label(say(PROXY_LINKS_HINT)).classes('hint')
-                ProxyPaste(self).render()
+        with (
+            ui.element('div').classes('page-body') as self.empty_box,
+            PageParts.add_empty(
+                title=say('No proxies yet'),
+                text=say('Paste a list in any format, one proxy per line.'),
+            ),
+        ):
+            ui.label(say(PROXY_LINKS_HINT)).classes('hint')
+            ProxyPaste(self).render()
 
     def render(self):
         """
