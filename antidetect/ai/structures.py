@@ -784,8 +784,12 @@ class RunEntry(StoredModel):
     seen: str = ''
     is_recalled: bool = False
     picture: str | None = None
+    # Address of the page on the screenshot, without the secret values.
+    page_url: str = ''
     # What a step has looked closer at: '004-closer.jpg'.
     close_up: str | None = None
+    # Seconds of the run without its waits, older runs do not have them.
+    at_s: float | None = None
     created_at: datetime = Field(default_factory=utc_now)
 
 
@@ -839,6 +843,8 @@ class AiRun(StoredModel):
     model: str
     status: RunStatus = RunStatus.WAITING
     is_opening: bool = Field(default=False, exclude=True)
+    # The person has taken control of the page, the AI waits until they give it back.
+    is_page_taken: bool = Field(default=False, exclude=True)
     is_broken_off: bool = False
     verdict: Verdict | None = None
     verdict_reason: str = ''
@@ -885,6 +891,26 @@ class AiRun(StoredModel):
             for value in self.made_up_values
             if not value.is_maybe_given
         ]
+
+    @property
+    def needs_person(self) -> bool:
+        """
+        Check if the run waits for an answer or for its page that the person has taken.
+        """
+        return self.status is RunStatus.ASKING or self.is_page_taken
+
+    @property
+    def is_cut_short(self) -> bool:
+        """
+        Check if the person or the end of the app has stopped the run before its outcome.
+        """
+        has_outcome: bool = self.verdict not in (None, Verdict.UNCLEAR)
+
+        return (
+            self.status is RunStatus.STOPPED
+            and not has_outcome
+            and not self.is_verdict_by_person
+        )
 
     @property
     def has_steps(self) -> bool:

@@ -56,7 +56,7 @@ class StubReader:
 
     def __init__(self, page: StubPage):
         self.page = page
-        self.context = None
+        self.context = SimpleNamespace(pages=[page])
         self.book = ValueBook({})
         self.mouse = SimpleNamespace(place=None, follow=AsyncMock(), leave=AsyncMock(), press=Mock())
         self.dialog = None
@@ -72,6 +72,9 @@ class StubReader:
     def list_pages(self) -> list[StubPage]:
         """Все вкладки."""
         return [self.page]
+
+    def adopt(self, page: StubPage):
+        """Вкладка уже своя."""
 
     def detach(self):
         """Вкладки снова ничьи."""

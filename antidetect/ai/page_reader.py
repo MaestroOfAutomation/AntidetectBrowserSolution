@@ -131,15 +131,23 @@ class PageReader:
         for page in self.list_pages():
             page.remove_listener('filechooser', self._receive_chooser)
 
+    def adopt(self, page: Page):
+        """
+        Add a tab to those of the task.
+        """
+        if page in self.own_pages:
+            return
+
+        self.own_pages.append(page)
+        page.on('crash', self._receive_crash)
+        if self.catches_files:
+            page.on('filechooser', self._receive_chooser)
+
     def take(self, page: Page):
         """
         Go on in a tab, it is one of the task from now on.
         """
-        if page not in self.own_pages:
-            self.own_pages.append(page)
-            page.on('crash', self._receive_crash)
-            if self.catches_files:
-                page.on('filechooser', self._receive_chooser)
+        self.adopt(page)
         self.page = page
 
     def _follow(self, page: Page):

@@ -1,4 +1,6 @@
 import asyncio
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 from patchright.async_api import (
     Error as PlaywrightError,
@@ -43,6 +45,8 @@ class PageDrivers:
         self.reader_by_profile: dict[str, PageReader] = {}
         self.held_ids: set[str] = set()
         self.leaving_jobs: set[asyncio.Task[None]] = set()
+        self.folder_by_profile: dict[str, TemporaryDirectory[str]] = {}
+        self.answer_timeout_s: float = 1.0
 
     def find_agent(self, profile_id: str) -> Agent | None:
         """
@@ -109,7 +113,17 @@ class PageDrivers:
             if page and not page.is_closed()
         ]
         for page in dict.fromkeys(pages):
-            visibility: str = await page.evaluate(FOCUS_VISIBILITY_SCRIPT)
+            # A page with an open alert() or a script in a circle does not answer: it is in front.
+            try:
+                async with asyncio.timeout(self.answer_timeout_s):
+                    visibility: str = await page.evaluate(FOCUS_VISIBILITY_SCRIPT)
+
+            except TimeoutError:
+                return page
+
+            except PlaywrightError:
+                continue
+
             if visibility != FOCUS_HIDDEN_STATE:
                 return page
 
@@ -124,7 +138,8 @@ class PageDrivers:
             return []
 
         if not self.find_agent(profile_id):
-            reader.own_pages = reader.context.pages
+            for page in reader.context.pages:
+                reader.adopt(page)
 
         return reader.list_pages()
 
@@ -148,7 +163,7 @@ class PageDrivers:
         if not reader or not page:
             raise PageNotGivenError('This browser has no open tab')
 
-        reader.own_pages = session.context.pages
+        self.list_tabs(profile_id)
         reader.page = page
         reader.attach()
         if profile_id not in self.handovers.handover_by_profile:
@@ -244,3 +259,24 @@ class PageDrivers:
         job: asyncio.Task[None] = asyncio.create_task(self.leave(profile_id))
         self.leaving_jobs.add(job)
         job.add_done_callback(self.leaving_jobs.discard)
+
+    def get_files_folder(self, profile_id: str) -> Path:
+        """
+        Return the folder for the files that the person gives to sites in a profile.
+        """
+        if profile_id not in self.folder_by_profile:
+            self.folder_by_profile[profile_id] = TemporaryDirectory(prefix='given-files-')
+
+        return Path(self.folder_by_profile[profile_id].name)
+
+    def forget(self, profile_id: str):
+        """
+        Forget the page of a browser that has closed.
+        """
+        if self.find_driver(profile_id):
+            self.leave_soon(profile_id)
+        self.reader_by_profile.pop(profile_id, None)
+        # Chrome reads a chosen file only when the site sends it.
+        folder: TemporaryDirectory[str] | None = self.folder_by_profile.pop(profile_id, None)
+        if folder:
+            folder.cleanup()

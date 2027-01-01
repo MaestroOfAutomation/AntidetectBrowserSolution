@@ -115,6 +115,7 @@ from antidetect.structures import (
     ExitFailure,
     GeoInfo,
     Profile,
+    ProfileStatus,
     Settings,
     SiteLogin,
     TwoFactorKey,
@@ -586,9 +587,9 @@ class AiService:
 
     def count_asking(self) -> int:
         """
-        Count the runs that wait for an answer of the person.
+        Count the runs that wait for the person.
         """
-        return sum(run.status is RunStatus.ASKING for run in self.run_by_id.values())
+        return sum(run.needs_person for run in self.run_by_id.values())
 
     def is_busy(self, run: AiRun) -> bool:
         """
@@ -1469,8 +1470,10 @@ class AiService:
 
     def _hear_profile(self, event: ProfileEvent):
         """
-        Write a new exit IP of a profile into its runs.
+        Write a new exit IP of a profile into its runs, leave the page of a closed browser.
         """
+        if event.status is ProfileStatus.STOPPED:
+            self.drivers.forget(event.profile_id)
         watcher: ExitWatcher | None = self.manager.sticky.watcher_by_id.get(
             event.profile_id,
         )
@@ -1646,7 +1649,7 @@ class AiService:
                 run.login_id_by_name.values(),
             )
             model.paused_s = 0.0
-            started_at: float = monotonic()
+            agent.started_at = monotonic()
             try:
                 await files.attach()
                 asked: ResultNames = await self._find_asked_names(
@@ -1660,8 +1663,8 @@ class AiService:
                 await files.wait()
 
             finally:
-                run.duration_s += monotonic() - started_at
-                run.duration_s -= agent.waited_s + model.paused_s
+                run.duration_s = agent.worked_s
+                run.is_page_taken = False
                 files.detach()
                 await self.drivers.leave(run.profile_id)
                 reader.detach()

@@ -161,8 +161,10 @@ class Agent:
         self.is_given_back: asyncio.Event = asyncio.Event()
         self.is_given_back.set()
         self.page_poll_s: float = 0.1
+        self.started_at: float = monotonic()
         self.waited_s: float = 0.0
-        self.taken_at: float = 0.0
+        # The clock of the run stands since then: the person is asked or drives the page.
+        self.stands_since: float | None = None
         self.max_cost_usd: float = max_cost_usd
         self.max_turns: int = 60
         self.max_names: int = 8
@@ -195,10 +197,31 @@ class Agent:
         self.max_shown_pages: int = 8
         self.max_shown_length: int = 1500
 
+    @property
+    def worked_s(self) -> float:
+        """
+        Return how long the run has worked, without the time when it waited.
+        """
+        now: float = monotonic() if self.stands_since is None else self.stands_since
+        waited_s: float = self.waited_s + self.model.paused_s
+
+        return self.run.duration_s + now - self.started_at - waited_s
+
+    def _let_clock_go(self):
+        """
+        Go on with the clock of the run after a wait.
+        """
+        if self.stands_since is not None:
+            self.waited_s += monotonic() - self.stands_since
+        self.stands_since = None
+
     def add_entry(self, entry: RunEntry):
         """
         Write a line of the run.
         """
+        entry.at_s = self.worked_s
+        if entry.picture:
+            entry.page_url = self.run.last_url
         self.run.entries.append(entry)
         self.on_change()
 
@@ -206,9 +229,9 @@ class Agent:
         """
         Show a question to the person and wait for the answer.
         """
-        # The clock of the run stands from the moment when the person takes the page.
-        started_at: float = self.taken_at or monotonic()
-        self.taken_at = 0.0
+        # The person can have taken the page before this question.
+        if self.stands_since is None:
+            self.stands_since = monotonic()
         self.answer = asyncio.get_running_loop().create_future()
         self.run.status = RunStatus.ASKING
         self.add_entry(
@@ -238,7 +261,7 @@ class Agent:
         self.on_change()
         await self.slot.acquire()
         self.run.status = RunStatus.RUNNING
-        self.waited_s += monotonic() - started_at
+        self._let_clock_go()
         self.add_entry(RunEntry(kind=EntryKind.PERSON, text=text))
 
         return text
@@ -256,10 +279,12 @@ class Agent:
         Let the person drive the page, a step that the AI has begun there ends first.
         """
         self.was_driven = True
-        if not self.answer:
-            self.taken_at = monotonic()
+        if self.stands_since is None:
+            self.stands_since = monotonic()
         self.actions.is_page_taken = True
+        self.run.is_page_taken = True
         self.is_given_back.clear()
+        self.on_change()
         await self.is_page_free.wait()
         # The way of the person does not get into the last screenshot of the AI.
         self.reader.mouse.trail.is_over = True
@@ -269,12 +294,13 @@ class Agent:
         Go on with the page that the person gives back, with their words about it.
         """
         self.actions.is_page_taken = False
+        self.run.is_page_taken = False
         self.driver_text = text
         self.reader.catch_choosers()
-        if self.taken_at:
-            self.waited_s += monotonic() - self.taken_at
-        self.taken_at = 0.0
+        if not self.answer:
+            self._let_clock_go()
         self.is_given_back.set()
+        self.on_change()
         question: RunEntry = self.run.entries[-1]
         # An open 'Yes' or 'No' stays open: it is about the AI and not about the page.
         if not self.answer or self.answer.done() or question.answers not in ((), DRIVEN_ANSWERS):
@@ -775,7 +801,7 @@ class Agent:
                 reason: str = self.book.hide(describe_error(error))
                 entry.outcome = f'did not work: {reason[:600]}'
                 if action.do is ActionKind.ASK:
-                    self.run.entries.append(entry)
+                    self.add_entry(entry)
                 self._draw_mouse(entry=first_entry, number=index + 1)
                 self.on_change()
                 break

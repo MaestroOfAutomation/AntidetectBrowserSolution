@@ -72,6 +72,7 @@ class PageDriver:
         self.last_press_at: float = 0.0
         self.lines: list[ListLine] = []
         self.list_element: ElementHandle | None = None
+        self.list_place: Point | None = None
         self.secret_by_field: dict[str, str] = {}
         self.is_silent: bool = False
         self.heard_at: float = monotonic()
@@ -301,6 +302,7 @@ class PageDriver:
             return False
 
         self.list_element = element
+        self.list_place = place
         self.lines = lines
 
         return True
@@ -658,6 +660,15 @@ class PageDriver:
         with contextlib.suppress(PlaywrightError):
             await page.go_back(wait_until='commit', timeout=self.load_timeout_ms)
 
+    async def go_forward(self):
+        """
+        Go to the page after this one.
+        """
+        self.used_at = monotonic()
+        page: Page = await self.reader.get_page()
+        with contextlib.suppress(PlaywrightError):
+            await page.go_forward(wait_until='commit', timeout=self.load_timeout_ms)
+
     async def reload(self):
         """
         Load the page again.
@@ -675,6 +686,27 @@ class PageDriver:
         self.reader.take(page)
         with contextlib.suppress(PlaywrightError):
             await page.bring_to_front()
+
+    async def add_tab(self):
+        """
+        Open an empty tab in the browser without a window.
+        """
+        with contextlib.suppress(PlaywrightError):
+            await self.show_tab(await self.reader.context.new_page())
+
+    async def close_tab(self, page: Page):
+        """
+        Close a tab, the last one stays: Chrome would end with it.
+        """
+        self.used_at = monotonic()
+        others: list[Page] = [other for other in self.reader.list_pages() if other is not page]
+        if not others:
+            return
+
+        with contextlib.suppress(PlaywrightError):
+            await page.close()
+        if self.reader.page is page:
+            await self.show_tab(others[-1])
 
     def start(self):
         """

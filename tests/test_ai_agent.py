@@ -123,6 +123,8 @@ class StubReader:
 class StubModel:
     """Модель с записанными ответами."""
 
+    paused_s = 0.0
+
     def __init__(self, answers: list[dict | str], cost_usd: float = 0.001):
         self.model: str = 'stub'
         self.can_see: bool = True
