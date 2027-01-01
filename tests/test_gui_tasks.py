@@ -619,7 +619,7 @@ async def test_results_are_filtered_and_opened(state: GuiState):
     async with user_simulation(page.render) as user:
         await user.open('/')
         with user:
-            page._open_tab('results')
+            page.open_tab('results')
             assert [row['outcome'] for row in page.results.table.rows] == ['Success']
             page.results.filter.segments._pick('failed')
             assert not page.results.table.rows
@@ -647,7 +647,7 @@ async def test_answers_of_ai_are_shown(state: GuiState):
     async with user_simulation(page.render) as user:
         await user.open('/')
         with user:
-            page._open_tab('results')
+            page.open_tab('results')
             [row] = page.results.table.rows
             assert (row['own_count'], row['own_answers']) == (2, 'Flavour: Strawberry, Colour: Pink')
             page.show_run(run)
@@ -668,7 +668,7 @@ async def test_many_results_come_in_pages(state: GuiState):
     async with user_simulation(page.render) as user:
         await user.open('/')
         with user:
-            page._open_tab('results')
+            page.open_tab('results')
             table = page.results.table
             assert (len(table.rows), table.pagination['rowsPerPage'], 'hide-pagination' in table.props) == (120, 100, False)
             page.results.filter.segments._pick('asking')
@@ -712,7 +712,7 @@ async def test_folder_opens_only_on_this_computer(state: GuiState):
         await user.should_not_see('Open the folder')
         for list_name in (None, 'emails'):
             with user:
-                page._open_tab('lists')
+                page.open_tab('lists')
                 page.lists.open_list(list_name)
             await user.should_not_see('Open the folder')
             await user.should_not_see(LIST_FILE_HINT)
@@ -730,7 +730,7 @@ async def test_results_add_up_money(state: GuiState):
     async with user_simulation(page.render) as user:
         await user.open('/')
         with user:
-            page._open_tab('results')
+            page.open_tab('results')
             rows = sorted(page.results.table.rows, key=lambda row: row['started'], reverse=True)
             assert [row['profile'] for row in rows] == ['Shop 1', 'Shop 2', 'Shop 3', 'Old']
             assert rows[0]['reason'] == 'What is the code?'
@@ -752,7 +752,7 @@ async def test_result_says_what_run_does_now(state: GuiState):
     async with user_simulation(page.render) as user:
         await user.open('/')
         with user:
-            page._open_tab('results')
+            page.open_tab('results')
         cells = [(row['profile'], row['outcome'], row['reason']) for row in page.results.table.rows]
         assert cells == [('works', 'Working', 'A login form'), ('opens', 'Working', 'Opening the browser')]
         assert page.results.table.rows[0]['value_count'] == 0
@@ -958,7 +958,7 @@ async def test_passwords_are_shown_as_dots(state: GuiState):
     async with user_simulation(page.render) as user:
         await user.open('/')
         with user:
-            page._open_tab('results')
+            page.open_tab('results')
             assert page.results.table.rows[0]['used'] == 'email: kim@mail.example, door: ••••••••, password: ••••••••'
             page.show_run(run)
             page.run_view._pick_view('details')
@@ -1228,7 +1228,7 @@ async def test_new_list_keeps_the_one_of_its_name(state: GuiState):
     async with user_simulation(page.render) as user:
         await user.open('/')
         with user:
-            page._open_tab('lists')
+            page.open_tab('lists')
             page.lists._create(name_input=SimpleNamespace(value=' emails '), dialog=ui.dialog())
         await user.should_see('bob@mail.example')
     assert state.ai.lists.list_names() == ['Emails']
@@ -1242,7 +1242,7 @@ async def test_list_changed_in_another_tab(state: GuiState):
     def render():
         for page in (first, second):
             page.render()
-            page._open_tab('lists')
+            page.open_tab('lists')
             page.lists.open_list('emails')
 
     async with user_simulation(render) as user:
@@ -1264,7 +1264,7 @@ async def test_rules_changed_in_another_tab(state: GuiState, monkeypatch: pytest
     def render():
         for page in (first, second):
             page.render()
-            page._open_tab('experience')
+            page.open_tab('experience')
 
     async with user_simulation(render) as user:
         await user.open('/')
@@ -1293,7 +1293,7 @@ async def test_learned_site_keeps_typed_notes(state: GuiState):
 
     def render():
         page.render()
-        page._open_tab('experience')
+        page.open_tab('experience')
 
     async with user_simulation(render) as user:
         await user.open('/')
@@ -1321,7 +1321,7 @@ async def test_corrected_site_reaches_other_tab(state: GuiState):
 
     def render():
         page.render()
-        page._open_tab('experience')
+        page.open_tab('experience')
 
     async with user_simulation(render) as user:
         await user.open('/')
@@ -1355,7 +1355,7 @@ async def test_long_paste_keeps_window_alive(state: GuiState):
     async with user_simulation(page.render) as user:
         await user.open('/')
         with user:
-            page._open_tab('lists')
+            page.open_tab('lists')
             page.lists.open_list('emails')
             started_at = monotonic()
             pasted = '\n'.join(f'new-{index}@mail.example' for index in range(20_000))
@@ -1376,7 +1376,7 @@ async def test_list_in_foreign_letters_is_explained(state: GuiState, monkeypatch
     async with user_simulation(page.render) as user:
         await user.open('/')
         with user:
-            page._open_tab('lists')
+            page.open_tab('lists')
             page.lists.open_list('names')
         await user.should_see(problem)
         with user:
@@ -2305,7 +2305,7 @@ async def test_runs_of_one_task_are_compared_by_columns(state: GuiState):
     async with user_simulation(page.render) as user:
         await user.open('/')
         with user:
-            page._open_tab('results')
+            page.open_tab('results')
             assert 'Found' in [column['label'] for column in page.results.table.columns]
             page.results.task_select.set_value(first.task_id)
             labels = [column['label'] for column in page.results.table.columns]

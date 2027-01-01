@@ -4,8 +4,9 @@ import sys
 from ctypes import wintypes
 from pathlib import Path
 
+from antidetect.constants import WINDOW_PLACE_FILE
 from antidetect.device import DisplayRect
-from antidetect.gui.constants import NATIVE_WINDOW_SIZE, WINDOW_PLACE_FILE
+from antidetect.gui.constants import NATIVE_WINDOW_SIZE
 from antidetect.gui.native_place import MacFrame, MacPoint, MacScreen, MacSize
 from antidetect.gui.structures import AppWindowPlace, ScreenArea
 

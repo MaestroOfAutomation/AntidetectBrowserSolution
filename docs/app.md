@@ -83,10 +83,10 @@ that runs, stops halfway, and the app does not start. Then quit them and run the
 An app installed with a fixed version, such as `antidetect==2.10.0`, stays on it:
 `uv tool install --upgrade "antidetect[native]"` or the install script takes the newest one.
 
-The window of an update lists what the versions since yours bring. **What is new…** in the Help menu, in
-Settings → About and in the message after an update has every version. The text is `CHANGELOG.md` of this repository.
-The app takes it from `raw.githubusercontent.com` once a new version is out, and when you open the window and the text
-is older than four hours. Without an answer it shows the last text that it has.
+The window of an update lists what the versions since yours bring. **What is new…** in the menu of **ABS** at the top
+left, in Settings → About and in the message after an update has every version. The text is `CHANGELOG.md` of this
+repository. The app takes it from `raw.githubusercontent.com` once a new version is out, and when you open the window
+and the text is older than four hours. Without an answer it shows the last text that it has.
 
 Before the first start of a new release the app copies profiles, proxies, settings and the tasks of AI automation with
 their lists, without the runs, into `backups/before-<version>` of the data folder. `README.txt` there says how to take
@@ -95,13 +95,15 @@ cookies and no [logins](#logins): delete it when everything works. Versions befo
 one pasted login have session ids of their own: after a return to one of them they share one IP again. Update, and
 each profile gets its IP back.
 
-The log is `logs/app.log` of the data folder, **Logs** in the Help menu shows its last lines. Versions before 3.0
-could write proxy passwords into `logs/gui.log`: the app offers once to delete the old logs, and **Logs** does it later.
+The log is `logs/app.log` of the data folder, **Logs** in the menu of **ABS** at the top left shows its last lines.
+Versions before 3.0 could write proxy passwords into `logs/gui.log`: the app offers once to delete the old logs, and
+**Logs** does it later.
 
-Something does not work? **Problem report…** in the Help menu checks this computer, starts ABS once without a window
-and shows a text for your message to the [Telegram group](https://t.me/maestroofautomation). The names of your
-profiles, logins, proxies, IPs, the time zone and your folders are not in it. The app sends it to nobody: read it,
-press **Copy** and add what went wrong. `antidetect doctor` makes the same checks in a terminal and prints the folders.
+Something does not work? **Problem report…** in the menu of **ABS** at the top left checks this computer, starts ABS
+once without a window and shows a text for your message to the [Telegram group](https://t.me/maestroofautomation). The
+names of your profiles, logins, proxies, IPs, the time zone and your folders are not in it. The app sends it to nobody:
+read it, press **Copy** and add what went wrong. `antidetect doctor` makes the same checks in a terminal and prints the
+folders.
 
 A checkout updates itself on start. The check is one request to `pypi.org/simple/antidetect/`
 and one to the releases of this repository on GitHub, without your profiles or settings.

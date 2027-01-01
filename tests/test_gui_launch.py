@@ -496,20 +496,46 @@ async def test_error_of_button_is_told(state: GuiState, monkeypatch: pytest.Monk
         assert user.notify.messages == [text] * bool(text)
 
 
-async def test_logs_open_from_help(state: GuiState):
-    """В меню слева остались разделы для работы, журнал открывают в Help: он и отмечен, пока журнал на экране."""
+async def test_logs_open_from_menu_of_app(state: GuiState):
+    """Слева разделы для работы, а справка, журнал и выход под именем приложения: оно и отмечено, пока журнал на экране."""
     shell = GuiShell(state=state, api_port=8188, api_token=None)
     async with user_simulation(shell.render) as user:
         await user.open('/')
-        titles = {item.props['title'] for item in user.find(kind=SideItem).elements}
-        assert titles == {
-            'Profiles', 'Proxies', 'Logins', 'Extensions', 'AI automation', 'Settings', 'Find', 'AI agents', 'Help', 'Quit',
+        titles = [item.props['title'] for item in user.find(kind=SideItem).elements if 'sub' not in item.classes]
+        assert sorted(titles) == [
+            'AI agents', 'AI automation', 'Extensions', 'Find', 'Logins', 'Profiles', 'Proxies', 'Settings',
+        ]
+        item_by_title = {
+            element.text: element.parent_slot.parent
+            for element in shell.brand_menu.descendants()
+            if getattr(element, 'text', '')
         }
-        [title] = [element for element in shell.help_menu.descendants() if getattr(element, 'text', '') == 'Logs']
-        UserInteraction(user, {title.parent_slot.parent}, None).click()
+        assert list(item_by_title) == [
+            'What is new…', 'Guide', 'Telegram group', 'Source code', 'Problem report…', 'Logs', 'Quit',
+        ]
+        UserInteraction(user, {item_by_title['Logs']}, None).click()
         assert shell.panels.value == 'logs'
         assert [name for name, item in shell.item_by_page.items() if 'active' in item.classes] == ['logs']
-        assert shell.item_by_page['logs'].word.text == 'Help'
+
+
+async def test_pages_of_ai_stand_in_menu(state: GuiState):
+    """Страницы ИИ видны в меню слева только в его разделе, отмечена открытая, и открывает их то же меню."""
+    shell = GuiShell(state=state, api_port=8188, api_token=None)
+    async with user_simulation(shell.render) as user:
+        await user.open('/')
+        assert not any(item.visible for item in shell.item_by_tab.values())
+        with user:
+            shell._open_page('tasks')
+        assert all(item.visible for item in shell.item_by_tab.values())
+        UserInteraction(user, {shell.item_by_tab['results']}, None).click()
+        assert [tab for tab, item in shell.item_by_tab.items() if 'active' in item.classes] == ['results']
+        assert shell.tasks_page.title_label.text == 'Results'
+        assert shell.tasks_page.read_place()['tab'] == 'results'
+        with user:
+            shell.tasks_page.open_tab('lists')
+            assert shell.item_by_tab['lists'].props['aria-current'] == 'page'
+            shell._open_page('profiles')
+        assert not any(item.visible for item in shell.item_by_tab.values())
 
 
 async def test_quit_counts_every_open_browser(state: GuiState):

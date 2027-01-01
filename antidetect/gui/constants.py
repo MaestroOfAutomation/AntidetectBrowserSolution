@@ -499,7 +499,6 @@ SHARED_DOMAIN_PATTERN = r'ac|co|com|gov|net|org'
 BULK_START_CONCURRENCY = 3
 LOG_LINES_LIMIT = 500
 NATIVE_WINDOW_SIZE: tuple[int, int] = (1280, 860)
-WINDOW_PLACE_FILE = 'window-place.json'
 FOLDER_OPENER_BY_PLATFORM: dict[str, str] = {
     'darwin': 'open',
 }
@@ -1442,9 +1441,9 @@ BROWSER_ENDED_ERROR = 'browser has been closed'
 # '[pid=7526][err] libnss3.so: cannot open shared object file'
 BROWSER_OUTPUT_PATTERN = r'(?m)^\[pid=\d+\]\[err\] (.+)$'
 BROWSER_NOT_DOWNLOADED_TEXT = '{title} did not download: {reason}'
-BROWSER_ENDED_TEXT = 'The browser closed as soon as it started. Its output is in Logs under Help.'
+BROWSER_ENDED_TEXT = 'The browser closed as soon as it started. Its output is in Logs under ABS.'
 BROWSER_ENDED_WORDS_TEXT = (
-    'The browser closed as soon as it started: {words}. Its whole output is in Logs under Help.'
+    'The browser closed as soon as it started: {words}. Its whole output is in Logs under ABS.'
 )
 # "[Errno 13] Permission denied: '/data/profiles/7945fe87/.tmp-ccpswohk'"
 SYSTEM_ERROR_PATTERN = r"\[(?:Errno|WinError) (\d+)\] (.+?)(?:: '(.+)')?"
@@ -2216,7 +2215,7 @@ DELETE_OLD_COOKIES_HINT = 'Turn it on when a site still shows the old login.'
 OLD_COOKIES_KEPT_TEXT = '{profile} keeps the cookies it had.'
 RELOAD_TABS_TEXT = 'Reload its open tabs to use them.'
 UNKNOWN_ERROR_TEXT = (
-    'An error that the app does not know: {reason}. Logs under Help has its details.'
+    'An error that the app does not know: {reason}. Logs under ABS has its details.'
 )
 REPORT_TITLE = 'Problem report'
 REPORT_BUTTON_TITLE = f'{REPORT_TITLE}…'

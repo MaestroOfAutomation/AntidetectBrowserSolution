@@ -41,6 +41,7 @@ from antidetect.gui.constants import (
     APP_END_SCRIPT,
     APP_IN_USE_TEXT,
     APP_UPDATES_TEXT,
+    AUTOMATION_TAB_TITLES,
     BRAND_MARK,
     BRAND_NAME,
     BROKEN_FILES_TEXT,
@@ -86,7 +87,7 @@ from antidetect.gui.extension_page import ExtensionsPage
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.guard import ChangeMarker
 from antidetect.gui.handover_bar import HandoverBar
-from antidetect.gui.language import LANGUAGE, say, say_template
+from antidetect.gui.language import LANGUAGE, say, say_template, say_titles
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.live_pictures import LivePictures
 from antidetect.gui.login_codes import CodeDesk
@@ -125,13 +126,16 @@ class SideItem(ui.button):
     def __init__(
         self,
         title: str,
-        icon: str,
+        icon: str | None,
         on_click: Callable[[], object] | None,
     ):
         super().__init__(color=None, on_click=on_click)
         self.props('flat no-caps').classes('side-item')
         with self:
-            ui.icon(f'sym_o_{icon}')
+            if icon:
+                ui.icon(f'sym_o_{icon}')
+            else:
+                self.classes('sub')
             self.word: ui.label = ui.label().classes('side-word')
         self.show_title(title)
 
@@ -145,6 +149,25 @@ class SideItem(ui.button):
         self.word.set_text(title)
         self.props['aria-label'] = title
         self.props['title'] = title
+
+
+class BrandItem(ui.button):
+    """
+    Name and version of the app above the side navigation, the button of its menu.
+    """
+
+    def __init__(self):
+        super().__init__(color=None)
+        self.props('flat no-caps').classes('side-brand')
+        self.props['aria-haspopup'] = 'menu'
+        self.props['title'] = f'{BRAND_NAME} {__version__}'
+        self.props['aria-label'] = self.props['title']
+        with self:
+            ui.html(BRAND_MARK, sanitize=False).classes('brand')
+            with ui.element('div').classes('side-word'):
+                ui.label(BRAND_NAME).classes('side-name')
+                ui.label(__version__).classes('hint')
+            ui.icon('sym_o_expand_more')
 
 
 class PageTimers:
@@ -210,6 +233,7 @@ class GuiShell:
         self.tasks_page: TasksPage = TasksPage(
             state=state,
             on_connect_agent=self.agents_dialog.show,
+            on_show_tab=self._mark_tab,
         )
         self.report_dialog: ProblemReportDialog = ProblemReportDialog(
             state=state,
@@ -225,7 +249,8 @@ class GuiShell:
         self.logs_page: LogsPage = LogsPage(state)
         self.changelog_dialog: ChangelogDialog = ChangelogDialog(state)
         self.code_desk: CodeDesk = CodeDesk(state.manager.logins)
-        self.item_by_page: dict[str, SideItem] = {}
+        self.item_by_page: dict[str, SideItem | BrandItem] = {}
+        self.item_by_tab: dict[str, SideItem] = {}
         self.view_by_page: dict[str, LoginsPage | TablePage | TasksPage] = {}
         self.seen_address: str = ''
         self.shown_address: str = ''
@@ -236,7 +261,7 @@ class GuiShell:
         self.running_label: ui.label | None = None
         self.tasks_label: ui.label | None = None
         self.update_item: SideItem | None = None
-        self.help_menu: ui.menu | None = None
+        self.brand_menu: ui.menu | None = None
         self.dark: ui.dark_mode | None = None
         self.update_pause_s: float = 1.0
         self.end_text: str = APP_CLOSED_TEXT
@@ -665,6 +690,27 @@ class GuiShell:
         )
         self._keep_place()
 
+    @staticmethod
+    def _mark(
+        item_by_name: dict[str, SideItem | BrandItem],
+        open_name: str,
+    ):
+        """
+        Mark the item of the page on the screen.
+        """
+        for name, item in item_by_name.items():
+            if name == open_name:
+                item.classes(add='active').props['aria-current'] = 'page'
+            else:
+                item.classes(remove='active').props.pop('aria-current', None)
+            item.update()
+
+    def _mark_tab(self, tab: str):
+        """
+        Mark the page of AI automation that is on the screen.
+        """
+        self._mark(item_by_name=self.item_by_tab, open_name=tab)
+
     def _open_page(self, page: str):
         """
         Show a page and mark it in the navigation.
@@ -678,12 +724,9 @@ class GuiShell:
             self.extensions_page.show_rows()
         if page == 'tasks':
             background_tasks.create(self.tasks_page.show_opened())
-        for name, item in self.item_by_page.items():
-            if name == page:
-                item.classes(add='active').props['aria-current'] = 'page'
-            else:
-                item.classes(remove='active').props.pop('aria-current', None)
-            item.update()
+        for item in self.item_by_tab.values():
+            item.set_visibility(page == 'tasks')
+        self._mark(item_by_name=self.item_by_page, open_name=page)
 
     def _open_proxy_list(self):
         """
@@ -699,9 +742,34 @@ class GuiShell:
         self.store.update_settings({'theme': theme})
         self._show_theme()
 
-    def _add_sidebar(self):
+    def _add_brand_menu(self):
         """
-        Add the navigation with the update, the help and the quit.
+        Add the name of the app with the help, the logs and the quit under it.
+        """
+        self.item_by_page['logs'] = BrandItem()
+        with self.item_by_page['logs'], ui.menu() as self.brand_menu:
+            ui.menu_item(
+                say(CHANGELOG_BUTTON_TITLE),
+                on_click=self.changelog_dialog.show,
+            )
+            for title, url in HELP_LINKS:
+                # Trap: the app window on macOS opens a link that is clicked, never
+                # 'window.open()'.
+                link_item: ui.menu_item = ui.menu_item(say(title))
+                link_item.props['href'] = url
+                link_item.props['target'] = '_blank'
+            ui.menu_item(
+                say(REPORT_BUTTON_TITLE),
+                on_click=self.report_dialog.show,
+            )
+            ui.menu_item(say('Logs'), on_click=partial(self._open_page, 'logs'))
+            if self.state.is_local:
+                ui.separator()
+                ui.menu_item(say('Quit'), on_click=self._confirm_quit)
+
+    def _add_page_items(self):
+        """
+        Add the pages of the app, the ones of AI automation under it.
         """
         pages: list[tuple[str, str, str]] = [
             ('profiles', say('Profiles'), 'group'),
@@ -709,24 +777,33 @@ class GuiShell:
             ('logins', say('Logins'), 'key'),
             ('extensions', say('Extensions'), 'extension'),
             ('tasks', say('AI automation'), 'smart_toy'),
-            ('settings', say('Settings'), 'settings'),
         ]
+        for name, title, icon in pages:
+            self.item_by_page[name] = SideItem(
+                title=title,
+                icon=icon,
+                on_click=partial(self._open_page, name),
+            )
+        for tab, title in say_titles(AUTOMATION_TAB_TITLES).items():
+            self.item_by_tab[tab] = SideItem(
+                title=title,
+                icon=None,
+                on_click=partial(self.tasks_page.open_tab, tab),
+            )
+        with self.item_by_page['profiles']:
+            self.running_label = ui.label().classes('side-count')
+        with self.item_by_page['tasks']:
+            self.tasks_label = ui.label().classes('side-count')
+
+    def _add_sidebar(self):
+        """
+        Add the navigation with the update, the search and the settings.
+        """
+        self.dark = ui.dark_mode(DARK_MODE_BY_THEME[self.store.settings.theme])
+        is_mac: bool = 'Mac' in ui.context.client.request.headers.get('user-agent', '')
         with ui.element('nav').classes('side'):
-            with ui.element('div').classes('side-title'):
-                ui.html(BRAND_MARK, sanitize=False).classes('brand')
-                with ui.element('div').classes('side-word'):
-                    ui.label(BRAND_NAME).classes('side-name')
-                    ui.label(__version__).classes('hint')
-            for name, title, icon in pages:
-                self.item_by_page[name] = SideItem(
-                    title=title,
-                    icon=icon,
-                    on_click=partial(self._open_page, name),
-                )
-            with self.item_by_page['profiles']:
-                self.running_label = ui.label().classes('side-count on')
-            with self.item_by_page['tasks']:
-                self.tasks_label = ui.label().classes('side-count')
+            self._add_brand_menu()
+            self._add_page_items()
             ui.element('div').classes('space')
             self.update_item = SideItem(
                 title=say('Update'),
@@ -739,7 +816,6 @@ class GuiShell:
                 icon='search',
                 on_click=lambda: self.palette.toggle(),
             ):
-                is_mac: bool = 'Mac' in ui.context.client.request.headers.get('user-agent', '')
                 ui.label('⌘K' if is_mac else say('Ctrl+K')).classes('side-count side-keys')
             with SideItem(
                 title=say('AI agents'),
@@ -747,37 +823,11 @@ class GuiShell:
                 on_click=self.agents_dialog.show,
             ):
                 ui.label('MCP').classes('side-count side-keys')
-            self.dark = ui.dark_mode(
-                DARK_MODE_BY_THEME[self.store.settings.theme],
+            self.item_by_page['settings'] = SideItem(
+                title=say('Settings'),
+                icon='settings',
+                on_click=partial(self._open_page, 'settings'),
             )
-            self.item_by_page['logs'] = SideItem(
-                title=say('Help'),
-                icon='help',
-                on_click=None,
-            )
-            with self.item_by_page['logs'], ui.menu() as self.help_menu:
-                ui.menu_item(
-                    say(CHANGELOG_BUTTON_TITLE),
-                    on_click=self.changelog_dialog.show,
-                )
-                for title, url in HELP_LINKS:
-                    # Trap: the app window on macOS opens a link that is clicked, never
-                    # 'window.open()'.
-                    link_item: ui.menu_item = ui.menu_item(say(title))
-                    link_item.props['href'] = url
-                    link_item.props['target'] = '_blank'
-                ui.separator()
-                ui.menu_item(say('Logs'), on_click=partial(self._open_page, 'logs'))
-                ui.menu_item(
-                    say(REPORT_BUTTON_TITLE),
-                    on_click=self.report_dialog.show,
-                )
-            if self.state.is_local:
-                SideItem(
-                    title=say('Quit'),
-                    icon='power_settings_new',
-                    on_click=self._confirm_quit,
-                )
 
     def _open_run(self, run: AiRun):
         """
@@ -862,7 +912,7 @@ class GuiShell:
                 tasks_page=self.tasks_page,
                 open_page=self._open_page,
                 menu=SideMenu(
-                    open_help=self.help_menu.open,
+                    open_help=self.brand_menu.open,
                     show_news=self.changelog_dialog.show,
                     show_report=self.report_dialog.show,
                     show_setting=self._show_setting,

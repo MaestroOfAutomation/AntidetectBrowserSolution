@@ -508,7 +508,7 @@ class Formatter:
 
         first_line: str = next(
             iter(driver_text.splitlines()),
-            'Unknown error, see Logs under Help.',
+            'Unknown error, see Logs under ABS.',
         )
 
         return say_finished(first_line)

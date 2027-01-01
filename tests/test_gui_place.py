@@ -236,7 +236,7 @@ async def test_address_follows_page(state: GuiState, shells: list[GuiShell], mon
         with user:
             shells[0]._open_page('tasks')
             shells[0]._show_state()
-            shells[0].tasks_page._open_tab('results')
+            shells[0].tasks_page.open_tab('results')
             shells[0]._show_state()
             assert addresses == []
             shells[0]._show_state()
