@@ -11,6 +11,7 @@ from antidetect.ai.structures import AiRun, AiTask
 from antidetect.browser import ChromeSetup
 from antidetect.constants import TRASH_DAYS
 from antidetect.gui.alike import AlikeDialog
+from antidetect.gui.browser_dialog import BrowserDialog
 from antidetect.gui.browser_field import BrowserField
 from antidetect.gui.check import CheckDialog
 from antidetect.gui.constants import (
@@ -46,7 +47,11 @@ from antidetect.gui.one_time import OneTimeProfile
 from antidetect.gui.profile_import import ProfileImportDialog
 from antidetect.gui.proxy_children import ChildActions
 from antidetect.gui.proxy_dialog import ProxyDialog
-from antidetect.gui.proxy_field import ProxyActions, ProxyField
+from antidetect.gui.proxy_field import (
+    ProxyActions,
+    ProxyEditDialog,
+    ProxyField,
+)
 from antidetect.gui.rows import RowGenerator
 from antidetect.gui.shared_bookmarks import SharedBookmarksDialog
 from antidetect.gui.slots import (
@@ -289,8 +294,13 @@ class ProfilesPage(TablePage):
         open_agent_connection: Callable[[], None] | None = None,
         open_profiles: Callable[[], None] | None = None,
         check_proxies: Callable[[list[str]], Awaitable[None]] | None = None,
+        open_new_task: Callable[[list[str]], None] | None = None,
     ):
         super().__init__(state=state, row_key='profile_id', noun='profile')
+        self.check_proxies: Callable[[list[str]], Awaitable[None]] | None = (
+            check_proxies
+        )
+        self.open_new_task: Callable[[list[str]], None] | None = open_new_task
         self.open_profiles: Callable[[], None] | None = open_profiles
         self.connect_script: Callable[[str], None] = connect_script
         self.open_run: Callable[[AiRun], None] = open_run
@@ -1022,12 +1032,69 @@ class ProfilesPage(TablePage):
             await self.child_actions.check(profile_id)
         else:
             await self.proxy_actions.check(profile.proxy_id)
-        if (
-            profile_id in self.store.profile_by_id
-            and not self.rows.is_proxy_dead(profile)
-        ):
-            self.state.forget_problem(profile_id)
-            self.state.mark_changed()
+        self._forget_answered([profile])
+
+    def _forget_answered(self, profiles: list[Profile]):
+        """
+        Take the old error away from the profiles whose proxy works again.
+        """
+        for profile in profiles:
+            if (
+                profile.profile_id in self.store.profile_by_id
+                and not self.rows.is_proxy_dead(profile)
+            ):
+                self.state.forget_problem(profile.profile_id)
+        self.state.mark_changed()
+
+    async def _check_proxies(self, profile_ids: list[str]):
+        """
+        Check the exit IP of every profile once, those of one shared proxy together.
+        """
+        profiles: list[Profile] = [
+            profile
+            for profile in map(self.store.get_profile, profile_ids)
+            if profile.proxy_id in self.store.proxy_by_id
+        ]
+        if not profiles:
+            Toast.show(say('These profiles have no proxy.'))
+            return
+
+        own_ids: list[str] = [
+            profile.profile_id
+            for profile in profiles
+            if self.rows.has_own_exit(profile)
+        ]
+        shared_ids: list[str] = list(dict.fromkeys(
+            profile.proxy_id
+            for profile in profiles
+            if profile.profile_id not in own_ids
+        ))
+        await asyncio.gather(
+            self.check_proxies(shared_ids),
+            *map(self.child_actions.check, own_ids),
+        )
+        self._forget_answered(profiles)
+
+    def _fix_proxy(self, profile: Profile):
+        """
+        Show the address of a dead proxy, the profile starts once it is right.
+        """
+        ProxyEditDialog(
+            state=self.state,
+            start=partial(self.starter.start, profile.profile_id),
+        ).show(profile.proxy_id)
+
+    def _open_browser_dialog(self):
+        """
+        Ask which browser the selected profiles get.
+        """
+        BrowserDialog(
+            state=self.state,
+            profiles=[
+                self.store.get_profile(profile_id)
+                for profile_id in self.list_selected_ids()
+            ],
+        ).show()
 
     async def _renew_ip(self, profile: Profile):
         """
@@ -1037,6 +1104,7 @@ class ProfilesPage(TablePage):
         status: StickyStatus | None = await actions.take_new_ip(profile)
         if status:
             Toast.show(f'{profile.name}: {actions.describe_new_ip(status)}')
+        self._forget_answered([profile])
 
     def _open_tag_dialog(self):
         """
@@ -1105,6 +1173,10 @@ class ProfilesPage(TablePage):
             self._open_proxy_dialog([profile_id])
         elif event_name == 'check_proxy':
             await self._check_proxy(self.store.get_profile(profile_id))
+        elif event_name == 'fix_proxy':
+            self._fix_proxy(self.store.get_profile(profile_id))
+        elif event_name == 'ai_task':
+            self.open_new_task([profile_id])
         elif event_name == 'download_tunnel':
             await self.starter.start_with_tunnel(profile_id)
         elif event_name == 'connect':
@@ -1283,15 +1355,21 @@ class ProfilesPage(TablePage):
         """
         more_place: ui.element = self.add_bulk_bar([
             (say('Start'), self._start_selected),
-            (say('Stop'), self._stop_selected),
+            (say('AI task…'), lambda: self.open_new_task(self.list_selected_ids())),
             (say('Proxy…'), lambda: self._open_proxy_dialog(self.list_selected_ids())),
             (say('Tag…'), self._open_tag_dialog),
         ])
         with more_place, Buttons.icon(icon='more_vert', label=say('More')), ui.menu():
+            ui.menu_item(say('Stop'), on_click=self._stop_selected)
             self.headless_item = ui.menu_item(
                 say('Start without a window'),
                 on_click=lambda: self._start_headless(self.list_selected_ids()),
             )
+            ui.menu_item(
+                say('Check proxies'),
+                on_click=lambda: self._check_proxies(self.list_selected_ids()),
+            )
+            ui.menu_item(say('Browser…'), on_click=self._open_browser_dialog)
             ui.menu_item(
                 say('Warm up…'),
                 on_click=lambda: self.open_warm_up(self.list_selected_ids()),
@@ -1391,6 +1469,7 @@ class ProfilesPage(TablePage):
             'warm_up',
             'warm_up_journal',
             'renew_ip',
+            'fix_proxy',
             'fingerprint',
             'reset',
             'clone',

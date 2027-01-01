@@ -765,6 +765,13 @@ class GuiShell:
         self._open_page('tasks')
         self.tasks_page.show_run(run)
 
+    def _open_new_task(self, profile_ids: list[str]):
+        """
+        Show the form of a new task of the AI with profiles picked in the table.
+        """
+        self._open_page('tasks')
+        self.tasks_page.show_new_for(profile_ids)
+
     def _open_logins(self, profile_id: str):
         """
         Show the accounts that a profile may use.
@@ -788,6 +795,7 @@ class GuiShell:
             open_proxies=self._open_proxy_list,
             connect_script=self.connect_dialog.show,
             open_run=self._open_run,
+            open_new_task=self._open_new_task,
             open_logins=self._open_logins,
             open_agent_connection=self.agents_dialog.show,
             open_profiles=partial(self._open_page, 'profiles'),

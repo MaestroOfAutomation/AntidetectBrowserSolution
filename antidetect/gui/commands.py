@@ -273,6 +273,7 @@ class CommandBook:
             ('edit', say('Settings of {name}', name=name), 'tune'),
             ('warm_up', say('Warm up {name}', name=name), 'travel_explore'),
             ('proxy', say('Change the proxy of {name}', name=name), 'dns'),
+            ('ai_task', say('AI task in {name}', name=name), 'smart_toy'),
             ('cookies', say('Cookies of {name}', name=name), 'cookie'),
             ('check', say('Check {name}', name=name), 'fact_check'),
             ('history', say('History of {name}', name=name), 'history'),

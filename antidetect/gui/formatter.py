@@ -22,6 +22,7 @@ from antidetect.gui.constants import (
     NO_PROXY_FORBIDDEN_TEXT,
     PROXY_DELETED_TEXT,
     PROXY_FAILED_TEXT,
+    PROXY_LOGIN_CODE_PATTERN,
     SESSION_LOGIN_REFUSED_TEXT,
     SYSTEM_ERROR_PATTERN,
     WEEK_DAY_TITLES,
@@ -412,8 +413,16 @@ class Formatter:
         Return the reason of a failed check: 'Proxy http://… does not work: timeout' -> 'timeout'.
         """
         reason: str = error.rsplit(' does not work: ', 1)[-1].strip().rstrip('.')
+        reason = re.sub(PROXY_LOGIN_CODE_PATTERN, '', reason)
 
         return Formatter.lower_start(say_finished(reason or 'no answer'))
+
+    @staticmethod
+    def is_proxy_failure(error: str) -> bool:
+        """
+        Check if a start has failed at the proxy: 'Proxy http://… does not work: timeout'.
+        """
+        return error.startswith('Proxy ') and ' does not work: ' in error
 
     @staticmethod
     def error_text(error: Exception) -> str:
@@ -470,7 +479,7 @@ class Formatter:
             reason: str = error.removesuffix(SESSION_LOGIN_REFUSED)
             return say(SESSION_LOGIN_REFUSED_TEXT, provider=reason.rsplit('. ', 1)[-1])
 
-        if error.startswith('Proxy ') and ' does not work: ' in error:
+        if self.is_proxy_failure(error):
             return say(PROXY_FAILED_TEXT, reason=self.proxy_error(error))
 
         if error.startswith(IDENTITY_REFUSED_PREFIX):

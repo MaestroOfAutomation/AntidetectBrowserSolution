@@ -2312,7 +2312,11 @@
   "Stop all running profiles": "Зупинити всі запущені профілі",
   "Arrange windows in a grid": "Розставити вікна сіткою",
   "Check all proxies": "Перевірити всі проксі",
+  "Check proxies": "Перевірити проксі",
+  "These profiles have no proxy.": "У цих профілів немає проксі.",
   "AI task": "Завдання ШІ",
+  "AI task…": "Завдання ШІ…",
+  "AI task in {name}": "Завдання ШІ в {name}",
   "Start {name} without a window": "Запустити {name} без вікна",
   "Copy the CDP address of {name}": "Скопіювати адресу CDP профілю {name}",
   "Color": "Колір",
@@ -3084,6 +3088,7 @@
     "other": "Додано {count} профілів. Проксі в них ще немає."
   },
   "Choose a proxy…": "Вибрати проксі…",
+  "Fix the proxy…": "Виправити проксі…",
   "Delete the template": "Видалити шаблон",
   "Save as a template": "Зберегти як шаблон",
   "A number is added to each one.": "До кожної назви додасться номер.",
@@ -3469,6 +3474,20 @@
     "few": "Теги змінено в {count} профілів.",
     "many": "Теги змінено в {count} профілів.",
     "other": "Теги змінено в {count} профілів."
+  },
+  "Browser…": "Браузер…",
+  "Browser for {count} profiles": {
+    "one": "Браузер для {count} профілю",
+    "few": "Браузер для {count} профілів",
+    "many": "Браузер для {count} профілів",
+    "other": "Браузер для {count} профілів"
+  },
+  "The fingerprint changes too: from the next start sites see another browser and can ask to confirm the login.": "Зміниться й відбиток: з наступного запуску сайти бачитимуть інший браузер і можуть попросити підтвердити вхід.",
+  "The browser is changed in {count} profiles.": {
+    "one": "Браузер змінено в {count} профілю.",
+    "few": "Браузер змінено в {count} профілів.",
+    "many": "Браузер змінено в {count} профілів.",
+    "other": "Браузер змінено в {count} профілів."
   },
   "{count} profiles did not start.": {
     "one": "{count} профіль не запустився.",

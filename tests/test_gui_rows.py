@@ -239,7 +239,7 @@ def test_failed_proxy_starts_with_reason(state: GuiState):
     entry = store.add_proxies(proxies=[store.parser.parse('203.0.113.9:8080:bob:pass')], tags=[])[0]
     entry = store.save_proxy_check(entry.proxy_id, ProxyCheck(is_ok=False, error='wrong login or password: 407 No'))
     row = RowGenerator(state).generate_proxy_row(entry=entry, profiles=[], children=[])
-    assert row['location_text'] == 'Wrong login or password: 407 No'
+    assert row['location_text'] == 'Wrong login or password'
     assert row['check_text'].startswith('Failed')
 
 

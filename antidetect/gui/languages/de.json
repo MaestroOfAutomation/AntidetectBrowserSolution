@@ -2142,7 +2142,11 @@
   "Stop all running profiles": "Alle laufenden Profile stoppen",
   "Arrange windows in a grid": "Fenster als Raster anordnen",
   "Check all proxies": "Alle Proxys prüfen",
+  "Check proxies": "Proxys prüfen",
+  "These profiles have no proxy.": "Diese Profile haben keinen Proxy.",
   "AI task": "KI-Aufgabe",
+  "AI task…": "KI-Aufgabe…",
+  "AI task in {name}": "KI-Aufgabe in {name}",
   "Start {name} without a window": "{name} ohne Fenster starten",
   "Copy the CDP address of {name}": "CDP-Adresse von {name} kopieren",
   "Color": "Farbe",
@@ -2850,6 +2854,7 @@
     "other": "{count} Profile hinzugefügt. Sie haben noch keinen Proxy."
   },
   "Choose a proxy…": "Proxy wählen…",
+  "Fix the proxy…": "Proxy korrigieren…",
   "Delete the template": "Vorlage löschen",
   "Save as a template": "Als Vorlage speichern",
   "A number is added to each one.": "Jeder Name bekommt eine Nummer.",
@@ -3220,6 +3225,16 @@
   "Tags are changed in {count} profiles.": {
     "one": "Tags in {count} Profil geändert.",
     "other": "Tags in {count} Profilen geändert."
+  },
+  "Browser…": "Browser…",
+  "Browser for {count} profiles": {
+    "one": "Browser für {count} Profil",
+    "other": "Browser für {count} Profile"
+  },
+  "The fingerprint changes too: from the next start sites see another browser and can ask to confirm the login.": "Auch der Fingerabdruck ändert sich: Ab dem nächsten Start sehen Websites einen anderen Browser und können eine Bestätigung der Anmeldung verlangen.",
+  "The browser is changed in {count} profiles.": {
+    "one": "Browser in {count} Profil geändert.",
+    "other": "Browser in {count} Profilen geändert."
   },
   "{count} profiles did not start.": {
     "one": "{count} Profil ist nicht gestartet.",

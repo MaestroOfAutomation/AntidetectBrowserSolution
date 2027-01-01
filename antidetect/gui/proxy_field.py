@@ -1,4 +1,4 @@
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from functools import partial
 
 from nicegui import Client, background_tasks, ui
@@ -201,12 +201,14 @@ class ProxyEditDialog:
         self,
         state: GuiState,
         on_changed: Callable[[], None] | None = None,
+        start: Callable[[], Awaitable[object]] | None = None,
     ):
         self.state: GuiState = state
         self.store: Store = state.manager.store
         self.actions: ProxyActions = ProxyActions(state)
         self.formatter: Formatter = Formatter()
         self.on_changed: Callable[[], None] | None = on_changed
+        self.start: Callable[[], Awaitable[object]] | None = start
         self.proxy_id: str = ''
         self.form: ProxyForm = ProxyForm()
         self.tags_field: TagsField = TagsField(self.form)
@@ -382,6 +384,17 @@ class ProxyEditDialog:
         self.address = self.form.text or ''
         self._save()
 
+    async def _start(self):
+        """
+        Start the profile that waits for this proxy, a wrong address keeps the dialog.
+        """
+        self._accept_address()
+        if self.autosave.problems:
+            return
+
+        self.dialog.close()
+        await self.start()
+
     def _take_typed(self):
         """
         Take the tag and the address that wait for Enter.
@@ -439,7 +452,10 @@ class ProxyEditDialog:
             self.address_input.props('autofocus')
             PropertySheet.name_control(control=self.address_input, title=say('Address'))
             self.address_input.on('blur', self._accept_address)
-            self.address_input.on('keydown.enter', self._accept_address)
+            self.address_input.on(
+                'keydown.enter',
+                self._start if self.start else self._accept_address,
+            )
             self.state_line = ProxyStateLine(
                 state=self.state,
                 get_proxy_id=lambda: self.proxy_id,
@@ -510,6 +526,8 @@ class ProxyEditDialog:
             ui.label(self._describe_users()).classes('hint')
             with ui.element('div').classes('dialog-buttons'):
                 Buttons.close(self.dialog.close)
+                if self.start:
+                    Buttons.primary(say('Start'), on_click=self._start)
             self.timer = ui.timer(0.25, self._save_if_due)
         self.autosave.accept()
         self._show_problems()

@@ -2302,7 +2302,11 @@
   "Stop all running profiles": "Остановить все запущенные профили",
   "Arrange windows in a grid": "Расставить окна сеткой",
   "Check all proxies": "Проверить все прокси",
+  "Check proxies": "Проверить прокси",
+  "These profiles have no proxy.": "У этих профилей нет прокси.",
   "AI task": "Задача ИИ",
+  "AI task…": "Задача ИИ…",
+  "AI task in {name}": "Задача ИИ в {name}",
   "Start {name} without a window": "Запустить {name} без окна",
   "Copy the CDP address of {name}": "Скопировать адрес CDP: {name}",
   "Color": "Цвет",
@@ -3074,6 +3078,7 @@
     "other": "Добавлено {count} профиля. Прокси у них пока нет."
   },
   "Choose a proxy…": "Выбрать прокси…",
+  "Fix the proxy…": "Исправить прокси…",
   "Delete the template": "Удалить шаблон",
   "Save as a template": "Сохранить как шаблон",
   "A number is added to each one.": "К каждому имени добавится номер.",
@@ -3454,6 +3459,20 @@
     "few": "Теги изменены у {count} профилей.",
     "many": "Теги изменены у {count} профилей.",
     "other": "Теги изменены у {count} профилей."
+  },
+  "Browser…": "Браузер…",
+  "Browser for {count} profiles": {
+    "one": "Браузер для {count} профиля",
+    "few": "Браузер для {count} профилей",
+    "many": "Браузер для {count} профилей",
+    "other": "Браузер для {count} профилей"
+  },
+  "The fingerprint changes too: from the next start sites see another browser and can ask to confirm the login.": "Сменится и отпечаток: со следующего запуска сайты увидят другой браузер и могут попросить подтвердить вход.",
+  "The browser is changed in {count} profiles.": {
+    "one": "Браузер изменён у {count} профиля.",
+    "few": "Браузер изменён у {count} профилей.",
+    "many": "Браузер изменён у {count} профилей.",
+    "other": "Браузер изменён у {count} профилей."
   },
   "{count} profiles did not start.": {
     "one": "{count} профиль не запустился.",

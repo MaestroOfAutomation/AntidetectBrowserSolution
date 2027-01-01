@@ -548,6 +548,11 @@ USED_LINES_TEXT = '{count} of them have a profile already.'
 LEFT_PROXIES_TEXT = '{count} of them go to the Proxies page without a profile.'
 FAILED_STARTS_TEXT = '{count} profiles did not start.'
 TAGS_CHANGED_TEXT = 'Tags are changed in {count} profiles.'
+BROWSER_CHANGED_TEXT = 'The browser is changed in {count} profiles.'
+BROWSER_CHANGES_TEXT = (
+    'The fingerprint changes too: from the next start sites see another browser and can ask to '
+    'confirm the login.'
+)
 DEAD_PROXY_TEXT = 'The proxy did not answer: pages will not load until it does.'
 RUNNING_HEADLESS_TEXT = 'Running, no window'
 STATUS_TITLE_BY_NAME: dict[ProfileStatus, str] = {
@@ -1424,6 +1429,8 @@ PROXY_LIST_ERROR = 'These are several proxies. Paste one here, or add the list o
 PROXY_DELETED_TEXT = (
     'This proxy was deleted. Pick another one, the profile does not start without it.'
 )
+# 'wrong login or password: 407 Proxy Authentication Required', the words before say the same.
+PROXY_LOGIN_CODE_PATTERN = r': 407 [^;]*'
 PROXY_FAILED_TEXT = 'The proxy does not answer ({reason}). Check it or pick another one.'
 # 'BrowserType.launch_persistent_context: Target page, context or browser has been closed'
 DRIVER_CALL_PATTERN = r'BrowserType\.\w+: '
@@ -1923,6 +1930,7 @@ PALETTE_WORDS: dict[str, str] = {
     'check': 'check test detect what sites see',
     'history': 'history starts log changes',
     'start_headless': 'start open run hidden headless background',
+    'ai_task': 'ai task automation agent do robot',
     'warm_up': 'warm up schedule search youtube',
     'proxy': 'proxy ip country location change replace',
     'renew_ip': 'ip change rotate another address',

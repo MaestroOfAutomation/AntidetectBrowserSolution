@@ -833,6 +833,17 @@ class TasksPage:
         self._open_tab('tasks')
         self.open_form(self.form.generate_task())
 
+    def show_new_for(self, profile_ids: list[str]):
+        """
+        Show the form of a new task with its profiles from any tab.
+        """
+        self._open_tab('tasks')
+        self.open_form(
+            self.form.generate_task().model_copy(
+                update={'profile_ids': profile_ids, 'uses_new_profiles': False},
+            ),
+        )
+
     def _read_task(self) -> PagePlace:
         """
         Return the task that the tab of the tasks shows, with its run, its start or its form.

@@ -2136,7 +2136,11 @@
   "Stop all running profiles": "Parar todos os perfis abertos",
   "Arrange windows in a grid": "Organizar as janelas em grade",
   "Check all proxies": "Verificar todos os proxies",
+  "Check proxies": "Verificar proxies",
+  "These profiles have no proxy.": "Estes perfis não têm proxy.",
   "AI task": "Tarefa de IA",
+  "AI task…": "Tarefa de IA…",
+  "AI task in {name}": "Tarefa de IA em {name}",
   "Start {name} without a window": "Iniciar {name} sem janela",
   "Copy the CDP address of {name}": "Copiar o endereço CDP de {name}",
   "Color": "Cor",
@@ -2844,6 +2848,7 @@
     "other": "{count} perfis adicionados. Eles ainda não têm proxy."
   },
   "Choose a proxy…": "Escolher proxy…",
+  "Fix the proxy…": "Corrigir proxy…",
   "Delete the template": "Excluir o modelo",
   "Save as a template": "Salvar como modelo",
   "A number is added to each one.": "Cada um recebe um número.",
@@ -3211,6 +3216,16 @@
   "Tags are changed in {count} profiles.": {
     "one": "Tags alteradas em {count} perfil.",
     "other": "Tags alteradas em {count} perfis."
+  },
+  "Browser…": "Navegador…",
+  "Browser for {count} profiles": {
+    "one": "Navegador para {count} perfil",
+    "other": "Navegador para {count} perfis"
+  },
+  "The fingerprint changes too: from the next start sites see another browser and can ask to confirm the login.": "O fingerprint também muda: a partir do próximo início, os sites veem outro navegador e podem pedir para confirmar o login.",
+  "The browser is changed in {count} profiles.": {
+    "one": "Navegador alterado em {count} perfil.",
+    "other": "Navegador alterado em {count} perfis."
   },
   "{count} profiles did not start.": {
     "one": "{count} perfil não iniciou.",
