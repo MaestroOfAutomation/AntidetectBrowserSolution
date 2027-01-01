@@ -3289,5 +3289,13 @@
   "Every {count} h": "Cada {count} h",
   "Every day at {times}": "Todos los días a las {times}",
   "{days} at {times}": "{days} a las {times}",
-  "Starts by itself": "Se inicia sola"
+  "Starts by itself": "Se inicia sola",
+  "Width of {name}": "Ancho de «{name}»",
+  "Drag to change the width, double-click to fit the text, right-click for more.": "Arrastra para cambiar el ancho, haz doble clic para ajustarlo al texto y clic derecho para ver el menú de columnas.",
+  "Fit widths to the text": "Ajustar los anchos al texto",
+  "Reset columns": "Restablecer las columnas",
+  "Reset the columns of all tables": "Restablecer las columnas de todas las tablas",
+  "Add a note": "Añadir una nota",
+  "The note of {name} is saved.": "La nota de {name} se ha guardado.",
+  "columns table width size reset show hide": "columnas tabla ancho tamaño restablecer mostrar ocultar"
 }

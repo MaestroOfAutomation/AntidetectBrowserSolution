@@ -39,6 +39,7 @@ from antidetect.gui.slots import (
     TABLE_PROPS,
 )
 from antidetect.gui.structures import PagePlace
+from antidetect.gui.table_columns import ColumnBook, TableColumns
 from antidetect.gui.table_page import TablePage
 from antidetect.gui.widgets import Buttons, ConfirmDialog, Segments
 
@@ -107,12 +108,18 @@ class RunResults:
     def __init__(
         self,
         service: AiService,
+        column_book: ColumnBook,
         on_open: Callable[[AiRun], object],
         on_delete: Callable[[list[AiRun]], object],
     ):
         self.service: AiService = service
         self.on_open: Callable[[AiRun], object] = on_open
         self.on_delete: Callable[[list[AiRun]], object] = on_delete
+        self.columns: TableColumns = TableColumns(
+            name='results',
+            book=column_book,
+            on_choose=self.refresh,
+        )
         self.words: RunWords = RunWords(service)
         self.formatter: Formatter = Formatter()
         self.search: str = ''
@@ -216,6 +223,7 @@ class RunResults:
                 'field': f'value_{index}',
                 'align': 'left',
                 'sortable': True,
+                'width_name': f'value {name}',
             }
             for index, name in enumerate(value_names)
         ]
@@ -268,6 +276,10 @@ class RunResults:
             'profile': run.profile_name,
             'profile_sort': self.formatter.sort_name(run.profile_name),
             'found': found,
+            'found_lines': '\n'.join(
+                f'{name}: {text}'
+                for name, text in run.result_by_name.items()
+            ),
             'value_count': len(value_names),
             'used': used,
             'profile_hint': used if value_names else '',
@@ -288,7 +300,9 @@ class RunResults:
         value_names: list[str] = []
         if len({run.task_id for run in shown_runs}) == 1:
             value_names = self.service.list_result_names(shown_runs)[:self.max_value_columns]
-        self.table.columns = self._generate_columns(value_names)
+        self.table.columns = self.columns.arrange(
+            self._generate_columns(value_names),
+        )
         # Quasar sorts by 'started': the place in the list keeps the runs of a start in their order.
         rows: list[dict[str, object]] = [
             self._generate_row(run=run, value_names=value_names) | {'started': -index}
@@ -473,4 +487,8 @@ class RunResults:
         self.table.classes('ledger results')
         self.table.add_slot('body', say_template(RESULT_BODY_SLOT))
         self.table.on('open', self._open, args=['run_id'])
+        self.columns.attach(
+            table=self.table,
+            columns=say_columns(RESULT_COLUMNS),
+        )
         self.empty_label = ui.label(say('No runs here yet.')).classes('empty muted')

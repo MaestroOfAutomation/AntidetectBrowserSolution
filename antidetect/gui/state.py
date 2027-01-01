@@ -29,6 +29,7 @@ from antidetect.gui.constants import (
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_finished
+from antidetect.gui.table_columns import ColumnBook
 from antidetect.gui.tunnel_setup import TunnelSetup
 from antidetect.install import Installation
 from antidetect.launcher import BrowserSession
@@ -95,6 +96,7 @@ class GuiState:
         self.installation: Installation = Installation()
         self.latest_version: str | None = None
         self.changelog: Changelog = Changelog(manager.store.data_path)
+        self.column_book: ColumnBook = ColumnBook(manager.store.data_path)
         self.changelog_load: asyncio.Task[None] | None = None
         self.updated_to: str | None = None
         self.newer_version: str | None = None

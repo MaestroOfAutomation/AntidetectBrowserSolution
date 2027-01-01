@@ -96,6 +96,7 @@ class TasksPage:
         self.trash_dialog: TrashDialog = TrashDialog(state)
         self.results: RunResults = RunResults(
             service=self.service,
+            column_book=state.column_book,
             on_open=self.show_run,
             on_delete=self._move_runs_to_trash,
         )

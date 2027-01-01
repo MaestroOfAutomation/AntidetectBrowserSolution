@@ -31,6 +31,8 @@ ENGLISH_TEXTS = frozenset({
     '{reason}. Try again.', 'Unknown error, see Logs under Help.',
     # Куски ошибок и имён, по которым код ищет.
     ' does not work: ', 'Apple ?', 'Contents', 'MacOS', 'AppleInterfaceStyle', 'AppleLanguages',
+    # Поле столбца таблицы Quasar.
+    'headerClasses',
     # Примеры кода, ключа и пути.
     'JBSW Y3DP EHPK 3PXP', '~/Downloads/my-extension', ' -H "X-Token: $ANTIDETECT_TOKEN"',
     # Журнал, терминал и ответы сервера.

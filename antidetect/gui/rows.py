@@ -308,7 +308,7 @@ class RowGenerator:
         return self.is_proxy_dead(profile)
 
     @staticmethod
-    def _generate_browser_title(profile: Profile) -> str:
+    def generate_browser_title(profile: Profile) -> str:
         """
         Generate the browser with another system than this one: 'abs · Windows'.
         """
@@ -619,7 +619,7 @@ class RowGenerator:
             'name_sort': self.formatter.sort_name(profile.name),
             'color': ProfileColors().determine_hex(profile),
             'notes': profile.notes,
-            'browser_title': self._generate_browser_title(profile),
+            'browser_title': self.generate_browser_title(profile),
             'can_renew': profile.browser is BrowserKind.ABS,
             **self._generate_tag_cells(tags=profile.tags, limit=2),
             **self._generate_location_cells(profile),

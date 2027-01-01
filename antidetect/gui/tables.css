@@ -1,0 +1,55 @@
+/* Widths, edges and menus of the columns of every table, and the card with a whole text: tables.js. */
+[data-table] thead th { overflow: hidden; }
+.column-title { display: inline-block; max-width: 100%; vertical-align: top; }
+th.sorted > .column-title { max-width: calc(100% - 18px); }
+.column-edge { position: absolute; z-index: 1; top: 0; bottom: 0; right: 0; width: 11px; cursor: col-resize;
+               touch-action: none; user-select: none; -webkit-user-select: none; }
+.column-edge::after { content: ''; position: absolute; top: 6px; bottom: 6px; right: 0; width: 1px;
+                      background: var(--edge, transparent); }
+[data-table] thead:hover { --edge: color-mix(in srgb, var(--line-control) 50%, transparent); }
+/* The cells of this table have lines of their own. */
+.values thead:hover { --edge: transparent !important; }
+.column-edge:hover::after, .column-edge:active::after, .column-edge:focus-visible::after {
+  top: 0; bottom: 0; width: 2px; background: var(--accent); }
+@layer overrides { .column-edge:focus-visible { outline-offset: -2px !important; } }
+[data-resizing], [data-resizing] * { cursor: col-resize !important; user-select: none !important;
+                                     -webkit-user-select: none !important; }
+[data-wide] .q-table__middle { overflow-x: auto; }
+/* The buttons of a row stay in sight while its columns go sideways. */
+[data-wide] tbody tr { background: var(--bg); }
+[data-wide].events tbody tr { background: var(--surface); }
+[data-wide] :is(th, td).col-actions { position: sticky; right: 0; z-index: 1; overflow: visible; background: inherit;
+                                      box-shadow: -1px 0 0 var(--line); }
+[data-wide] th.col-actions { z-index: 3; }
+[data-wide] .col-actions::before { content: ''; display: block !important; position: absolute; top: 0; bottom: 0;
+                                   left: auto; right: 100%; width: 12px; pointer-events: none;
+                                   background: linear-gradient(to left, rgba(0, 0, 0, 0.1), transparent); }
+[data-wide] .children { position: sticky; left: 0; width: 100cqw; }
+[data-measured] .q-table { table-layout: auto !important; width: max-content !important; min-width: 0 !important; }
+[data-measured] :is(th, td) { width: auto !important; }
+[data-measured] :is(th, td), [data-measured] :is(th, td) * { white-space: nowrap !important; }
+[data-measured] td[colspan] > *, [data-measured] .row-note, [data-table]:has(th.col-notes.shown) .row-note { display: none; }
+[data-table] :is(th, td).shown { display: table-cell; }
+[data-table] :is(th, td).unseen { display: none; }
+.column-room { width: 0; }
+.column-menu .q-item__section--side { min-width: 26px; padding-right: 8px; }
+.column-menu .q-icon { font-size: 18px; color: var(--accent); }
+.full-text { position: fixed; z-index: 10000; max-width: min(520px, calc(100vw - 16px)); padding: 8px; display: flex;
+             flex-direction: column; align-items: flex-start; gap: 4px; border: 1px solid var(--line);
+             border-radius: 8px; background: var(--surface); color: var(--text); box-shadow: var(--float-shadow);
+             font-size: 13px; line-height: 20px; }
+.full-text-words { max-width: 100%; max-height: min(320px, 45vh); overflow-y: auto; white-space: pre-wrap;
+                   overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.full-text-field { width: min(360px, calc(100vw - 34px)); min-height: 84px; max-height: 45vh; padding: 5px 7px;
+                   resize: vertical; border: 1px solid var(--line-control); border-radius: 6px;
+                   background: var(--bg); color: var(--text); font: inherit; }
+.full-text-tools { display: flex; gap: 16px; }
+.full-text .link { color: var(--accent); font-size: 12px; line-height: 16px; }
+.full-text[data-edited] > .full-text-words, .full-text[data-edited] .link:not(:last-child),
+.full-text:not([data-edited]) > .full-text-field, .full-text:not([data-edited]) .link:last-child,
+.full-text .link[hidden] { display: none; }
+.note, .row-note { min-width: 0; max-width: 100%; color: var(--text-2); }
+.row-note { font-size: 12px; }
+/* The words 'Add a note' in every row are noise. */
+.note[data-full=''] { opacity: 0; }
+tr:hover .note[data-full=''], .note[data-full='']:focus-visible { opacity: 1; }

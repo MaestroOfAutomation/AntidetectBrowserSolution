@@ -590,6 +590,14 @@ class ProfilesPage(TablePage):
             'problems': sum(map(self.rows.is_problem, profiles)),
             'alike': len(self.alike_by_id),
         })
+        self.columns.hide_same(
+            values_by_column={
+                'tags': {tuple(profile.tags) for profile in profiles},
+                'notes': {profile.notes for profile in profiles},
+                'browser': set(map(self.rows.generate_browser_title, profiles)),
+            },
+            row_count=len(profiles),
+        )
         self.show_rows([
             self._generate_row(profile)
             for profile in found
@@ -1143,6 +1151,34 @@ class ProfilesPage(TablePage):
             profile_id=event.args['profile_id'],
         )
 
+    def _set_note(self, profile_id: str, text: str):
+        """
+        Save the note of a profile that is still there.
+        """
+        if profile_id in self.store.profile_by_id:
+            self.store.update_profile(
+                profile_id=profile_id,
+                changes={'notes': text},
+            )
+            self.state.mark_changed()
+            self.refresh()
+
+    def _take_note(self, event: GenericEventArguments):
+        """
+        Save the note that a person has changed in the table, the notice takes it back.
+        """
+        profile_id: str = event.args['profile_id']
+        profile: Profile | None = self.store.profile_by_id.get(profile_id)
+        if not profile:
+            return
+
+        old_text: str = profile.notes
+        self._set_note(profile_id=profile_id, text=event.args['text'])
+        Toast.show_undo(
+            text=say('The note of {name} is saved.', name=profile.name),
+            on_undo=partial(self._set_note, profile_id, old_text),
+        )
+
     def save_table(self):
         """
         Give a table of all profiles to the browser of the user, Excel needs the mark of UTF-8.
@@ -1368,6 +1404,7 @@ class ProfilesPage(TablePage):
                 partial(self._handle_row_event, event_name),
             )
         self.table.on('tag', lambda event: self.tag_row.pick(event.args))
+        ui.on('profile_note', self._take_note)
         self.wall.render()
         self.start_refresh()
         ui.timer(0.5, self._refresh_download)

@@ -2809,5 +2809,13 @@
   "Every {count} h": "每隔 {count} 小时",
   "Every day at {times}": "每天 {times}",
   "{days} at {times}": "{days} {times}",
-  "Starts by itself": "自动启动"
+  "Starts by itself": "自动启动",
+  "Width of {name}": "“{name}”列的宽度",
+  "Drag to change the width, double-click to fit the text, right-click for more.": "拖动可更改宽度，双击可适应文字，右键单击可打开列菜单。",
+  "Fit widths to the text": "宽度适应文字",
+  "Reset columns": "重置列",
+  "Reset the columns of all tables": "重置所有表格的列",
+  "Add a note": "添加备注",
+  "The note of {name} is saved.": "{name} 的备注已保存。",
+  "columns table width size reset show hide": "列 表格 宽度 大小 重置 显示 隐藏"
 }

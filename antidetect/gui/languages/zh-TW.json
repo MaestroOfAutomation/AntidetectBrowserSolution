@@ -2809,5 +2809,13 @@
   "Every {count} h": "每 {count} 小時",
   "Every day at {times}": "每天 {times}",
   "{days} at {times}": "{days} {times}",
-  "Starts by itself": "自動啟動"
+  "Starts by itself": "自動啟動",
+  "Width of {name}": "「{name}」欄的寬度",
+  "Drag to change the width, double-click to fit the text, right-click for more.": "拖曳可變更寬度，按兩下可符合文字，按右鍵可開啟欄選單。",
+  "Fit widths to the text": "寬度符合文字",
+  "Reset columns": "重設欄",
+  "Reset the columns of all tables": "重設所有表格的欄",
+  "Add a note": "新增備註",
+  "The note of {name} is saved.": "{name} 的備註已儲存。",
+  "columns table width size reset show hide": "欄 表格 寬度 大小 重設 顯示 隱藏"
 }

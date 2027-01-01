@@ -2809,5 +2809,13 @@
   "Every {count} h": "{count} saatte bir",
   "Every day at {times}": "Her gün {times}",
   "{days} at {times}": "{days} {times}",
-  "Starts by itself": "Kendiliğinden başlar"
+  "Starts by itself": "Kendiliğinden başlar",
+  "Width of {name}": "{name} sütununun genişliği",
+  "Drag to change the width, double-click to fit the text, right-click for more.": "Genişliği değiştirmek için sürükleyin, metne sığdırmak için çift tıklayın, sütun menüsü için sağ tıklayın.",
+  "Fit widths to the text": "Genişlikleri metne sığdır",
+  "Reset columns": "Sütunları sıfırla",
+  "Reset the columns of all tables": "Tüm tabloların sütunlarını sıfırla",
+  "Add a note": "Not ekle",
+  "The note of {name} is saved.": "{name} notu kaydedildi.",
+  "columns table width size reset show hide": "sütunlar tablo genişlik boyut sıfırla göster gizle"
 }

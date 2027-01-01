@@ -33,6 +33,20 @@ SELECTION_SLOT = f"""
                 .replace('{{name}}', () => props.row.name || props.row.address)"></q-checkbox>
 """
 
+# Trap: QTh sorts by a click, Enter and Space on everything inside it, hence the '.stop'.
+COLUMN_EDGE_TEMPLATE = """
+  <span class="column-edge" role="separator" aria-orientation="vertical" tabindex="0"
+        :aria-label="'[[Width of {name}]]'.replace('{name}', () => COLUMN.label)"
+        title="[[Drag to change the width, double-click to fit the text, right-click for more.]]"
+        @mousedown.prevent @click.stop @keyup.stop></span>
+"""
+HEADER_CELL_SLOT = f"""
+<q-th :props="props" :data-column="props.col.width_name || props.col.name">
+  <span class="column-title cut">{{{{ props.col.label }}}}</span>
+  <template v-if="props.col.label">{COLUMN_EDGE_TEMPLATE.replace('COLUMN', 'props.col')}</template>
+</q-th>
+"""
+
 PROFILE_COLUMNS: list[dict] = [
     {
         'name': 'name',
@@ -41,6 +55,7 @@ PROFILE_COLUMNS: list[dict] = [
         'align': 'left',
         'sortable': True,
         'classes': 'col-main',
+        'headerStyle': 'min-width: 170px',
     },
     {
         'name': 'tags',
@@ -59,7 +74,7 @@ PROFILE_COLUMNS: list[dict] = [
         'sortable': True,
         'classes': 'col-location',
         'headerClasses': 'col-location',
-        'headerStyle': 'width: 266px',
+        'headerStyle': 'width: clamp(244px, 25cqw, 280px)',
     },
     {
         'name': 'notes',
@@ -68,6 +83,7 @@ PROFILE_COLUMNS: list[dict] = [
         'align': 'left',
         'classes': 'col-notes',
         'headerClasses': 'col-notes',
+        'headerStyle': 'width: clamp(220px, 40cqw - 280px, 420px)',
     },
     {
         'name': 'browser',
@@ -94,6 +110,8 @@ PROFILE_COLUMNS: list[dict] = [
         'label': '',
         'field': 'profile_id',
         'align': 'right',
+        'classes': 'col-actions',
+        'headerClasses': 'col-actions',
         'headerStyle': 'width: calc(var(--start-width) + 52px)',
     },
 ]
@@ -106,7 +124,7 @@ PROXY_COLUMNS: list[dict] = [
         'align': 'left',
         'sortable': True,
         'classes': 'col-main',
-        'headerStyle': 'width: 230px',
+        'headerStyle': 'width: clamp(230px, 21cqw, 264px)',
     },
     {
         'name': 'address',
@@ -131,7 +149,7 @@ PROXY_COLUMNS: list[dict] = [
         'field': 'last_check_sort',
         'align': 'left',
         'sortable': True,
-        'headerStyle': 'width: 120px',
+        'headerStyle': 'width: 146px',
     },
     {
         'name': 'used_by',
@@ -148,6 +166,8 @@ PROXY_COLUMNS: list[dict] = [
         'label': '',
         'field': 'proxy_id',
         'align': 'right',
+        'classes': 'col-actions',
+        'headerClasses': 'col-actions',
         'headerStyle': 'width: 116px',
     },
 ]
@@ -174,7 +194,7 @@ RESULT_COLUMNS: list[dict] = [
         'field': 'profile_sort',
         'align': 'left',
         'sortable': True,
-        'headerStyle': 'width: 130px',
+        'headerStyle': 'width: clamp(144px, 13cqw, 160px)',
     },
     {
         'name': 'found',
@@ -218,7 +238,7 @@ VALUE_PROFILE_COLUMN: dict = {
     'label': 'Profile',
     'field': 'title',
     'align': 'left',
-    'headerStyle': 'width: 140px',
+    'headerStyle': 'width: 148px',
 }
 
 # 'da' sorts the highest numbers first with the first click.
@@ -343,8 +363,7 @@ HISTORY_COLUMNS: list[dict] = [
 ]
 
 TAGS_TEMPLATE = """
-    <span v-for="tag in props.row.shown_tags" :key="tag" class="tag cut" :title="tag">
-      {{ tag }}</span>
+    <span v-for="tag in props.row.shown_tags" :key="tag" class="tag cut">{{ tag }}</span>
     <span v-if="props.row.more_tags" class="hint" :title="props.row.all_tags">
       +{{ props.row.more_tags }}
     </span>
@@ -380,7 +399,7 @@ PROFILE_NAME_SLOT = f"""
     </span>
     <span v-if="props.row.color" class="profile-color"
           :style="{{'--profile-color': props.row.color}}"></span>
-    <button type="button" class="text-button name cut" :title="props.row.name"
+    <button type="button" class="text-button name cut"
             :data-profile="props.row.profile_id"
             @click="() => $parent.$emit('edit', props.row)">{{{{ props.row.name }}}}</button>
     <q-btn v-if="props.row.has_code" flat icon="sym_o_key" class="btn-icon"
@@ -390,8 +409,9 @@ PROFILE_NAME_SLOT = f"""
     </q-btn>
     <span v-if="props.row.match" class="hint cut match" :class="props.row.match_class"
           :title="props.row.match_title">{{{{ props.row.match }}}}</span>
-    <span v-else-if="props.row.notes" class="hint cut row-note" :title="props.row.notes">
-      {{{{ props.row.notes }}}}</span>
+    <button v-else-if="props.row.notes" type="button" class="text-button hint cut row-note"
+            :data-note="props.row.profile_id"
+            :data-full="props.row.notes">{{{{ props.row.notes }}}}</button>
   </div>
   <div v-if="props.row.reason || props.row.vanish_text" class="row-reason"
        :class="[props.row.reason_class, {{beside: props.row.is_repair_offered}}]"
@@ -429,7 +449,7 @@ TAGS_SLOT = """
 <q-td :props="props">
   <div class="cell">
     <button v-for="tag in props.row.shown_tags" :key="tag" type="button"
-            class="text-button tag cut" :title="tag"
+            class="text-button tag cut"
             @click="() => $parent.$emit('tag', tag)">{{ tag }}</button>
     <span v-if="props.row.more_tags" class="hint" :title="props.row.all_tags">
       +{{ props.row.more_tags }}
@@ -456,7 +476,8 @@ PROFILE_LOCATION_SLOT = f"""
 NOTES_SLOT = """
 <q-td :props="props">
   <div class="cell">
-    <span class="cut muted" :title="props.row.notes">{{ props.row.notes }}</span>
+    <button type="button" class="text-button cut note" :data-note="props.row.profile_id"
+            :data-full="props.row.notes">{{ props.row.notes || '[[Add a note]]' }}</button>
   </div>
 </q-td>
 """
@@ -601,10 +622,13 @@ PROXY_COLUMN_WIDTH_BY_CLASS: dict[str, int] = {
     'col-label': 1260,
     'col-used': 1100,
 }
-HIDDEN_COLUMN_COUNT = ' + '.join(
-    f'($q.screen.width < {width})'
-    for width in PROXY_COLUMN_WIDTH_BY_CLASS.values()
-)
+HIDDEN_COLUMN_COUNT = ' + '.join([
+    "props.cols.filter((col) => col.classes?.endsWith(' unseen')).length",
+    *(
+        f"props.cols.some((col) => col.classes === '{name}' && $q.screen.width < {width})"
+        for name, width in PROXY_COLUMN_WIDTH_BY_CLASS.items()
+    ),
+])
 PROXY_CHILDREN_TEMPLATE = f"""
 <q-tr v-if="props.row.is_expanded" class="row-children">
   <q-td :colspan="props.cols.length + 1 - ({HIDDEN_COLUMN_COUNT})">
@@ -640,7 +664,7 @@ PROXY_CHILDREN_TEMPLATE = f"""
             <span class="state" :title="child.is_running ? '[[Running]]' : ''">
               <span v-if="child.is_running" class="dot"></span>
             </span>
-            <button type="button" class="text-button name cut" :title="child.name"
+            <button type="button" class="text-button name cut"
                     @click="() => $parent.$emit('open_child', child)">{{{{ child.name }}}}</button>
           </div>
           <div class="cell" :title="child.location_title">
@@ -689,7 +713,7 @@ PROXY_BODY_SLOT = f"""
       <q-spinner v-if="props.row.checking" size="12px"></q-spinner>{LOCATION_TEMPLATE}
     </div>
     <div v-if="props.row.reasons.length" class="row-reason muted">
-      <span><template v-for="(reason, index) in props.row.reasons"><template
+      <span class="cut"><template v-for="(reason, index) in props.row.reasons"><template
         v-if="index"> · </template><span :class="reason.tone">{{{{ reason.text }}}}</span>
       </template></span>
     </div>
@@ -706,8 +730,7 @@ PROXY_BODY_SLOT = f"""
   </q-td>
   <q-td key="tags" :props="props">
     <div class="cell">
-      <span v-if="props.row.label" class="cut" :title="props.row.label">
-        {{{{ props.row.label }}}}</span>
+      <span v-if="props.row.label" class="cut">{{{{ props.row.label }}}}</span>
       {TAGS_TEMPLATE}
     </div>
   </q-td>
@@ -803,58 +826,55 @@ RESULT_BODY_SLOT = """
                   .replace('{name}', () => props.row.profile)"></q-checkbox>
   </q-td>
   <q-td key="outcome" :props="props">
-    <span :class="props.row.look" :title="props.row.reason">{{ props.row.outcome }}</span>
+    <div class="cut" :class="props.row.look" :title="props.row.reason">{{ props.row.outcome }}</div>
     <div v-if="props.row.own_count" class="hint cut"
          :title="'[[Filled in by the AI itself: {answers}]]'
            .replace('{answers}', () => props.row.own_answers)">{{ props.row.own_text }}</div>
   </q-td>
   <q-td key="task" :props="props">
     <div class="cut" :title="props.row.task_text">{{ props.row.task }}</div>
-    <div v-if="props.row.reason" class="hint cut" :title="props.row.reason">
-      {{ props.row.reason }}
-    </div>
+    <div v-if="props.row.reason" class="hint cut">{{ props.row.reason }}</div>
   </q-td>
   <q-td key="profile" :props="props">
     <div class="cut">{{ props.row.profile }}</div>
-    <div v-if="props.row.profile_hint" class="hint cut" :title="props.row.profile_hint">
-      {{ props.row.profile_hint }}
-    </div>
+    <div v-if="props.row.profile_hint" class="hint cut">{{ props.row.profile_hint }}</div>
   </q-td>
   <q-td v-if="props.row.value_count && !props.row.found" :colspan="props.row.value_count">
-    <div class="muted cut" :title="props.row.reason">{{ props.row.reason }}</div>
+    <div class="muted cut">{{ props.row.reason }}</div>
   </q-td>
   <template v-else>
     <q-td v-for="col in props.cols.filter(col => col.name.startsWith('value_'))" :key="col.name"
           :props="props">
-      <div class="cut" :title="props.row[col.name]">{{ props.row[col.name] }}</div>
+      <div class="cut">{{ props.row[col.name] }}</div>
     </q-td>
   </template>
   <q-td key="found" :props="props">
-    <div class="cut" :title="props.row.found">{{ props.row.found }}</div>
-    <div v-if="props.row.used" class="hint cut" :title="props.row.used">{{ props.row.used }}</div>
+    <div class="cut" :data-full="props.row.found_lines">{{ props.row.found }}</div>
+    <div v-if="props.row.used" class="hint cut">{{ props.row.used }}</div>
   </q-td>
-  <q-td key="cost" :props="props">{{ props.row.cost_text }}</q-td>
-  <q-td key="duration" :props="props">{{ props.row.duration_text }}</q-td>
-  <q-td key="started" :props="props">{{ props.row.started_text }}</q-td>
+  <q-td key="cost" :props="props"><div class="cut">{{ props.row.cost_text }}</div></q-td>
+  <q-td key="duration" :props="props"><div class="cut">{{ props.row.duration_text }}</div></q-td>
+  <q-td key="started" :props="props"><div class="cut">{{ props.row.started_text }}</div></q-td>
 </q-tr>
 """
 
-VALUE_HEADER_SLOT = """
+VALUE_HEADER_SLOT = f"""
 <q-tr>
-  <q-th v-for="col in props.cols" :key="col.name" :props="props">
+  <q-th v-for="col in props.cols" :key="col.name" :props="props"
+        :data-column="col.width_name || col.name">
     <div class="cell">
-      <span class="cut" :title="col.label">{{ col.label }}</span>
+      <span class="cut">{{{{ col.label }}}}</span>
       <template v-if="col.name !== 'profile'">
         <q-btn v-if="col.is_secret" flat icon="sym_o_visibility" class="btn-icon"
                title="[[Show or hide the passwords]]" aria-label="[[Show or hide the passwords]]"
                @click="() => $parent.$emit('reveal')"></q-btn>
         <q-btn flat icon="sym_o_vertical_align_bottom" class="btn-icon"
                title="[[Put the first value into all rows]]"
-               :aria-label="'[[Put the first {name} into all rows]]'
-                 .replace('{name}', () => col.label)"
+               :aria-label="'[[Put the first {{name}} into all rows]]'
+                 .replace('{{name}}', () => col.label)"
                @click="() => $parent.$emit('fill', col.label)"></q-btn>
       </template>
-    </div>
+    </div>{COLUMN_EDGE_TEMPLATE.replace('COLUMN', 'col')}
   </q-th>
 </q-tr>
 """
@@ -862,7 +882,7 @@ VALUE_HEADER_SLOT = """
 VALUE_BODY_SLOT = r"""
 <q-tr :props="props">
   <q-td key="profile" :props="props">
-    <div class="cut" :title="props.row.title">{{ props.row.title }}</div>
+    <div class="cut">{{ props.row.title }}</div>
   </q-td>
   <q-td v-for="(col, index) in props.cols.slice(1)" :key="col.name" :props="props">
     <input :class="{secret: col.is_secret}" placeholder="[[empty]]" autocomplete="off"
@@ -898,10 +918,10 @@ OFFER_BODY_SLOT = """
   <q-td v-for="col in props.cols" :key="col.name" :props="props"
         :title="props.row[`${col.name}_hint`]">
     <div v-if="col.name === 'title'" class="offer-title">
-      <span class="cut" :title="props.row.title">{{ props.row.title }}</span>
+      <span class="cut">{{ props.row.title }}</span>
       <span v-if="props.row.mark" class="tag">{{ props.row.mark }}</span>
     </div>
-    <template v-else>{{ props.row[`${col.name}_text`] }}</template>
+    <div v-else class="cut">{{ props.row[`${col.name}_text`] }}</div>
   </q-td>
 </q-tr>
 """
@@ -918,7 +938,7 @@ HISTORY_ROW_SLOT = """
   <q-td v-if="props.row.ip || props.row.exit_text">
     <div v-if="props.row.ip" class="event-exit">
       <span class="mono">{{ props.row.country_code }}</span>
-      <span class="cut" :title="props.row.city">{{ props.row.city }}</span>
+      <span class="cut">{{ props.row.city }}</span>
       <span class="mono muted" :title="props.row.full_ip">{{ props.row.ip }}</span>
     </div>
     <div v-else :class="props.row.exit_class">{{ props.row.exit_text }}</div>
