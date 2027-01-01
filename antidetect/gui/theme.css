@@ -249,7 +249,7 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
 .events .q-table tbody tr + tr:not(.day) td { border-top: 1px solid var(--line); }
 .events .q-table tbody tr.day td { padding: 12px 8px 4px; font-weight: 600; }
 .events .q-table tbody tr.day + tr td { border-top: 0; }
-.dialog.trash { width: 780px; }
+.dialog.trash { width: 880px; }
 .dialog.import { width: 860px; }
 .events.import .q-table__middle { max-height: 44vh; }
 .events.import .q-table .q-table--col-auto-width { width: 36px; padding: 4px 0 0 4px; }

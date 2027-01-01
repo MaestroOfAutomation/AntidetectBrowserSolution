@@ -2872,8 +2872,6 @@
   "Vanishes within 10 minutes": "Verschwindet binnen 10 Minuten",
   "It opens now and vanishes with everything in it when you close it.": "Es öffnet sich jetzt und verschwindet beim Schließen mit allem, was darin ist.",
   "The proxy of the last time is deleted. Without another one sites see your own IP.": "Der Proxy vom letzten Mal ist gelöscht. Ohne einen anderen sehen Websites deine echte IP.",
-  "Deleted profiles and logins wait here for {days} days with all that is in them. Then they are deleted for good.": "Gelöschte Profile und Accounts warten hier {days} Tage mit allem, was darin ist. Danach werden sie endgültig gelöscht.",
-  "The trash is empty. A deleted profile or login waits here for {days} days and can come back.": "Der Papierkorb ist leer. Ein gelöschtes Profil oder ein gelöschter Account wartet hier {days} Tage und lässt sich zurückholen.",
   "New profiles can take these settings, but not the cookies, the proxy and the notes. Each one gets a device of its own.": "Neue Profile können diese Einstellungen übernehmen, aber nicht die Cookies, den Proxy und die Notizen. Jedes bekommt ein eigenes Gerät.",
   "A new tab shows a folder with these sites on the bookmarks bar. A profile keeps its own bookmarks. Change the shared ones only here: each start of a profile brings them back.": "Ein neuer Tab zeigt in der Lesezeichenleiste einen Ordner mit diesen Websites. Eigene Lesezeichen eines Profils bleiben. Ändere die gemeinsamen nur hier: Jeder Start eines Profils stellt sie wieder her.",
   "One link per line. A line without a link starts a folder.": "Ein Link pro Zeile. Eine Zeile ohne Link beginnt einen neuen Ordner.",
@@ -2919,7 +2917,6 @@
   "one time temporary throwaway disposable incognito private clean profile browser": "einmalig temporär wegwerfprofil inkognito privat leer sauber profil browser",
   "new create add several many bulk template profiles accounts": "neu erstellen anlegen hinzufügen mehrere viele auf einmal vorlage profile accounts",
   "shared bookmarks links sites favorites": "gemeinsame geteilte lesezeichen links websites favoriten",
-  "trash bin deleted removed profiles logins passkeys restore undo recover back": "papierkorb gelöscht entfernt profile accounts passkeys wiederherstellen rückgängig zurückholen",
   "extensions addons plugins wallet chrome web store update": "erweiterungen addons plugins wallet chrome web store update aktualisieren",
   "To keep it, press Keep beside its name in the ABS app.": "Um es zu behalten, klicke in der ABS-App neben seinem Namen auf „Behalten“.",
   "This profile vanishes when you close it": "Dieses Profil verschwindet beim Schließen",
@@ -2992,7 +2989,6 @@
   "{login_count} logins for {run_count} profiles: choose one for each, or a single one for all.": "{login_count} Accounts für {run_count} Profile: Wähle für jedes einen oder einen einzigen für alle.",
   "Its password, 2FA key, backup codes and passkeys are deleted from this computer, also from the copies of the logins. There is no undo.": "Passwort, 2FA-Schlüssel, Backup-Codes und Passkeys werden von diesem Computer gelöscht, auch aus den Kopien der Accounts. Das lässt sich nicht rückgängig machen.",
   "The passkey is deleted from this computer, also from the copies of the logins. There is no undo. Remove it in the settings of the site too.": "Der Passkey wird von diesem Computer gelöscht, auch aus den Kopien der Accounts. Das lässt sich nicht rückgängig machen. Entferne ihn auch in den Einstellungen der Website.",
-  "Profiles with their cookies and wallets and logins with their passkeys are deleted from this computer, also from the copies of the logins. There is no undo.": "Profile mit ihren Cookies und Wallets und Accounts mit ihren Passkeys werden von diesem Computer gelöscht, auch aus den Kopien der Accounts. Das lässt sich nicht rückgängig machen.",
   "Deleted. {count} old copies of the logins do not open on this computer, so it can still be in them.": {
     "one": "Gelöscht. {count} alte Kopie der Accounts lässt sich auf diesem Computer nicht öffnen, darin kann er noch stehen.",
     "other": "Gelöscht. {count} alte Kopien der Accounts lassen sich auf diesem Computer nicht öffnen, darin kann er noch stehen."
@@ -3244,5 +3240,27 @@
     "one": "Die Proxys reichen für {own_count} von {count} Profil. Die anderen bekommen:",
     "other": "Die Proxys reichen für {own_count} von {count} Profilen. Die anderen bekommen:"
   },
-  "The same proxies again": "Noch einmal dieselben Proxys"
+  "The same proxies again": "Noch einmal dieselben Proxys",
+  "What you delete waits here for {days} days with all that is in it. Then it is deleted for good.": "Was Sie löschen, wartet hier {days} Tage mit allem, was darin ist. Danach wird es endgültig gelöscht.",
+  "The trash is empty. Deleted profiles, logins, AI tasks and their runs wait here for {days} days and can come back.": "Der Papierkorb ist leer. Gelöschte Profile, Accounts, KI-Aufgaben und ihre Durchläufe warten hier {days} Tage und lassen sich zurückholen.",
+  "The trash keeps it all for {days} days.": "Der Papierkorb bewahrt alles {days} Tage auf.",
+  "Its runs, results and screenshots are deleted from this computer. There is no undo.": "Ihre Durchläufe, Ergebnisse und Screenshots werden von diesem Computer gelöscht. Das lässt sich nicht rückgängig machen.",
+  "Their results and screenshots are deleted from this computer. There is no undo.": "Ergebnisse und Screenshots werden von diesem Computer gelöscht. Das lässt sich nicht rückgängig machen.",
+  "What it is": "Art",
+  "Passkey": "Passkey",
+  "trash bin deleted removed profiles logins passkeys tasks results restore undo recover": "papierkorb gelöscht entfernt profile accounts passkeys aufgaben ergebnisse wiederherstellen rückgängig zurückholen",
+  "Everything in the trash is deleted from this computer, the copies of the logins included. There is no undo.": "Alles im Papierkorb wird von diesem Computer gelöscht, auch aus den Kopien der Accounts. Das lässt sich nicht rückgängig machen.",
+  "The task is in the trash.": "Die Aufgabe ist im Papierkorb.",
+  "{count} runs are in the trash.": {
+    "one": "{count} Durchlauf ist im Papierkorb.",
+    "other": "{count} Durchläufe sind im Papierkorb."
+  },
+  "{count} runs of {name}": {
+    "one": "{name}: {count} Durchlauf",
+    "other": "{name}: {count} Durchläufe"
+  },
+  "Tasks and runs are back.": "Aufgaben und Durchläufe sind wieder da.",
+  "The runs are back.": "Die Durchläufe sind wieder da.",
+  "It starts by itself again.": "Sie startet wieder von selbst.",
+  "The task {name} is back.": "Die Aufgabe {name} ist wieder da."
 }

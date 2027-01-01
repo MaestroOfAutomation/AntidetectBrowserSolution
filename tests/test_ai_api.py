@@ -347,9 +347,11 @@ async def test_deleted_run_and_task_are_gone(ai: AiTasks, stand: Stand):  # noqa
     first = await ai.run(profile='ann 1', prompt='Log in')
     second = await ai.run(profile='ann 2', prompt='Log in')
     await ai.delete(first)
+    assert [trashed.run_count for trashed in stand.service.trash.list_deleted()] == [1]
     assert (await refuse(ai.wait(first))).code == 'run_not_found'
     assert await ai.list_runs(task=second.task_id) == [second]
-    await ai.delete_task(second.task_id)
+    await ai.delete_task(second.task_id, forever=True)
+    assert len(stand.service.trash.list_deleted()) == 1
     assert await ai.list_tasks() == []
     assert (await refuse(ai.stop(second))).code == 'run_not_found'
     assert (await refuse(ai.list_runs(task=second.task_id))).code == 'task_not_found'

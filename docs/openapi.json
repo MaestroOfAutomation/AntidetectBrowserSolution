@@ -7360,7 +7360,7 @@
           "ai"
         ],
         "summary": "Delete a run",
-        "description": "Stops the run and deletes it with its screenshots and files. The task keeps what it has learned.",
+        "description": "Stops the run and moves it with its screenshots and files into the trash of the window, 30 days later it is gone for good. The task keeps what it has learned.",
         "operationId": "deleteRun",
         "parameters": [
           {
@@ -7376,6 +7376,18 @@
               "title": "Run Id"
             },
             "description": "Id of the run."
+          },
+          {
+            "name": "forever",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Delete it at once with its files, past the trash.",
+              "default": false,
+              "title": "Forever"
+            },
+            "description": "Delete it at once with its files, past the trash."
           }
         ],
         "responses": {
@@ -8558,7 +8570,7 @@
           "ai"
         ],
         "summary": "Delete a task",
-        "description": "Stops its runs and deletes them too, with their results and files.",
+        "description": "Stops its runs and moves it with them, their results and files into the trash of the window, 30 days later it is gone for good.",
         "operationId": "deleteTask",
         "parameters": [
           {
@@ -8574,6 +8586,18 @@
               "title": "Reference"
             },
             "description": "Id or name of the task."
+          },
+          {
+            "name": "forever",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Delete it at once with its files, past the trash.",
+              "default": false,
+              "title": "Forever"
+            },
+            "description": "Delete it at once with its files, past the trash."
           }
         ],
         "responses": {

@@ -901,7 +901,7 @@ async def test_run_changed_while_5sim_answers(five_sim, service, monkeypatch, is
     closing = asyncio.create_task(service.close_left_numbers(is_start=False))
     await wait_until(lambda: five_sim.paths, '5sim не спросили')
     if is_deleted:
-        await service.delete_run(run)
+        await service.delete_runs([run])
     else:
         run.status = RunStatus.WAITING
     await closing
@@ -920,7 +920,7 @@ async def test_number_of_deleted_run_goes_back(five_sim, service, monkeypatch, i
     if is_task_deleted:
         await service.delete_task('t1')
     else:
-        await service.delete_run(run)
+        await service.delete_runs([run])
     await service.close_left_numbers(is_start=False)
     assert five_sim.order_by_id[1]['status'] == 'CANCELED'
     assert (service.run_by_id, service.get_run_folder(run).exists()) == ({}, False)

@@ -696,6 +696,19 @@ class RunEntry(StoredModel):
     created_at: datetime = Field(default_factory=utc_now)
 
 
+class TrashedTask(StoredModel):
+    """
+    Deleted task with its runs, or deleted runs of a task that stays.
+    """
+    trash_id: str = Field(default_factory=generate_short_id)
+    task_id: str
+    name: str
+    has_task: bool
+    run_count: int
+    size_bytes: int
+    deleted_at: datetime = Field(default_factory=utc_now)
+
+
 class MadeUpValue(StoredModel):
     """
     Text that the AI has typed into a field by itself: 'Flavour', 'Strawberry'.

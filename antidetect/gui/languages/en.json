@@ -546,5 +546,13 @@
   "The proxies are enough for {own_count} of {count} profiles. The others get:": {
     "one": "The proxies are enough for {own_count} of {count} profile. The others get:",
     "other": "The proxies are enough for {own_count} of {count} profiles. The others get:"
+  },
+  "{count} runs are in the trash.": {
+    "one": "{count} run is in the trash.",
+    "other": "{count} runs are in the trash."
+  },
+  "{count} runs of {name}": {
+    "one": "{count} run of {name}",
+    "other": "{count} runs of {name}"
   }
 }

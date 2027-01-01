@@ -18,6 +18,10 @@ the whole screen.
   them there.
 - **A password that you save in ABS 160 goes to the page Logins** by itself, for this profile only. A switch on that page
   turns it off.
+- **The trash keeps tasks of AI automation and their results too**: a task, a start or a single run that you delete waits
+  there for 30 days beside the profiles and logins. **Undo** in the notice brings it back at once, a task with its runs,
+  notes and schedule. Scripts that delete a run or a task put it there too, `?forever=true` and `forever=True` delete it
+  at once.
 - `"touch_points": 10` in the fingerprint keys gives a profile of a Windows laptop its touch screen.
 
 ### Fixed

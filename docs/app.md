@@ -289,6 +289,8 @@ a folder on its bookmarks bar, from its next start.
 brings it back at once. **⋮ → Trash** beside **New profile** lists the deleted ones with the days that are left:
 **Restore** or **Delete forever**, and **Restore all** brings every one back. After 30 days the app deletes them for good.
 On Windows a profile stays there while another program holds one of its files, and the app names it.
+Deleted logins, tasks of AI automation and their runs wait in the same list, also under **⋮ → Trash** of AI automation. A
+task comes back with its runs, results, notes and schedule.
 The cache of the browser goes at once, so a deleted profile takes little space. Before it deletes five profiles or more the
 app asks.
 
@@ -949,8 +951,8 @@ the AI and 35 seconds, the second 4 and 26.
 ### Share an automation
 
 **Share…** above the runs of a task, or below its form, gives the task to another person: **Copy** makes a text for a
-messenger, **Download** makes a file. The other person presses **Import automation…**, pastes the text or drops the file
-there and has the same task with its experience: your rules for all tasks, the notes about the task and its sites, and
+messenger, **Download** makes a file. The other person presses **⋮ → Import automation…**, pastes the text or drops the
+file there and has the same task with its experience: your rules for all tasks, the notes about the task and its sites, and
 the steps of the last good run.
 
 <p>
@@ -1011,7 +1013,8 @@ a copy of the 5sim API with its real prices, not with a paid number.
 - The provider sees everything else on the page, such as your name or an order. For private accounts take a model on
   this computer.
 - Runs stay in `ai/` of the data folder, for your user only. These files and the exports have the passwords in
-  plain text. **Delete this run…** and **Delete the task…** delete them with the screenshots, deleting a profile does not.
+  plain text. **Delete this run…** and **Delete the task…** move them with the screenshots to the [trash](#deleted-profiles),
+  **Delete forever** there removes them from the disk at once. Deleting a profile does not touch them.
 - The keys of the AI and of 5sim are in `settings.json` in the data folder, for your user only, and in its copies in
   `backups/`. They are in no log and no run, and in no file but the one for
   [another computer](#move-to-another-computer).
