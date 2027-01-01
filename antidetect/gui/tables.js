@@ -1,0 +1,362 @@
+// The widths of the columns of each '[data-table]' stand in a style of their own: the rows that come
+// every second draw the cells again and leave it alone.
+const tableColumns = (() => {
+  const lookByTable = LOOK_BY_TABLE;
+  const styleByTable = {};
+  const titlesByTable = new WeakMap();
+  const spaceByTable = new WeakMap();
+  const narrowest = 48;
+  const widest = 1600;
+  // A column without a width of its own takes the rest of the window, but never less than this.
+  const freeWidth = 140;
+  // A longer text stays cut, or the next columns go out of the window.
+  const readable = 640;
+  const readableOfAll = 400;
+  let drag = null;
+  let saveTimer = 0;
+
+  const listTables = (name) => [...document.querySelectorAll('[data-table]')]
+    .filter((table) => !name || table.dataset.table === name);
+  const findMiddle = (table) => table.querySelector('.q-table__middle');
+  const findStyle = (name) => {
+    styleByTable[name] ??= document.head.appendChild(document.createElement('style'));
+    return styleByTable[name];
+  };
+  const listTitles = (table) => [...table.querySelectorAll('thead th')]
+    .filter((title) => title.offsetWidth);
+  const sum = (numbers) => numbers.reduce((total, number) => total + number, 0);
+
+  // The last column takes what is left. The first free one grows and shrinks with the window.
+  const countWidths = (columns, look, space) => {
+    const last = columns.length - 1;
+    if (!look.widths) {
+      const missing = columns.map((column) => (column.isFree ? freeWidth - column.width : 0));
+      const total = space + sum(missing.filter((width) => width > 0));
+      return {widths: null, total};
+    }
+    const widths = columns.map(({key, width, isFree}) => (
+      look.widths[key] ?? (isFree ? Math.min(width, freeWidth) : width)
+    ));
+    const main = columns.findIndex((column) => column.isFree);
+    if (main >= 0 && main < last && look.widths[columns[main].key]) {
+      const total = sum(widths);
+      const added = Math.max(space - Math.max(total, look.space), 0);
+      const taken = space < look.space ? Math.max(total - space - look.overflow, 0) : 0;
+      const left = Math.max(widths[main] - freeWidth, 0);
+      widths[main] += added - Math.min(taken, left);
+    }
+    return {widths, total: sum(widths)};
+  };
+
+  const readColumns = (table) => {
+    const style = findStyle(table.dataset.table);
+    const middle = findMiddle(table);
+    const left = middle.scrollLeft;
+    style.disabled = true;
+    const columns = listTitles(table).map((title) => ({
+      key: title.dataset.column,
+      width: title.offsetWidth,
+      isFree: Boolean(title.dataset.column) && !title.style.width,
+    }));
+    style.disabled = false;
+    return {columns, left};
+  };
+
+  const show = (table, columns) => {
+    const name = table.dataset.table;
+    const look = lookByTable[name] ?? {};
+    const space = findMiddle(table).clientWidth;
+    const {widths, total} = countWidths(columns, look, space);
+    const scope = `[data-table="${CSS.escape(name)}"]`;
+    const rules = total > space || widths ? [`${scope} .q-table { min-width: ${total}px; }`] : [];
+    columns.forEach(({key}, index) => {
+      if (!widths || !key) return;
+      const width = index < columns.length - 1 ? `${widths[index]}px` : 'auto';
+      rules.push(`${scope} th[data-column="${CSS.escape(key)}"] { width: ${width} !important; }`);
+    });
+    const text = rules.join('\n');
+    const style = findStyle(name);
+    if (style.textContent !== text) style.textContent = text;
+    table.toggleAttribute('data-wide', total > space);
+    return Math.max(total - space, 0);
+  };
+
+  const fit = (table) => {
+    const middle = findMiddle(table);
+    if (!middle?.clientWidth || drag?.table === table) return;
+    spaceByTable.set(table, middle.clientWidth);
+    const {columns, left} = readColumns(table);
+    show(table, columns);
+    middle.scrollLeft = left;
+  };
+
+  const save = (name) => {
+    const {widths = {}, space = 0, overflow = 0} = lookByTable[name] ?? {};
+    emitEvent('table_columns', {table: name, widths, space, overflow});
+  };
+
+  // The widths on the screen become the chosen ones: the other columns stay where they are.
+  const keep = (table) => {
+    const name = table.dataset.table;
+    const widths = {...lookByTable[name]?.widths};
+    for (const title of listTitles(table).slice(0, -1)) {
+      const {column} = title.dataset;
+      if (column) widths[column] = Math.floor(title.getBoundingClientRect().width);
+    }
+    lookByTable[name] = {widths, space: findMiddle(table).clientWidth, overflow: 0};
+  };
+
+  const resize = (table, columns, widthByColumn) => {
+    const look = lookByTable[table.dataset.table];
+    for (const [column, width] of Object.entries(widthByColumn)) {
+      look.widths[column] = Math.round(Math.min(Math.max(width, narrowest), widest));
+    }
+    look.overflow = show(table, columns);
+  };
+
+  const measureField = (field) => {
+    const pen = document.createElement('canvas').getContext('2d');
+    pen.font = getComputedStyle(field).font;
+    return pen.measureText(field.value).width + 20;
+  };
+
+  const measureText = (table, limit) => {
+    const middle = findMiddle(table);
+    const {scrollLeft, scrollTop} = middle;
+    const style = findStyle(table.dataset.table);
+    style.disabled = true;
+    table.dataset.measured = '';
+    const widthByColumn = {};
+    const fields = [...table.querySelectorAll('tbody td input[data-cell]')];
+    for (const title of listTitles(table)) {
+      if (!title.querySelector('.column-edge')) continue;
+      const typed = fields
+        .filter((field) => field.closest('td').cellIndex === title.cellIndex)
+        .map(measureField);
+      const width = Math.max(Math.ceil(title.getBoundingClientRect().width) + 1, ...typed);
+      widthByColumn[title.dataset.column] = Math.min(width, limit);
+    }
+    delete table.dataset.measured;
+    style.disabled = false;
+    middle.scrollTo(scrollLeft, scrollTop);
+    return widthByColumn;
+  };
+
+  const fitText = (table, column) => {
+    const {columns} = readColumns(table);
+    const widthByColumn = measureText(table, column ? readable : readableOfAll);
+    keep(table);
+    resize(table, columns, column ? {[column]: widthByColumn[column]} : widthByColumn);
+    save(table.dataset.table);
+  };
+
+  const findEdge = (event) => {
+    const edge = event.target.closest?.('.column-edge');
+    if (!edge) return null;
+    const title = edge.closest('th');
+    return {edge, title, column: title.dataset.column, table: edge.closest('[data-table]')};
+  };
+
+  const endDrag = (isSaved) => {
+    if (!drag) return;
+    const {table, look, isMoved} = drag;
+    drag = null;
+    document.documentElement.removeAttribute('data-resizing');
+    if (!isMoved) return;
+    if (!isSaved) {
+      lookByTable[table.dataset.table] = look;
+      fit(table);
+      return;
+    }
+    save(table.dataset.table);
+  };
+
+  document.addEventListener('pointerdown', (event) => {
+    const found = event.button === 0 && findEdge(event);
+    if (!found) return;
+    found.edge.setPointerCapture(event.pointerId);
+    drag = {
+      ...found,
+      startX: event.clientX,
+      width: found.title.getBoundingClientRect().width,
+      look: lookByTable[found.table.dataset.table],
+      isLast: listTitles(found.table).at(-1) === found.title,
+      isMoved: false,
+    };
+  });
+  document.addEventListener('pointermove', (event) => {
+    if (!drag) return;
+    const moved = event.clientX - drag.startX;
+    if (!drag.isMoved) {
+      if (Math.abs(moved) < 3) return;
+      drag.isMoved = true;
+      document.documentElement.setAttribute('data-resizing', '');
+      drag.columns = readColumns(drag.table).columns;
+      keep(drag.table);
+    }
+    resize(drag.table, drag.columns, {[drag.column]: drag.width + moved});
+    if (drag.isLast) findMiddle(drag.table).scrollLeft = widest;
+  });
+  document.addEventListener('pointerup', () => endDrag(true));
+  document.addEventListener('pointercancel', () => endDrag(false));
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || !drag) return;
+    event.stopPropagation();
+    endDrag(false);
+  }, true);
+  document.addEventListener('dblclick', (event) => {
+    const found = findEdge(event);
+    if (found) fitText(found.table, found.column);
+  });
+  document.addEventListener('keydown', (event) => {
+    const found = findEdge(event);
+    if (!found || event.ctrlKey || event.metaKey || event.altKey) return;
+    const step = {ArrowLeft: -1, ArrowRight: 1}[event.key];
+    const isFit = event.key === 'Enter' || event.key === ' ';
+    if (!step && !isFit) return;
+    event.preventDefault();
+    if (isFit) {
+      fitText(found.table, found.column);
+      return;
+    }
+    const {columns} = readColumns(found.table);
+    const width = found.title.getBoundingClientRect().width;
+    keep(found.table);
+    resize(found.table, columns, {[found.column]: width + step * (event.shiftKey ? 64 : 16)});
+    clearTimeout(saveTimer);
+    saveTimer = setTimeout(() => save(found.table.dataset.table), 400);
+  });
+  document.addEventListener('focusin', (event) => {
+    const found = findEdge(event);
+    if (found) found.edge.setAttribute('aria-valuenow', found.title.offsetWidth);
+  });
+
+  const sizes = new ResizeObserver((changes) => {
+    for (const {target} of changes) {
+      const table = target.closest('[data-table]');
+      if (table && spaceByTable.get(table) !== target.clientWidth) fit(table);
+    }
+  });
+  const watch = () => {
+    for (const table of listTables()) {
+      const middle = findMiddle(table);
+      if (!middle) continue;
+      const titles = [...table.querySelectorAll('thead th')]
+        .map((title) => `${title.dataset.column}:${title.className}`)
+        .join('|');
+      if (titlesByTable.get(table) === titles) continue;
+      if (!titlesByTable.has(table)) sizes.observe(middle);
+      titlesByTable.set(table, titles);
+      fit(table);
+    }
+  };
+  new MutationObserver(watch).observe(document.body, {
+    childList: true, subtree: true, attributeFilter: ['class', 'data-column'],
+  });
+
+  const reset = (name) => {
+    delete lookByTable[name];
+    listTables(name).forEach(fit);
+    save(name);
+  };
+
+  return {
+    countWidths,
+    fitAll: (name) => listTables(name).forEach((table) => fitText(table)),
+    reset,
+    resetAll: () => Object.keys(lookByTable).forEach(reset),
+  };
+})();
+
+// A tooltip of the browser comes for a text that is not cut too, and nobody can copy it.
+(() => {
+  const card = document.createElement('div');
+  const words = card.appendChild(document.createElement('div'));
+  const copy = card.appendChild(document.createElement('button'));
+  card.className = 'full-text';
+  words.className = 'full-text-words';
+  copy.className = 'text-button link';
+  copy.type = 'button';
+  copy.textContent = '[[Copy]]';
+  let shown = null;
+  let showTimer = 0;
+  let hideTimer = 0;
+
+  const isCut = (element) => element.scrollWidth > element.clientWidth + 1;
+  const findCut = (target) => {
+    const field = target.closest('[data-table] input[data-cell]:not(.secret)');
+    if (field) return isCut(field) ? field : null;
+    let element = target.closest('.cut');
+    while (element && !isCut(element)) element = element.parentElement.closest('.cut');
+    return element;
+  };
+  const readText = (element, title) => {
+    // Trap: a button has a 'value' too, and it is empty.
+    const seen = element.matches('input') ? element.value : element.textContent;
+    const text = element.dataset.full || seen.replace(/\s+/g, ' ').trim();
+    return !title || text.includes(title) ? text : title.includes(text) ? title : `${text}\n${title}`;
+  };
+
+  const hide = () => {
+    clearTimeout(showTimer);
+    clearTimeout(hideTimer);
+    if (!shown) return;
+    const {titled, title} = shown;
+    if (titled && !titled.title) titled.title = title;
+    shown = null;
+    card.remove();
+  };
+  const show = () => {
+    if (!shown?.element.isConnected) return;
+    words.textContent = shown.text;
+    copy.dataset.copy = shown.text;
+    document.body.append(card);
+    const box = shown.element.getBoundingClientRect();
+    const isLow = box.bottom + card.offsetHeight + 12 > innerHeight && box.top > innerHeight / 2;
+    const left = Math.min(box.left - 9, innerWidth - card.offsetWidth - 8);
+    card.style.left = `${Math.max(left, 8)}px`;
+    card.style.top = `${isLow ? box.top - card.offsetHeight - 2 : box.bottom + 2}px`;
+    words.scrollTop = 0;
+  };
+  const plan = (element) => {
+    if (element === shown?.element) return;
+    hide();
+    if (!element) return;
+    const titled = element.closest('[title]');
+    const title = titled?.title;
+    // Trap: the browser shows a 'title' above the card, and it says the same.
+    titled?.removeAttribute('title');
+    shown = {element, titled, title, text: readText(element, title)};
+    showTimer = setTimeout(show, 400);
+  };
+
+  document.addEventListener('pointerover', (event) => {
+    if (event.buttons || event.pointerType === 'touch') return;
+    clearTimeout(hideTimer);
+    if (card.contains(event.target)) return;
+    const element = findCut(event.target);
+    if (element || !card.isConnected) plan(element);
+    else hideTimer = setTimeout(hide, 250);
+  });
+  document.addEventListener('focusin', (event) => {
+    if (card.contains(event.target) || !event.target.matches?.('button:focus-visible')) return;
+    plan(findCut(event.target.querySelector('.cut') ?? event.target));
+  });
+  document.addEventListener('focusout', (event) => {
+    if (event.target.contains(shown?.element) && !event.target.matches(':hover')) hide();
+  });
+  document.addEventListener('pointerdown', (event) => {
+    if (!card.contains(event.target)) hide();
+  }, true);
+  // The field or the dialog under the card keeps the focus.
+  copy.addEventListener('mousedown', (event) => event.preventDefault());
+  document.addEventListener('scroll', (event) => {
+    if (event.target !== words) hide();
+  }, true);
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' || event.target.matches?.('input, textarea')) hide();
+  }, true);
+  document.documentElement.addEventListener('pointerleave', () => {
+    hideTimer = setTimeout(hide, 250);
+  });
+})();

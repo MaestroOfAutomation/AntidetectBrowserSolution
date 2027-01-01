@@ -1180,6 +1180,8 @@ TRASH_COLUMNS: tuple[dict[str, str], ...] = (
         'label': '',
         'field': 'trash_id',
         'align': 'right',
+        'classes': 'col-actions',
+        'headerClasses': 'col-actions',
         'headerStyle': 'width: 220px',
     },
 )
@@ -1851,6 +1853,13 @@ setInterval(() => {
 </script>
 """
 RECENT_COMMANDS_FILE = 'recent-commands.json'
+TABLE_COLUMNS_FILE = 'table-columns.json'
+# The window alone knows whether a column of the usual ones fits it: '@media' of theme.css.
+COLUMN_CHOICE_HANDLER = """(event) => {
+  const item = event.target.closest('.q-item');
+  const isSeen = (part) => getComputedStyle(item.querySelector(part)).display !== 'none';
+  emit([isSeen('.column-mark'), isSeen('.column-room')]);
+}"""
 ACCENTS_PATTERN = '[\u0300-\u036f]'
 # NFKD takes 'ü' apart and leaves 'ı' of Turkish and 'đ' of Vietnamese whole.
 PLAIN_LETTERS: dict[int, str] = str.maketrans({'ı': 'i', 'đ': 'd'})
@@ -1910,6 +1919,7 @@ PALETTE_WORDS: dict[str, str] = {
     'import-task': 'import open automation shared file',
     'config': 'import export backup save transfer move settings proxies tasks computer file',
     'save-table': 'save download export csv excel table list profiles',
+    'columns': 'columns table width size reset show hide',
     'arrange-windows': 'arrange order tile grid windows',
     'help': 'help support guide manual question how docs telegram contact',
     'news': 'news what is new changelog version release update',

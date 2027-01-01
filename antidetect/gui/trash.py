@@ -27,6 +27,7 @@ from antidetect.gui.login_texts import (
 )
 from antidetect.gui.slots import TRASH_ACTIONS_SLOT
 from antidetect.gui.state import GuiState
+from antidetect.gui.table_columns import TableColumns
 from antidetect.gui.widgets import Buttons, ConfirmDialog, Toast
 from antidetect.login_vault import VAULT_ERRORS
 from antidetect.logins import LoginNotFoundError
@@ -358,6 +359,7 @@ class TrashDialog:
         self.table.add_slot('body-cell-actions', TRASH_ACTIONS_SLOT)
         self.table.on('restore', self._handle_restore)
         self.table.on('delete', self._handle_delete)
+        TableColumns('trash').attach(self.table)
 
     async def _handle_restore(self, event: GenericEventArguments):
         """

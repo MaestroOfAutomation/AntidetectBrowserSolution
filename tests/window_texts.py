@@ -32,7 +32,7 @@ ENGLISH_FILES = frozenset({
 ENGLISH_CONSTANT_PATTERN = (
     r'.*_(SCRIPT|PATTERN|CSS|URL|HANDLER|COLOR|PREFIX|ENV|KEY|HTML|FIELDS?|EVENTS|DISABLE|CELLS)'
     r'|.*_(COMMAND|CSS|SCRIPT|LOOK|CELL|FIELD|OPENER)_BY_.*|LANGUAGES?_.*|[A-Z_]+_(LANGUAGES|TAGS)|QUASAR_.*|BRAND_.*'
-    r'|EXAMPLE_(PROFILE|HEADLESS_TEXTS|BY_CLIENT)|CDP_ADDRESS|CHANGELOG_FILE|RECENT_COMMANDS_FILE|MIXED_.*|USUAL_PLACE'
+    r'|EXAMPLE_(PROFILE|HEADLESS_TEXTS|BY_CLIENT)|CDP_ADDRESS|CHANGELOG_FILE|(RECENT_COMMANDS|TABLE_COLUMNS)_FILE|MIXED_.*|USUAL_PLACE'
     r'|DEVELOPER_PARTS|SILENT_FAILURES|MODEL_ADVICE_STARTS|RUN_GROUP_BY_STATUS|START_NOTE_TONES'
     r'|SERVER_CLOCK_NAMES|BROWSER_ENDED_ERROR|CERTAIN_FINDINGS|RESULT_MEDIA_TYPE_BY_FORMAT'
     r'|MESSAGE_HINT|STICKY_TEMPLATE_PLACEHOLDER|PROXY_LINES_PLACEHOLDER|FINGERPRINT_CONFIG_PLACEHOLDER'
@@ -466,7 +466,7 @@ def list_template_texts() -> list[ShownText]:
         for name, value in list_own_constants(module):
             for part in list_values(value):
                 shown += list_marked(part, name)
-    for file_name in ('start_page.html', 'start_page.js'):
+    for file_name in ('start_page.html', 'start_page.js', 'tables.js'):
         template = (GUI_PATH / file_name).read_text(encoding='utf-8')
         shown += list_marked(template, file_name)
 

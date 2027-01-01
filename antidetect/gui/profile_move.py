@@ -21,6 +21,7 @@ from antidetect.gui.import_run import ProfileImportRun
 from antidetect.gui.language import say, say_columns, say_finished
 from antidetect.gui.slots import IMPORT_NAME_SLOT, IMPORT_NOTE_SLOT
 from antidetect.gui.state import GuiState
+from antidetect.gui.table_columns import TableColumns
 from antidetect.gui.widgets import Buttons, PropertySheet
 from antidetect.moving.constants import (
     BETA_TEXT,
@@ -181,6 +182,7 @@ class ProfileMovePanel:
         table.props('flat hide-bottom virtual-scroll').classes('events import')
         table.add_slot('body-cell-name', IMPORT_NAME_SLOT)
         table.add_slot('body-cell-note', IMPORT_NOTE_SLOT)
+        TableColumns('import').attach(table)
 
         return table
 

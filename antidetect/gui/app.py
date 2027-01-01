@@ -932,6 +932,7 @@ class GuiShell:
         ui.on('toggle_palette', lambda: self.palette.toggle())
         ui.add_body_html(say_template(COPY_SCRIPT))
         ui.add_body_html(say_template(NOTICE_SCRIPT))
+        self.state.column_book.render()
         with ui.element('div').classes('shell'):
             self._add_sidebar()
             self._add_pages()
@@ -1284,6 +1285,7 @@ class GuiServer:
         )
         self._set_default_props()
         ui.add_css(Path(__file__).with_name('theme.css'), shared=True)
+        ui.add_css(Path(__file__).with_name('tables.css'), shared=True)
         ui.add_body_html(SHORTCUTS_SCRIPT, shared=True)
         ui.add_body_html(LIVE_PICTURES_SCRIPT, shared=True)
         ui.add_body_html(PALETTE_SCRIPT, shared=True)

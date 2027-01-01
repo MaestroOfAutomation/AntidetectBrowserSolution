@@ -72,6 +72,7 @@ class TasksPage:
         )
         self.results: RunResults = RunResults(
             service=self.service,
+            column_book=state.column_book,
             on_open=self.show_run,
         )
         self.lists: ValueListsView = ValueListsView(state)
