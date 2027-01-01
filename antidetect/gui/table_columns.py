@@ -158,12 +158,8 @@ class TableColumns:
 
             # Trap: QTable forgets the order of '"sortBy": "notes"' without the column 'notes'.
             mark: str = 'shown' if is_shown else 'unseen'
-            arranged.append(
-                column | {
-                    field_name: f'{column.get(field_name, "")} {mark}'
-                    for field_name in ('classes', 'headerClasses')
-                },
-            )
+            look: str = f'{column.get("classes", "")} {mark}'
+            arranged.append(column | {'classes': look, 'headerClasses': look})
 
         return arranged
 

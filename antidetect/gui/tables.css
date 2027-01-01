@@ -1,7 +1,7 @@
 /* Widths, edges and menus of the columns of every table, and the card with a whole text: tables.js. */
 [data-table] thead th { overflow: hidden; }
 .column-title { display: inline-block; max-width: 100%; vertical-align: top; }
-th.sortable > .column-title { max-width: calc(100% - 18px); }
+th.sorted > .column-title { max-width: calc(100% - 18px); }
 .column-edge { position: absolute; z-index: 1; top: 0; bottom: 0; right: 0; width: 11px; cursor: col-resize;
                touch-action: none; user-select: none; -webkit-user-select: none; }
 .column-edge::after { content: ''; position: absolute; top: 6px; bottom: 6px; right: 0; width: 1px;

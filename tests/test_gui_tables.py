@@ -174,9 +174,9 @@ def test_single_row_hides_nothing(tmp_path: Path, row_count: int, same_columns: 
     (1100, 0, 1100, [40, 300, 160, 400, 100], 1000),
     # Окно выросло: лишнее место берёт первый свободный столбец.
     (1100, 0, 1300, [40, 500, 160, 400, 100], 1200),
-    # Окно сузилось: он же отдаёт, но не меньше 140.
+    # Окно сузилось: он же отдаёт, но не меньше 120.
     (1100, 0, 900, [40, 200, 160, 400, 100], 900),
-    (1100, 0, 500, [40, 140, 160, 400, 100], 840),
+    (1100, 0, 500, [40, 120, 160, 400, 100], 820),
     # Человек сам вытащил столбцы за край: в том же окне они там и остаются.
     (900, 100, 900, [40, 300, 160, 400, 100], 1000),
 ])
@@ -190,7 +190,7 @@ def test_window_changes_one_column(chosen_at: int, overflow: int, space: int, wi
 def test_usual_columns_scroll_in_narrow_window():
     """Никто ширин не выбирал: столбец без своей ширины не сжимается в кашу, таблица едет вбок."""
     columns = [('name', 30, True), ('location', 266, False), ('actions', 128, False)]
-    assert count_widths(columns=columns, look={}, space=424) == {'widths': None, 'total': 534}
+    assert count_widths(columns=columns, look={}, space=424) == {'widths': None, 'total': 514}
 
 
 def test_every_table_has_edges():

@@ -8,7 +8,7 @@ const tableColumns = (() => {
   const narrowest = 48;
   const widest = 1600;
   // A column without a width of its own takes the rest of the window, but never less than this.
-  const freeWidth = 140;
+  const freeWidth = 120;
   // A longer text stays cut, or the next columns go out of the window.
   const readable = 640;
   const readableOfAll = 400;
