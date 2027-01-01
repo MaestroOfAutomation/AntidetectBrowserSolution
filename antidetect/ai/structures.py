@@ -1,3 +1,4 @@
+import asyncio
 import random
 from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
@@ -301,6 +302,69 @@ class Point(NamedTuple):
     """
     x: float
     y: float
+
+
+class HandStepKind(StrEnum):
+    """
+    What a person does over the live picture of a page.
+    """
+    ALIVE = 'alive'
+    REST = 'rest'
+    DOWN = 'down'
+    DRAG = 'drag'
+    UP = 'up'
+    WHEEL = 'wheel'
+    TEXT = 'text'
+    KEY = 'key'
+    PASTE = 'paste'
+
+
+class HandStep(BaseModel):
+    """
+    One step of a person over the live picture, with its place in the points of the page.
+    """
+    kind: HandStepKind
+    x: float = 0.0
+    y: float = 0.0
+    button: Literal['left', 'middle', 'right'] = 'left'
+    # The second press of a double click has 2.
+    count: int = 1
+    dx: float = 0.0
+    dy: float = 0.0
+    # 'Shift', 'Control', 'Alt', 'Meta', as the keyboard of the person names them.
+    modifiers: tuple[str, ...] = ()
+    is_mac: bool = False
+    # A name of KeyboardEvent.key, or the letter of the place of a key: 'Enter', 'a'.
+    key: str = ''
+    text: str = ''
+
+    @property
+    def place(self) -> Point:
+        """
+        Return the place of the step on the page.
+        """
+        return Point(self.x, self.y)
+
+
+@dataclass
+class PersonPress:
+    """
+    Press of a button that the person has begun over the live picture.
+    """
+    step: HandStep
+    started_at: float
+    point: Point | None = None
+    is_over: bool = False
+    has_news: asyncio.Event = field(default_factory=asyncio.Event)
+
+
+class ListLine(BaseModel):
+    """
+    Line of a `<select>` of a page.
+    """
+    text: str
+    is_chosen: bool
+    is_locked: bool
 
 
 class CastFrame(NamedTuple):

@@ -53,6 +53,7 @@ from antidetect.ai.five_sim import (
 from antidetect.ai.handover import HandoverBook
 from antidetect.ai.login_values import LoginValues
 from antidetect.ai.model import ModelClient, ModelError, ProviderError
+from antidetect.ai.page_drivers import PageDrivers
 from antidetect.ai.page_reader import PageReader
 from antidetect.ai.pause_book import PauseBook, SourcePause
 from antidetect.ai.phone_line import PhoneLine
@@ -162,6 +163,11 @@ class AiService:
         )
         self.catalog: ModelCatalog = ModelCatalog()
         self.handovers: HandoverBook = HandoverBook()
+        self.drivers: PageDrivers = PageDrivers(
+            manager=manager,
+            handovers=self.handovers,
+            agent_by_run_id=self.agent_by_run_id,
+        )
         self.agents: AgentBook = AgentBook(manager.store)
         self.profile_maker: ProfileMaker = ProfileMaker(manager)
         self.models_by_access: dict[tuple[str, str], list[ModelInfo]] = {}
@@ -1570,6 +1576,7 @@ class AiService:
                 downloads=session.downloads,
                 folder=self.get_files_folder(run),
                 on_change=partial(self._save_run, run),
+                is_page_taken=lambda: agent.actions.is_page_taken,
             )
             reader.attach()
             session.login_ids_by_run_id[run.run_id] = set(
@@ -1593,6 +1600,7 @@ class AiService:
                 run.duration_s += monotonic() - started_at
                 run.duration_s -= agent.waited_s + model.paused_s
                 files.detach()
+                await self.drivers.leave(run.profile_id)
                 reader.detach()
                 del self.agent_by_run_id[run.run_id]
                 session.login_ids_by_run_id.pop(run.run_id, None)

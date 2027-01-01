@@ -1985,12 +1985,30 @@ def _to_impl_params(params: dict[str, Any]) -> dict[str, Any]:
     return impl_params
 
 
-def listen_to_mouse(page: Any, listener: MouseListener | None):
+def listen_to_mouse(page: Any, listener: MouseListener):
     """
-    Send a listener what humanize does with the mouse of a page, None ends it.
+    Send a listener what humanize does with the mouse of a page.
     """
     humanizer: PageHumanizer = getattr(page, PAGE_ATTRIBUTE)
     humanizer.host.listener = listener
+
+
+def leave_mouse(page: Any, listener: MouseListener):
+    """
+    Send a listener nothing more, another one of the page stays.
+    """
+    humanizer: PageHumanizer = getattr(page, PAGE_ATTRIBUTE)
+    if humanizer.host.listener is listener:
+        humanizer.host.listener = None
+
+
+def find_wheel_notch(page: Any) -> float:
+    """
+    Return the distance of one notch of the wheel of a page, 0.0 for a touchpad.
+    """
+    humanizer: PageHumanizer = getattr(page, PAGE_ATTRIBUTE)
+
+    return humanizer.notch_px
 
 
 @contextmanager

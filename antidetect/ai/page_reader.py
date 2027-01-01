@@ -115,6 +115,9 @@ class PageReader:
         """
         Take the questions of the sites for a file.
         """
+        if self.catches_files:
+            return
+
         self.catches_files = True
         # Without a listener Chrome opens the window of the system, and nobody is there to close it.
         for page in self.list_pages():

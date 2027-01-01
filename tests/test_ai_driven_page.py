@@ -208,3 +208,25 @@ async def test_way_of_person_is_not_on_screenshot(tmp_path: Path):
     assert len(agent.reader.mouse.trail.points) == 1
     assert not agent.reader.mouse.trail.presses
     assert agent.reader.mouse.trail.is_drawn
+
+
+@pytest.mark.parametrize('is_back_first', [True, False])
+async def test_clock_stands_while_person_drives(
+    tmp_path: Path, done_actions: list[AgentAction], is_back_first: bool,  # noqa: F811
+):
+    """Время прогона стоит с той секунды, как человек сел за руль, даже если модель ещё отвечает."""
+    model = SlowModel([LOG_IN, DONE])
+    agent = make_driven_agent(tmp_path, model=model)
+    work = asyncio.create_task(agent.work())
+    await asyncio.wait_for(model.is_asked.wait(), timeout=5.0)
+    await asyncio.wait_for(agent.give_page(), timeout=5.0)
+    await asyncio.sleep(0.2)
+    if is_back_first:
+        agent.take_page('')
+        assert 0.2 <= agent.waited_s < 1.0
+    model.can_answer.set()
+    if not is_back_first:
+        await wait_until(lambda: agent.run.status is RunStatus.ASKING, 'прогон не ждёт человека')
+        agent.take_page('')
+    await asyncio.wait_for(work, timeout=5.0)
+    assert 0.2 <= agent.waited_s < 1.0

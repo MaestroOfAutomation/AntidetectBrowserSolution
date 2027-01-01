@@ -13,7 +13,7 @@ from patchright.async_api import (
 
 from antidetect.ai.constants import MOUSE_COLOR
 from antidetect.ai.structures import MouseTrail, Point
-from antidetect.humanize import listen_to_mouse
+from antidetect.humanize import leave_mouse, listen_to_mouse
 
 
 class MouseWatch:
@@ -159,7 +159,7 @@ class MouseWatch:
         Take the circle off the tab and let its mouse go.
         """
         if self.page:
-            listen_to_mouse(page=self.page, listener=None)
+            leave_mouse(page=self.page, listener=self)
         if self.painter:
             self.painter.cancel()
         if self.session:

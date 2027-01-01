@@ -162,6 +162,7 @@ class Agent:
         self.is_given_back.set()
         self.page_poll_s: float = 0.1
         self.waited_s: float = 0.0
+        self.taken_at: float = 0.0
         self.max_cost_usd: float = max_cost_usd
         self.max_turns: int = 60
         self.max_names: int = 8
@@ -205,7 +206,9 @@ class Agent:
         """
         Show a question to the person and wait for the answer.
         """
-        started_at: float = monotonic()
+        # The clock of the run stands from the moment when the person takes the page.
+        started_at: float = self.taken_at or monotonic()
+        self.taken_at = 0.0
         self.answer = asyncio.get_running_loop().create_future()
         self.run.status = RunStatus.ASKING
         self.add_entry(
@@ -221,7 +224,8 @@ class Agent:
         self.last_seen = ''
         self.last_picture_name = None
         self.slot.release()
-        self.reader.release_choosers()
+        if not self.actions.is_page_taken:
+            self.reader.release_choosers()
         try:
             text: str = await self.answer
             # A script can answer while the person still drives the page.
@@ -252,6 +256,8 @@ class Agent:
         Let the person drive the page, a step that the AI has begun there ends first.
         """
         self.was_driven = True
+        if not self.answer:
+            self.taken_at = monotonic()
         self.actions.is_page_taken = True
         self.is_given_back.clear()
         await self.is_page_free.wait()
@@ -264,6 +270,10 @@ class Agent:
         """
         self.actions.is_page_taken = False
         self.driver_text = text
+        self.reader.catch_choosers()
+        if self.taken_at:
+            self.waited_s += monotonic() - self.taken_at
+        self.taken_at = 0.0
         self.is_given_back.set()
         question: RunEntry = self.run.entries[-1]
         # An open 'Yes' or 'No' stays open: it is about the AI and not about the page.
