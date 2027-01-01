@@ -27,6 +27,9 @@ the whole screen.
   again, **Browser…** gives them another browser. It says first that the fingerprint changes, and **Undo** takes it back.
 - A profile whose proxy does not work has the repair in its row: **New IP** where that helps, else **Fix the proxy…** with
   its old address in the field. Enter saves the address and starts the profile. The reason stands there once, without `407`.
+- **The window of the app opens where you closed it** and in the same size. When that monitor is gone, the window comes up
+  whole on another one.
+- The number beside **AI automation** says how many runs work now, it is orange when one of them needs you.
 
 ### Changed
 

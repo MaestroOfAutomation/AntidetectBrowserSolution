@@ -498,6 +498,7 @@ SHARED_DOMAIN_PATTERN = r'ac|co|com|gov|net|org'
 BULK_START_CONCURRENCY = 3
 LOG_LINES_LIMIT = 500
 NATIVE_WINDOW_SIZE: tuple[int, int] = (1280, 860)
+WINDOW_PLACE_FILE = 'window-place.json'
 FOLDER_OPENER_BY_PLATFORM: dict[str, str] = {
     'darwin': 'open',
 }

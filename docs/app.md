@@ -154,6 +154,8 @@ A switch in Settings → Behaviour turns it off, the text about the versions the
   `delete`, `stop`, `restart` and `new ip` without the whole name of a profile ask first.
 - `/` searches, `N` adds a profile or proxies, `--native` opens an own window. There is a light and a
   dark theme and no warning bar about command-line flags.
+- The own window opens in the size and at the place where you closed it. When that monitor is gone, it comes up whole on
+  another one.
 
 The editor shows what sites see of a profile:
 
@@ -691,7 +693,8 @@ of important ones somewhere else too.
 
 **AI automation** in the menu on the left does a task that you write in plain words. An AI sees the page and its
 screenshot, says what to click and type, and the app does it in the browser of the profile with human input. No
-script to record or to repair: when a site changes, the AI looks again.
+script to record or to repair: when a site changes, the AI looks again. The number beside **AI automation** says how many
+runs work now, it is orange when one of them needs you.
 
 ### Connect an AI
 

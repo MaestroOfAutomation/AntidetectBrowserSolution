@@ -433,6 +433,40 @@ async def test_menu_counts_running(state: GuiState, shells: list[GuiShell], monk
             assert label.text == ''
 
 
+@pytest.mark.parametrize(('statuses', 'count', 'title', 'color'), [
+    ([], '', '', None),
+    ([RunStatus.RUNNING] * 2 + [RunStatus.DONE, RunStatus.WAITING], '2', '2 running', 'run'),
+    ([RunStatus.RUNNING] * 3 + [RunStatus.ASKING], '4', '3 running · What waits for you: 1', 'warn'),
+    ([RunStatus.ASKING], '1', 'What waits for you: 1', 'warn'),
+])
+async def test_menu_counts_runs_of_ai(
+    state: GuiState,
+    shells: list[GuiShell],
+    statuses: list[RunStatus],
+    count: str,
+    title: str,
+    color: str | None,
+):
+    """У «AI automation» видно, сколько прогонов идёт, и оранжевым, что один из них ждёт человека."""
+    for number, status in enumerate(statuses):
+        state.ai._save_run(AiRun(
+            run_id=f'busy{number}',
+            task_id='t1',
+            profile_id='p1',
+            profile_name='ann',
+            model='cheap',
+            status=status,
+            entries=[RunEntry(kind=EntryKind.PERSON, text='Buy bread')],
+        ))
+    async with user_simulation(lambda: render_shell(state, shells)) as user:
+        await user.open('/')
+        with user:
+            shells[-1]._show_state()
+            label = shells[-1].tasks_label
+            assert (label.text, label.props.get('title', '')) == (count, title)
+            assert {'run', 'warn'} & set(label.classes) == ({color} if color else set())
+
+
 @pytest.mark.parametrize('theme', list(GuiTheme))
 async def test_page_is_dark_from_first_frame(state: GuiState, shells: list[GuiShell], theme: GuiTheme):
     """Цвет страницы стоит в её разметке: класс темы приходит со скриптами Quasar, и тёмная вспыхивала белым."""

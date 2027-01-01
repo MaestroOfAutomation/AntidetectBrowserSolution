@@ -1178,9 +1178,12 @@ def test_mac_menu_speaks_language_of_window(
     monkeypatch.setattr('sys.platform', 'darwin')
     monkeypatch.setattr('antidetect.gui.app.subprocess.run', Mock(return_value=SimpleNamespace(stdout=system_languages)))
     run_window(monkeypatch, manager)
-    [call] = sys.modules['antidetect.gui.app'].app.native.start_args.update.call_args_list
-    [title_by_action] = call.kwargs['args']
-    assert [*title_by_action.values(), call.kwargs['localization']['cocoa.menu.edit']] == titles
+    native = sys.modules['antidetect.gui.app'].app.native
+    [call] = native.start_args.update.call_args_list
+    place_path, title_by_action = call.kwargs['args']
+    [(_, text_by_name)] = [call.args for call in native.start_args.__setitem__.call_args_list]
+    assert [*title_by_action.values(), text_by_name['cocoa.menu.edit']] == titles
+    assert place_path == str(tmp_path / 'window-place.json')
 
 
 def test_mac_menu_gets_titles(monkeypatch: pytest.MonkeyPatch):

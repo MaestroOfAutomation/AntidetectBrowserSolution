@@ -1,5 +1,4 @@
 import asyncio
-import ctypes
 import json
 import logging
 import multiprocessing
@@ -33,6 +32,7 @@ from antidetect.extension_files import ExtensionFormatError
 from antidetect.extension_updates import ExtensionUpdater
 from antidetect.gui.agents_dialog import AgentsDialog
 from antidetect.gui.api import LocalApi
+from antidetect.gui.app_window import AppWindow
 from antidetect.gui.changelog_view import ChangelogDialog, ChangelogView
 from antidetect.gui.commands import CommandBook
 from antidetect.gui.connect import ConnectDialog
@@ -92,7 +92,7 @@ from antidetect.gui.live_pictures import LivePictures
 from antidetect.gui.login_codes import CodeDesk
 from antidetect.gui.login_texts import CODE_SCRIPT
 from antidetect.gui.logins import LoginsPage
-from antidetect.gui.native_menu import set_menu_titles
+from antidetect.gui.native_place import follow_window
 from antidetect.gui.palette import CommandPalette
 from antidetect.gui.palette_search import RecentCommands
 from antidetect.gui.problem_report import ProblemReportDialog
@@ -234,7 +234,7 @@ class GuiShell:
         self.warm_up_news: WarmUpNews = WarmUpNews(state)
         self.shown_asking_count: int = 0
         self.running_label: ui.label | None = None
-        self.asking_label: ui.label | None = None
+        self.tasks_label: ui.label | None = None
         self.update_item: SideItem | None = None
         self.help_menu: ui.menu | None = None
         self.dark: ui.dark_mode | None = None
@@ -619,6 +619,28 @@ class GuiShell:
             self.shown_address = address
         self.seen_address = address
 
+    def _show_runs(self, asking_count: int):
+        """
+        Show how many runs of the AI work, in orange when one of them needs the person.
+        """
+        running_count: int = self.state.ai.count_running()
+        titles: list[str] = []
+        if running_count:
+            titles.append(say('{count} running', count=running_count))
+        if asking_count:
+            waiting: str = say('What waits for you')
+            titles.append(f'{waiting}: {asking_count}')
+        title: str = ' · '.join(titles)
+        if title == self.tasks_label.props.get('title', ''):
+            return
+
+        self.tasks_label.props['title'] = title
+        self.tasks_label.set_text(str(running_count + asking_count) if titles else '')
+        self.tasks_label.classes(
+            add='warn' if asking_count else 'run',
+            remove='run' if asking_count else 'warn',
+        )
+
     def _show_state(self):
         """
         Show the theme, the running profiles, the runs that need the person and the new version.
@@ -630,7 +652,7 @@ class GuiShell:
             self.running_label.props['title'] = say('{count} running', count=running_count)
             self.running_label.set_text(running_text)
         asking_count: int = self.run_news.count()
-        self.asking_label.set_text(str(asking_count) if asking_count else '')
+        self._show_runs(asking_count)
         if asking_count != self.shown_asking_count:
             self.shown_asking_count = asking_count
             ui.page_title(f'({asking_count}) {BRAND_NAME}' if asking_count else BRAND_NAME)
@@ -704,8 +726,7 @@ class GuiShell:
             with self.item_by_page['profiles']:
                 self.running_label = ui.label().classes('side-count on')
             with self.item_by_page['tasks']:
-                self.asking_label = ui.label().classes('side-count warn')
-                self.asking_label.props['title'] = say('What waits for you')
+                self.tasks_label = ui.label().classes('side-count')
             ui.element('div').classes('space')
             self.update_item = SideItem(
                 title=say('Update'),
@@ -1112,21 +1133,6 @@ class GuiServer:
         # Trap: QImg lets a new picture fade in from nothing: '.q-img__image--with-transition'.
         ui.image.default_props('no-transition no-spinner')
 
-    @staticmethod
-    def _determine_window_place() -> dict[str, int | bool]:
-        """
-        Determine where the app window opens on Windows, maximized on a small screen.
-        """
-        # Workaround: pywebview leaves the place to Windows, and the window ends below the screen.
-        # SM_CXFULLSCREEN and SM_CYFULLSCREEN of a screen of 1920x1080 at 150 % -> 1280 and 649.
-        free_width: int = ctypes.windll.user32.GetSystemMetrics(16)
-        free_height: int = ctypes.windll.user32.GetSystemMetrics(17)
-        width, height = NATIVE_WINDOW_SIZE
-        if free_width < width or free_height < height:
-            return {'maximized': True}
-
-        return {'x': (free_width - width) // 2, 'y': (free_height - height) // 2}
-
     def _is_dark(self) -> bool:
         """
         Check if the app opens in the dark theme, its own or the one of the system.
@@ -1176,23 +1182,34 @@ class GuiServer:
             code = LANGUAGE.find_code(codes[0]) if codes else 'en'
         LANGUAGE.choose(code)
 
-    def _translate_mac_menu(self):
+    def _generate_mac_titles(self) -> dict[str, str]:
         """
-        Give the menu of the app window on macOS the language of the window.
+        Generate the menu of the app window on macOS in the language of the window.
         """
-        self._choose_mac_language()
         text_by_name: dict[str, str] = {
             name: say(text)
             for name, text in MAC_MENU_TEXT_BY_NAME.items()
         }
-        title_by_action: dict[str, str] = {
+        app.native.start_args['localization'] = text_by_name
+
+        return {
             action: text_by_name[name]
             for action, name in MAC_MENU_NAME_BY_ACTION.items()
         }
+
+    def _place_window(self):
+        """
+        Open the app window where it was and let its process remember the next place.
+        """
+        window: AppWindow = AppWindow(self.manager.store.data_path)
+        title_by_action: dict[str, str] = {}
+        if sys.platform == 'darwin':
+            self._choose_mac_language()
+            title_by_action = self._generate_mac_titles()
+        app.native.window_args.update(window.generate_args())
         app.native.start_args.update(
-            localization=text_by_name,
-            func=set_menu_titles,
-            args=(title_by_action,),
+            func=follow_window,
+            args=(str(window.path), title_by_action),
         )
 
     def is_port_busy(self) -> bool:
@@ -1328,9 +1345,8 @@ class GuiServer:
         if native and sys.platform == 'win32':
             # Workaround: a window takes no .svg: 'Could not set native window icon'.
             favicon_path = ICONS_PATH / 'antidetect.ico'
-            app.native.window_args.update(self._determine_window_place())
-        if native and sys.platform == 'darwin':
-            self._translate_mac_menu()
+        if native:
+            self._place_window()
 
         ui.run(
             host=host,

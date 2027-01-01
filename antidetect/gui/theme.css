@@ -770,6 +770,7 @@ tr:hover .tag { background: var(--bg); }
 .run-bar .run-pick { flex: 1 1 140px; max-width: 280px; }
 .run-tools { flex: 0 1 auto; margin-left: auto; display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap-s); }
 .side-item .side-count.warn { color: var(--warn); }
+.side-item .side-count.run { color: var(--accent); }
 .run-say .say-source { flex: 0 1 200px; min-width: 96px; }
 .tag-links { flex-wrap: wrap; gap: 0 var(--gap-l); }
 .run-lines { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: var(--gap-l); display: flex;
