@@ -270,22 +270,36 @@ const tableColumns = (() => {
 
 // A tooltip of the browser comes for a text that is not cut too, and nobody can copy it.
 (() => {
+  const add = (parent, name, look) => {
+    const element = parent.appendChild(document.createElement(name));
+    element.className = look;
+    return element;
+  };
+  const addButton = (text) => {
+    const button = add(tools, 'button', 'text-button link');
+    button.type = 'button';
+    button.textContent = text;
+    // The field or the dialog under the card keeps the focus.
+    button.addEventListener('mousedown', (event) => event.preventDefault());
+    return button;
+  };
   const card = document.createElement('div');
-  const words = card.appendChild(document.createElement('div'));
-  const copy = card.appendChild(document.createElement('button'));
+  const words = add(card, 'div', 'full-text-words');
+  const field = add(card, 'textarea', 'full-text-field');
+  const tools = add(card, 'div', 'full-text-tools');
+  const copy = addButton('[[Copy]]');
+  const change = addButton('[[Edit]]');
+  const keep = addButton('[[Save]]');
   card.className = 'full-text';
-  words.className = 'full-text-words';
-  copy.className = 'text-button link';
-  copy.type = 'button';
-  copy.textContent = '[[Copy]]';
+  field.setAttribute('aria-label', '[[Notes]]');
   let shown = null;
   let showTimer = 0;
   let hideTimer = 0;
 
   const isCut = (element) => element.scrollWidth > element.clientWidth + 1;
   const findCut = (target) => {
-    const field = target.closest('[data-table] input[data-cell]:not(.secret)');
-    if (field) return isCut(field) ? field : null;
+    const typed = target.closest('[data-table] input[data-cell]:not(.secret)');
+    if (typed) return isCut(typed) ? typed : null;
     let element = target.closest('.cut');
     while (element && !isCut(element)) element = element.parentElement.closest('.cut');
     return element;
@@ -304,12 +318,17 @@ const tableColumns = (() => {
     const {titled, title} = shown;
     if (titled && !titled.title) titled.title = title;
     shown = null;
+    delete card.dataset.edited;
     card.remove();
+  };
+  const hideSoon = () => {
+    if (!shown?.isEdited) hideTimer = setTimeout(hide, 250);
   };
   const show = () => {
     if (!shown?.element.isConnected) return;
     words.textContent = shown.text;
     copy.dataset.copy = shown.text;
+    change.hidden = shown.note === undefined;
     document.body.append(card);
     const box = shown.element.getBoundingClientRect();
     const isLow = box.bottom + card.offsetHeight + 12 > innerHeight && box.top > innerHeight / 2;
@@ -326,37 +345,71 @@ const tableColumns = (() => {
     const title = titled?.title;
     // Trap: the browser shows a 'title' above the card, and it says the same.
     titled?.removeAttribute('title');
-    shown = {element, titled, title, text: readText(element, title)};
+    const {note} = element.dataset;
+    shown = {element, titled, title, note, text: readText(element, title)};
     showTimer = setTimeout(show, 400);
   };
 
+  const edit = (element) => {
+    hide();
+    const {note, full} = element.dataset;
+    shown = {element, note, text: full, isEdited: true};
+    field.value = full;
+    card.dataset.edited = '';
+    show();
+    field.focus();
+  };
+  const endEdit = (isKept) => {
+    const {note, text} = shown;
+    const typed = field.value.trim();
+    hide();
+    if (isKept && typed !== text) emitEvent('profile_note', {profile_id: note, text: typed});
+  };
+  change.addEventListener('click', () => edit(shown.element));
+  keep.addEventListener('click', () => endEdit(true));
+  field.addEventListener('blur', () => {
+    if (shown?.isEdited) endEdit(true);
+  });
+  field.addEventListener('keydown', (event) => {
+    const isKept = event.key === 'Enter' && (event.metaKey || event.ctrlKey);
+    if (!isKept && event.key !== 'Escape') return;
+    event.preventDefault();
+    event.stopPropagation();
+    const {element} = shown;
+    endEdit(isKept);
+    element.focus();
+    hide();
+  });
+  document.addEventListener('click', (event) => {
+    const element = event.target.closest('[data-note]');
+    if (element) edit(element);
+  });
+
   document.addEventListener('pointerover', (event) => {
-    if (event.buttons || event.pointerType === 'touch') return;
+    if (event.buttons || event.pointerType === 'touch' || shown?.isEdited) return;
     clearTimeout(hideTimer);
     if (card.contains(event.target)) return;
     const element = findCut(event.target);
     if (element || !card.isConnected) plan(element);
-    else hideTimer = setTimeout(hide, 250);
+    else hideSoon();
   });
   document.addEventListener('focusin', (event) => {
     if (card.contains(event.target) || !event.target.matches?.('button:focus-visible')) return;
     plan(findCut(event.target.querySelector('.cut') ?? event.target));
   });
   document.addEventListener('focusout', (event) => {
-    if (event.target.contains(shown?.element) && !event.target.matches(':hover')) hide();
+    const isLeft = event.target.contains(shown?.element) && !event.target.matches(':hover');
+    if (isLeft && !shown.isEdited) hide();
   });
   document.addEventListener('pointerdown', (event) => {
-    if (!card.contains(event.target)) hide();
+    if (!card.contains(event.target) && !shown?.isEdited) hide();
   }, true);
-  // The field or the dialog under the card keeps the focus.
-  copy.addEventListener('mousedown', (event) => event.preventDefault());
   document.addEventListener('scroll', (event) => {
-    if (event.target !== words) hide();
+    if (card.isConnected && !card.contains(event.target) && !shown.isEdited) hide();
   }, true);
   document.addEventListener('keydown', (event) => {
+    if (shown?.isEdited) return;
     if (event.key === 'Escape' || event.target.matches?.('input, textarea')) hide();
   }, true);
-  document.documentElement.addEventListener('pointerleave', () => {
-    hideTimer = setTimeout(hide, 250);
-  });
+  document.documentElement.addEventListener('pointerleave', hideSoon);
 })();

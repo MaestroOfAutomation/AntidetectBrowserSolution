@@ -40,4 +40,16 @@ th.sortable > .column-title { max-width: calc(100% - 18px); }
              font-size: 13px; line-height: 20px; }
 .full-text-words { max-width: 100%; max-height: min(320px, 45vh); overflow-y: auto; white-space: pre-wrap;
                    overflow-wrap: anywhere; user-select: text; -webkit-user-select: text; }
+.full-text-field { width: min(360px, calc(100vw - 34px)); min-height: 84px; max-height: 45vh; padding: 5px 7px;
+                   resize: vertical; border: 1px solid var(--line-control); border-radius: 6px;
+                   background: var(--bg); color: var(--text); font: inherit; }
+.full-text-tools { display: flex; gap: 16px; }
 .full-text .link { color: var(--accent); font-size: 12px; line-height: 16px; }
+.full-text[data-edited] > .full-text-words, .full-text[data-edited] .link:not(:last-child),
+.full-text:not([data-edited]) > .full-text-field, .full-text:not([data-edited]) .link:last-child,
+.full-text .link[hidden] { display: none; }
+.note, .row-note { min-width: 0; max-width: 100%; color: var(--text-2); }
+.row-note { font-size: 12px; }
+/* The words 'Add a note' in every row are noise. */
+.note[data-full=''] { opacity: 0; }
+tr:hover .note[data-full=''], .note[data-full='']:focus-visible { opacity: 1; }

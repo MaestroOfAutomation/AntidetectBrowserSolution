@@ -11,6 +11,7 @@ from antidetect.gui.constants import TABLE_COLUMNS_FILE
 from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.state import GuiState
 from antidetect.gui.table_columns import ColumnBook, TableColumns
+from antidetect.gui.widgets import Toast
 from antidetect.manager import ProfileManager
 from antidetect.structures import Profile
 from tests.test_driver import run_node
@@ -24,7 +25,7 @@ COLUMNS = [
 WIDTHS = {'widths': {'name': 320}, 'space': 900, 'overflow': 20}
 # Страница, в которой скрипту таблиц не с чем работать: считает только арифметика.
 EMPTY_PAGE = """
-    const element = { addEventListener() {}, appendChild: (child) => child, append() {}, dataset: {}, style: {} };
+    const element = { addEventListener() {}, setAttribute() {}, appendChild: (child) => child, append() {}, dataset: {}, style: {} };
     const document = { ...element, documentElement: element, head: element, body: element, createElement: () => ({ ...element }), querySelectorAll: () => [] };
     class ResizeObserver { observe() {} }
     class MutationObserver { observe() {} }
@@ -137,6 +138,28 @@ async def test_same_column_hides_until_choice(tmp_path: Path):
         assert list_hidden() == {'tags'}
         pages[-1].columns.show_usual()
         assert list_hidden() == {'tags', 'browser'}
+
+
+async def test_note_is_saved_from_table(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Заметку правят в карточке над строкой: она сохранена, «Undo» возвращает прежнюю, удалённый профиль не мешает."""
+    manager = ProfileManager(tmp_path)
+    manager.store.save_profile(Profile(profile_id='p0', name='Shop', notes='Ask Anna'))
+    undos = []
+    monkeypatch.setattr(Toast, 'show_undo', lambda text, on_undo: undos.append((text, on_undo)))
+    page = ProfilesPage(state=GuiState(manager), open_proxies=print, connect_script=print, open_run=print, open_logins=print)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        page._take_note(FakeEvent({'profile_id': 'p0', 'text': 'Ask Anna\nafter 14 March'}))
+        assert page.table.rows[0]['notes'] == 'Ask Anna\nafter 14 March'
+        [(text, undo)] = undos
+        assert text == 'The note of Shop is saved.'
+        undo()
+        assert ProfileManager(tmp_path).store.get_profile('p0').notes == 'Ask Anna'
+        await manager.delete_profile('p0')
+        page._take_note(FakeEvent({'profile_id': 'p0', 'text': 'Late'}))
+        undo()
+        assert not manager.store.profile_by_id
+        assert len(undos) == 1
 
 
 @pytest.mark.parametrize(('row_count', 'same_columns'), [(0, set()), (1, set()), (2, {'tags'})])

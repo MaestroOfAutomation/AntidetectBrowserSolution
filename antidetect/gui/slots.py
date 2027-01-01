@@ -408,7 +408,9 @@ PROFILE_NAME_SLOT = f"""
     </q-btn>
     <span v-if="props.row.match" class="hint cut match" :class="props.row.match_class"
           :title="props.row.match_title">{{{{ props.row.match }}}}</span>
-    <span v-else-if="props.row.notes" class="hint cut row-note">{{{{ props.row.notes }}}}</span>
+    <button v-else-if="props.row.notes" type="button" class="text-button hint cut row-note"
+            :data-note="props.row.profile_id"
+            :data-full="props.row.notes">{{{{ props.row.notes }}}}</button>
   </div>
   <div v-if="props.row.reason || props.row.vanish_text" class="row-reason"
        :class="[props.row.reason_class, {{beside: props.row.is_repair_offered}}]"
@@ -473,7 +475,8 @@ PROFILE_LOCATION_SLOT = f"""
 NOTES_SLOT = """
 <q-td :props="props">
   <div class="cell">
-    <span class="cut muted">{{ props.row.notes }}</span>
+    <button type="button" class="text-button cut note" :data-note="props.row.profile_id"
+            :data-full="props.row.notes">{{ props.row.notes || '[[Add a note]]' }}</button>
   </div>
 </q-td>
 """
