@@ -562,5 +562,13 @@
   "{count} runs of {name}": {
     "one": "{count} run of {name}",
     "other": "{count} runs of {name}"
+  },
+  "Also {count} unclear: they may have sent the form already": {
+    "one": "Also {count} unclear: it may have sent the form already",
+    "other": "Also {count} unclear: they may have sent the form already"
+  },
+  "Start {count} runs again?": {
+    "one": "Start {count} run again?",
+    "other": "Start {count} runs again?"
   }
 }

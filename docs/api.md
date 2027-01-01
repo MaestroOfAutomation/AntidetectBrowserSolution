@@ -1092,7 +1092,7 @@ without a body of its own can come as JSON too: `{"headless": true}`.
 | `POST /api/proxies/{proxy_id}/check` | Check one. |
 | `POST /api/proxies/{proxy_id}/rotate` | Change the IP with its link. |
 | `POST /api/runs` | [Start a task](#let-an-ai-do-a-task) of AI automation: `{"prompt": "…", "profiles": ["…"]}`. |
-| `GET /api/runs` | List its runs. `?task=`, `?batch_id=`, `?status=`, `?limit=100`. |
+| `GET /api/runs` | List its runs. `?task=`, `?batch_id=`, `?status=`, `?limit=100`. `first_run_id` of a run names the one that it repeats after **Try again**. |
 | `GET /api/runs/{run_id}` | Show a run with its result. |
 | `GET /api/runs/{run_id}/wait` | Wait until it has ended or needs a person. `?timeout_s=60`. |
 | `POST /api/runs/{run_id}/answer` | Answer its question: `{"text": "Yes", "number": 1}`. |

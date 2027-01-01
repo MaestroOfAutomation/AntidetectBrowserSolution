@@ -911,8 +911,17 @@ When the AI says that it is done, a second question checks the last page against
 On 24 December 2026 we ran 22 test tasks twice each, and all 44 runs ended right. Earlier runs of the same tasks got 40
 and 43.
 
-**Repeat…** opens the task again, to change it or to start it as it is. **Run in them again** there takes the profiles
-that the runs have made, in place of new ones. **Repeat 3 unsuccessful…** takes only the runs without success.
+**Try again** starts a run that did not succeed once more, in the same profile and with the same values. Correct a wrong
+password or another value right there, those that you have typed into the task change in the task too. The run keeps its
+line of a list and its number of 5sim: it takes no second line, and it rents another number only when the first one got
+no message and you say yes. An **Unclear** run may have sent its form already, so the app says it first. The new try
+takes the place of the earlier one, and a line above it leads to the tries before.
+
+**Try 3 again** does the same for all runs of a start without success, for the unclear ones only if you tick them. When a
+task makes new profiles, **In new profiles…** opens the form with only these runs.
+
+After a success the button is **Start again**, it begins the same runs anew. **Edit** opens the task. **Run in them
+again** there takes the profiles that the runs have made, in place of new ones.
 
 ### Compare the results
 

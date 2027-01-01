@@ -373,7 +373,7 @@ async def test_failed_run_offers_another_model(state: GuiState):
         await user.should_see('A login form')
         await user.should_see('click button "Log in"')
         await user.should_see('repeat it with another model')
-        user.find('Repeat…').click()
+        user.find('Edit').click()
         await user.should_see('What the AI remembers')
 
 
@@ -902,7 +902,7 @@ async def test_repeat_in_profiles_of_runs(state: GuiState):
         await user.open('/')
         with user:
             page.open_task(task.task_id)
-        user.find('Repeat…').click()
+        user.find('Edit').click()
         await user.should_see('The 2 profiles of these runs are still there.')
         user.find('Run in them again').click()
         await user.should_see('Start 2 runs')
@@ -1670,12 +1670,12 @@ async def test_runs_of_one_start_are_seen_together(state: GuiState):
         with user:
             page.open_task(task_id)
         assert list(page.run_select.options.values())[0].startswith('All 3 runs')
-        assert (page.stop_button.visible, page.repeat_button.visible) == (True, False)
+        assert (page.stop_button.visible, page.retry_button.visible) == (True, False)
         with user:
             runs[0].status = RunStatus.STOPPED
             page._show_batch()
             page.task_list.show(task_id)
-        assert (page.stop_button.visible, page.repeat_button.text) == (False, 'Repeat 2 unsuccessful…')
+        assert (page.stop_button.visible, page.retry_button.text) == (False, 'Try 2 again')
         await user.should_see('1 success · 1 failed · 1 stopped · Just now')
 
 
@@ -1721,7 +1721,7 @@ async def test_run_in_check_is_no_failure(state: GuiState):
         await user.open('/')
         with user:
             page.open_task(first_run.task_id)
-        assert (page.stop_button.visible, page.repeat_button.visible) == (True, False)
+        assert (page.stop_button.visible, page.retry_button.visible) == (True, False)
         with user:
             page._open_run(second_run.run_id)
         assert page.stop_button.visible
@@ -1730,7 +1730,7 @@ async def test_run_in_check_is_no_failure(state: GuiState):
             page._show_run()
             assert not page.stop_button.visible
             page.open_task(first_run.task_id)
-        assert (page.stop_button.visible, page.repeat_button.visible) == (False, True)
+        assert (page.stop_button.visible, page.retry_button.visible) == (False, True)
 
 
 async def test_runs_of_start_keep_order_on_slow_clock(state: GuiState, monkeypatch: pytest.MonkeyPatch):
@@ -1883,7 +1883,7 @@ async def test_start_downloads_browser(state: GuiState, monkeypatch: pytest.Monk
     (True, ['new-1', 'new-2', 'new-3']),
 ])
 async def test_repeat_of_unsuccessful_keeps_task(state: GuiState, monkeypatch, uses_new_profiles: bool, row_ids: list[str]):
-    """Из трёх прогонов удался один: повтор берёт два других, а в задаче остаются все три."""
+    """Из трёх прогонов удался один: форма начинает два других, а в задаче остаются все три."""
     connect(state)
     monkeypatch.setattr(state.ai, '_work', AsyncMock())
     monkeypatch.setattr(ChromeSetup, 'check_browser', lambda self, browser: None)
@@ -1905,7 +1905,7 @@ async def test_repeat_of_unsuccessful_keeps_task(state: GuiState, monkeypatch, u
         await user.open('/')
         with user:
             page.open_task(task.task_id)
-            page._repeat_unsuccessful()
+            page._open_rows([runs[0], runs[2]])
         await user.should_see('Start 2 runs')
         await user.should_see('Left out: 1 of 3.')
         with user:
@@ -1916,7 +1916,7 @@ async def test_repeat_of_unsuccessful_keeps_task(state: GuiState, monkeypatch, u
         assert sorted(run.row_id for run in repeated) == [row_ids[0], row_ids[2]]
         assert AiService(state.manager).task_by_id[task.task_id].row_ids == row_ids
         with user:
-            page._open_repeat()
+            page._open_edit()
         await user.should_see('Start 3 runs')
 
 

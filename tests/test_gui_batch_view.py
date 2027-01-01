@@ -258,7 +258,7 @@ async def test_board_of_big_start_grows_by_hand(state: GuiState):
     """Семьдесят прогонов: сначала шестьдесят карточек, остальные по кнопке."""
     for index in range(70):
         make_run(state, f'Shop {index}', status=RunStatus.DONE)
-    view = BatchView(state=state, on_open=print)
+    view = BatchView(state=state, on_open=print, on_retry=print)
     async with user_simulation(view.render) as user:
         await user.open('/')
         with user:
@@ -279,7 +279,7 @@ def test_money_and_time_of_start(state: GuiState, durations: list[float], waitin
     ended = [make_run(state, f'Old {index}', status=RunStatus.DONE, duration_s=duration) for index, duration in enumerate(durations)]
     asking = make_run(state, 'Asks', status=RunStatus.ASKING, cost_usd=0.01)
     waiting = [make_run(state, f'Next {index}', status=RunStatus.WAITING) for index in range(waiting_count)]
-    view = BatchView(state=state, on_open=print)
+    view = BatchView(state=state, on_open=print, on_retry=print)
     assert view.generate_summary(runs=[asking, *waiting], forecast=RunForecast([*ended, asking, *waiting]), parallel=2) == summary
 
 

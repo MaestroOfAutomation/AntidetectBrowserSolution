@@ -727,6 +727,7 @@ tr:hover .tag { background: var(--bg); }
 .run-card-live:not([src]), .run-card-live:is(.hidden, :not([src])) + .screen-mark { display: none; }
 .run-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--gap-s); }
 .run-card-head > .hint { flex: none; }
+.run-card > .run-retry { align-self: flex-start; }
 .run-question { white-space: pre-wrap; overflow-wrap: anywhere; }
 .run-answer { display: flex; flex-direction: column; gap: var(--gap-s); }
 .run-answer:empty { display: none; }

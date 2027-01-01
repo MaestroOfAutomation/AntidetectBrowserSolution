@@ -27,6 +27,12 @@ the whole screen.
   again, **Browser…** gives them another browser. It says first that the fingerprint changes, and **Undo** takes it back.
 - A profile whose proxy does not work has the repair in its row: **New IP** where that helps, else **Fix the proxy…** with
   its old address in the field. Enter saves the address and starts the profile. The reason stands there once, without `407`.
+- **Try again** in AI automation starts a run that did not succeed once more, in the same profile and with the same
+  values. Correct a wrong password right there. The run keeps its line of a list and its paid number of 5sim. The new try
+  takes the place of the earlier one, a link leads back to it. An **Unclear** run may have sent its form already, so the
+  app says it first.
+- **Try 3 again** does the same for all runs of a start without success, and **Start again** begins a start anew with one
+  press.
 
 ### Changed
 
@@ -35,9 +41,11 @@ the whole screen.
 - The dialog of a proxy has the cursor in its field, Enter uses what you have typed.
 - The browser that you pick for your first profile becomes the browser of the next ones, and **Several new profiles** names
   the browser that they get.
+- **Repeat…** in AI automation is called **Edit**, as it opens the task.
 
 ### Fixed
 
+- After you deleted one of two runs of a start in AI automation, the page of the other one did not open.
 - While an AI agent waits for you, the bar at the top no longer pushes **Start** and the field for an answer below the edge
   of the window.
 - With ABS 160 an extension is installed once and no longer at every start, so its menus, timers and settings stay. The

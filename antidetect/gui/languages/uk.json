@@ -598,10 +598,8 @@
   "Start from a script…": "Запускати зі скрипта…",
   "Delete the task…": "Видалити завдання…",
   "All {count} runs · {ago}": "Усі запуски: {count} · {ago}",
-  "Repeat {count} unsuccessful…": "Повторити невдалі: {count}…",
   "The task was deleted.": "Завдання видалено.",
   "Stop all": "Зупинити всі",
-  "Repeat…": "Повторити…",
   "Delete these runs…": "Видалити ці запуски…",
   "All {count} runs": "Усі запуски: {count}",
   "Delete this run…": "Видалити цей запуск…",
@@ -1475,7 +1473,6 @@
   "Their results and screenshots go too. The tasks and the profiles stay.": "Результати й знімки теж видаляться. Завдання та профілі залишаться.",
   "Their results and screenshots go too, {size} on the disk. The tasks and the profiles stay.": "Результати й знімки теж видаляться, на диску це {size}. Завдання та профілі залишаться.",
   "Starts the first run alone, the others wait until you have seen how it goes": "Почне лише перший запуск, решта зачекає, поки ви побачите, як він іде",
-  "The first run did not succeed. Change the task with “Repeat…”, or start the others as it is.": "Перший запуск не вдався. Змініть завдання через «Повторити…» або запустіть решту як є.",
   "runs|All": "Усі",
   "It stays on this computer and goes only to this provider.": "Він лишається на цьому комп’ютері й надсилається лише цьому провайдеру.",
   "Ollama or LM Studio with a model that sees pictures. Pages stay on this computer.": "Ollama або LM Studio з моделлю, яка бачить зображення. Сторінки не покидають цього комп’ютера.",
@@ -3545,5 +3542,43 @@
   "Tasks and runs are back.": "Завдання та запуски повернуто.",
   "The runs are back.": "Запуски повернуто.",
   "It starts by itself again.": "Воно знову запускається саме.",
-  "The task {name} is back.": "Завдання {name} повернуто."
+  "The task {name} is back.": "Завдання {name} повернуто.",
+  "The first run did not succeed. Change the task with “Edit”, or start the others as it is.": "Перший запуск не вдався. Змініть завдання через «Змінити» або запустіть решту як є.",
+  "It may have sent the form already, then this would send it twice. Look at its last page first.": "Можливо, форму вже надіслано, тоді вона піде вдруге. Спершу перегляньте останню сторінку.",
+  "It is paid, and no other one is rented. When a site sends a new code, the AI asks you for it.": "Він уже оплачений, новий не береться. Якщо сайт надішле новий код, ШІ запитає його у вас.",
+  "The values that you type yourself change in the task too.": "Значення, які ви вписуєте самі, зміняться й у завданні.",
+  "Each one works in its profile with the values that it had.": "Кожен працює у своєму профілі з тими самими значеннями.",
+  "In new profiles…": "У нових профілях…",
+  "In a new profile…": "У новому профілі…",
+  "Next line of {name}": "Наступний рядок: {name}",
+  "The AI makes another one": "ШІ придумає інше",
+  "Another random password": "Інший випадковий пароль",
+  "Try again in {name}?": "Ще раз у профілі {name}?",
+  "Try again?": "Запустити ще раз?",
+  "Try {count} again": {
+    "one": "Ще раз {count} невдалий",
+    "few": "Ще раз {count} невдалі",
+    "many": "Ще раз {count} невдалих",
+    "other": "Ще раз {count} невдалих"
+  },
+  "Also {count} unclear: they may have sent the form already": {
+    "one": "І {count} неясний: він міг уже надіслати форму",
+    "few": "І {count} неясні: вони могли вже надіслати форму",
+    "many": "І {count} неясних: вони могли вже надіслати форму",
+    "other": "І {count} неясних: вони могли вже надіслати форму"
+  },
+  "Try {index} of {total}": "Спроба {index} з {total}",
+  "The one before: {outcome}": "Попередня: {outcome}",
+  "The last one: {outcome}": "Остання: {outcome}",
+  "{name}, an earlier try · {outcome}": "{name}, попередня спроба · {outcome}",
+  "Start again": "Почати знову",
+  "Start {count} runs again?": {
+    "one": "Почати знову {count} запуск?",
+    "few": "Почати знову {count} запуски?",
+    "many": "Почати знову {count} запусків?",
+    "other": "Почати знову {count} запусків?"
+  },
+  "They work in the same profiles with the values of the task.": "Вони працюють у тих самих профілях зі значеннями із завдання.",
+  "Each one gets a new profile and the values of the task.": "У кожного буде новий профіль і значення із завдання.",
+  "This run has another try already": "У цього запуску вже є нова спроба"
 }

@@ -554,7 +554,11 @@ class RunView:
         Add what the run has found and the button that lets an ended run go on.
         """
         self._add_found()
-        if self.run.status in (RunStatus.FAILED, RunStatus.STOPPED):
+        is_ended: bool = self.run.status in (
+            RunStatus.FAILED,
+            RunStatus.STOPPED,
+        )
+        if is_ended and self.service.is_last_try(self.run):
             with ui.element('div').classes('sheet-line'):
                 Buttons.default(say('Go on'), on_click=partial(self.on_say, 'Go on'))
                 ui.label(
@@ -645,7 +649,7 @@ class RunView:
                     for list_name, line in run.line_by_list.items()
                 },
             )
-            if not self.service.is_busy(run):
+            if not self.service.is_busy(run) and self.service.is_last_try(run):
                 with ui.element('div').classes('sheet-line'):
                     Buttons.default(
                         say('Put back into the list'),
