@@ -109,7 +109,7 @@ async def test_wrong_password_is_corrected_in_place(state: GuiState):
     async with user_simulation(page.render) as user:
         await user.open('/')
         with user:
-            page._open_tab('tasks')
+            page.open_tab('tasks')
             page.open_task('t1', run_id=run.run_id)
         assert [button.visible for button in (page.stop_button, page.retry_button, page.again_button)] == [False, True, False]
         user.find(kind=ui.button, content='Try again').click()
