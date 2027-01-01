@@ -76,6 +76,7 @@ class ValueKind(StrEnum):
     CODE = 'code'
     TWO_FACTOR = 'two_factor'
     LOGIN = 'login'
+    FOUND = 'found'
 
 
 class TroubleKind(StrEnum):
@@ -1091,6 +1092,18 @@ class AiTask(StoredModel):
         Return the name of the task, or its text when it has none.
         """
         return self.name or self.prompt
+
+    @property
+    def run_prompt(self) -> str:
+        """
+        Return the text that a model gets: 'Write down {price}' -> 'Write down price'.
+        """
+        prompt: str = self.prompt
+        for name, source in self.source_by_name.items():
+            if source.kind is ValueKind.FOUND:
+                prompt = prompt.replace(f'{{{name}}}', name)
+
+        return prompt
 
     @property
     def row_ids(self) -> list[str]:

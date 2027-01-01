@@ -84,9 +84,9 @@ class TaskSharing:
             task.number = NumberChoice()
         if not task.uses_new_profiles:
             task.new_profiles = NewProfiles(browser=task.new_profiles.browser)
-        if task.path.prompt != task.prompt:
+        if task.path.prompt != task.run_prompt:
             task.path = TaskPath()
-        if task.result_names.prompt != task.prompt:
+        if task.result_names.prompt != task.run_prompt:
             task.result_names = ResultNames()
 
     @staticmethod
@@ -275,6 +275,7 @@ class TaskSharing:
                 ValueKind.NUMBER: f'{number.service_title}, {number.country_title}, at 5sim',
                 ValueKind.TWO_FACTOR: 'a 2FA code',
                 ValueKind.LOGIN: f'the {part_title} of an account',
+                ValueKind.FOUND: 'found by the AI',
             }
             if source.kind in text_by_kind:
                 lines.append(f'{name}: {translate(text_by_kind[source.kind].strip(", "))}')

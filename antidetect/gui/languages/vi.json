@@ -2817,5 +2817,9 @@
   "Reset the columns of all tables": "Đặt lại cột của mọi bảng",
   "Add a note": "Thêm ghi chú",
   "The note of {name} is saved.": "Đã lưu ghi chú của {name}.",
-  "columns table width size reset show hide": "cột bảng độ rộng kích thước đặt lại hiện ẩn"
+  "columns table width size reset show hide": "cột bảng độ rộng kích thước đặt lại hiện ẩn",
+  "The AI finds it": "AI tự tìm",
+  "found by the AI": "AI tự tìm",
+  "{name} cannot be in the name of a profile: the AI finds it only in the run": "{name} không được nằm trong tên profile: AI chỉ tìm thấy nó trong lúc chạy",
+  "Nothing to type.": "Không cần nhập gì."
 }

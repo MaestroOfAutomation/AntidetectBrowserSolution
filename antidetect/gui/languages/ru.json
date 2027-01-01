@@ -3557,5 +3557,9 @@
   "Reset the columns of all tables": "Вернуть столбцы всех таблиц как были",
   "Add a note": "Добавить заметку",
   "The note of {name} is saved.": "Заметка профиля {name} сохранена.",
-  "columns table width size reset show hide": "столбцы колонки таблица ширина размер вернуть сбросить показать скрыть"
+  "columns table width size reset show hide": "столбцы колонки таблица ширина размер вернуть сбросить показать скрыть",
+  "The AI finds it": "Находит ИИ",
+  "found by the AI": "найдёт ИИ",
+  "{name} cannot be in the name of a profile: the AI finds it only in the run": "{name} нельзя поставить в имя профиля: ИИ найдёт это только во время запуска",
+  "Nothing to type.": "Вводить ничего не нужно."
 }

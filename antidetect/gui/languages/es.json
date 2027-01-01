@@ -3297,5 +3297,9 @@
   "Reset the columns of all tables": "Restablecer las columnas de todas las tablas",
   "Add a note": "Añadir una nota",
   "The note of {name} is saved.": "La nota de {name} se ha guardado.",
-  "columns table width size reset show hide": "columnas tabla ancho tamaño restablecer mostrar ocultar"
+  "columns table width size reset show hide": "columnas tabla ancho tamaño restablecer mostrar ocultar",
+  "The AI finds it": "Lo encuentra la IA",
+  "found by the AI": "lo encuentra la IA",
+  "{name} cannot be in the name of a profile: the AI finds it only in the run": "{name} no puede ir en el nombre de un perfil: la IA lo encuentra solo durante la ejecución",
+  "Nothing to type.": "No hay que escribir nada."
 }

@@ -3572,5 +3572,9 @@
   "Reset the columns of all tables": "Повернути стовпці всіх таблиць як були",
   "Add a note": "Додати нотатку",
   "The note of {name} is saved.": "Нотатку профілю {name} збережено.",
-  "columns table width size reset show hide": "стовпці колонки таблиця ширина розмір повернути скинути показати сховати"
+  "columns table width size reset show hide": "стовпці колонки таблиця ширина розмір повернути скинути показати сховати",
+  "The AI finds it": "Знаходить ШІ",
+  "found by the AI": "знайде ШІ",
+  "{name} cannot be in the name of a profile: the AI finds it only in the run": "{name} не можна поставити в назву профілю: ШІ знайде це лише під час запуску",
+  "Nothing to type.": "Вводити нічого не треба."
 }

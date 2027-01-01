@@ -3297,5 +3297,9 @@
   "Reset the columns of all tables": "Spalten aller Tabellen zurücksetzen",
   "Add a note": "Notiz hinzufügen",
   "The note of {name} is saved.": "Die Notiz von {name} ist gespeichert.",
-  "columns table width size reset show hide": "spalten tabelle breite größe zurücksetzen zeigen ausblenden"
+  "columns table width size reset show hide": "spalten tabelle breite größe zurücksetzen zeigen ausblenden",
+  "The AI finds it": "Die KI findet es",
+  "found by the AI": "von der KI gefunden",
+  "{name} cannot be in the name of a profile: the AI finds it only in the run": "{name} darf nicht im Profilnamen stehen: Die KI findet es erst im Durchlauf",
+  "Nothing to type.": "Nichts einzugeben."
 }

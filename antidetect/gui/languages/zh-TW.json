@@ -2817,5 +2817,9 @@
   "Reset the columns of all tables": "重設所有表格的欄",
   "Add a note": "新增備註",
   "The note of {name} is saved.": "{name} 的備註已儲存。",
-  "columns table width size reset show hide": "欄 表格 寬度 大小 重設 顯示 隱藏"
+  "columns table width size reset show hide": "欄 表格 寬度 大小 重設 顯示 隱藏",
+  "The AI finds it": "由 AI 找出",
+  "found by the AI": "由 AI 找出",
+  "{name} cannot be in the name of a profile: the AI finds it only in the run": "{name} 不能放進設定檔名稱：AI 在執行時才會找到它",
+  "Nothing to type.": "不用輸入。"
 }

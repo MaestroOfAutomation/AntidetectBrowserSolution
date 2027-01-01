@@ -1358,7 +1358,7 @@ class AiService:
         """
         Check if the person has given the task another text since the start of a run.
         """
-        return self.task_by_id[run.task_id].prompt != run.entries[0].text
+        return self.task_by_id[run.task_id].run_prompt != run.entries[0].text
 
     def _keep_path(self, run: AiRun, agent: Agent, is_new: bool):
         """
@@ -2187,7 +2187,7 @@ class AiService:
                 source_by_name=task.source_by_name,
                 number=task.number,
                 text_by_name=self._list_typed_values(task=task, row_id=row_id),
-                entries=[RunEntry(kind=EntryKind.PERSON, text=task.prompt)],
+                entries=[RunEntry(kind=EntryKind.PERSON, text=task.run_prompt)],
                 # The clock of Windows stands still for 16 ms at a time in Python 3.11.
                 created_at=task.used_at + timedelta(microseconds=len(runs)),
             )

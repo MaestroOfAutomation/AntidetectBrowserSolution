@@ -3285,5 +3285,9 @@
   "Reset the columns of all tables": "Réinitialiser les colonnes de tous les tableaux",
   "Add a note": "Ajouter une note",
   "The note of {name} is saved.": "La note de {name} est enregistrée.",
-  "columns table width size reset show hide": "colonnes tableau largeur taille réinitialiser afficher masquer"
+  "columns table width size reset show hide": "colonnes tableau largeur taille réinitialiser afficher masquer",
+  "The AI finds it": "L’IA le trouve",
+  "found by the AI": "trouvé par l’IA",
+  "{name} cannot be in the name of a profile: the AI finds it only in the run": "{name} ne peut pas figurer dans le nom d’un profil : l’IA ne le trouve que pendant l’exécution",
+  "Nothing to type.": "Rien à saisir."
 }

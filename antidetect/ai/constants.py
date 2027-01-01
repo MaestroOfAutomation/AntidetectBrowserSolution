@@ -447,6 +447,24 @@ SECRET_FIELD_PATTERN = (
 SECRET_VALUE_PATTERN = (
     r'(?:\b|_)(?:pw|cc|key|seed|otp|2fa|totp|ssn)\d*(?:\b|_)(?!.?words?\b)|ключ(?!ев)'
 )
+VALUE_AND_PATTERN = r'[,、，]|和|以及|及|与|與|と|와|과|\b(?:and|и|та|і|und|et|y|e|ve|và)\b'
+# What can stand between the values of 'write down the {price}, {delivery cost} and {date}'.
+VALUE_JOINT_PATTERN = (
+    rf'(?:[\s:：]|\{{[^{{}}]+\}}|{VALUE_AND_PATTERN}|'
+    r'\b(?:the|an?|its|their|les?|la|el|los|las|os?|as)\b)*'
+)
+# 'Write down {text} in the field' gives the text to the run.
+VALUE_END_PATTERN = rf'[^\S\n]*(?:$|[\n.:;!?)。：；！？]|{VALUE_AND_PATTERN})'
+WRITE_DOWN_PATTERN = (
+    r'(?:\b(?:(?:write|note|jot)\s+down|record|(?:за|вы)пи(?:ши(?:те)?|сать)|'
+    r'(?:за|ви)пи(?:ши|шіть|сати)|занотуй(?:те)?|notieren?|note[rz]?|relève[rz]?|'
+    r'an[oó]t[ae]r?|apunt[ae]r?|registr[ae]r?|ghi\s+lại)\b|[记記]下|记录|記錄)'
+)
+# These languages put the verb last: '{price} ve {date} not et'.
+WRITTEN_DOWN_PATTERN = (
+    r'(?:\s*(?:not\s+(?:et|al)|kaydet)|を(?:書き留め|記録|メモ|控え)|'
+    r'(?:을|를)?\s*(?:적어|기록|메모))'
+)
 # A site in the words of a person, 'ann@mail.example' is none.
 HOST_PATTERN = r'(?<![@\w.-])(?:(?:[\w-]+\.)+[\w-]+|localhost)'
 # Neither '$5.99' nor 'ann.lee@mail.example' is a site.

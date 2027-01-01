@@ -738,6 +738,8 @@ click. Say what to do and what to write down. A word in {braces} is a value, and
 - **a phone number from 5sim**, and **the code** that the site sends to it, see [codes by SMS](#codes-by-sms);
 - **a login of the page [Logins](#logins)**: its login, password or 2FA code. The task gets only the accounts that you
   choose, or the one that each profile has used;
+- **the AI finds it** in the run: `{price}` in “Write down {price}” needs no value, the form chooses this by itself. The
+  AI gets the word without the braces. Choose **I type it** when the words mean something else;
 - **a 2FA code** of an authenticator app: its key comes from a login of that page, or from a part of a line of a list. The code is made at the moment of typing. When it has only a few seconds left, the run waits for the
   next one.
 

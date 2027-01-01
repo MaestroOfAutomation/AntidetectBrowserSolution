@@ -2817,5 +2817,9 @@
   "Reset the columns of all tables": "Tüm tabloların sütunlarını sıfırla",
   "Add a note": "Not ekle",
   "The note of {name} is saved.": "{name} notu kaydedildi.",
-  "columns table width size reset show hide": "sütunlar tablo genişlik boyut sıfırla göster gizle"
+  "columns table width size reset show hide": "sütunlar tablo genişlik boyut sıfırla göster gizle",
+  "The AI finds it": "Yapay zekâ bulur",
+  "found by the AI": "yapay zekâ bulur",
+  "{name} cannot be in the name of a profile: the AI finds it only in the run": "{name} profil adında yer alamaz: yapay zekâ bunu ancak çalıştırma sırasında bulur",
+  "Nothing to type.": "Bir şey yazmanız gerekmez."
 }

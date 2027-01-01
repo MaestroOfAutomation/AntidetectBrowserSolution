@@ -2817,5 +2817,9 @@
   "Reset the columns of all tables": "すべての表の列を元に戻す",
   "Add a note": "メモを追加",
   "The note of {name} is saved.": "{name} のメモを保存しました。",
-  "columns table width size reset show hide": "列 表 幅 サイズ 元に戻す 表示 非表示"
+  "columns table width size reset show hide": "列 表 幅 サイズ 元に戻す 表示 非表示",
+  "The AI finds it": "AIが見つける",
+  "found by the AI": "AIが見つける",
+  "{name} cannot be in the name of a profile: the AI finds it only in the run": "{name}はプロファイルの名前には使えません。AIが見つけるのは実行中です",
+  "Nothing to type.": "入力は不要です。"
 }

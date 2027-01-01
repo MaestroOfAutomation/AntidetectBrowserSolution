@@ -37,6 +37,7 @@ from antidetect.gui.constants import (
     CODE_HINT,
     CODE_NAME_PATTERN,
     FINGERPRINT_PLATFORM_TITLE_BY_NAME,
+    FOUND_VALUE_HINT,
     LIST_PART_TITLES,
     MADE_UP_SITE_PATTERN,
     MADE_UP_SITE_TEXT,
@@ -114,8 +115,44 @@ class ValueFields:
         )
         self.task: AiTask = AiTask()
         self.shown_state: tuple[object, ...] = ()
+        self.guess_by_name: dict[str, ValueSource] = {}
         self.lines_label_by_name: dict[str, ui.label] = {}
         self.box: ui.element | None = None
+
+    def _is_typed(self, name: str) -> bool:
+        """
+        Check if the person has typed a value for a run.
+        """
+        return any(
+            text_by_name.get(name)
+            for text_by_name in self.task.text_by_name_by_profile.values()
+        )
+
+    def _generate_source(self, name: str) -> ValueSource:
+        """
+        Generate the source of a new value: a run finds {price} of 'Write down {price}' itself.
+        """
+        is_found: bool = (
+            not self._is_typed(name)
+            and not ValueBook.is_secret_name(name)
+            and ValueBook.is_found_name(prompt=self.task.prompt, name=name)
+        )
+
+        return ValueSource(kind=ValueKind.FOUND if is_found else ValueKind.OWN)
+
+    def _fit_new_names(self):
+        """
+        Choose where the new values of the text come from, more of it can change the choice.
+        """
+        source_by_name: dict[str, ValueSource] = self.task.source_by_name
+        for name in ValueBook.list_names(self.task.prompt):
+            is_guess: bool = (
+                name in self.guess_by_name
+                and source_by_name.get(name) == self.guess_by_name[name]
+            )
+            if name not in source_by_name or is_guess:
+                self.guess_by_name[name] = self._generate_source(name)
+                source_by_name[name] = self.guess_by_name[name]
 
     def _get_source(self, name: str) -> ValueSource:
         """
@@ -147,10 +184,7 @@ class ValueFields:
             return
 
         for name in self.list_kind_names(ValueKind.OWN):
-            is_typed: bool = any(
-                texts.get(name)
-                for texts in self.task.text_by_name_by_profile.values()
-            )
+            is_typed: bool = self._is_typed(name)
             if re.fullmatch(name_pattern, name, re.IGNORECASE) and not is_typed:
                 self._change(name=name, changes={'kind': kind})
                 return
@@ -576,6 +610,12 @@ class ValueFields:
         else:
             self.login_fields.add(name)
 
+    def _add_found(self, _name: str):
+        """
+        Say where the value that the AI finds goes.
+        """
+        ui.label(say(FOUND_VALUE_HINT)).classes('hint line')
+
     def _generate_state(self) -> tuple[object, ...]:
         """
         Return what the fields depend on, the lines of a list change under the hands of a person.
@@ -603,6 +643,7 @@ class ValueFields:
         """
         Show the fields of the values.
         """
+        self._fit_new_names()
         self._fit_lists()
         self.box.clear()
         self.lines_label_by_name = {}
@@ -615,6 +656,7 @@ class ValueFields:
             ValueKind.CODE: self._add_code,
             ValueKind.TWO_FACTOR: self._add_two_factor,
             ValueKind.LOGIN: self.login_fields.add,
+            ValueKind.FOUND: self._add_found,
         }
         with self.box:
             for name in ValueBook.list_names(self.task.prompt):
@@ -640,6 +682,7 @@ class ValueFields:
         """
         Show the fields and the table when something that they depend on has changed.
         """
+        self._fit_new_names()
         self._fit_lists()
         # Chrome takes the cursor out of a field that is drawn again while the person types.
         if self._generate_state() == self.shown_state:
@@ -654,6 +697,8 @@ class ValueFields:
         """
         Add the values of a task to the current container.
         """
+        if task is not self.task:
+            self.guess_by_name = {}
         self.task = task
         self.login_fields.task = task
         self.box = ui.element('div').classes('sheet')
@@ -1067,7 +1112,7 @@ class TaskForm:
             values['source_by_name'] = {
                 name: source
                 for name, source in task.source_by_name.items()
-                if source != ValueSource()
+                if source != self.values.guess_by_name.get(name, ValueSource())
             }
 
         return FormValues(values=values, problems={})

@@ -237,7 +237,9 @@ VALUE_KIND_TITLES: dict[str, str] = {
     ValueKind.CODE.value: '5sim code',
     ValueKind.TWO_FACTOR.value: '2FA code',
     ValueKind.LOGIN.value: 'From Logins',
+    ValueKind.FOUND.value: 'The AI finds it',
 }
+FOUND_VALUE_HINT = 'Nothing to type.'
 CELLS_HINT = 'Paste cells from Excel or Google Sheets into any cell, or'
 ONE_RUN_CELLS_HINT = 'Several runs? Paste rows of a spreadsheet into a field, or'
 NO_RUN_CELLS_HINT = 'A file with a column “profile” chooses the profiles and fills the values:'
