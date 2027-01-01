@@ -24,7 +24,7 @@ GUI_PATH = PACKAGE_PATH / 'gui'
 # Файлы окна, чьи тексты уходят в API, журнал или файлы и остаются английскими.
 ENGLISH_FILES = frozenset({
     '__init__.py', 'agent_gate.py', 'ai_routes.py', 'api.py', 'api_constants.py', 'api_errors.py',
-    'api_structures.py', 'app_routes.py', 'cdp_relay.py', 'changelog.py', 'constants.py',
+    'api_structures.py', 'app_routes.py', 'app_window.py', 'cdp_relay.py', 'changelog.py', 'constants.py',
     'guard.py', 'language.py', 'login_texts.py', 'mcp_routes.py', 'page_routes.py',
     'profile_routes.py', 'proxy_routes.py', 'slots.py', 'structures.py', 'warm_up_routes.py',
 })
@@ -191,7 +191,7 @@ SYSTEM_TEXTS = (
     'NAME', 'TASK', 'VALUES', 'made up by the AI', '… and 5 more', 'its address changed',
     'ABS was closed or the computer slept', 'Skipped shop.example: asks for a captcha',
     'The file price.pdf is downloaded', 'The file price.pdf is not downloaded: timed out',
-    'The file price.pdf is not downloaded, the run has ended', 'Unknown error, see Logs under Help.',
+    'The file price.pdf is not downloaded, the run has ended', 'Unknown error, see Logs under ABS.',
     'timed out. Try again.',
 )
 

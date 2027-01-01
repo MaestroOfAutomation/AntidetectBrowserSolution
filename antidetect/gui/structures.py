@@ -21,6 +21,52 @@ from antidetect.structures import (
 )
 
 
+class AppWindowPlace(NamedTuple):
+    """
+    Size and place of the app window in points from the top left corner of the main screen.
+    """
+    width: int
+    height: int
+    x: int
+    y: int
+    is_maximized: bool = False
+
+
+class ScreenArea(NamedTuple):
+    """
+    Part of a screen that a window can take.
+    """
+    x: int
+    y: int
+    width: int
+    height: int
+
+    def measure_overlap(self, place: AppWindowPlace) -> int:
+        """
+        Return how many square points of a window lie in the area.
+        """
+        left: int = max(self.x, place.x)
+        right: int = min(self.x + self.width, place.x + place.width)
+        top: int = max(self.y, place.y)
+        bottom: int = min(self.y + self.height, place.y + place.height)
+
+        return max(right - left, 0) * max(bottom - top, 0)
+
+    def fit(self, place: AppWindowPlace) -> AppWindowPlace:
+        """
+        Return the nearest place where the whole window lies in the area.
+        """
+        width: int = min(place.width, self.width)
+        height: int = min(place.height, self.height)
+
+        return place._replace(
+            width=width,
+            height=height,
+            x=min(max(place.x, self.x), self.x + self.width - width),
+            y=min(max(place.y, self.y), self.y + self.height - height),
+        )
+
+
 class ScriptExample(NamedTuple):
     """
     Script of a client in the examples folder.

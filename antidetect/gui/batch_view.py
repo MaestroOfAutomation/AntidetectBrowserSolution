@@ -143,7 +143,7 @@ class RunCard:
                 self.image = ui.image().props('loading=lazy ratio=1.9 fit=contain')
                 self.empty_label = ui.label().classes('hint')
                 self.live_image = ui.element('img').props('alt=""').classes('run-card-live')
-                ui.label(say('Live')).classes('screen-mark now')
+                ui.label(say('Live')).classes('live-mark')
             with ui.element('div').classes('run-card-head'):
                 name_button: ui.element = ui.element('button').classes('text-button name cut')
                 name_button.on('click', partial(self.on_open, self.run.run_id))

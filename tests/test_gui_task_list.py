@@ -84,7 +84,7 @@ async def test_name_stands_for_task(state: GuiState):
         user.find(kind=ui.input, content='Name (optional)').type('Sofas in Berlin')
         with user:
             page._refresh()
-            page._open_tab('results')
+            page.open_tab('results')
         assert list_titles(page)[4] == 'Sofas in Berlin'
         assert page.results.task_select.options == {'': 'All tasks', 't3': 'Sofas in Berlin'}
         [row] = page.results.table.rows
@@ -92,7 +92,7 @@ async def test_name_stands_for_task(state: GuiState):
         with user:
             page.results._set_search(SimpleNamespace(value='berlin'))
             assert len(page.results.table.rows) == 1
-            page._open_tab('tasks')
+            page.open_tab('tasks')
         for words, titles in (('BERLIN', ['Sofas in Berlin']), ('sofa 5', [tasks[5].prompt]), ('oslo', [])):
             page.task_list.search_input.set_value(words)
             assert list_titles(page) == titles

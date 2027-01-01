@@ -591,6 +591,15 @@ class AiService:
         """
         return sum(run.needs_person for run in self.run_by_id.values())
 
+    def count_running(self) -> int:
+        """
+        Count the runs that work now.
+        """
+        return sum(
+            run.status is RunStatus.RUNNING
+            for run in self.run_by_id.values()
+        )
+
     def is_busy(self, run: AiRun) -> bool:
         """
         Check if a run works, checks its result or closes its browser.

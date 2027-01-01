@@ -92,7 +92,7 @@ async def open_results(user: User, page: TasksPage):
     """Открыть вкладку Results."""
     await user.open('/')
     with user:
-        page._open_tab('results')
+        page.open_tab('results')
 
 
 async def test_selected_runs_and_fields_go_into_file(state: GuiState):

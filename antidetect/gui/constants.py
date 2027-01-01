@@ -98,8 +98,9 @@ LIGHT_ACCENT_COLOR = '#0f5c7a'
 LIGHT_OK_COLOR = '#197a35'
 LIGHT_BAD_COLOR = '#b42318'
 LIGHT_WARN_COLOR = '#8a5a00'
-DARK_SURFACE_COLOR = '#1b1f21'
-DARK_PAGE_COLOR = '#141718'
+DARK_SURFACE_COLOR = '#22292d'
+DARK_PAGE_COLOR = '#171b1d'
+DARK_SIDE_COLOR = '#101314'
 CHROME_DOWNLOAD_URL = 'https://www.google.com/chrome/'
 NO_ROW_FOUND_TEXT_BY_NOUN: dict[str, str] = {
     'profile': 'No profile matches "{search}".',
@@ -747,7 +748,9 @@ DARK_MODE_BY_THEME: dict[GuiTheme, bool | None] = {
 }
 WINDOWS_THEME_KEY = r'Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
 # Trap: Quasar adds 'body--dark' with its scripts, the first frames of a dark page are white.
-DARK_START_CSS = f'body:not(.body--light) {{ --bg: {DARK_PAGE_COLOR}; }}'
+DARK_START_CSS = (
+    f'body:not(.body--light) {{ --bg: {DARK_PAGE_COLOR}; --bg-side: {DARK_SIDE_COLOR}; }}'
+)
 START_CSS_BY_THEME: dict[GuiTheme, str] = {
     GuiTheme.SYSTEM: f'@media (prefers-color-scheme: dark) {{ {DARK_START_CSS} }}',
     GuiTheme.LIGHT: '',
@@ -1447,9 +1450,9 @@ BROWSER_ENDED_ERROR = 'browser has been closed'
 # '[pid=7526][err] libnss3.so: cannot open shared object file'
 BROWSER_OUTPUT_PATTERN = r'(?m)^\[pid=\d+\]\[err\] (.+)$'
 BROWSER_NOT_DOWNLOADED_TEXT = '{title} did not download: {reason}'
-BROWSER_ENDED_TEXT = 'The browser closed as soon as it started. Its output is in Logs under Help.'
+BROWSER_ENDED_TEXT = 'The browser closed as soon as it started. Its output is in Logs under ABS.'
 BROWSER_ENDED_WORDS_TEXT = (
-    'The browser closed as soon as it started: {words}. Its whole output is in Logs under Help.'
+    'The browser closed as soon as it started: {words}. Its whole output is in Logs under ABS.'
 )
 # "[Errno 13] Permission denied: '/data/profiles/7945fe87/.tmp-ccpswohk'"
 SYSTEM_ERROR_PATTERN = r"\[(?:Errno|WinError) (\d+)\] (.+?)(?:: '(.+)')?"
@@ -2230,7 +2233,7 @@ DELETE_OLD_COOKIES_HINT = 'Turn it on when a site still shows the old login.'
 OLD_COOKIES_KEPT_TEXT = '{profile} keeps the cookies it had.'
 RELOAD_TABS_TEXT = 'Reload its open tabs to use them.'
 UNKNOWN_ERROR_TEXT = (
-    'An error that the app does not know: {reason}. Logs under Help has its details.'
+    'An error that the app does not know: {reason}. Logs under ABS has its details.'
 )
 REPORT_TITLE = 'Problem report'
 REPORT_BUTTON_TITLE = f'{REPORT_TITLE}…'

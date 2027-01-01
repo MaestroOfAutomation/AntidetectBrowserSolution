@@ -87,6 +87,15 @@
 .screen.large[data-mode=driven] { box-shadow: 0 0 0 3px var(--accent), 0 0 0 100vmax rgb(16 24 27 / 0.5); }
 .screen.large .screen-page { flex: 1 1 0; min-height: 0; aspect-ratio: auto; }
 
+/* The small live picture on the card of a run. */
+.run-card-live { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
+                 background: var(--bg-side); }
+.run-card-live:not([src]), .run-card-live:is(.hidden, :not([src])) + .live-mark { display: none; }
+.live-mark { position: absolute; z-index: 1; top: 8px; left: 8px; display: flex; align-items: center; gap: 6px;
+             padding: 2px 8px; border-radius: 4px; background: var(--surface); font-size: 12px; line-height: 16px;
+             font-weight: 600; }
+.live-mark::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: var(--bad); }
+
 @media (prefers-reduced-motion: no-preference) {
   .screen-dot { animation: screen-dot 2s ease-in-out infinite; }
   @keyframes screen-dot { 50% { opacity: 0.35; } }

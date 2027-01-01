@@ -6,6 +6,7 @@ from nicegui import ui
 from antidetect.gui.constants import (
     ARRANGE_WINDOWS_NOTE,
     ASKED_EVENTS,
+    AUTOMATION_TAB_TITLES,
     CHANGELOG_TITLE,
     NEVER_OWN_IP_TITLE,
     PALETTE_THEMES,
@@ -14,7 +15,7 @@ from antidetect.gui.constants import (
 )
 from antidetect.gui.extension_page import ExtensionsPage
 from antidetect.gui.formatter import Formatter
-from antidetect.gui.language import say
+from antidetect.gui.language import say, say_titles
 from antidetect.gui.logins import LoginsPage
 from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.proxies import ProxiesPage
@@ -151,6 +152,13 @@ class CommandBook:
         """
         self.open_page('tasks')
         self.tasks_page.open_place(PagePlace(tab='tasks', task_id=task_id))
+
+    def _open_tasks_tab(self, tab: str):
+        """
+        Show a page of AI automation.
+        """
+        self.open_page('tasks')
+        self.tasks_page.open_tab(tab)
 
     def _open_new_task(self):
         """
@@ -505,8 +513,7 @@ class CommandBook:
             ('settings', say('Settings'), 'sym_o_settings'),
             ('logs', say('Logs'), 'sym_o_article'),
         ]
-
-        return [
+        commands: list[Command] = [
             Command(
                 key=f'page:{page}',
                 title=title,
@@ -518,6 +525,21 @@ class CommandBook:
             )
             for page, title, icon in pages
         ]
+        commands += [
+            Command(
+                key=f'page:tasks:{tab}',
+                title=title,
+                icon='sym_o_smart_toy',
+                run=partial(self._open_tasks_tab, tab),
+                words=say('AI automation'),
+                hint=say('AI automation'),
+                bonus=self.page_bonus,
+            )
+            for tab, title in say_titles(AUTOMATION_TAB_TITLES).items()
+            if tab != 'tasks'
+        ]
+
+        return commands
 
     def _list_setting_commands(self) -> list[Command]:
         """
