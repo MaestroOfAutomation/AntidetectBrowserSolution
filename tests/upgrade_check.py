@@ -376,6 +376,9 @@ class UpgradeCheck:
     def quit_app(self):
         """Закрывает приложение его кнопкой: не остаётся ни его процессов, ни браузеров."""
         page = self.open_page()
+        # До 7.0 «Quit» стоит в меню слева, с 7.0 он под именем приложения.
+        if page.locator('.side-brand').count():
+            page.locator('.side-brand').click()
         page.get_by_text('Quit', exact=True).locator('visible=true').first.click()
         page.get_by_role('dialog').get_by_role('button', name='Quit').click()
         self.wait_until('the app quits', lambda: not self.find_processes())

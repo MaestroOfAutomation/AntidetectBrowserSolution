@@ -83,10 +83,10 @@ that runs, stops halfway, and the app does not start. Then quit them and run the
 An app installed with a fixed version, such as `antidetect==2.10.0`, stays on it:
 `uv tool install --upgrade "antidetect[native]"` or the install script takes the newest one.
 
-The window of an update lists what the versions since yours bring. **What is new…** in the Help menu, in
-Settings → About and in the message after an update has every version. The text is `CHANGELOG.md` of this repository.
-The app takes it from `raw.githubusercontent.com` once a new version is out, and when you open the window and the text
-is older than four hours. Without an answer it shows the last text that it has.
+The window of an update lists what the versions since yours bring. **What is new…** in the menu of **ABS** at the top
+left, in Settings → About and in the message after an update has every version. The text is `CHANGELOG.md` of this
+repository. The app takes it from `raw.githubusercontent.com` once a new version is out, and when you open the window
+and the text is older than four hours. Without an answer it shows the last text that it has.
 
 Before the first start of a new release the app copies profiles, proxies, settings and the tasks of AI automation with
 their lists, without the runs, into `backups/before-<version>` of the data folder. `README.txt` there says how to take
@@ -95,13 +95,15 @@ cookies and no [logins](#logins): delete it when everything works. Versions befo
 one pasted login have session ids of their own: after a return to one of them they share one IP again. Update, and
 each profile gets its IP back.
 
-The log is `logs/app.log` of the data folder, **Logs** in the Help menu shows its last lines. Versions before 3.0
-could write proxy passwords into `logs/gui.log`: the app offers once to delete the old logs, and **Logs** does it later.
+The log is `logs/app.log` of the data folder, **Logs** in the menu of **ABS** at the top left shows its last lines.
+Versions before 3.0 could write proxy passwords into `logs/gui.log`: the app offers once to delete the old logs, and
+**Logs** does it later.
 
-Something does not work? **Problem report…** in the Help menu checks this computer, starts ABS once without a window
-and shows a text for your message to the [Telegram group](https://t.me/maestroofautomation). The names of your
-profiles, logins, proxies, IPs, the time zone and your folders are not in it. The app sends it to nobody: read it,
-press **Copy** and add what went wrong. `antidetect doctor` makes the same checks in a terminal and prints the folders.
+Something does not work? **Problem report…** in the menu of **ABS** at the top left checks this computer, starts ABS
+once without a window and shows a text for your message to the [Telegram group](https://t.me/maestroofautomation). The
+names of your profiles, logins, proxies, IPs, the time zone and your folders are not in it. The app sends it to nobody:
+read it, press **Copy** and add what went wrong. `antidetect doctor` makes the same checks in a terminal and prints the
+folders.
 
 A checkout updates itself on start. The check is one request to `pypi.org/simple/antidetect/`
 and one to the releases of this repository on GitHub, without your profiles or settings.
@@ -131,10 +133,12 @@ A switch in Settings → Behaviour turns it off, the text about the versions the
   the addresses of the proxy and of CDP, **More** has the rest. The arrow keys open and close both.
   A right click on the row opens the same menu, also on the **Proxies** page. On selected text the menu of the
   system stays.
-- The bar of selected profiles has **Start**, **Stop**, **Proxy…** and **Tag…**, and under **More**
-  **Start without a window**, **Warm up…**, **Export with logins…**, **New fingerprint…**,
-  **Reset browser data…** and **Delete…**. A click with `Shift` selects or clears all rows between the last one
-  and this one, as they stand on the screen.
+- The bar of selected profiles has **Start**, **AI task…**, **Proxy…** and **Tag…**, and under **More** **Stop**,
+  **Start without a window**, **Check proxies**, **Browser…**, **Warm up…**, **Export with logins…**,
+  **New fingerprint…**, **Reset browser data…** and **Delete…**. A click with `Shift` selects or clears all rows between
+  the last one and this one, as they stand on the screen.
+- **AI task…** opens a new task of AI automation with the selected profiles. **Browser…** gives them another browser:
+  their fingerprint changes from the next start, **Undo** in the notice brings the old one back.
 - **Tag…** lists the tags of the selected profiles. A tick gives a tag to all of them, an empty box takes it away, a dash
   leaves it to the ones that have it.
 - The tags stand above the list with their counts. A click shows the profiles of a tag, a second one shows all
@@ -152,6 +156,8 @@ A switch in Settings → Behaviour turns it off, the text about the versions the
   `delete`, `stop`, `restart` and `new ip` without the whole name of a profile ask first.
 - `/` searches, `N` adds a profile or proxies, `--native` opens an own window. There is a light and a
   dark theme and no warning bar about command-line flags.
+- The own window opens in the size and at the place where you closed it. When that monitor is gone, it comes up whole on
+  another one.
 
 The editor shows what sites see of a profile:
 
@@ -264,7 +270,9 @@ profile made from a template gets a device of its own.
 
 - **⋮ → Several new profiles…** makes up to 500 of them at once, with a template or without one. With **Paste a list of
   proxies** each profile gets the next proxy of the list. The window names the lines that are not proxies, and when
-  the proxies are too few, you say what the other profiles get. It deletes a template too, the profiles made from it stay.
+  the proxies are too few, you say what the other profiles get. It names the browser of the new profiles: the one of the
+  template, or the one picked in Settings or for your first profile. It deletes a template too, the profiles made from it
+  stay.
 - The panel **New profile**, **Create profiles** on the **Proxies** page and the import of a table offer the saved
   templates. A line of a table keeps its own proxy, notes and start pages, and its tags join those of the template.
 - A login in the address of a start page stays out too: `https://shop.example/?lang=de&token=ab12` becomes
@@ -687,7 +695,8 @@ of important ones somewhere else too.
 
 **AI automation** in the menu on the left does a task that you write in plain words. An AI sees the page and its
 screenshot, says what to click and type, and the app does it in the browser of the profile with human input. No
-script to record or to repair: when a site changes, the AI looks again.
+script to record or to repair: when a site changes, the AI looks again. The number beside **AI automation** says how many
+runs work now. When some of them need you, it is orange and counts only those.
 
 ### Connect an AI
 
@@ -1167,7 +1176,9 @@ IP behind it stays, the provider decides.
 - **Use for profiles…** gives one or several proxies to many profiles: those with a tag, those without a
   proxy, or all. It names the profiles, says whether each gets its own IP, and how many lose another proxy.
 - **Proxy…** on the Profiles page asks the same for the selected profiles.
-- A profile whose proxy does not work has **Choose a proxy…** in its row, and under **Problems** also **Check again**.
+- A profile whose proxy does not work has the repair in its row. **New IP** stands there where another IP helps, else
+  **Fix the proxy…** with the address in the field: correct it, press Enter, and the profile starts. **Choose a proxy…**
+  takes another one, under **Problems** there is **Check again** in its place.
 - **Create profiles…** makes one profile per selected proxy, or as many as you ask for from one proxy.
   It warns when several of the proxies lead to one exit IP. On ABS you choose their system: this
   computer, Windows, macOS, Linux, or Windows and macOS together. A Windows PC offers only Windows,

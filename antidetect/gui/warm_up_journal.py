@@ -138,7 +138,7 @@ class WarmUpJournal:
                     say('Warm up again…'),
                     on_click=self._repeat,
                 )
-                Buttons.primary(say('Close'), on_click=self.dialog.close)
+                Buttons.close(self.dialog.close)
             self._refresh()
             ui.timer(self.refresh_interval_s, self._refresh)
         self.dialog.on('hide', self.dialog.delete)

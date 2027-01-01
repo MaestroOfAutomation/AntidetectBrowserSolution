@@ -381,9 +381,13 @@ LOCATION_TEMPLATE = """
 
 PROXY_REPAIR_TEMPLATE = """
       <span v-if="props.row.is_proxy_checked" class="muted">[[Checking…]]</span>
-      <button v-else-if="props.row.is_check_offered" type="button" class="text-button link"
+      <button v-else-if="props.row.repair_event" type="button" class="text-button link"
+              @click="() => $parent.$emit(props.row.repair_event, props.row)">
+        {{ props.row.repair_title }}</button>
+      <button v-if="props.row.is_check_offered && !props.row.is_proxy_checked" type="button"
+              class="text-button link"
               @click="() => $parent.$emit('check_proxy', props.row)">[[Check again]]</button>
-      <button type="button" class="text-button link"
+      <button v-else type="button" class="text-button link"
               @click="() => $parent.$emit('proxy', props.row)">[[Choose a proxy…]]</button>
 """
 

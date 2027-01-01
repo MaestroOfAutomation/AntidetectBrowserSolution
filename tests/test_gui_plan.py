@@ -346,7 +346,7 @@ async def test_start_that_fails_opens_form(state: GuiState):
             '{email} has no value.',
         )
         with user:
-            page._open_tab('results')
+            page.open_tab('results')
         user.find('Start now').click()
         await user.should_see(f'{task.prompt[:80]}: {{email}} has no value')
         assert (page.tabs.value, page.form.task.task_id) == ('tasks', task.task_id)

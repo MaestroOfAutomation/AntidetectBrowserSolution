@@ -2135,7 +2135,11 @@
   "Stop all running profiles": "Alle laufenden Profile stoppen",
   "Arrange windows in a grid": "Fenster als Raster anordnen",
   "Check all proxies": "Alle Proxys prüfen",
+  "Check proxies": "Proxys prüfen",
+  "These profiles have no proxy.": "Diese Profile haben keinen Proxy.",
   "AI task": "KI-Aufgabe",
+  "AI task…": "KI-Aufgabe…",
+  "AI task in {name}": "KI-Aufgabe in {name}",
   "Start {name} without a window": "{name} ohne Fenster starten",
   "Copy the CDP address of {name}": "CDP-Adresse von {name} kopieren",
   "Color": "Farbe",
@@ -2623,6 +2627,7 @@
   "Stop updating by itself": "Nicht automatisch aktualisieren",
   "Update by itself": "Automatisch aktualisieren",
   "Add extension": "Neue Erweiterung",
+  "Add an extension, shortcut N": "Erweiterung hinzufügen, Taste N",
   "Version {version} asks for more: {rights}.": "Version {version} verlangt mehr Rechte: {rights}.",
   "Version {version} is here. Close {names} to install it.": "Version {version} ist da. Schließe {names}, um sie zu installieren.",
   "Version {version} is out.": "Version {version} ist erschienen.",
@@ -2842,6 +2847,7 @@
     "other": "{count} Profile hinzugefügt. Sie haben noch keinen Proxy."
   },
   "Choose a proxy…": "Proxy wählen…",
+  "Fix the proxy…": "Proxy korrigieren…",
   "Delete the template": "Vorlage löschen",
   "Save as a template": "Als Vorlage speichern",
   "A number is added to each one.": "Jeder Name bekommt eine Nummer.",
@@ -2906,6 +2912,7 @@
   "add new login password account 2fa key qr": "hinzufügen neu account konto login passwort 2fa schlüssel qr-code",
   "import logins passwords csv chrome bitwarden google authenticator": "importieren accounts konten logins passwörter csv chrome bitwarden google authenticator",
   "save template preset settings": "speichern vorlage muster preset einstellungen",
+  "ai task automation agent do robot": "ki aufgabe automatisierung agent erledigen roboter",
   "keep save one time throwaway": "behalten speichern einmalprofil temporär",
   "one time temporary throwaway disposable incognito private clean profile browser": "einmalig temporär wegwerfprofil inkognito privat leer sauber profil browser",
   "new create add several many bulk template profiles accounts": "neu erstellen anlegen hinzufügen mehrere viele auf einmal vorlage profile accounts",
@@ -3185,10 +3192,10 @@
   "Dark": "Dunkel",
   "For developers": "Für Entwickler",
   "Same device": "Gleiches Gerät",
-  "The browser closed as soon as it started. Its output is in Logs under Help.": "Der Browser hat sich gleich nach dem Start geschlossen. Seine Ausgabe steht unter „Hilfe“ im Protokoll.",
-  "The browser closed as soon as it started: {words}. Its whole output is in Logs under Help.": "Der Browser hat sich gleich nach dem Start geschlossen: {words}. Die ganze Ausgabe steht unter „Hilfe“ im Protokoll.",
-  "An error that the app does not know: {reason}. Logs under Help has its details.": "Ein unbekannter Fehler: {reason}. Details stehen unter „Hilfe“ im Protokoll.",
-  "Unknown error, see Logs under Help.": "Unbekannter Fehler, siehe Protokoll unter „Hilfe“.",
+  "The browser closed as soon as it started. Its output is in Logs under ABS.": "Der Browser hat sich gleich nach dem Start geschlossen. Seine Ausgabe steht unter „ABS“ im Protokoll.",
+  "The browser closed as soon as it started: {words}. Its whole output is in Logs under ABS.": "Der Browser hat sich gleich nach dem Start geschlossen: {words}. Die ganze Ausgabe steht unter „ABS“ im Protokoll.",
+  "An error that the app does not know: {reason}. Logs under ABS has its details.": "Ein unbekannter Fehler: {reason}. Details stehen unter „ABS“ im Protokoll.",
+  "Unknown error, see Logs under ABS.": "Unbekannter Fehler, siehe Protokoll unter „ABS“.",
   "Problem report": "Problembericht",
   "Problem report…": "Problembericht…",
   "Checking this computer…": "Dieser Computer wird geprüft…",
@@ -3212,6 +3219,16 @@
   "Tags are changed in {count} profiles.": {
     "one": "Tags in {count} Profil geändert.",
     "other": "Tags in {count} Profilen geändert."
+  },
+  "Browser…": "Browser…",
+  "Browser for {count} profiles": {
+    "one": "Browser für {count} Profil",
+    "other": "Browser für {count} Profile"
+  },
+  "The fingerprint changes too: from the next start sites see another browser and can ask to confirm the login.": "Auch der Fingerabdruck ändert sich: Ab dem nächsten Start sehen Websites einen anderen Browser und können eine Bestätigung der Anmeldung verlangen.",
+  "The browser is changed in {count} profiles.": {
+    "one": "Browser in {count} Profil geändert.",
+    "other": "Browser in {count} Profilen geändert."
   },
   "{count} profiles did not start.": {
     "one": "{count} Profil ist nicht gestartet.",

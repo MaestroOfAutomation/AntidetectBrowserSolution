@@ -48,9 +48,11 @@ class TasksPage:
         self,
         state: GuiState,
         on_connect_agent: Callable[[], object] | None = None,
+        on_show_tab: Callable[[str], object] | None = None,
     ):
         self.state: GuiState = state
         self.service: AiService = state.ai
+        self.on_show_tab: Callable[[str], object] | None = on_show_tab
         self.words: RunWords = RunWords(state.ai)
         self.formatter: Formatter = Formatter()
         self.task_list: TaskList = TaskList(
@@ -107,6 +109,7 @@ class TasksPage:
             titles=say_titles(AUTOMATION_TAB_TITLES),
             on_pick=self._show_tab,
             label=say('AI automation'),
+            is_plain=True,
         )
         self.notices: TaskNotices = TaskNotices(
             state=state,
@@ -115,6 +118,7 @@ class TasksPage:
             on_open_start=self.open_start,
             on_change_ai=self._show_new_ai,
         )
+        self.title_label: ui.label | None = None
         self.box_by_tab: dict[str, ui.element] = {}
         self.task_id: str | None = None
         self.run_id: str | None = None
@@ -956,11 +960,14 @@ class TasksPage:
         """
         for name, box in self.box_by_tab.items():
             box.set_visibility(name == tab)
+        self.title_label.set_text(self.tabs.titles[tab])
+        if self.on_show_tab:
+            self.on_show_tab(tab)
         self.refresh_tab()
 
-    def _open_tab(self, tab: str):
+    def open_tab(self, tab: str):
         """
-        Go to another tab from inside of the page.
+        Show a tab as if the person had picked it.
         """
         self.tabs.press(tab)
         self._show_tab(tab)
@@ -969,35 +976,35 @@ class TasksPage:
         """
         Go from the form to the lists and ask for a new one.
         """
-        self._open_tab('lists')
+        self.open_tab('lists')
         self.lists.show_new()
 
     def show_run(self, run: AiRun):
         """
         Show a run from the results or from the profiles.
         """
-        self._open_tab('tasks')
+        self.open_tab('tasks')
         self.open_task(task_id=run.task_id, run_id=run.run_id)
 
     def show_task(self, task_id: str):
         """
         Show the last start of a task from any tab.
         """
-        self._open_tab('tasks')
+        self.open_tab('tasks')
         self.open_task(task_id)
 
     def show_form(self, task: AiTask):
         """
         Show the fields of a task from any tab.
         """
-        self._open_tab('tasks')
+        self.open_tab('tasks')
         self.open_form(task)
 
     def open_start(self, run: AiRun):
         """
         Show the runs of a start side by side, a single one with its steps.
         """
-        self._open_tab('tasks')
+        self.open_tab('tasks')
         self._save_form()
         self.task_id = run.task_id
         if len(self.service.list_batch(run)) > 1:
@@ -1009,8 +1016,19 @@ class TasksPage:
         """
         Show the form of a new task.
         """
-        self._open_tab('tasks')
+        self.open_tab('tasks')
         self.open_form(self.form.generate_task())
+
+    def show_new_for(self, profile_ids: list[str]):
+        """
+        Show the form of a new task with its profiles from any tab.
+        """
+        self.open_tab('tasks')
+        self.open_form(
+            self.form.generate_task().model_copy(
+                update={'profile_ids': profile_ids, 'uses_new_profiles': False},
+            ),
+        )
 
     def _read_task(self) -> PagePlace:
         """
@@ -1083,7 +1101,7 @@ class TasksPage:
         if tab not in AUTOMATION_TAB_TITLES:
             return
 
-        self._open_tab(tab)
+        self.open_tab(tab)
         if tab == 'tasks':
             self._open_task_place(place)
         elif tab == 'results':
@@ -1105,8 +1123,7 @@ class TasksPage:
         """
         self.notices.render()
         with ui.element('div').classes('page-header'):
-            ui.label(say('AI automation')).classes('page-title')
-            self.tabs.render('tasks')
+            self.title_label = ui.label().classes('page-title')
             ui.element('div').classes('space')
             Buttons.default(say('New task'), on_click=self._open_new, icon='add')
             with Buttons.icon(icon='more_vert', label=say('More')), ui.menu():
@@ -1115,6 +1132,8 @@ class TasksPage:
                     on_click=self.import_dialog.show,
                 )
                 ui.menu_item(say('Trash'), on_click=self.trash_dialog.show)
+        with ui.element('div').classes('page-words only-narrow'):
+            self.tabs.render('tasks')
         with ui.element('div').classes('tasks') as self.box_by_tab['tasks']:
             self.task_list.render()
             self.view_box = ui.element('div').classes('task-view')

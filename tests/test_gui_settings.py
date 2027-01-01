@@ -183,6 +183,20 @@ async def test_browsers_are_drawn_again_when_changed(state: GuiState, monkeypatc
                 assert not set(page.browsers_box) & set(rows)
 
 
+async def test_browser_of_first_profile_is_shown(state: GuiState):
+    """Браузер, который человек выбрал первому профилю, открытые настройки показывают сразу и не пишут поверх прежний."""
+    page = SettingsPage(state=state, api_port=3000, api_token=None, choose_theme=Mock())
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            changes = {'default_browser': BrowserKind.CHROMIUM, 'is_browser_chosen': True}
+            state.manager.store.update_settings(changes)
+            page._refresh()
+        assert page.form.default_browser is BrowserKind.CHROMIUM
+        assert page.autosave.saved['default_browser'] is BrowserKind.CHROMIUM
+    assert state.manager.store.settings.default_browser is BrowserKind.CHROMIUM
+
+
 @pytest.mark.parametrize(('saved', 'shown'), [('ru', 'ru'), ('uk', ''), ('', '')])
 async def test_only_languages_with_texts(state: GuiState, monkeypatch: pytest.MonkeyPatch, saved: str, shown: str):
     """В списке только языки со словарём, выбранный раньше язык без словаря страницу не ломает."""

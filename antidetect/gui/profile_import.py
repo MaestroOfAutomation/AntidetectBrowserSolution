@@ -157,7 +157,7 @@ class ProfileImportDialog:
                     column_names=('name', 'note'),
                 )
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.primary(say('Close'), on_click=self.dialog.close)
+                Buttons.close(self.dialog.close)
 
     def _show_progress(self):
         """

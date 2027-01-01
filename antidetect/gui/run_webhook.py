@@ -297,8 +297,7 @@ class WebhookField:
         """
         Add the section to the current container.
         """
-        with ui.element('div').classes('settings-section').props('data-part=webhook'):
-            PropertySheet.add_title(say('Messages about AI tasks'))
+        with PropertySheet.add_section(title=say('Messages about AI tasks'), part='webhook'):
             ui.label(say(WEBHOOK_TEXT))
             with ui.element('div').classes('sheet-line'):
                 self.address_input = ui.input(
@@ -323,7 +322,7 @@ class WebhookField:
                 )
             self.label = ui.label()
             ui.label(say(WEBHOOK_IP_HINT)).classes('hint')
-            with ui.element('div').classes('sheet-line'):
+            with ui.element('div').classes('sheet-line links'):
                 for name, url in WEBHOOK_HELP_URL_BY_NAME.items():
                     ui.link(
                         say('Get the address in {name}', name=name),

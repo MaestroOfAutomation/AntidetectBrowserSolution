@@ -5,7 +5,9 @@ from antidetect.browser import ChromeSetup
 from antidetect.constants import (
     BROWSER_CRASHED_TEXT,
     BROWSER_SHORT_TITLE_BY_KIND,
+    LOGIN_NEEDED_TEXT,
     OWN_EXIT_KINDS,
+    WRONG_LOGIN_TEXT,
 )
 from antidetect.gui.constants import (
     AI_ASKS_TEXT,
@@ -396,10 +398,11 @@ class RowGenerator:
         if warm_up and warm_up.status is WarmUpStatus.FAILED:
             return self.warm_up_words.generate_cells(warm_up)
 
-        reason: str = self.formatter.start_error(
-            self.state.find_problem(profile_id),
-        )
+        problem: str = self.state.find_problem(profile_id)
+        reason: str = self.formatter.start_error(problem)
         is_dead: bool = self.is_proxy_dead(profile)
+        if is_dead and not is_running and Formatter.is_proxy_failure(problem):
+            reason = ''
         if is_running and is_dead and not is_proxy_changed:
             reason = say(DEAD_PROXY_TEXT)
 
@@ -413,21 +416,50 @@ class RowGenerator:
                 or self.state.manager.own_ip.is_forbidden(profile)
             ),
             'can_check_proxy': bool(reason) and is_dead,
+            **self._generate_repair(profile),
         }
+
+    def _is_login_wrong(self, profile: Profile) -> bool:
+        """
+        Check if a proxy has refused its login, another IP of it does not help then.
+        """
+        if self.has_own_exit(profile):
+            error: str = self.families.get_child(profile.profile_id).error
+        else:
+            error = self.store.get_proxy(profile.proxy_id).check.error
+
+        return WRONG_LOGIN_TEXT in error or LOGIN_NEEDED_TEXT in error
+
+    def _generate_repair(self, profile: Profile) -> dict[str, str]:
+        """
+        Generate the first button for a dead proxy, another IP where that helps, else its address.
+        """
+        if not self.is_proxy_dead(profile):
+            return {}
+
+        if self.texts.can_renew(profile) and not self._is_login_wrong(profile):
+            return {'repair_event': 'renew_ip', 'repair_title': say('New IP')}
+
+        return {'repair_event': 'fix_proxy', 'repair_title': say('Fix the proxy…')}
 
     def _generate_repair_cells(self, profile: Profile, row: dict) -> dict:
         """
         Generate the buttons under the location of a closed profile whose proxy does not work.
         """
         is_closed: bool = (
-            row['status'] == ProfileStatus.STOPPED.value
+            row['status'] in (ProfileStatus.STOPPED.value, ProfileStatus.FAILED.value)
             and not row['is_busy']
+            and not row.get('is_proxy_offered')
         )
         is_gone: bool = self._is_proxy_gone(profile)
         if not is_closed or not (is_gone or self.is_proxy_dead(profile)):
             return {}
 
-        return {'is_repair_offered': True, 'can_check_proxy': not is_gone}
+        return {
+            'is_repair_offered': True,
+            'can_check_proxy': not is_gone,
+            **self._generate_repair(profile),
+        }
 
     @staticmethod
     def generate_alike_text(alike: AlikeProfiles) -> str:

@@ -250,7 +250,7 @@ class CheckDialog:
         """
         with ui.element('div').classes('dialog-buttons'):
             Buttons.quiet(say('Check again'), on_click=self._run)
-            Buttons.primary(say('Close'), on_click=self.dialog.close)
+            Buttons.close(self.dialog.close)
 
     @staticmethod
     def _generate_count(findings: list[ProfileFinding]) -> str:

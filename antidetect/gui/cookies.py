@@ -310,7 +310,7 @@ class CookieExport:
             text = say_finished(problem)
         ui.label(text)
         with ui.element('div').classes('dialog-buttons'):
-            Buttons.primary(say('Close'), on_click=self.dialog.close)
+            Buttons.close(self.dialog.close)
 
     def render(self):
         """
@@ -334,7 +334,7 @@ class CookieExport:
         self.notes = ui.element('div').classes('sheet hint path')
         self.texts.add_warning(say(COOKIES_SECRET_TEXT))
         with ui.element('div').classes('dialog-buttons'):
-            Buttons.quiet(say('Close'), on_click=self.dialog.close)
+            Buttons.close(self.dialog.close)
             self.copy_button = Buttons.default(say('Copy'))
             self.download_button = Buttons.primary(say('Download'), on_click=self._download)
         self._show()
@@ -502,7 +502,7 @@ class CookieImport:
                     js_handler=FILE_PICK_HANDLER.replace('UPLOAD_ID', upload_id),
                 )
                 ui.element('div').classes('space')
-                Buttons.quiet(say('Close'), on_click=self.dialog.close)
+                Buttons.close(self.dialog.close)
 
     def show_problem(self, problem: str):
         """
@@ -549,7 +549,7 @@ class CookieImport:
                 Formatter.sentences([say_finished(problem), say(UNREADABLE_IMPORT_TEXT)]),
             )
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.primary(say('Close'), on_click=self.dialog.close)
+                Buttons.close(self.dialog.close)
 
 
 class CookiesDialog:
@@ -637,7 +637,7 @@ class CookiesDialog:
             ui.label(reason).classes('path')
             with ui.element('div').classes('dialog-buttons'):
                 Buttons.quiet(say('Try again'), on_click=on_retry)
-                Buttons.primary(say('Close'), on_click=self.dialog.close)
+                Buttons.close(self.dialog.close)
 
     def _report(self, text: str, is_error: bool = False):
         """
@@ -702,9 +702,9 @@ class CookiesDialog:
                 )
             with ui.element('div').classes('dialog-buttons'):
                 if is_running:
-                    Buttons.primary(say('Close'), on_click=self.dialog.close)
+                    Buttons.close(self.dialog.close)
                 else:
-                    Buttons.quiet(say('Close'), on_click=self.dialog.close)
+                    Buttons.close(self.dialog.close)
                     Buttons.primary(say('Start'), on_click=self._start)
 
     async def _save(self, parsed: ParsedCookies, replace: bool):

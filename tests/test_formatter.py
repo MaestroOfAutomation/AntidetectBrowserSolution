@@ -156,11 +156,11 @@ def test_short_ip_keeps_both_ends(ip: str, short_ip: str):
         (
             'BrowserType.launch_persistent_context: Target page, context or browser has been closed\nBrowser logs:\n\n'
             '<launched> pid=7\n[pid=7][err] chrome: libnss3.so: cannot open shared object file\nCall log:\n  - [pid=7][err] chrome',
-            'The browser closed as soon as it started: chrome: libnss3.so: cannot open shared object file. Its whole output is in Logs under Help.',
+            'The browser closed as soon as it started: chrome: libnss3.so: cannot open shared object file. Its whole output is in Logs under ABS.',
         ),
         (
             'BrowserType.launch_persistent_context: Target page, context or browser has been closed',
-            'The browser closed as soon as it started. Its output is in Logs under Help.',
+            'The browser closed as soon as it started. Its output is in Logs under ABS.',
         ),
         ('BrowserType.launch_persistent_context: Timeout 180000ms exceeded.\nCall log:', 'Timeout 180000ms exceeded.'),
     ],

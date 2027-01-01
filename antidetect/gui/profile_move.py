@@ -340,7 +340,7 @@ class ProfileMovePanel:
                         say('Import the rest…'),
                         on_click=self.show_access,
                     )
-                Buttons.primary(say('Close'), on_click=self.dialog.close)
+                Buttons.close(self.dialog.close)
 
     def _show_progress(self):
         """
@@ -430,7 +430,7 @@ class ProfileMovePanel:
             ui.label(text)
             with ui.element('div').classes('dialog-buttons'):
                 Buttons.quiet(say('Back'), on_click=self.show_access)
-                Buttons.primary(say('Close'), on_click=self.dialog.close)
+                Buttons.close(self.dialog.close)
 
     @staticmethod
     def _describe_proxy(listed: ListedProfile) -> str:
@@ -466,7 +466,7 @@ class ProfileMovePanel:
             if self.mover.report_url:
                 self._add_help()
             search_input: ui.input = ui.input(placeholder=say('Search'))
-            search_input.props('outlined dense clearable debounce=200')
+            search_input.props('outlined dense clearable debounce=200').classes('search')
             search_input.props['aria-label'] = say('Search')
             self.table = self._add_line_table(
                 rows=[

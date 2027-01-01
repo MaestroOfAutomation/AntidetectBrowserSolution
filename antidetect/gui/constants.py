@@ -97,8 +97,9 @@ LIGHT_ACCENT_COLOR = '#0f5c7a'
 LIGHT_OK_COLOR = '#197a35'
 LIGHT_BAD_COLOR = '#b42318'
 LIGHT_WARN_COLOR = '#8a5a00'
-DARK_SURFACE_COLOR = '#1b1f21'
-DARK_PAGE_COLOR = '#141718'
+DARK_SURFACE_COLOR = '#22292d'
+DARK_PAGE_COLOR = '#171b1d'
+DARK_SIDE_COLOR = '#101314'
 CHROME_DOWNLOAD_URL = 'https://www.google.com/chrome/'
 NO_ROW_FOUND_TEXT_BY_NOUN: dict[str, str] = {
     'profile': 'No profile matches "{search}".',
@@ -561,6 +562,11 @@ USED_LINES_TEXT = '{count} of them have a profile already.'
 LEFT_PROXIES_TEXT = '{count} of them go to the Proxies page without a profile.'
 FAILED_STARTS_TEXT = '{count} profiles did not start.'
 TAGS_CHANGED_TEXT = 'Tags are changed in {count} profiles.'
+BROWSER_CHANGED_TEXT = 'The browser is changed in {count} profiles.'
+BROWSER_CHANGES_TEXT = (
+    'The fingerprint changes too: from the next start sites see another browser and can ask to '
+    'confirm the login.'
+)
 DEAD_PROXY_TEXT = 'The proxy did not answer: pages will not load until it does.'
 RUNNING_HEADLESS_TEXT = 'Running, no window'
 STATUS_TITLE_BY_NAME: dict[ProfileStatus, str] = {
@@ -746,7 +752,9 @@ DARK_MODE_BY_THEME: dict[GuiTheme, bool | None] = {
 }
 WINDOWS_THEME_KEY = r'Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
 # Trap: Quasar adds 'body--dark' with its scripts, the first frames of a dark page are white.
-DARK_START_CSS = f'body:not(.body--light) {{ --bg: {DARK_PAGE_COLOR}; }}'
+DARK_START_CSS = (
+    f'body:not(.body--light) {{ --bg: {DARK_PAGE_COLOR}; --bg-side: {DARK_SIDE_COLOR}; }}'
+)
 START_CSS_BY_THEME: dict[GuiTheme, str] = {
     GuiTheme.SYSTEM: f'@media (prefers-color-scheme: dark) {{ {DARK_START_CSS} }}',
     GuiTheme.LIGHT: '',
@@ -1437,6 +1445,8 @@ PROXY_LIST_ERROR = 'These are several proxies. Paste one here, or add the list o
 PROXY_DELETED_TEXT = (
     'This proxy was deleted. Pick another one, the profile does not start without it.'
 )
+# 'wrong login or password: 407 Proxy Authentication Required', the words before say the same.
+PROXY_LOGIN_CODE_PATTERN = r': 407 [^;]*'
 PROXY_FAILED_TEXT = 'The proxy does not answer ({reason}). Check it or pick another one.'
 # 'BrowserType.launch_persistent_context: Target page, context or browser has been closed'
 DRIVER_CALL_PATTERN = r'BrowserType\.\w+: '
@@ -1444,9 +1454,9 @@ BROWSER_ENDED_ERROR = 'browser has been closed'
 # '[pid=7526][err] libnss3.so: cannot open shared object file'
 BROWSER_OUTPUT_PATTERN = r'(?m)^\[pid=\d+\]\[err\] (.+)$'
 BROWSER_NOT_DOWNLOADED_TEXT = '{title} did not download: {reason}'
-BROWSER_ENDED_TEXT = 'The browser closed as soon as it started. Its output is in Logs under Help.'
+BROWSER_ENDED_TEXT = 'The browser closed as soon as it started. Its output is in Logs under ABS.'
 BROWSER_ENDED_WORDS_TEXT = (
-    'The browser closed as soon as it started: {words}. Its whole output is in Logs under Help.'
+    'The browser closed as soon as it started: {words}. Its whole output is in Logs under ABS.'
 )
 # "[Errno 13] Permission denied: '/data/profiles/7945fe87/.tmp-ccpswohk'"
 SYSTEM_ERROR_PATTERN = r"\[(?:Errno|WinError) (\d+)\] (.+?)(?:: '(.+)')?"
@@ -1592,6 +1602,36 @@ document.addEventListener('click', (event) => {
 </script>
 """
 
+# Quasar closes a dialog on 'mousedown' of its backdrop and on 'keyup' of Esc, and the typed text
+# goes with it.
+KEEP_TYPED_SCRIPT = """
+<script>
+(() => {
+  const typed = new WeakSet();
+  const isTyped = (field) => (
+    typed.has(field) && field.value.trim() && !field.closest('.search, .palette')
+  );
+  const keep = (event, dialog) => {
+    const card = dialog?.querySelector('.dialog:not(.saves-itself)');
+    if (!card || document.querySelector('.q-menu')) return;
+    if (![...card.querySelectorAll('input, textarea')].some(isTyped)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    card.animate([{transform: 'none'}, {transform: 'scale(1.02)'}, {transform: 'none'}], 180);
+  };
+  document.addEventListener('input', (event) => typed.add(event.target), true);
+  window.addEventListener('mousedown', (event) => {
+    if (!event.target.matches?.('.q-dialog__backdrop')) return;
+    keep(event, event.target.closest('.q-dialog'));
+  }, true);
+  window.addEventListener('keyup', (event) => {
+    if (event.key === 'Escape') keep(event, [...document.querySelectorAll('.q-dialog')].at(-1));
+  }, true);
+})();
+</script>
+"""
+
 # The address of a tab leaves these out: '/?page=tasks&tab=results', '/' for the first page.
 USUAL_PLACE: PagePlace = PagePlace(
     page='profiles',
@@ -1646,7 +1686,7 @@ addEventListener('DOMContentLoaded', () => {
 HEADER_FIT_SCRIPT = """
 <script>
 (() => {
-  const steps = ['split', 'title', 'main', 'counts', 'wrap'];
+  const steps = ['split', 'counts', 'title', 'main', 'wrap'];
   const isFull = (header) => {
     const padding = parseFloat(getComputedStyle(header).paddingRight);
     const right = header.getBoundingClientRect().right - padding;
@@ -1906,6 +1946,7 @@ PALETTE_WORDS: dict[str, str] = {
     'check': 'check test detect what sites see',
     'history': 'history starts log changes',
     'start_headless': 'start open run hidden headless background',
+    'ai_task': 'ai task automation agent do robot',
     'warm_up': 'warm up schedule search youtube',
     'proxy': 'proxy ip country location change replace',
     'renew_ip': 'ip change rotate another address',
@@ -2187,7 +2228,7 @@ DELETE_OLD_COOKIES_HINT = 'Turn it on when a site still shows the old login.'
 OLD_COOKIES_KEPT_TEXT = '{profile} keeps the cookies it had.'
 RELOAD_TABS_TEXT = 'Reload its open tabs to use them.'
 UNKNOWN_ERROR_TEXT = (
-    'An error that the app does not know: {reason}. Logs under Help has its details.'
+    'An error that the app does not know: {reason}. Logs under ABS has its details.'
 )
 REPORT_TITLE = 'Problem report'
 REPORT_BUTTON_TITLE = f'{REPORT_TITLE}…'

@@ -471,6 +471,7 @@ class ProxyDialog:
             self.replaced_label = ui.label().classes('text-line warn').props('role=status')
         self.proxy_field.select.on_value_change(self._show_choice)
         self.proxy_field.paste_input.on_value_change(self._show_choice)
+        self.proxy_field.paste_input.props('autofocus').on('keydown.enter', self._use)
 
     def _add_profile_choice(self):
         """

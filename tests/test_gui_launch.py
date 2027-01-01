@@ -21,7 +21,7 @@ from antidetect.geo import GeoLookupError
 from antidetect.gui.app import GuiServer, GuiShell, SideItem
 from antidetect.gui.constants import (
     DARK_MODE_BY_THEME,
-    DARK_PAGE_COLOR,
+    DARK_SIDE_COLOR,
     HELP_LINKS,
     OLD_LOGS_TEXT,
     OWN_IP_PLACE,
@@ -496,20 +496,46 @@ async def test_error_of_button_is_told(state: GuiState, monkeypatch: pytest.Monk
         assert user.notify.messages == [text] * bool(text)
 
 
-async def test_logs_open_from_help(state: GuiState):
-    """В меню слева остались разделы для работы, журнал открывают в Help: он и отмечен, пока журнал на экране."""
+async def test_logs_open_from_menu_of_app(state: GuiState):
+    """Слева разделы для работы, а справка, журнал и выход под именем приложения: оно и отмечено, пока журнал на экране."""
     shell = GuiShell(state=state, api_port=8188, api_token=None)
     async with user_simulation(shell.render) as user:
         await user.open('/')
-        titles = {item.props['title'] for item in user.find(kind=SideItem).elements}
-        assert titles == {
-            'Profiles', 'Proxies', 'Logins', 'Extensions', 'AI automation', 'Settings', 'Find', 'AI agents', 'Help', 'Quit',
+        titles = [item.props['title'] for item in user.find(kind=SideItem).elements if 'sub' not in item.classes]
+        assert sorted(titles) == [
+            'AI agents', 'AI automation', 'Extensions', 'Find', 'Logins', 'Profiles', 'Proxies', 'Settings',
+        ]
+        item_by_title = {
+            element.text: element.parent_slot.parent
+            for element in shell.brand_menu.descendants()
+            if getattr(element, 'text', '')
         }
-        [title] = [element for element in shell.help_menu.descendants() if getattr(element, 'text', '') == 'Logs']
-        UserInteraction(user, {title.parent_slot.parent}, None).click()
+        assert list(item_by_title) == [
+            'What is new…', 'Guide', 'Telegram group', 'Source code', 'Problem report…', 'Logs', 'Quit',
+        ]
+        UserInteraction(user, {item_by_title['Logs']}, None).click()
         assert shell.panels.value == 'logs'
         assert [name for name, item in shell.item_by_page.items() if 'active' in item.classes] == ['logs']
-        assert shell.item_by_page['logs'].word.text == 'Help'
+
+
+async def test_pages_of_ai_stand_in_menu(state: GuiState):
+    """Страницы ИИ видны в меню слева только в его разделе, отмечена открытая, и открывает их то же меню."""
+    shell = GuiShell(state=state, api_port=8188, api_token=None)
+    async with user_simulation(shell.render) as user:
+        await user.open('/')
+        assert not any(item.visible for item in shell.item_by_tab.values())
+        with user:
+            shell._open_page('tasks')
+        assert all(item.visible for item in shell.item_by_tab.values())
+        UserInteraction(user, {shell.item_by_tab['results']}, None).click()
+        assert [tab for tab, item in shell.item_by_tab.items() if 'active' in item.classes] == ['results']
+        assert shell.tasks_page.title_label.text == 'Results'
+        assert shell.tasks_page.read_place()['tab'] == 'results'
+        with user:
+            shell.tasks_page.open_tab('lists')
+            assert shell.item_by_tab['lists'].props['aria-current'] == 'page'
+            shell._open_page('profiles')
+        assert not any(item.visible for item in shell.item_by_tab.values())
 
 
 async def test_quit_counts_every_open_browser(state: GuiState):
@@ -1107,7 +1133,7 @@ def test_dark_window_opens_dark(
         'antidetect.gui.app.subprocess.run',
         lambda command, **options: SimpleNamespace(returncode=0 if is_system_dark else 1, stdout=''),
     )
-    assert run_window(monkeypatch, manager).get('background_color') == (DARK_PAGE_COLOR if is_dark else None)
+    assert run_window(monkeypatch, manager).get('background_color') == (DARK_SIDE_COLOR if is_dark else None)
 
 
 async def test_new_picture_shows_at_once():
@@ -1138,7 +1164,7 @@ def test_dark_windows_opens_dark(
     """Тему Windows знает её реестр, а без записи в нём Windows светлая."""
     monkeypatch.setattr('antidetect.gui.app.winreg.QueryValueEx', Mock(side_effect=[answer]))
     window_args = run_window(monkeypatch, ProfileManager(tmp_path))
-    assert window_args.get('background_color') == (DARK_PAGE_COLOR if is_dark else None)
+    assert window_args.get('background_color') == (DARK_SIDE_COLOR if is_dark else None)
 
 
 def test_app_window_works_as_browser_tab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -1178,9 +1204,12 @@ def test_mac_menu_speaks_language_of_window(
     monkeypatch.setattr('sys.platform', 'darwin')
     monkeypatch.setattr('antidetect.gui.app.subprocess.run', Mock(return_value=SimpleNamespace(stdout=system_languages)))
     run_window(monkeypatch, manager)
-    [call] = sys.modules['antidetect.gui.app'].app.native.start_args.update.call_args_list
-    [title_by_action] = call.kwargs['args']
-    assert [*title_by_action.values(), call.kwargs['localization']['cocoa.menu.edit']] == titles
+    native = sys.modules['antidetect.gui.app'].app.native
+    [call] = native.start_args.update.call_args_list
+    place_path, title_by_action = call.kwargs['args']
+    [(_, text_by_name)] = [call.args for call in native.start_args.__setitem__.call_args_list]
+    assert [*title_by_action.values(), text_by_name['cocoa.menu.edit']] == titles
+    assert place_path == str(tmp_path / 'window-place.json')
 
 
 def test_mac_menu_gets_titles(monkeypatch: pytest.MonkeyPatch):

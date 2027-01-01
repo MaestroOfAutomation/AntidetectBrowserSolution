@@ -103,6 +103,7 @@ async def test_several_profiles_from_template(state: GuiState, toasts: list[str]
         with user:
             page.several_dialog.show()
         await user.should_see('Each profile gets a device of its own.')
+        assert page.several_dialog.browser_label.text == 'ABS'
         pick_template(user, template_field=page.several_dialog.template_field, name='Germany')
         await user.should_see('ABS, Windows, tags: shop, 1 start page, Europe/Berlin')
         [count_input] = user.find(kind=ui.number).elements
@@ -271,6 +272,17 @@ async def test_typed_name_is_kept(state: GuiState):
         pick_template(user, template_field=dialog.template_field, name='Germany')
         await user.should_see('ABS, Windows', retries=5)
         assert dialog.form.name == 'Mail'
+
+
+async def test_browser_of_several_profiles_is_named(state: GuiState):
+    """До создания видно, каким браузером станут профили и что увидят сайты."""
+    state.manager.store.update_settings({'default_browser': BrowserKind.CHROMIUM, 'is_browser_chosen': True})
+    dialog = make_page(state).several_dialog
+    async with user_simulation(dialog.show) as user:
+        await user.open('/')
+        assert dialog.browser_label.text == 'Chromium'
+        await user.should_see('Some sites flag it because it is not Chrome.')
+        await user.should_not_see('Each profile gets a device of its own.')
 
 
 @needs_posix

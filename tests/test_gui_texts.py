@@ -28,7 +28,7 @@ ENGLISH_TEXTS = frozenset({
     # Имя нового профиля и слова, которые уходят модели: это данные, а не окно.
     'Profile', 'One-time', 'Go on',
     # Хранится по-английски, переводится при показе.
-    '{reason}. Try again.', 'Unknown error, see Logs under Help.',
+    '{reason}. Try again.', 'Unknown error, see Logs under ABS.',
     # Куски ошибок и имён, по которым код ищет.
     ' does not work: ', 'Apple ?', 'Contents', 'MacOS', 'AppleInterfaceStyle', 'AppleLanguages',
     # Поле столбца таблицы Quasar.

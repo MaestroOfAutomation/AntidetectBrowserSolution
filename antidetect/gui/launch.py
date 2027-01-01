@@ -191,7 +191,7 @@ class ProfileStarter:
         reason: str = str(error).rsplit(' does not work: ', 1)[-1]
         self.store.save_proxy_check(
             proxy_id=profile.proxy_id,
-            check=ProxyCheck(is_ok=False, error=reason),
+            check=ProxyCheck(is_ok=False, error=reason, failure=error.failure),
         )
         self.state.mark_changed()
 

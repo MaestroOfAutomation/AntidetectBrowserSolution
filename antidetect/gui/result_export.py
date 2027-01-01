@@ -425,7 +425,7 @@ class ResultExport:
             self.preview_label = ui.label().classes('mono export-preview')
             self.secret_label = ui.label(say(RESULT_SECRET_TEXT)).classes('hint warn')
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.quiet(say('Close'), on_click=self.dialog.close)
+                Buttons.close(self.dialog.close)
                 self.copy_button = Buttons.default(say('Copy'), on_click=self._remember)
                 self.download_button = Buttons.primary(
                     say('Download'),
