@@ -13,6 +13,7 @@ the whole screen.
 - **The name of the profile stands in the window of its browser**, in the toolbar on the color of the profile. The icon in
   the Dock or on the taskbar of Windows has its number, `17` for `Shop 17`, or its first letters. Sites see none of it. The
   key `"profile_name": null` turns the name off.
+- On Windows **every open profile has its own button on the taskbar**. They all shared one, with the number of one profile.
 - **Passkeys of the app are on in ABS 160**: create one in one profile and sign in with it in another. Sites do not notice
   them there.
 - **A password that you save in ABS 160 goes to the page Logins** by itself, for this profile only. A switch on that page
