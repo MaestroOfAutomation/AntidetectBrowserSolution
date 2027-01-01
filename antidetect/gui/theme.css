@@ -683,6 +683,7 @@ tr:hover .tag { background: var(--bg); }
 .run-card-picture .q-img { width: 100%; }
 .run-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
 .run-card-head > .hint { flex: none; }
+.run-card > .run-retry { align-self: flex-start; }
 .run-question { white-space: pre-wrap; overflow-wrap: anywhere; }
 .run-answer { display: flex; flex-direction: column; gap: 8px; }
 .run-answer:empty { display: none; }

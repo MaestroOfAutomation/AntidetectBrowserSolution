@@ -28,10 +28,12 @@ class RunCard:
         run: AiRun,
         on_open: Callable[[str], object],
         on_answer: Callable[[AiRun, str, str], object],
+        on_retry: Callable[[AiRun], object],
     ):
         self.run: AiRun = run
         self.words: RunWords = RunWords(state.ai)
         self.on_open: Callable[[str], object] = on_open
+        self.on_retry: Callable[[AiRun], object] = on_retry
         self.message_field: MessageField = MessageField(
             state=state,
             run=run,
@@ -44,6 +46,7 @@ class RunCard:
         self.outcome_label: ui.label | None = None
         self.text_label: ui.label | None = None
         self.answer_box: ui.element | None = None
+        self.retry_button: ui.button | None = None
 
     def _show_answers(self):
         """
@@ -76,12 +79,14 @@ class RunCard:
         run: AiRun = self.run
         outcome, look = self.words.describe(run)
         text: str = self.words.generate_text(run)
+        can_try_again: bool = self.words.service.can_try_again(run)
         state: tuple[object, ...] = (
             run.status,
             outcome,
             look,
             text,
             len(run.entries),
+            can_try_again,
         )
         if state == self.shown_state:
             return
@@ -102,6 +107,7 @@ class RunCard:
         self.text_label.set_text(text)
         is_asking: bool = run.status is RunStatus.ASKING
         self.text_label.classes(replace='run-question' if is_asking else 'hint picture-words')
+        self.retry_button.set_visibility(can_try_again)
         self._show_answers()
 
     def render(self):
@@ -127,6 +133,11 @@ class RunCard:
                 self.outcome_label = ui.label()
             self.text_label = ui.label()
             self.answer_box = ui.element('div').classes('run-answer')
+            self.retry_button = Buttons.link(
+                say('Try again'),
+                on_click=partial(self.on_retry, self.run),
+            )
+            self.retry_button.classes('run-retry')
         self.refresh()
 
 
@@ -135,9 +146,15 @@ class BatchView:
     Runs of one start side by side, those that wait for an answer first.
     """
 
-    def __init__(self, state: GuiState, on_open: Callable[[str], object]):
+    def __init__(
+        self,
+        state: GuiState,
+        on_open: Callable[[str], object],
+        on_retry: Callable[[AiRun], object],
+    ):
         self.state: GuiState = state
         self.on_open: Callable[[str], object] = on_open
+        self.on_retry: Callable[[AiRun], object] = on_retry
         self.words: RunWords = RunWords(state.ai)
         self.formatter: Formatter = Formatter()
         self.filter: RunFilter = RunFilter(
@@ -183,7 +200,7 @@ class BatchView:
         Generate what the runs cost and how long they still take: '$0.008 · about 2 min left'.
         """
         parts: list[str] = []
-        cost_usd: float = sum(run.cost_usd for run in runs)
+        cost_usd: float = self.state.ai.calculate_cost(runs)
         if cost_usd:
             parts.append(ModelField.format_cost(cost_usd))
         count: int = sum(
@@ -229,6 +246,7 @@ class BatchView:
                     run=run,
                     on_open=self.on_open,
                     on_answer=self._offer_answer,
+                    on_retry=self.on_retry,
                 )
                 self.card_by_run_id[run.run_id] = card
                 with self.grid:

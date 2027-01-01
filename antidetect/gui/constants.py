@@ -403,8 +403,16 @@ DELETE_BIG_RUNS_TEXT = (
 SECRET_DOTS = '••••••••'
 TRIAL_HINT = 'Starts the first run alone, the others wait until you have seen how it goes'
 TRIAL_FAILED_TEXT = (
-    'The first run did not succeed. Change the task with “Repeat…”, or start the others as it is.'
+    'The first run did not succeed. Change the task with “Edit”, or start the others as it is.'
 )
+MAYBE_SENT_TEXT = (
+    'It may have sent the form already, then this would send it twice. Look at its last page first.'
+)
+SAME_NUMBER_HINT = (
+    'It is paid, and no other one is rented. When a site sends a new code, the AI asks you for it.'
+)
+TRY_KEEPS_TEXT = 'The values that you type yourself change in the task too.'
+TRY_ALL_TEXT = 'Each one works in its profile with the values that it had.'
 RUN_GROUP_TITLES: dict[str, str] = {
     'all': 'runs|All',
     'asking': 'Needs you',

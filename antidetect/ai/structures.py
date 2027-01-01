@@ -494,6 +494,18 @@ class ValueSource(StoredModel):
         )
 
     @property
+    def can_be_typed(self) -> bool:
+        """
+        Check if a person can type the value in place of its source.
+        """
+        return self.kind in (
+            ValueKind.OWN,
+            ValueKind.LIST,
+            ValueKind.MADE,
+            ValueKind.PASSWORD,
+        )
+
+    @property
     def is_hidden(self) -> bool:
         """
         Check if the value is a password or a code, whatever its name says.
@@ -522,6 +534,14 @@ class ValueSource(StoredModel):
             raw_source = raw_source | {'symbols': ''}
 
         return raw_source
+
+
+class TryValue(NamedTuple):
+    """
+    Value of the next try, one without a text comes from its source again.
+    """
+    source: ValueSource
+    text: str
 
 
 class NewProfiles(StoredModel):
@@ -732,6 +752,8 @@ class AiRun(StoredModel):
     name_template: str = ''
     row_id: str = ''
     batch_id: str = ''
+    first_run_id: str = ''
+    kept_names: list[str] = Field(default_factory=list)
     # Rows of the same start that wait until the person has seen this run: ['new-2', 'new-3'].
     waiting_row_ids: list[str] = Field(default_factory=list)
     is_from_script: bool = False
@@ -772,6 +794,13 @@ class AiRun(StoredModel):
     cost_usd: float = 0.0
     duration_s: float = 0.0
     created_at: datetime = Field(default_factory=utc_now)
+
+    @property
+    def place_id(self) -> str:
+        """
+        Return the place of the run in its start, all its tries share it.
+        """
+        return self.first_run_id or self.run_id
 
     @property
     def own_answers(self) -> list[MadeUpValue]:

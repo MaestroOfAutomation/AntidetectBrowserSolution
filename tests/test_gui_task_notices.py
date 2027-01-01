@@ -359,7 +359,7 @@ async def test_stop_is_told_once(state: GuiState):
 async def test_standing_start_has_no_time_left(state: GuiState):
     """Сколько стоять, никто не знает: «about 5 min left» не обещают."""
     runs = [make_run(state, 1, status=RunStatus.DONE, duration_s=60.0, cost_usd=0.01), make_run(state, 2)]
-    view = BatchView(state=state, on_open=print)
+    view = BatchView(state=state, on_open=print, on_retry=print)
     assert view.generate_summary(runs=runs, forecast=RunForecast(runs), parallel=1) == '$0.010 · about 1 min left'
     pause(state, run=runs[1])
     assert view.generate_summary(runs=runs, forecast=RunForecast(runs), parallel=1) == '$0.010'

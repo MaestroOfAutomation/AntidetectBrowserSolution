@@ -174,6 +174,7 @@ class AiRoutes:
         return TaskRun(
             run_id=run.run_id,
             batch_id=run.batch_id,
+            first_run_id=run.first_run_id or None,
             task_id=run.task_id,
             profile_id=run.profile_id,
             profile=run.profile_name,
