@@ -266,11 +266,15 @@ class AiTasks:
         """
         return await self._change_run(run=run, action='stop')
 
-    async def delete(self, run: TaskRun):
+    async def delete(self, run: TaskRun, forever: bool = False):
         """
-        Delete a run with its screenshots and files.
+        Move a run with its screenshots and files into the trash, or delete it at once.
         """
-        await self._request(method='DELETE', path=f'/runs/{run.run_id}')
+        await self._request(
+            method='DELETE',
+            path=f'/runs/{run.run_id}',
+            query=[('forever', 'true')] if forever else [],
+        )
 
     async def list_runs(
         self,
@@ -340,11 +344,15 @@ class AiTasks:
 
         return [TaskSummary.model_validate(raw_task) for raw_task in raw_tasks]
 
-    async def delete_task(self, task: str):
+    async def delete_task(self, task: str, forever: bool = False):
         """
-        Delete a task by its id or name, with all its runs.
+        Move a task by its id or name with all its runs into the trash, or delete it at once.
         """
-        await self._request(method='DELETE', path=f'/tasks/{quote(task, safe="")}')
+        await self._request(
+            method='DELETE',
+            path=f'/tasks/{quote(task, safe="")}',
+            query=[('forever', 'true')] if forever else [],
+        )
 
     async def list_ais(self) -> list[AiSummary]:
         """

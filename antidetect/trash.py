@@ -172,7 +172,7 @@ class Trash:
         raise NotInTrashError(f'No deleted profile {reference}')
 
     @staticmethod
-    def _count_bytes(path: Path) -> int:
+    def count_bytes(path: Path) -> int:
         """
         Count the size of the files in a folder.
         """
@@ -203,7 +203,7 @@ class Trash:
         for cache_path in cache_paths:
             shutil.rmtree(cache_path, ignore_errors=True)
         mark: TrashMark = self._read_mark(path)
-        mark.size_bytes = self._count_bytes(path)
+        mark.size_bytes = self.count_bytes(path)
         self._write_mark(path=path, mark=mark)
 
     def put(self, profile: Profile) -> str:

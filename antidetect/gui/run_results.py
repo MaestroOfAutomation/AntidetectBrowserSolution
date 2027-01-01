@@ -9,6 +9,7 @@ from antidetect.ai.service import AiService
 from antidetect.ai.structures import AiRun, AiTask, RunStatus, ValueKind
 from antidetect.ai.value_book import ValueBook
 from antidetect.ai.value_lists import ValueLists
+from antidetect.constants import TRASH_DAYS
 from antidetect.gui.ai_settings import ModelField
 from antidetect.gui.browser_field import BrowserDownload
 from antidetect.gui.constants import (
@@ -20,6 +21,7 @@ from antidetect.gui.constants import (
     RUN_GROUP_TITLES,
     RUN_TITLE_BY_STATUS,
     SECRET_DOTS,
+    TRASH_KEEPS_TEXT,
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import (
@@ -102,9 +104,15 @@ class RunResults:
     Table of all runs with their outcomes and everything that they have used.
     """
 
-    def __init__(self, service: AiService, on_open: Callable[[AiRun], object]):
+    def __init__(
+        self,
+        service: AiService,
+        on_open: Callable[[AiRun], object],
+        on_delete: Callable[[list[AiRun]], object],
+    ):
         self.service: AiService = service
         self.on_open: Callable[[AiRun], object] = on_open
+        self.on_delete: Callable[[list[AiRun]], object] = on_delete
         self.words: RunWords = RunWords(service)
         self.formatter: Formatter = Formatter()
         self.search: str = ''
@@ -395,13 +403,6 @@ class RunResults:
             selected_runs=self._list_selected(),
         ).show()
 
-    async def _delete(self, runs: list[AiRun]):
-        """
-        Delete runs with their screenshots.
-        """
-        for run in runs:
-            await self.service.delete_run(run)
-
     async def _ask_delete(self):
         """
         Ask before the runs of the selected rows go.
@@ -421,14 +422,17 @@ class RunResults:
         if len(runs) > 1:
             title = say('Delete these {count} runs?', count=len(runs))
             text = DELETE_BIG_RUNS_TEXT if is_big else DELETE_RUNS_TEXT
-        text = say(text, size=size)
+        text = Formatter.sentences([
+            say(text, size=size),
+            say(TRASH_KEEPS_TEXT, days=TRASH_DAYS),
+        ])
         if any(self.service.is_busy(run) for run in runs):
             text = Formatter.sentences([say('What still works is stopped first.'), text])
         ConfirmDialog.show(
             title=title,
             text=text,
             button_title=say('Delete'),
-            on_confirm=partial(self._delete, runs),
+            on_confirm=partial(self.on_delete, runs),
         )
 
     def render(self):

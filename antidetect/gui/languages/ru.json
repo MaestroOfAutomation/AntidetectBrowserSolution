@@ -3097,8 +3097,6 @@
   "Vanishes within 10 minutes": "Исчезнет в течение 10 минут",
   "It opens now and vanishes with everything in it when you close it.": "Он откроется сейчас, а когда вы его закроете, исчезнет вместе со всем содержимым.",
   "The proxy of the last time is deleted. Without another one sites see your own IP.": "Прокси прошлого раза удалён. Без другого прокси сайты увидят ваш IP.",
-  "Deleted profiles and logins wait here for {days} days with all that is in them. Then they are deleted for good.": "Удалённые профили и логины лежат здесь {days} дней вместе со всем содержимым. Потом они удаляются навсегда.",
-  "The trash is empty. A deleted profile or login waits here for {days} days and can come back.": "Корзина пуста. Удалённый профиль или логин лежит здесь {days} дней, и его можно вернуть.",
   "New profiles can take these settings, but not the cookies, the proxy and the notes. Each one gets a device of its own.": "Новые профили могут взять эти настройки, но не cookies, прокси и заметки. Устройство у каждого будет своё.",
   "A new tab shows a folder with these sites on the bookmarks bar. A profile keeps its own bookmarks. Change the shared ones only here: each start of a profile brings them back.": "В новой вкладке на панели закладок будет папка с этими сайтами. Свои закладки у профиля останутся. Общие меняйте только здесь: при каждом запуске профиля они возвращаются.",
   "One link per line. A line without a link starts a folder.": "По одной ссылке в строке. Строка без ссылки начинает папку.",
@@ -3150,7 +3148,6 @@
   "one time temporary throwaway disposable incognito private clean profile browser": "одноразовый временный инкогнито приватный чистый профиль браузер",
   "new create add several many bulk template profiles accounts": "новый создать добавить несколько много массово шаблон профили аккаунты",
   "shared bookmarks links sites favorites": "общие закладки ссылки сайты избранное",
-  "trash bin deleted removed profiles logins passkeys restore undo recover back": "корзина удалённые профили логины пасскеи вернуть восстановить отменить",
   "extensions addons plugins wallet chrome web store update": "расширения расширение дополнения дополнение плагины кошелёк магазин chrome web store обновить",
   "To keep it, press Keep beside its name in the ABS app.": "Чтобы сохранить его, нажмите «Оставить» рядом с именем в приложении ABS.",
   "This profile vanishes when you close it": "Этот профиль исчезнет, когда вы его закроете",
@@ -3229,7 +3226,6 @@
   "{login_count} logins for {run_count} profiles: choose one for each, or a single one for all.": "Логинов {login_count}, а профилей {run_count}: выберите по одному на каждый или один на всех.",
   "Its password, 2FA key, backup codes and passkeys are deleted from this computer, also from the copies of the logins. There is no undo.": "Его пароль, ключ 2FA, резервные коды и пасскеи удалятся с этого компьютера и из копий логинов. Вернуть их нельзя.",
   "The passkey is deleted from this computer, also from the copies of the logins. There is no undo. Remove it in the settings of the site too.": "Пасскей удалится с этого компьютера и из копий логинов. Вернуть его нельзя. Удалите его и в настройках сайта.",
-  "Profiles with their cookies and wallets and logins with their passkeys are deleted from this computer, also from the copies of the logins. There is no undo.": "Профили вместе с cookies и кошельками и логины вместе с пасскеями удалятся с этого компьютера и из копий логинов. Вернуть их нельзя.",
   "Deleted. {count} old copies of the logins do not open on this computer, so it can still be in them.": {
     "one": "Удалено. {count} старая копия логинов не открывается на этом компьютере, поэтому удалённое может остаться в ней.",
     "few": "Удалено. {count} старые копии логинов не открываются на этом компьютере, поэтому удалённое может остаться в них.",
@@ -3489,5 +3485,31 @@
     "many": "Прокси хватит на {own_count} из {count} профилей. Остальным достанется:",
     "other": "Прокси хватит на {own_count} из {count} профилей. Остальным достанется:"
   },
-  "The same proxies again": "Те же прокси ещё раз"
+  "The same proxies again": "Те же прокси ещё раз",
+  "What you delete waits here for {days} days with all that is in it. Then it is deleted for good.": "Всё, что вы удаляете, лежит здесь {days} дней вместе с содержимым. Потом оно удаляется навсегда.",
+  "The trash is empty. Deleted profiles, logins, AI tasks and their runs wait here for {days} days and can come back.": "Корзина пуста. Удалённые профили, логины, задачи ИИ и их запуски лежат здесь {days} дней, и их можно вернуть.",
+  "The trash keeps it all for {days} days.": "Всё это {days} дней лежит в корзине.",
+  "Its runs, results and screenshots are deleted from this computer. There is no undo.": "Её запуски, результаты и снимки удалятся с этого компьютера. Вернуть их нельзя.",
+  "Their results and screenshots are deleted from this computer. There is no undo.": "Их результаты и снимки удалятся с этого компьютера. Вернуть их нельзя.",
+  "What it is": "Что это",
+  "Passkey": "Пасскей",
+  "trash bin deleted removed profiles logins passkeys tasks results restore undo recover": "корзина удалённые профили логины пасскеи задачи результаты запуски вернуть восстановить отменить",
+  "Everything in the trash is deleted from this computer, the copies of the logins included. There is no undo.": "Всё из корзины удалится с этого компьютера, в том числе из копий логинов. Вернуть это нельзя.",
+  "The task is in the trash.": "Задача в корзине.",
+  "{count} runs are in the trash.": {
+    "one": "{count} запуск в корзине.",
+    "few": "{count} запуска в корзине.",
+    "many": "{count} запусков в корзине.",
+    "other": "{count} запуска в корзине."
+  },
+  "{count} runs of {name}": {
+    "one": "{name}: {count} запуск",
+    "few": "{name}: {count} запуска",
+    "many": "{name}: {count} запусков",
+    "other": "{name}: {count} запуска"
+  },
+  "Tasks and runs are back.": "Задачи и запуски вернулись.",
+  "The runs are back.": "Запуски вернулись.",
+  "It starts by itself again.": "Она снова запускается сама.",
+  "The task {name} is back.": "Задача {name} вернулась."
 }

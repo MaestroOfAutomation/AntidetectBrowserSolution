@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 from nicegui import ui
-from nicegui.testing import User, user_simulation
+from nicegui.testing import User, UserInteraction, user_simulation
 
 from antidetect.ai.catalog import ModelCatalog
 from antidetect.ai.shared_tasks import TaskSharing
@@ -89,6 +89,12 @@ def find_field(user: User) -> ui.textarea:
     return area
 
 
+def press_import(user: User):
+    """Пункт меню «⋮»: щелчок слушает он сам, а не его текст."""
+    [text] = user.find('Import automation…').elements
+    UserInteraction(user=user, elements={text.parent_slot.parent}, target=None).click()
+
+
 async def test_person_sees_what_goes_out(state: GuiState):
     """В окне весь текст, который уйдёт, а код, файл и текст меняются вместе с переключателями."""
     async with open_tasks(state, task_id='0000000a') as user:
@@ -158,7 +164,7 @@ async def test_pasted_automation_opens_its_form(state: GuiState, tmp_path: Path)
     shared = sharing.share(task=state.ai.task_by_id['0000000a'], has_experience=True, has_values=False)
     other = make_state(tmp_path / 'bob')
     async with open_tasks(other) as user:
-        user.find('Import automation…').click()
+        press_import(user)
         find_field(user).set_value(sharing.generate_code(shared)[:90])
         await user.should_see('This code is cut off: copy all of it or ask for the file.')
         find_field(user).set_value(sharing.generate_code(shared))
@@ -179,7 +185,7 @@ async def test_file_instead_of_code(state: GuiState, tmp_path: Path):
     sharing = TaskSharing(state.ai)
     shared = sharing.share(task=state.ai.task_by_id['0000000a'], has_experience=True, has_values=False)
     async with open_tasks(make_state(tmp_path / 'bob')) as user:
-        user.find('Import automation…').click()
+        press_import(user)
         await give_file(user, content=b'name,email')
         await user.should_see('This is no automation: its text starts with “abs-automation:”.')
         user.find(ui.upload).trigger('rejected')

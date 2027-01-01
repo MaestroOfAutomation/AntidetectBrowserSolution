@@ -302,10 +302,10 @@ def test_fields_of_newer_version_survive(tmp_path: Path):
     assert kept_counts == {name: json.dumps(record).count('"later"') for name, record in records.items()}
 
 
-async def test_deleted_task_leaves_no_files(state: GuiState):
-    """Вместе с задачей уходят значения и снимки."""
+async def test_task_deleted_forever_leaves_no_files(state: GuiState):
+    """Мимо корзины вместе с задачей уходят значения и снимки."""
     run = save_run(state, status=RunStatus.DONE)
-    await state.ai.delete_task(run.task_id)
+    await state.ai.delete_task(run.task_id, is_forever=True)
     assert not list(state.ai.folder.rglob('*.json'))
 
 
@@ -1643,10 +1643,10 @@ async def test_run_deleted_in_another_tab(state: GuiState):
         with user:
             page.open_task(task_id)
             assert page.run_id == runs[1].run_id
-            await state.ai.delete_run(runs[1])
+            await state.ai.delete_runs([runs[1]])
             page._refresh()
             assert page.run_id == runs[0].run_id
-            await state.ai.delete_run(runs[0])
+            await state.ai.delete_runs([runs[0]])
             page._refresh()
         assert (page.is_form_open, page.task_id) == (True, task_id)
 

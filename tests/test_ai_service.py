@@ -83,7 +83,7 @@ async def test_full_disk_still_closes_browser(service: AiService, monkeypatch: p
 async def test_second_click_on_delete(service: AiService):
     """Двойной щелчок и вторая вкладка: удалить удалённое не ошибка."""
     run, _ = end_run(service, number=1)
-    await asyncio.gather(service.delete_run(run), service.delete_run(run))
+    await asyncio.gather(service.delete_runs([run]), service.delete_runs([run]))
     assert service.run_by_id == {}
     await asyncio.gather(service.delete_task('t1'), service.delete_task('t1'))
     assert service.task_by_id == {}

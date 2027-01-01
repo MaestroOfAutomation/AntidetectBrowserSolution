@@ -2864,8 +2864,6 @@
   "Vanishes within 10 minutes": "Disparaît d’ici 10 minutes",
   "It opens now and vanishes with everything in it when you close it.": "Il s’ouvre maintenant et disparaît avec tout son contenu quand vous le fermez.",
   "The proxy of the last time is deleted. Without another one sites see your own IP.": "Le proxy de la dernière fois est supprimé. Sans un autre, les sites voient votre propre IP.",
-  "Deleted profiles and logins wait here for {days} days with all that is in them. Then they are deleted for good.": "Les profils et identifiants supprimés attendent ici {days} jours avec tout leur contenu. Ensuite, ils sont supprimés pour de bon.",
-  "The trash is empty. A deleted profile or login waits here for {days} days and can come back.": "La corbeille est vide. Un profil ou un identifiant supprimé attend ici {days} jours et peut revenir.",
   "New profiles can take these settings, but not the cookies, the proxy and the notes. Each one gets a device of its own.": "Les nouveaux profils peuvent reprendre ces réglages, mais pas les cookies, le proxy ni les notes. Chacun reçoit son propre appareil.",
   "A new tab shows a folder with these sites on the bookmarks bar. A profile keeps its own bookmarks. Change the shared ones only here: each start of a profile brings them back.": "Un nouvel onglet affiche un dossier avec ces sites dans la barre de favoris. Chaque profil garde ses propres favoris. Modifiez les favoris partagés seulement ici : à chaque lancement d’un profil, ils redeviennent comme ici.",
   "One link per line. A line without a link starts a folder.": "Un lien par ligne. Une ligne sans lien crée un dossier.",
@@ -2911,7 +2909,6 @@
   "one time temporary throwaway disposable incognito private clean profile browser": "jetable temporaire usage unique incognito privé prive vierge propre profil navigateur",
   "new create add several many bulk template profiles accounts": "nouveau nouveaux créer creer ajouter plusieurs lot masse modèle modele profils comptes",
   "shared bookmarks links sites favorites": "favoris partagés partages communs liens sites signets",
-  "trash bin deleted removed profiles logins passkeys restore undo recover back": "corbeille poubelle supprimés supprimes profils identifiants clés cles restaurer récupérer recuperer annuler retour",
   "extensions addons plugins wallet chrome web store update": "extensions modules plugins portefeuille wallet chrome web store mettre à jour mise a jour",
   "To keep it, press Keep beside its name in the ABS app.": "Pour le garder, cliquez sur « Garder » à côté de son nom dans l’application ABS.",
   "This profile vanishes when you close it": "Ce profil disparaît quand vous le fermez",
@@ -2984,7 +2981,6 @@
   "{login_count} logins for {run_count} profiles: choose one for each, or a single one for all.": "{login_count} identifiants pour {run_count} profils : choisissez-en un pour chacun, ou un seul pour tous.",
   "Its password, 2FA key, backup codes and passkeys are deleted from this computer, also from the copies of the logins. There is no undo.": "Son mot de passe, sa clé 2FA, ses codes de secours et ses clés d’accès seront supprimés de cet ordinateur, y compris des copies des identifiants. C’est irréversible.",
   "The passkey is deleted from this computer, also from the copies of the logins. There is no undo. Remove it in the settings of the site too.": "La clé d’accès sera supprimée de cet ordinateur, y compris des copies des identifiants. C’est irréversible. Retirez-la aussi dans les réglages du site.",
-  "Profiles with their cookies and wallets and logins with their passkeys are deleted from this computer, also from the copies of the logins. There is no undo.": "Les profils avec leurs cookies et portefeuilles et les identifiants avec leurs clés d’accès seront supprimés de cet ordinateur, y compris des copies des identifiants. C’est irréversible.",
   "Deleted. {count} old copies of the logins do not open on this computer, so it can still be in them.": {
     "one": "Supprimé. {count} ancienne copie des identifiants ne s’ouvre pas sur cet ordinateur, il peut donc encore s’y trouver.",
     "other": "Supprimé. {count} anciennes copies des identifiants ne s’ouvrent pas sur cet ordinateur, il peut donc encore s’y trouver."
@@ -3233,5 +3229,27 @@
     "one": "Il y a assez de proxys pour {own_count} profil sur {count}. Les autres auront :",
     "other": "Il y a assez de proxys pour {own_count} des {count} profils. Les autres auront :"
   },
-  "The same proxies again": "Les mêmes proxys de nouveau"
+  "The same proxies again": "Les mêmes proxys de nouveau",
+  "What you delete waits here for {days} days with all that is in it. Then it is deleted for good.": "Ce que vous supprimez attend ici {days} jours avec tout son contenu. Ensuite, c’est supprimé pour de bon.",
+  "The trash is empty. Deleted profiles, logins, AI tasks and their runs wait here for {days} days and can come back.": "La corbeille est vide. Les profils, identifiants, tâches IA et leurs exécutions supprimés attendent ici {days} jours et peuvent revenir.",
+  "The trash keeps it all for {days} days.": "La corbeille garde tout pendant {days} jours.",
+  "Its runs, results and screenshots are deleted from this computer. There is no undo.": "Ses exécutions, ses résultats et ses captures seront supprimés de cet ordinateur. C’est irréversible.",
+  "Their results and screenshots are deleted from this computer. There is no undo.": "Leurs résultats et leurs captures seront supprimés de cet ordinateur. C’est irréversible.",
+  "What it is": "Type",
+  "Passkey": "Clé d’accès",
+  "trash bin deleted removed profiles logins passkeys tasks results restore undo recover": "corbeille poubelle supprimés supprimes profils identifiants clés cles tâches taches résultats resultats restaurer récupérer recuperer annuler retour",
+  "Everything in the trash is deleted from this computer, the copies of the logins included. There is no undo.": "Tout le contenu de la corbeille sera supprimé de cet ordinateur, y compris des copies des identifiants. C’est irréversible.",
+  "The task is in the trash.": "La tâche est dans la corbeille.",
+  "{count} runs are in the trash.": {
+    "one": "{count} exécution est dans la corbeille.",
+    "other": "{count} exécutions sont dans la corbeille."
+  },
+  "{count} runs of {name}": {
+    "one": "{name} : {count} exécution",
+    "other": "{name} : {count} exécutions"
+  },
+  "Tasks and runs are back.": "Les tâches et les exécutions sont de retour.",
+  "The runs are back.": "Les exécutions sont de retour.",
+  "It starts by itself again.": "Elle se lance de nouveau toute seule.",
+  "The task {name} is back.": "La tâche {name} est de retour."
 }
