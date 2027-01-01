@@ -479,6 +479,9 @@ ADDRESS_ANSWERS: tuple[str, ...] = ('Yes, open it', 'No')
 FILE_ANSWERS: tuple[str, ...] = ('Yes, give it', 'No')
 RENT_ANSWERS: tuple[str, ...] = ('Yes, rent it', 'No')
 LIMIT_ANSWERS: tuple[str, ...] = ('Yes, go on', 'No')
+DRIVEN_ANSWERS: tuple[str, ...] = ('Go on',)
+DRIVEN_TEXT = 'You drive the page now. The AI waits until you give it back.'
+DRIVEN_LOG_TEXT = 'The person has used the page by hand.'
 STOCK_ANSWERS: tuple[str, ...] = ('Try again', 'No')
 # A run of 6.1 can have this question: 'The IP of ann has changed: 203.0.113.7 (DE) → …'.
 EXIT_ANSWERS: tuple[str, ...] = ('Yes, take the new IP', 'No')
