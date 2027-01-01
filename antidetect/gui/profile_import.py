@@ -39,6 +39,7 @@ from antidetect.gui.moved_profiles import ProfileUpload
 from antidetect.gui.profile_move import ProfileMovePanel, SourceTiles
 from antidetect.gui.slots import IMPORT_NAME_SLOT, IMPORT_NOTE_SLOT
 from antidetect.gui.state import GuiState
+from antidetect.gui.table_columns import TableColumns
 from antidetect.gui.templates import TemplateField
 from antidetect.gui.widgets import Buttons, Toast
 from antidetect.import_files import ImportFileReader
@@ -131,6 +132,7 @@ class ProfileImportDialog:
         table.props('flat hide-bottom virtual-scroll').classes('events import')
         table.add_slot('body-cell-name', IMPORT_NAME_SLOT)
         table.add_slot('body-cell-note', IMPORT_NOTE_SLOT)
+        TableColumns('import').attach(table)
 
     def _show_end(self):
         """

@@ -1,6 +1,8 @@
 from collections.abc import Callable
 from functools import partial
 
+from nicegui import ui
+
 from antidetect.gui.constants import (
     ARRANGE_WINDOWS_NOTE,
     ASKED_EVENTS,
@@ -639,6 +641,18 @@ class CommandBook:
             for key, title, icon, run in actions
         ]
 
+    def _reset_columns(self):
+        """
+        Return the columns of every table to the usual ones.
+        """
+        ui.run_javascript('tableColumns.resetAll()')
+        for page in (
+            self.profiles_page,
+            self.proxies_page,
+            self.tasks_page.results,
+        ):
+            page.columns.show_usual()
+
     def _list_window_commands(self) -> list[Command]:
         """
         Return what the palette can do without a profile.
@@ -662,6 +676,12 @@ class CommandBook:
                 say('Save the list as CSV'),
                 'table',
                 self.profiles_page.save_table,
+            ),
+            (
+                'columns',
+                say('Reset the columns of all tables'),
+                'view_column',
+                self._reset_columns,
             ),
             (
                 'agents',

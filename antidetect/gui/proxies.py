@@ -447,6 +447,19 @@ class ProxiesPage(TablePage):
             self.shown_filter == 'failed' and bool(self._list_dead_ids()),
         )
         self._show_check()
+        self.columns.hide_same(
+            values_by_column={
+                'tags': {(entry.label, *entry.tags) for entry in entries},
+                'used_by': {
+                    tuple(
+                        profile.profile_id
+                        for profile in profiles_by_proxy.get(entry.proxy_id, [])
+                    )
+                    for entry in entries
+                },
+            },
+            row_count=len(entries),
+        )
         shown_ids: set[str] = ids_by_filter[self.shown_filter]
         rows: list[dict | None] = [
             self._generate_row(

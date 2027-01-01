@@ -161,7 +161,7 @@ def test_sticky_proxy_is_not_unchecked(
 def test_browser_title_names_other_system(monkeypatch: pytest.MonkeyPatch, fields: dict, title: str):
     """Система названа только у abs и только чужая."""
     monkeypatch.setattr(sys, 'platform', 'darwin')
-    assert RowGenerator._generate_browser_title(Profile(name='Shop', **fields)) == title
+    assert RowGenerator.generate_browser_title(Profile(name='Shop', **fields)) == title
 
 
 def test_throwaway_row_says_that_it_vanishes(state: GuiState):
