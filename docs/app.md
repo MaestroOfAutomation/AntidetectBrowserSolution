@@ -694,7 +694,7 @@ of important ones somewhere else too.
 **AI automation** in the menu on the left does a task that you write in plain words. An AI sees the page and its
 screenshot, says what to click and type, and the app does it in the browser of the profile with human input. No
 script to record or to repair: when a site changes, the AI looks again. The number beside **AI automation** says how many
-runs work now, it is orange when one of them needs you.
+runs work now. When some of them need you, it is orange and counts only those.
 
 ### Connect an AI
 

@@ -436,7 +436,7 @@ async def test_menu_counts_running(state: GuiState, shells: list[GuiShell], monk
 @pytest.mark.parametrize(('statuses', 'count', 'title', 'color'), [
     ([], '', '', None),
     ([RunStatus.RUNNING] * 2 + [RunStatus.DONE, RunStatus.WAITING], '2', '2 running', 'run'),
-    ([RunStatus.RUNNING] * 3 + [RunStatus.ASKING], '4', '3 running · What waits for you: 1', 'warn'),
+    ([RunStatus.RUNNING] * 3 + [RunStatus.ASKING], '1', '3 running · What waits for you: 1', 'warn'),
     ([RunStatus.ASKING], '1', 'What waits for you: 1', 'warn'),
 ])
 async def test_menu_counts_runs_of_ai(
@@ -447,7 +447,7 @@ async def test_menu_counts_runs_of_ai(
     title: str,
     color: str | None,
 ):
-    """У «AI automation» видно, сколько прогонов идёт, и оранжевым, что один из них ждёт человека."""
+    """У «AI automation» видно, сколько прогонов ждёт человека, оранжевым, а когда никто не ждёт, сколько идёт."""
     for number, status in enumerate(statuses):
         state.ai._save_run(AiRun(
             run_id=f'busy{number}',

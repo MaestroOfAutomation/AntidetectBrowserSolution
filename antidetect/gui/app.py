@@ -621,7 +621,7 @@ class GuiShell:
 
     def _show_runs(self, asking_count: int):
         """
-        Show how many runs of the AI work, in orange when one of them needs the person.
+        Show how many runs of the AI need the person, or how many work when none does.
         """
         running_count: int = self.state.ai.count_running()
         titles: list[str] = []
@@ -635,7 +635,7 @@ class GuiShell:
             return
 
         self.tasks_label.props['title'] = title
-        self.tasks_label.set_text(str(running_count + asking_count) if titles else '')
+        self.tasks_label.set_text(str(asking_count or running_count) if titles else '')
         self.tasks_label.classes(
             add='warn' if asking_count else 'run',
             remove='run' if asking_count else 'warn',
