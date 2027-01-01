@@ -21,7 +21,7 @@ from antidetect.geo import GeoLookupError
 from antidetect.gui.app import GuiServer, GuiShell, SideItem
 from antidetect.gui.constants import (
     DARK_MODE_BY_THEME,
-    DARK_PAGE_COLOR,
+    DARK_SIDE_COLOR,
     HELP_LINKS,
     OLD_LOGS_TEXT,
     OWN_IP_PLACE,
@@ -1107,7 +1107,7 @@ def test_dark_window_opens_dark(
         'antidetect.gui.app.subprocess.run',
         lambda command, **options: SimpleNamespace(returncode=0 if is_system_dark else 1, stdout=''),
     )
-    assert run_window(monkeypatch, manager).get('background_color') == (DARK_PAGE_COLOR if is_dark else None)
+    assert run_window(monkeypatch, manager).get('background_color') == (DARK_SIDE_COLOR if is_dark else None)
 
 
 async def test_new_picture_shows_at_once():
@@ -1138,7 +1138,7 @@ def test_dark_windows_opens_dark(
     """Тему Windows знает её реестр, а без записи в нём Windows светлая."""
     monkeypatch.setattr('antidetect.gui.app.winreg.QueryValueEx', Mock(side_effect=[answer]))
     window_args = run_window(monkeypatch, ProfileManager(tmp_path))
-    assert window_args.get('background_color') == (DARK_PAGE_COLOR if is_dark else None)
+    assert window_args.get('background_color') == (DARK_SIDE_COLOR if is_dark else None)
 
 
 def test_app_window_works_as_browser_tab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

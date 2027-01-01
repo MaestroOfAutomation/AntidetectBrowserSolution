@@ -48,7 +48,7 @@ from antidetect.gui.constants import (
     CONNECTION_LOST_SCRIPT,
     COPY_SCRIPT,
     DARK_MODE_BY_THEME,
-    DARK_PAGE_COLOR,
+    DARK_SIDE_COLOR,
     DARK_SURFACE_COLOR,
     DELETE_LOGS_TITLE,
     DISK_ERROR_CODES,
@@ -949,7 +949,7 @@ class GuiShell:
             negative=LIGHT_BAD_COLOR,
             warning=LIGHT_WARN_COLOR,
             dark=DARK_SURFACE_COLOR,
-            dark_page=DARK_PAGE_COLOR,
+            dark_page=DARK_SIDE_COLOR,
         )
         ui.add_css(START_CSS_BY_THEME[self.store.settings.theme])
         ui.page_title(BRAND_NAME)
@@ -1340,7 +1340,7 @@ class GuiServer:
             app.native.window_args['url'] = urljoin(address, page_address)
         if native and self._is_dark():
             # Trap: pywebview gives a window '#FFFFFF', it shows before the page and at a new size.
-            app.native.window_args['background_color'] = DARK_PAGE_COLOR
+            app.native.window_args['background_color'] = DARK_SIDE_COLOR
         favicon_path: Path = Path(__file__).with_name('favicon.svg')
         if native and sys.platform == 'win32':
             # Workaround: a window takes no .svg: 'Could not set native window icon'.

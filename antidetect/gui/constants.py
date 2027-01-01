@@ -97,8 +97,9 @@ LIGHT_ACCENT_COLOR = '#0f5c7a'
 LIGHT_OK_COLOR = '#197a35'
 LIGHT_BAD_COLOR = '#b42318'
 LIGHT_WARN_COLOR = '#8a5a00'
-DARK_SURFACE_COLOR = '#1b1f21'
-DARK_PAGE_COLOR = '#141718'
+DARK_SURFACE_COLOR = '#22292d'
+DARK_PAGE_COLOR = '#171b1d'
+DARK_SIDE_COLOR = '#101314'
 CHROME_DOWNLOAD_URL = 'https://www.google.com/chrome/'
 NO_ROW_FOUND_TEXT_BY_NOUN: dict[str, str] = {
     'profile': 'No profile matches "{search}".',
@@ -739,7 +740,9 @@ DARK_MODE_BY_THEME: dict[GuiTheme, bool | None] = {
 }
 WINDOWS_THEME_KEY = r'Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
 # Trap: Quasar adds 'body--dark' with its scripts, the first frames of a dark page are white.
-DARK_START_CSS = f'body:not(.body--light) {{ --bg: {DARK_PAGE_COLOR}; }}'
+DARK_START_CSS = (
+    f'body:not(.body--light) {{ --bg: {DARK_PAGE_COLOR}; --bg-side: {DARK_SIDE_COLOR}; }}'
+)
 START_CSS_BY_THEME: dict[GuiTheme, str] = {
     GuiTheme.SYSTEM: f'@media (prefers-color-scheme: dark) {{ {DARK_START_CSS} }}',
     GuiTheme.LIGHT: '',
