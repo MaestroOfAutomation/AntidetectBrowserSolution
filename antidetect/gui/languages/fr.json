@@ -3250,5 +3250,13 @@
   "Tasks and runs are back.": "Les tâches et les exécutions sont de retour.",
   "The runs are back.": "Les exécutions sont de retour.",
   "It starts by itself again.": "Elle se lance de nouveau toute seule.",
-  "The task {name} is back.": "La tâche {name} est de retour."
+  "The task {name} is back.": "La tâche {name} est de retour.",
+  "Width of {name}": "Largeur de « {name} »",
+  "Drag to change the width, double-click to fit the text, right-click for more.": "Faites glisser pour changer la largeur, double-cliquez pour l’ajuster au texte, clic droit pour le menu des colonnes.",
+  "Fit widths to the text": "Ajuster les largeurs au texte",
+  "Reset columns": "Réinitialiser les colonnes",
+  "Reset the columns of all tables": "Réinitialiser les colonnes de tous les tableaux",
+  "Add a note": "Ajouter une note",
+  "The note of {name} is saved.": "La note de {name} est enregistrée.",
+  "columns table width size reset show hide": "colonnes tableau largeur taille réinitialiser afficher masquer"
 }

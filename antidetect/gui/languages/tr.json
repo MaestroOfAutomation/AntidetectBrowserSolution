@@ -2785,5 +2785,13 @@
   "Tasks and runs are back.": "Görevler ve çalıştırmalar geri geldi.",
   "The runs are back.": "Çalıştırmalar geri geldi.",
   "It starts by itself again.": "Yeniden kendiliğinden başlar.",
-  "The task {name} is back.": "{name} görevi geri geldi."
+  "The task {name} is back.": "{name} görevi geri geldi.",
+  "Width of {name}": "{name} sütununun genişliği",
+  "Drag to change the width, double-click to fit the text, right-click for more.": "Genişliği değiştirmek için sürükleyin, metne sığdırmak için çift tıklayın, sütun menüsü için sağ tıklayın.",
+  "Fit widths to the text": "Genişlikleri metne sığdır",
+  "Reset columns": "Sütunları sıfırla",
+  "Reset the columns of all tables": "Tüm tabloların sütunlarını sıfırla",
+  "Add a note": "Not ekle",
+  "The note of {name} is saved.": "{name} notu kaydedildi.",
+  "columns table width size reset show hide": "sütunlar tablo genişlik boyut sıfırla göster gizle"
 }

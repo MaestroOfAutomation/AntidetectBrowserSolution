@@ -2785,5 +2785,13 @@
   "Tasks and runs are back.": "Đã khôi phục các tác vụ và lượt chạy.",
   "The runs are back.": "Đã khôi phục các lượt chạy.",
   "It starts by itself again.": "Tác vụ lại tự chạy như trước.",
-  "The task {name} is back.": "Đã khôi phục tác vụ {name}."
+  "The task {name} is back.": "Đã khôi phục tác vụ {name}.",
+  "Width of {name}": "Độ rộng cột {name}",
+  "Drag to change the width, double-click to fit the text, right-click for more.": "Kéo để đổi độ rộng, nhấp đúp để vừa với nội dung, nhấp chuột phải để mở menu cột.",
+  "Fit widths to the text": "Chỉnh độ rộng vừa nội dung",
+  "Reset columns": "Đặt lại các cột",
+  "Reset the columns of all tables": "Đặt lại cột của mọi bảng",
+  "Add a note": "Thêm ghi chú",
+  "The note of {name} is saved.": "Đã lưu ghi chú của {name}.",
+  "columns table width size reset show hide": "cột bảng độ rộng kích thước đặt lại hiện ẩn"
 }

@@ -2785,5 +2785,13 @@
   "Tasks and runs are back.": "작업과 실행을 복원했습니다.",
   "The runs are back.": "실행을 복원했습니다.",
   "It starts by itself again.": "다시 자동으로 시작됩니다.",
-  "The task {name} is back.": "{name} 작업을 복원했습니다."
+  "The task {name} is back.": "{name} 작업을 복원했습니다.",
+  "Width of {name}": "‘{name}’ 열 너비",
+  "Drag to change the width, double-click to fit the text, right-click for more.": "끌어서 너비를 바꾸고, 두 번 클릭하면 글자에 맞추며, 오른쪽 클릭하면 열 메뉴가 열립니다.",
+  "Fit widths to the text": "너비를 글자에 맞추기",
+  "Reset columns": "열 초기화",
+  "Reset the columns of all tables": "모든 표의 열 초기화",
+  "Add a note": "메모 추가",
+  "The note of {name} is saved.": "{name}의 메모를 저장했습니다.",
+  "columns table width size reset show hide": "열 표 너비 크기 초기화 표시 숨기기"
 }
