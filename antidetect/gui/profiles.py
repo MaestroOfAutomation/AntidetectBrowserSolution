@@ -1246,7 +1246,7 @@ class ProfilesPage(TablePage):
             (say('Proxy…'), lambda: self._open_proxy_dialog(self.list_selected_ids())),
             (say('Tag…'), self._open_tag_dialog),
         ])
-        with more_place, Buttons.quiet(say('More')), ui.menu():
+        with more_place, Buttons.icon(icon='more_vert', label=say('More')), ui.menu():
             self.headless_item = ui.menu_item(
                 say('Start without a window'),
                 on_click=lambda: self._start_headless(self.list_selected_ids()),

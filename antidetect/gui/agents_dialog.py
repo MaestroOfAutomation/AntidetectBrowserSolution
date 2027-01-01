@@ -275,6 +275,6 @@ class AgentsDialog:
                 self._add_phrase()
             ui.label(say(AGENT_ACCESS_TEXT)).classes('hint')
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.primary(say('Close'), on_click=dialog.close)
+                Buttons.close(dialog.close)
         dialog.on('hide', dialog.delete)
         dialog.open()

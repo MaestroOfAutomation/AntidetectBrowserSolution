@@ -239,7 +239,7 @@ class HistoryDialog:
             table: ui.table = self._add_table()
             table.set_visibility(False)
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.primary(say('Close'), on_click=dialog.close)
+                Buttons.close(dialog.close)
             show_rows: partial = partial(
                 self._show_rows,
                 profile=profile,

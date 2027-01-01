@@ -605,7 +605,7 @@ class LoginsPage:
             )
             self.search_input.props('debounce=200')
             ui.element('div').classes('space')
-            import_button: ui.button = Buttons.default(
+            import_button: ui.button = Buttons.quiet(
                 say('Import…'),
                 on_click=self.open_import_dialog,
             )

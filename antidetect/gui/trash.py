@@ -485,7 +485,7 @@ class TrashDialog:
                     on_click=self._confirm_empty,
                 )
                 ui.element('div').classes('space')
-                Buttons.primary(say('Close'), on_click=dialog.close)
+                Buttons.close(dialog.close)
             ui.timer(REFRESH_INTERVAL_S, self._show_rows)
         dialog.on('hide', dialog.delete)
         dialog.open()

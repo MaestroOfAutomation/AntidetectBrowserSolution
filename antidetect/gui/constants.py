@@ -1631,7 +1631,7 @@ addEventListener('DOMContentLoaded', () => {
 HEADER_FIT_SCRIPT = """
 <script>
 (() => {
-  const steps = ['split', 'title', 'main', 'counts', 'wrap'];
+  const steps = ['split', 'counts', 'title', 'main', 'wrap'];
   const isFull = (header) => {
     const padding = parseFloat(getComputedStyle(header).paddingRight);
     const right = header.getBoundingClientRect().right - padding;

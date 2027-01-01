@@ -142,7 +142,7 @@ class TransferDialog:
             ui.label(title).classes('dialog-title')
             ui.label(reason).classes('path')
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.primary(say('Close'), on_click=self.dialog.close)
+                Buttons.close(self.dialog.close)
 
     async def _run(
         self,

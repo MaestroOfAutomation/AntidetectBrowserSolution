@@ -338,7 +338,7 @@ class ProfileMovePanel:
                         say('Import the rest…'),
                         on_click=self.show_access,
                     )
-                Buttons.primary(say('Close'), on_click=self.dialog.close)
+                Buttons.close(self.dialog.close)
 
     def _show_progress(self):
         """
@@ -428,7 +428,7 @@ class ProfileMovePanel:
             ui.label(text)
             with ui.element('div').classes('dialog-buttons'):
                 Buttons.quiet(say('Back'), on_click=self.show_access)
-                Buttons.primary(say('Close'), on_click=self.dialog.close)
+                Buttons.close(self.dialog.close)
 
     @staticmethod
     def _describe_proxy(listed: ListedProfile) -> str:

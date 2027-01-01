@@ -307,7 +307,7 @@ class PictureDialog:
                 self.count_label = ui.label().classes('hint space')
                 Buttons.default(say('Previous'), on_click=partial(self._move, -1))
                 Buttons.default(say('Next'), on_click=partial(self._move, 1))
-                Buttons.quiet(say('Close'), on_click=dialog.close)
+                Buttons.close(dialog.close)
         self._show()
         dialog.on('keydown.left', partial(self._move, -1))
         dialog.on('keydown.right', partial(self._move, 1))

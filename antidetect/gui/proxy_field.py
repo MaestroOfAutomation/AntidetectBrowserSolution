@@ -505,7 +505,7 @@ class ProxyEditDialog:
                 self._add_template()
             ui.label(self._describe_users()).classes('hint')
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.default(say('Close'), on_click=self.dialog.close)
+                Buttons.close(self.dialog.close)
             self.timer = ui.timer(0.25, self._save_if_due)
         self.autosave.accept()
         self._show_problems()

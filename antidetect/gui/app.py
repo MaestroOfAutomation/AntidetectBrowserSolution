@@ -465,7 +465,7 @@ class GuiShell:
                 )
                 ui.label(Formatter.sentences([running_text, again_text]))
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.quiet(say('Close'), on_click=dialog.close)
+                Buttons.close(dialog.close)
                 if can_update:
                     Buttons.primary(
                         say('Update and restart'),

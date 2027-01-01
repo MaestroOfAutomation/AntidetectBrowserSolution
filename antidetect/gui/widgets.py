@@ -122,7 +122,7 @@ class Buttons:
         """
         Add the button that closes a dialog with nothing to save.
         """
-        return cls._add(title=say('Close'), on_click=on_click, look='default')
+        return cls._add(title=say('Close'), on_click=on_click, look='quiet')
 
     @staticmethod
     def icon(

@@ -315,7 +315,7 @@ class LoginCard:
             with ui.element('div').classes('dialog-buttons'):
                 Buttons.quiet(say('Delete'), on_click=self._delete).classes('bad')
                 ui.element('div').classes('space')
-                Buttons.quiet(say('Close'), on_click=self.dialog.close)
+                Buttons.close(self.dialog.close)
                 Buttons.default(say('Edit…'), on_click=partial(self._leave, self.on_edit))
                 Buttons.primary(say('Sign in'), on_click=partial(self._leave, self.on_sign_in))
 

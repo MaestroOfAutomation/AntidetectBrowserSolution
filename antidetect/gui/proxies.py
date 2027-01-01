@@ -232,9 +232,9 @@ class ProxyPaste:
             )
             await self.page.check_proxies(list(proxy_ids))
 
-    def render(self):
+    def render(self, on_cancel: Callable[[], object] | None = None):
         """
-        Add the field, its options and the button to the current container.
+        Add the field, its options and the buttons to the current container.
         """
         self.area = ui.textarea(placeholder=say(PROXY_LINES_PLACEHOLDER))
         self.area.bind_value(self.form, 'text')
@@ -252,7 +252,9 @@ class ProxyPaste:
                     'dense',
                 )
                 check_switch.bind_value(self.form, 'check_after_add')
-        with ui.element('div').classes('dialog-buttons'):
+        with ui.element('div').classes('dialog-buttons' if on_cancel else 'sheet-line'):
+            if on_cancel:
+                Buttons.quiet(say('Cancel'), on_click=on_cancel)
             self.add_button = Buttons.primary(say('Add proxies'), on_click=self._add)
         self._show_count()
 
@@ -656,20 +658,14 @@ class ProxiesPage(TablePage):
             return
 
         with ui.dialog() as self.add_dialog, ui.card().props('flat').classes('dialog'):
-            with ui.element('div').classes('sheet-title w-full'):
-                ui.label(say('Add proxies')).classes('dialog-title')
-                Buttons.icon(
-                    icon='close',
-                    label=say('Close'),
-                    on_click=self.add_dialog.close,
-                )
+            ui.label(say('Add proxies')).classes('dialog-title')
             ui.label(
                 Formatter.sentences([
                     say('One per line, any format.'),
                     say(PROXY_LINKS_HINT),
                 ]),
             ).classes('hint')
-            ProxyPaste(self).render()
+            ProxyPaste(self).render(on_cancel=self.add_dialog.close)
         self.add_dialog.open()
 
     @staticmethod
@@ -1099,8 +1095,8 @@ class ProxiesPage(TablePage):
                 say('Update servers'),
                 on_click=self._update_servers,
             )
-            self.check_button = Buttons.default(say('Check all'), on_click=self._check_all)
-            self.stop_button = Buttons.default(say('Stop'), on_click=self._stop_check)
+            self.check_button = Buttons.quiet(say('Check all'), on_click=self._check_all)
+            self.stop_button = Buttons.quiet(say('Stop'), on_click=self._stop_check)
             add_button: ui.button = PageParts.add_main_button(
                 title=say('Add proxies'),
                 hint=say('Add proxies, shortcut N'),

@@ -651,7 +651,7 @@ class SettingsPage:
                 '    page = await context.new_page()',
                 language='python',
             )
-            with ui.element('div').classes('sheet-line'):
+            with ui.element('div').classes('sheet-line links'):
                 ui.link(say('API guide'), API_GUIDE_URL, new_tab=True)
                 ui.link(say('OpenAPI document'), '/api/openapi.json', new_tab=True)
 

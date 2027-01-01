@@ -322,7 +322,7 @@ class WebhookField:
                 )
             self.label = ui.label()
             ui.label(say(WEBHOOK_IP_HINT)).classes('hint')
-            with ui.element('div').classes('sheet-line'):
+            with ui.element('div').classes('sheet-line links'):
                 for name, url in WEBHOOK_HELP_URL_BY_NAME.items():
                     ui.link(
                         say('Get the address in {name}', name=name),
