@@ -55,7 +55,7 @@ PROFILE_COLUMNS: list[dict] = [
         'align': 'left',
         'sortable': True,
         'classes': 'col-main',
-        'headerStyle': 'min-width: 200px',
+        'headerStyle': 'min-width: 170px',
     },
     {
         'name': 'tags',
@@ -74,7 +74,7 @@ PROFILE_COLUMNS: list[dict] = [
         'sortable': True,
         'classes': 'col-location',
         'headerClasses': 'col-location',
-        'headerStyle': 'width: 280px',
+        'headerStyle': 'width: clamp(244px, 25cqw, 280px)',
     },
     {
         'name': 'notes',
