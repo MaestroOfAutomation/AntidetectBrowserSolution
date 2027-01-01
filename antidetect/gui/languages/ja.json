@@ -2821,5 +2821,9 @@
   "The AI finds it": "AIが見つける",
   "found by the AI": "AIが見つける",
   "{name} cannot be in the name of a profile: the AI finds it only in the run": "{name}はプロファイルの名前には使えません。AIが見つけるのは実行中です",
-  "Nothing to type.": "入力は不要です。"
+  "Nothing to type.": "入力は不要です。",
+  "{count} of {total} runs": "{total}件の実行のうち{count}件",
+  "More fields": "その他の項目",
+  "Only the last run of each profile": "各プロファイルの最後の実行だけ",
+  "Export the results…": "結果をエクスポート…"
 }

@@ -3301,5 +3301,9 @@
   "The AI finds it": "Die KI findet es",
   "found by the AI": "von der KI gefunden",
   "{name} cannot be in the name of a profile: the AI finds it only in the run": "{name} darf nicht im Profilnamen stehen: Die KI findet es erst im Durchlauf",
-  "Nothing to type.": "Nichts einzugeben."
+  "Nothing to type.": "Nichts einzugeben.",
+  "{count} of {total} runs": "{count} von {total} Durchläufen",
+  "More fields": "Weitere Felder",
+  "Only the last run of each profile": "Nur der letzte Durchlauf jedes Profils",
+  "Export the results…": "Ergebnisse exportieren…"
 }

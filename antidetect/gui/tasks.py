@@ -23,6 +23,7 @@ from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_titles
 from antidetect.gui.next_try import TriesLine, TryAgainDialog, TryAllDialog
 from antidetect.gui.plan_fields import PlanLine
+from antidetect.gui.result_export import ResultExport
 from antidetect.gui.run_results import RunResults
 from antidetect.gui.run_view import MessageField, RunView, TrialOffer
 from antidetect.gui.run_words import RunWords
@@ -403,6 +404,7 @@ class TasksPage:
         self,
         delete_title: str,
         on_delete: Callable[[], object],
+        on_export: Callable[[], object] | None = None,
     ):
         """
         Add the button that shares the task and the menu with its script and what can be deleted.
@@ -410,6 +412,8 @@ class TasksPage:
         task: AiTask = self.service.task_by_id[self.task_id]
         Buttons.default(say('Share…'), on_click=self._share)
         with Buttons.icon(icon='more_vert', label=say('More actions')), ui.menu():
+            if on_export:
+                ui.menu_item(say('Export the results…'), on_click=on_export)
             ui.menu_item(
                 say('Start from a script…'),
                 on_click=lambda: self.script_dialog.show(
@@ -430,6 +434,13 @@ class TasksPage:
         runs: list[AiRun] = self._list_batch()
         if runs:
             await self.service.stop_batch(runs[0])
+
+    def _export(self):
+        """
+        Ask which fields of the shown runs go into a file.
+        """
+        with self.view_box:
+            ResultExport(service=self.service, runs=self._list_batch()).show()
 
     def _list_unsuccessful(self) -> list[AiRun]:
         """
@@ -739,6 +750,7 @@ class TasksPage:
                 self._add_task_buttons(
                     delete_title=say('Delete these runs…'),
                     on_delete=self._ask_delete_batch,
+                    on_export=self._export,
                 )
 
     def _open_batch(self, batch_id: str):

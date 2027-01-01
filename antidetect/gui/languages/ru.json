@@ -3561,5 +3561,9 @@
   "The AI finds it": "Находит ИИ",
   "found by the AI": "найдёт ИИ",
   "{name} cannot be in the name of a profile: the AI finds it only in the run": "{name} нельзя поставить в имя профиля: ИИ найдёт это только во время запуска",
-  "Nothing to type.": "Вводить ничего не нужно."
+  "Nothing to type.": "Вводить ничего не нужно.",
+  "{count} of {total} runs": "{count} из {total} запусков",
+  "More fields": "Ещё поля",
+  "Only the last run of each profile": "Только последний запуск каждого профиля",
+  "Export the results…": "Экспорт результатов…"
 }

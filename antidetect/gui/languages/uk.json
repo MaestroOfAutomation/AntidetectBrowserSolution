@@ -3576,5 +3576,9 @@
   "The AI finds it": "Знаходить ШІ",
   "found by the AI": "знайде ШІ",
   "{name} cannot be in the name of a profile: the AI finds it only in the run": "{name} не можна поставити в назву профілю: ШІ знайде це лише під час запуску",
-  "Nothing to type.": "Вводити нічого не треба."
+  "Nothing to type.": "Вводити нічого не треба.",
+  "{count} of {total} runs": "{count} з {total} запусків",
+  "More fields": "Ще поля",
+  "Only the last run of each profile": "Лише останній запуск кожного профілю",
+  "Export the results…": "Експорт результатів…"
 }

@@ -2821,5 +2821,9 @@
   "The AI finds it": "AI tự tìm",
   "found by the AI": "AI tự tìm",
   "{name} cannot be in the name of a profile: the AI finds it only in the run": "{name} không được nằm trong tên profile: AI chỉ tìm thấy nó trong lúc chạy",
-  "Nothing to type.": "Không cần nhập gì."
+  "Nothing to type.": "Không cần nhập gì.",
+  "{count} of {total} runs": "{count} trong {total} lượt",
+  "More fields": "Các cột khác",
+  "Only the last run of each profile": "Chỉ lượt cuối của mỗi profile",
+  "Export the results…": "Xuất kết quả…"
 }

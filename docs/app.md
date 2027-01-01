@@ -936,8 +936,11 @@ that the AI has typed its own answers, and the run lists them in **Filled in by 
 another form* stands under a text that can be a translation or a date of your task. What the AI picks from a list of the
 page is not there.
 
-**Export…** writes the runs that you see, or only those that you have selected in the table. Press the fields that you
-need, the number on a field is its place. CSV and Excel are for tables, JSON is for scripts, and **Lines** gives a line
+**Export…** writes the runs that you see, or only those that you have selected in the table. **⋮** above the runs of a
+start has it too. When a profile has done the task several times, the file has only its last run: switch **Only the last
+run of each profile** off for all of them, it is off by itself for a task with a schedule. Each run has its outcome and
+the reason. Press the fields that you need, the number on a field is its place, **More fields** has the rest, such as the
+IP, the cost and the last page. CSV and Excel are for tables, JSON is for scripts, and **Lines** gives a line
 for each run, such as `ann@mail.example:Kq7-secret`. **Copy** takes the same text without a file. The task remembers
 the fields and the format. Passwords in the file are in plain text.
 

@@ -965,6 +965,7 @@ SHARED_TASK_PREFIX = 'abs-automation:'
 SHARED_PROXY_ID = 'of-another-person'
 
 VALUE_COLUMN_PREFIX = 'value: '
+OUTCOME_COLUMNS: tuple[str, ...] = ('outcome', 'reason')
 FOUND_COLUMN_PREFIX = 'found: '
 EXCEL_PART_BY_NAME: dict[str, str] = {
     '[Content_Types].xml': (

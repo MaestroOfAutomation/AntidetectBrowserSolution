@@ -2821,5 +2821,9 @@
   "The AI finds it": "AI가 찾음",
   "found by the AI": "AI가 찾음",
   "{name} cannot be in the name of a profile: the AI finds it only in the run": "{name} 값은 프로필 이름에 쓸 수 없습니다. AI가 실행 중에야 찾습니다",
-  "Nothing to type.": "입력할 것이 없습니다."
+  "Nothing to type.": "입력할 것이 없습니다.",
+  "{count} of {total} runs": "실행 {total}개 중 {count}개",
+  "More fields": "필드 더 보기",
+  "Only the last run of each profile": "각 프로필의 마지막 실행만",
+  "Export the results…": "결과 내보내기…"
 }

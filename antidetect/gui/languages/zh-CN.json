@@ -2821,5 +2821,9 @@
   "The AI finds it": "由 AI 查找",
   "found by the AI": "由 AI 查找",
   "{name} cannot be in the name of a profile: the AI finds it only in the run": "{name} 不能用在环境名称中：AI 在运行时才会找到它",
-  "Nothing to type.": "无需输入。"
+  "Nothing to type.": "无需输入。",
+  "{count} of {total} runs": "{total} 次运行中的 {count} 次",
+  "More fields": "更多字段",
+  "Only the last run of each profile": "只取每个环境的最后一次运行",
+  "Export the results…": "导出结果…"
 }

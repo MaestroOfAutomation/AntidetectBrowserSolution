@@ -3295,5 +3295,9 @@
   "The AI finds it": "A IA encontra",
   "found by the AI": "encontrado pela IA",
   "{name} cannot be in the name of a profile: the AI finds it only in the run": "{name} não pode estar no nome de um perfil: a IA só o encontra durante a execução",
-  "Nothing to type.": "Nada a digitar."
+  "Nothing to type.": "Nada a digitar.",
+  "{count} of {total} runs": "{count} de {total} execuções",
+  "More fields": "Mais campos",
+  "Only the last run of each profile": "Só a última execução de cada perfil",
+  "Export the results…": "Exportar os resultados…"
 }
