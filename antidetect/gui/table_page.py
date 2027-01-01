@@ -14,7 +14,7 @@ from antidetect.gui.language import say, say_columns, say_template
 from antidetect.gui.slots import SELECTION_SLOT, TABLE_PAGE_SIZE, TABLE_PROPS
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import PagePlace
-from antidetect.gui.widgets import Buttons, Segments
+from antidetect.gui.widgets import Buttons, PageParts, Segments
 from antidetect.store import Store
 
 
@@ -231,15 +231,10 @@ class TablePage:
         """
         Add the search field, its label says what it looks through.
         """
-        self.search_input = ui.input(
-            placeholder=say('Search'),
+        self.search_input = PageParts.add_search(
+            label=label,
             on_change=self._set_search,
         )
-        self.search_input.props('clearable clear-icon=sym_o_close').classes('search')
-        self.search_input.props['aria-label'] = label
-        shortcut: str = say('Shortcut: /')
-        self.search_input.props['title'] = f'{label}\n{shortcut}'
-        self.search_input.add_slot('prepend', '<q-icon name="sym_o_search"></q-icon>')
 
     def add_bulk_bar(
         self,
@@ -249,9 +244,8 @@ class TablePage:
         Add the bar of bulk actions and return its place for more of them.
         """
         with ui.element('div').classes('page-header bulk') as self.bulk_bar:
-            self.count_label = ui.label().classes('section-title mr-2')
+            self.count_label = ui.label().classes('section-title')
             self.all_button = Buttons.link(say('Select all'), on_click=self.select_all)
-            self.all_button.classes('mr-2')
             for title, handler in actions:
                 Buttons.quiet(title, on_click=handler)
             more_place: ui.element = ui.element('div')

@@ -2258,6 +2258,7 @@
   "Stop updating by itself": "Otomatik güncellemeyi kapat",
   "Update by itself": "Otomatik güncelle",
   "Add extension": "Uzantı ekle",
+  "Add an extension, shortcut N": "Uzantı ekle, kısayol N",
   "Version {version} asks for more: {rights}.": "{version} sürümü daha fazla izin istiyor: {rights}.",
   "Version {version} is here. Close {names} to install it.": "{version} sürümü hazır. Kurmak için şunları kapatın: {names}.",
   "Version {version} is out.": "{version} sürümü çıktı.",

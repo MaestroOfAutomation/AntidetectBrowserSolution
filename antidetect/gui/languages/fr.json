@@ -2621,6 +2621,7 @@
   "Stop updating by itself": "Ne plus mettre à jour toute seule",
   "Update by itself": "Mettre à jour toute seule",
   "Add extension": "Ajouter une extension",
+  "Add an extension, shortcut N": "Ajouter une extension, touche N",
   "Version {version} asks for more: {rights}.": "La version {version} demande plus : {rights}.",
   "Version {version} is here. Close {names} to install it.": "La version {version} est là. Fermez {names} pour l’installer.",
   "Version {version} is out.": "La version {version} est sortie.",

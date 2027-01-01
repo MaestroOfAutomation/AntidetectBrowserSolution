@@ -2630,6 +2630,7 @@
   "Stop updating by itself": "No actualizar sola",
   "Update by itself": "Actualizar sola",
   "Add extension": "Añadir extensión",
+  "Add an extension, shortcut N": "Añadir una extensión, tecla N",
   "Version {version} asks for more: {rights}.": "La versión {version} pide más: {rights}.",
   "Version {version} is here. Close {names} to install it.": "Ya está aquí la versión {version}. Cierra {names} para instalarla.",
   "Version {version} is out.": "Ha salido la versión {version}.",

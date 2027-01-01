@@ -2258,6 +2258,7 @@
   "Stop updating by itself": "자동 업데이트 중지",
   "Update by itself": "자동 업데이트",
   "Add extension": "확장 프로그램 추가",
+  "Add an extension, shortcut N": "확장 프로그램 추가, 단축키 N",
   "Version {version} asks for more: {rights}.": "{version} 버전은 권한을 더 요구합니다: {rights}.",
   "Version {version} is here. Close {names} to install it.": "{version} 버전을 내려받았습니다. 설치하려면 {names} 프로필을 닫으세요.",
   "Version {version} is out.": "{version} 버전이 나왔습니다.",

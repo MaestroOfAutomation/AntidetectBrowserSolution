@@ -41,6 +41,7 @@ from antidetect.gui.warm_up_hint import WarmUpHint
 from antidetect.gui.widgets import (
     Buttons,
     ConfirmDialog,
+    PageParts,
     PropertySheet,
     TagsField,
     Toast,
@@ -1079,8 +1080,7 @@ class ProxiesPage(TablePage):
         """
         Add the title, the filters, the search and the main buttons.
         """
-        with ui.element('div').classes('page-header') as self.header:
-            ui.label(say('Proxies')).classes('page-title')
+        with PageParts.add_header(say('Proxies')) as self.header:
             with ui.element('div') as filter_box:
                 self.add_filters({
                     'all': say('All'),
@@ -1101,27 +1101,26 @@ class ProxiesPage(TablePage):
             )
             self.check_button = Buttons.default(say('Check all'), on_click=self._check_all)
             self.stop_button = Buttons.default(say('Stop'), on_click=self._stop_check)
-            add_button: ui.button = Buttons.primary(
-                say('Add proxies'),
+            add_button: ui.button = PageParts.add_main_button(
+                title=say('Add proxies'),
+                hint=say('Add proxies, shortcut N'),
                 on_click=self.open_add_dialog,
-                icon='add',
             )
-            add_button.classes('page-main-action')
-            add_button.props['aria-label'] = say('Add proxies')
-            add_button.props['title'] = say('Add proxies, shortcut N')
         self.header_tools = [filter_box, self.search_input, add_button]
 
     def _add_empty_state(self):
         """
         Add the paste field shown while there are no proxies.
         """
-        with ui.element('div').classes('page-body') as self.empty_box:
-            with ui.element('div').classes('first-run'):
-                with ui.element('div'):
-                    ui.label(say('No proxies yet')).classes('page-title')
-                    ui.label(say('Paste a list in any format, one proxy per line.'))
-                    ui.label(say(PROXY_LINKS_HINT)).classes('hint')
-                ProxyPaste(self).render()
+        with (
+            ui.element('div').classes('page-body') as self.empty_box,
+            PageParts.add_empty(
+                title=say('No proxies yet'),
+                text=say('Paste a list in any format, one proxy per line.'),
+            ),
+        ):
+            ui.label(say(PROXY_LINKS_HINT)).classes('hint')
+            ProxyPaste(self).render()
 
     def render(self):
         """

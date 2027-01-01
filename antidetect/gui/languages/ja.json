@@ -2258,6 +2258,7 @@
   "Stop updating by itself": "自動更新を停止",
   "Update by itself": "自動更新",
   "Add extension": "拡張機能を追加",
+  "Add an extension, shortcut N": "拡張機能を追加、ショートカットはN",
   "Version {version} asks for more: {rights}.": "バージョン{version}は、さらに権限を求めています：{rights}。",
   "Version {version} is here. Close {names} to install it.": "バージョン{version}をダウンロードしました。{names}を閉じるとインストールされます。",
   "Version {version} is out.": "バージョン{version}が出ました。",

@@ -2833,6 +2833,7 @@
   "Stop updating by itself": "Не оновлювати автоматично",
   "Update by itself": "Оновлювати автоматично",
   "Add extension": "Додати розширення",
+  "Add an extension, shortcut N": "Додати розширення, клавіша N",
   "Version {version} asks for more: {rights}.": "Версія {version} просить більше дозволів: {rights}.",
   "Version {version} is here. Close {names} to install it.": "Версію {version} завантажено. Щоб її встановити, закрийте {names}.",
   "Version {version} is out.": "Вийшла версія {version}.",

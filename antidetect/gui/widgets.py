@@ -117,6 +117,13 @@ class Buttons:
         """
         return cls._add(title=title, on_click=on_click, look='danger')
 
+    @classmethod
+    def close(cls, on_click: Callable[..., object]) -> ui.button:
+        """
+        Add the button that closes a dialog with nothing to save.
+        """
+        return cls._add(title=say('Close'), on_click=on_click, look='default')
+
     @staticmethod
     def icon(
         icon: str,
@@ -186,10 +193,84 @@ class FolderOpener:
             )
 
 
+class PageParts:
+    """
+    Parts that the pages of the window share.
+    """
+
+    @staticmethod
+    def add_header(title: str) -> ui.element:
+        """
+        Add the bar at the top of a page with the title, the tools of the page go into it.
+        """
+        header: ui.element = ui.element('div').classes('page-header')
+        with header:
+            ui.label(title).classes('page-title')
+
+        return header
+
+    @staticmethod
+    def add_search(label: str, on_change: Callable[..., object]) -> ui.input:
+        """
+        Add the search field, its label says what it looks through.
+        """
+        search_input: ui.input = ui.input(
+            placeholder=say('Search'),
+            on_change=on_change,
+        )
+        search_input.props('clearable clear-icon=sym_o_close').classes('search')
+        search_input.props['aria-label'] = label
+        shortcut: str = say('Shortcut: /')
+        search_input.props['title'] = f'{label}\n{shortcut}'
+        search_input.add_slot('prepend', '<q-icon name="sym_o_search"></q-icon>')
+
+        return search_input
+
+    @staticmethod
+    def add_main_button(
+        title: str,
+        hint: str,
+        on_click: Callable[..., object],
+    ) -> ui.button:
+        """
+        Add the button of a page that makes a new entry, the key N presses it too.
+        """
+        button: ui.button = Buttons.primary(title, on_click=on_click, icon='add')
+        button.classes('page-main-action').props['aria-label'] = title
+        button.props['title'] = hint
+
+        return button
+
+    @staticmethod
+    def add_empty(title: str, text: str) -> ui.element:
+        """
+        Add what a page without entries says, the first steps go into it.
+        """
+        box: ui.element = ui.element('div').classes('first-run')
+        with box, ui.element('div'):
+            ui.label(title).classes('page-title')
+            ui.label(text)
+
+        return box
+
+
 class PropertySheet:
     """
     Rows with the label on the left and the control on the right.
     """
+
+    @staticmethod
+    def add_section(title: str, part: str = '') -> ui.element:
+        """
+        Add a section of a page with its title, links find it by `part`.
+        """
+        section: ui.element = ui.element('div').classes('settings-section')
+        if part:
+            section.props['data-part'] = part
+        with section:
+            ui.label(title).classes('section-title')
+
+        return section
 
     @staticmethod
     def add_title(title: str):

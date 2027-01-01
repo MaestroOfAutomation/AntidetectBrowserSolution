@@ -2258,6 +2258,7 @@
   "Stop updating by itself": "停止自動更新",
   "Update by itself": "自動更新",
   "Add extension": "新增擴充功能",
+  "Add an extension, shortcut N": "新增擴充功能，快速鍵 N",
   "Version {version} asks for more: {rights}.": "版本 {version} 要求更多權限：{rights}。",
   "Version {version} is here. Close {names} to install it.": "已下載版本 {version}。請關閉 {names} 以完成安裝。",
   "Version {version} is out.": "版本 {version} 已推出。",

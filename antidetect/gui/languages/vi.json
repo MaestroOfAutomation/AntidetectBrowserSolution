@@ -2258,6 +2258,7 @@
   "Stop updating by itself": "Ngừng tự động cập nhật",
   "Update by itself": "Tự động cập nhật",
   "Add extension": "Thêm tiện ích",
+  "Add an extension, shortcut N": "Thêm tiện ích, phím tắt N",
   "Version {version} asks for more: {rights}.": "Bản {version} đòi thêm quyền: {rights}.",
   "Version {version} is here. Close {names} to install it.": "Đã có bản {version}. Hãy đóng {names} để cài.",
   "Version {version} is out.": "Đã ra bản {version}.",

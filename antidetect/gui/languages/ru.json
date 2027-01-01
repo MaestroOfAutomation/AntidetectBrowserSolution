@@ -2828,6 +2828,7 @@
   "Stop updating by itself": "Не обновлять автоматически",
   "Update by itself": "Обновлять автоматически",
   "Add extension": "Добавить расширение",
+  "Add an extension, shortcut N": "Добавить расширение, клавиша N",
   "Version {version} asks for more: {rights}.": "Версия {version} просит больше прав: {rights}.",
   "Version {version} is here. Close {names} to install it.": "Версия {version} уже скачана. Чтобы её установить, закройте {names}.",
   "Version {version} is out.": "Вышла версия {version}.",

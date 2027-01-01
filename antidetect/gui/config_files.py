@@ -370,8 +370,7 @@ class ConfigSection:
         self.upload.classes('hidden')
         self.upload.on('uploading', self.profile_upload.show_reading, args=[])
         self.upload.on('failed', self.profile_upload.hide_reading, args=[])
-        with ui.element('div').classes('settings-section').props('data-part=config'):
-            PropertySheet.add_title(say('Another computer'))
+        with PropertySheet.add_section(title=say('Another computer'), part='config'):
             ui.label(say(CONFIG_TEXT))
             with ui.element('div').classes('sheet-line'):
                 Buttons.default(say('Export…'), on_click=self._ask_new_password)

@@ -83,6 +83,7 @@ from antidetect.gui.warm_up_schedules import WarmUpSchedules
 from antidetect.gui.widgets import (
     Buttons,
     ConfirmDialog,
+    PageParts,
     PropertySheet,
     Toast,
 )
@@ -242,14 +243,12 @@ class FirstRun:
         """
         Add the form to the current container.
         """
-        with ui.element('div').classes('first-run'):
-            with ui.element('div'):
-                ui.label(say('Create your first profile')).classes('page-title')
-                ui.label(
-                    say(
-                        'Each profile is a separate browser: its own cookies, proxy and device.',
-                    ),
-                )
+        with PageParts.add_empty(
+            title=say('Create your first profile'),
+            text=say(
+                'Each profile is a separate browser: its own cookies, proxy and device.',
+            ),
+        ):
             with ui.element('div').classes('sheet'):
                 with PropertySheet.add_row(say('Browser')):
                     self.browser_field.on_pick = self.refresh
@@ -1157,8 +1156,7 @@ class ProfilesPage(TablePage):
         """
         Add the title, the filters, the search and the main button.
         """
-        with ui.element('div').classes('page-header') as self.header:
-            ui.label(say('Profiles')).classes('page-title')
+        with PageParts.add_header(say('Profiles')) as self.header:
             with ui.element('div') as self.filter_box:
                 self.add_filters({
                     'all': say('All'),
@@ -1172,14 +1170,11 @@ class ProfilesPage(TablePage):
                 self.wall.add_arrange_button()
                 self.view_switch.render(self.view)
             self.one_time.render()
-            new_button: ui.button = Buttons.primary(
-                say('New profile'),
+            new_button: ui.button = PageParts.add_main_button(
+                title=say('New profile'),
+                hint=say('New profile, shortcut N'),
                 on_click=lambda: self.editor.show(None),
-                icon='add',
             )
-            new_button.classes('page-main-action')
-            new_button.props['aria-label'] = say('New profile')
-            new_button.props['title'] = say('New profile, shortcut N')
             with Buttons.icon(icon='more_vert', label=say('More')), ui.menu():
                 ui.menu_item(
                     say('Several new profiles…'),
