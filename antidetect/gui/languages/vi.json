@@ -1028,7 +1028,6 @@
   "Leave it open": "Để mở",
   "A window that was open before the run, or has a tab of yours, stays open.": "Cửa sổ đã mở từ trước lượt chạy hoặc có tab của bạn thì vẫn mở.",
   "For all tasks together. A run that waits for you gives its place to the next one.": "Tính chung cho mọi tác vụ. Lượt chạy đang chờ bạn sẽ nhường chỗ cho lượt tiếp theo.",
-  "Only when I press Start": "Chỉ khi tôi bấm Chạy",
   "Every N minutes": "Mỗi N phút",
   "Every N hours": "Mỗi N giờ",
   "Every day": "Mỗi ngày",
@@ -2805,5 +2804,10 @@
   "Start {count} runs again?": "Chạy lại {count} lượt?",
   "They work in the same profiles with the values of the task.": "Chúng chạy trong cùng các profile với các giá trị của tác vụ.",
   "Each one gets a new profile and the values of the task.": "Mỗi lượt có một profile mới và các giá trị của tác vụ.",
-  "This run has another try already": "Lượt chạy này đã có lần thử mới"
+  "This run has another try already": "Lượt chạy này đã có lần thử mới",
+  "Every {count} min": "Mỗi {count} phút",
+  "Every {count} h": "Mỗi {count} giờ",
+  "Every day at {times}": "Mỗi ngày lúc {times}",
+  "{days} at {times}": "{days} lúc {times}",
+  "Starts by itself": "Tự chạy"
 }

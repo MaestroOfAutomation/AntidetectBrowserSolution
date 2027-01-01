@@ -453,6 +453,15 @@ HOST_PATTERN = r'(?<![@\w.-])(?:(?:[\w-]+\.)+[\w-]+|localhost)'
 SITE_PATTERN = r'(?<![@\w.-])(?:[\w-]+\.)+[^\W\d_]{2,}(?![\w-]*@)'
 # 'the shop (https://shop.example)', 'https://wiki.example/Jaguar_(car)'.
 URL_PATTERN = r'https?://(?:[^\s"\'<>()]|\([^\s"\'<>()]*\))+'
+LEARNED_TASK_FIELDS: frozenset[str] = frozenset({
+    'notes',
+    'path',
+    'planned',
+    'result_choice',
+    'result_names',
+    'trusted_hosts',
+    'used_at',
+})
 YES_WORDS: frozenset[str] = frozenset({'yes', 'y', 'ok', 'okay', 'sure', 'да', 'ага', 'ок'})
 NO_WORDS: frozenset[str] = frozenset({'no', 'n', 'nope', 'stop', 'нет', 'не', 'стоп', 'хватит'})
 ASK_SECRET_TEXT = '{host} asks for {names}. The task does not name this site. Type it there?'

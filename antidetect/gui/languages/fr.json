@@ -1295,7 +1295,6 @@
   "Leave it open": "Le laisser ouvert",
   "A window that was open before the run, or has a tab of yours, stays open.": "Une fenêtre déjà ouverte avant l’exécution, ou qui contient un de vos onglets, reste ouverte.",
   "For all tasks together. A run that waits for you gives its place to the next one.": "Pour toutes les tâches ensemble. Une exécution qui vous attend cède sa place à la suivante.",
-  "Only when I press Start": "Avec le bouton Lancer",
   "Every N minutes": "Toutes les N minutes",
   "Every N hours": "Toutes les N heures",
   "Every day": "Tous les jours",
@@ -3273,5 +3272,10 @@
   },
   "They work in the same profiles with the values of the task.": "Elles travaillent dans les mêmes profils avec les valeurs de la tâche.",
   "Each one gets a new profile and the values of the task.": "Chacune reçoit un nouveau profil et les valeurs de la tâche.",
-  "This run has another try already": "Cette exécution a déjà un nouvel essai"
+  "This run has another try already": "Cette exécution a déjà un nouvel essai",
+  "Every {count} min": "Toutes les {count} min",
+  "Every {count} h": "Toutes les {count} h",
+  "Every day at {times}": "Tous les jours à {times}",
+  "{days} at {times}": "{days} à {times}",
+  "Starts by itself": "Se lance toute seule"
 }

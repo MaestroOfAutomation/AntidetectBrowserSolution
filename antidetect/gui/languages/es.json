@@ -1310,7 +1310,6 @@
   "Leave it open": "Dejarlo abierto",
   "A window that was open before the run, or has a tab of yours, stays open.": "Si la ventana ya estaba abierta o tiene una pestaña tuya, no se cierra.",
   "For all tasks together. A run that waits for you gives its place to the next one.": "Para todas las tareas juntas. Una ejecución que te espera cede su lugar a la siguiente.",
-  "Only when I press Start": "Solo cuando pulso Iniciar",
   "Every N minutes": "Cada N minutos",
   "Every N hours": "Cada N horas",
   "Every day": "Todos los días",
@@ -3285,5 +3284,10 @@
   },
   "They work in the same profiles with the values of the task.": "Trabajan en los mismos perfiles con los valores de la tarea.",
   "Each one gets a new profile and the values of the task.": "Cada una recibe un perfil nuevo y los valores de la tarea.",
-  "This run has another try already": "Esta ejecución ya tiene un nuevo intento"
+  "This run has another try already": "Esta ejecución ya tiene un nuevo intento",
+  "Every {count} min": "Cada {count} min",
+  "Every {count} h": "Cada {count} h",
+  "Every day at {times}": "Todos los días a las {times}",
+  "{days} at {times}": "{days} a las {times}",
+  "Starts by itself": "Se inicia sola"
 }

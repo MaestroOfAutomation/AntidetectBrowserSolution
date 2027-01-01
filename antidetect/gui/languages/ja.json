@@ -1028,7 +1028,6 @@
   "Leave it open": "開いたままにする",
   "A window that was open before the run, or has a tab of yours, stays open.": "実行前から開いていたウィンドウや、自分のタブがあるウィンドウは開いたままです。",
   "For all tasks together. A run that waits for you gives its place to the next one.": "すべてのタスクの合計です。回答待ちの実行は、次の実行に順番を譲ります。",
-  "Only when I press Start": "自分で開始したときだけ",
   "Every N minutes": "N分ごと",
   "Every N hours": "N時間ごと",
   "Every day": "毎日",
@@ -2805,5 +2804,10 @@
   "Start {count} runs again?": "{count}件の実行をもう一度開始しますか？",
   "They work in the same profiles with the values of the task.": "同じプロファイルで、タスクの値を使って動きます。",
   "Each one gets a new profile and the values of the task.": "それぞれに新しいプロファイルとタスクの値が用意されます。",
-  "This run has another try already": "この実行にはすでに新しい試行があります"
+  "This run has another try already": "この実行にはすでに新しい試行があります",
+  "Every {count} min": "{count}分ごと",
+  "Every {count} h": "{count}時間ごと",
+  "Every day at {times}": "毎日 {times}",
+  "{days} at {times}": "{days} {times}",
+  "Starts by itself": "自動で開始"
 }

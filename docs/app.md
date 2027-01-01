@@ -784,7 +784,7 @@ Copy cells in Excel or Google Sheets and paste them into a cell of the table: th
 
 ### Start by a schedule
 
-**Schedule** in the form starts a task by itself:
+The switch **Starts by itself** in the row **Schedule** of the form starts a task by a schedule:
 
 - **Every N minutes** and **Every N hours**, on the days that you tick, all day or only within some hours, such as
   `09:00–21:00`. Hours over midnight belong to the day on which they begin: `22:00–06:00` on Friday ends on Saturday
@@ -797,6 +797,9 @@ Copy cells in Excel or Google Sheets and paste them into a cell of the table: th
   <img alt="A task that starts every 45 minutes from Monday to Friday between 09:00 and 21:00, each time up to 10 minutes later. Its next start is today at 16:21" src="screenshots/gui-ai-schedule-light.png">
 </picture>
 </p>
+
+The switch beside *Every day at 09:00* above the runs turns the schedule off and on with one press. The days and times
+stay.
 
 *Up to 20 min later* adds a random delay to each start, so it does not come at the same minute every time. The list on
 the left shows the next start.

@@ -28,6 +28,7 @@ from antidetect.ai.constants import (
     AI_LISTS_DIR,
     BROKEN_OFF_TEXT,
     CLOSED_BROWSER_TEXT,
+    LEARNED_TASK_FIELDS,
     MANY_WINDOWS_TEXT,
     MOVED_EXIT_TEXT,
     NO_PROXY_PLAN_TEXT,
@@ -295,11 +296,11 @@ class AiService:
         """
         Save a new or changed task.
         """
-        self.task_by_id[task.task_id] = task
         self.manager.store.write_atomic(
             path=self._get_task_folder(task.task_id) / TASK_FILE,
             text=json.dumps(task.model_dump(mode='json'), ensure_ascii=False, indent=2),
         )
+        self.task_by_id[task.task_id] = task
         self.mark_changed()
 
     def _save_run(self, run: AiRun):
@@ -2057,13 +2058,8 @@ class AiService:
         learned: dict[str, object] = {}
         if saved:
             learned = {
-                'notes': saved.notes,
-                'path': saved.path,
-                'result_names': saved.result_names,
-                'result_choice': saved.result_choice,
-                'trusted_hosts': saved.trusted_hosts,
-                'planned': saved.planned,
-                'used_at': saved.used_at,
+                name: getattr(saved, name)
+                for name in LEARNED_TASK_FIELDS
             }
         changed: AiTask = task.model_copy(update=learned, deep=True)
         if not saved or changed.plan != saved.plan:
@@ -2072,6 +2068,14 @@ class AiService:
             )
         if changed != saved:
             self.save_task(changed)
+
+    def switch_plan(self, task_id: str, is_on: bool):
+        """
+        Turn the schedule of a task on or off.
+        """
+        task: AiTask = self.task_by_id[task_id]
+        plan: StartPlan = task.plan.switch(is_on=is_on)
+        self.save_form(task.model_copy(update={'plan': plan}))
 
     def list_left_rows(self, task: AiTask) -> list[str]:
         """

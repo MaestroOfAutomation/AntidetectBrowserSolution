@@ -115,6 +115,11 @@ AI_PROVIDER_TITLES: dict[str, str] = {
     'local': 'This computer',
     'other': 'Other',
 }
+TYPED_TASK_FIELDS: frozenset[str] = frozenset({
+    'name',
+    'prompt',
+    'text_by_name_by_profile',
+})
 TASK_PLACEHOLDER = (
     'What to do, in your words. For example: open tennis.example and book a court on the first '
     'evening of this week when one is free after 18:00. Use {name} and {email}. Write down the day,'
@@ -271,14 +276,12 @@ AFTER_RUN_TITLES: dict[str, str] = {
 AFTER_RUN_HINT = 'A window that was open before the run, or has a tab of yours, stays open.'
 AT_ONCE_HINT = 'For all tasks together. A run that waits for you gives its place to the next one.'
 PLAN_TITLES: dict[str, str] = {
-    'never': 'Only when I press Start',
     'minutes': 'Every N minutes',
     'hours': 'Every N hours',
     'daily': 'Every day',
     'days': 'On chosen days',
 }
 WEEK_DAYS_BY_PLAN: dict[str, tuple[int, ...]] = {
-    'never': (),
     'minutes': (0, 1, 2, 3, 4, 5, 6),
     'hours': (0, 1, 2, 3, 4, 5, 6),
     'daily': (0, 1, 2, 3, 4, 5, 6),

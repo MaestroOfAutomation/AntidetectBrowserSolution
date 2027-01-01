@@ -1028,7 +1028,6 @@
   "Leave it open": "保持打开",
   "A window that was open before the run, or has a tab of yours, stays open.": "运行前已打开的窗口，或有你自己标签页的窗口，会保持打开。",
   "For all tasks together. A run that waits for you gives its place to the next one.": "所有任务合计。等待你处理的运行会让位给下一个。",
-  "Only when I press Start": "仅在我点击启动时",
   "Every N minutes": "每隔 N 分钟",
   "Every N hours": "每隔 N 小时",
   "Every day": "每天",
@@ -2805,5 +2804,10 @@
   "Start {count} runs again?": "重新启动 {count} 个运行？",
   "They work in the same profiles with the values of the task.": "它们在原来的环境中使用任务的值运行。",
   "Each one gets a new profile and the values of the task.": "每个运行都会得到新的环境和任务的值。",
-  "This run has another try already": "此运行已有新的尝试"
+  "This run has another try already": "此运行已有新的尝试",
+  "Every {count} min": "每隔 {count} 分钟",
+  "Every {count} h": "每隔 {count} 小时",
+  "Every day at {times}": "每天 {times}",
+  "{days} at {times}": "{days} {times}",
+  "Starts by itself": "自动启动"
 }

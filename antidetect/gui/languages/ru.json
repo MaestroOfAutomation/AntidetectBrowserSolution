@@ -1418,7 +1418,6 @@
   "Leave it open": "Оставить открытым",
   "A window that was open before the run, or has a tab of yours, stays open.": "Окно, которое было открыто раньше или где есть ваша вкладка, останется.",
   "For all tasks together. A run that waits for you gives its place to the next one.": "На все задачи вместе. Запуск, который ждёт вас, уступает место следующему.",
-  "Only when I press Start": "Только по кнопке",
   "Every N minutes": "Каждые N минут",
   "Every N hours": "Каждые N часов",
   "Every day": "Каждый день",
@@ -3545,5 +3544,10 @@
   },
   "They work in the same profiles with the values of the task.": "Они работают в тех же профилях со значениями из задачи.",
   "Each one gets a new profile and the values of the task.": "У каждого будет новый профиль и значения из задачи.",
-  "This run has another try already": "У этого запуска уже есть новая попытка"
+  "This run has another try already": "У этого запуска уже есть новая попытка",
+  "Every {count} min": "Раз в {count} мин",
+  "Every {count} h": "Раз в {count} ч",
+  "Every day at {times}": "Каждый день в {times}",
+  "{days} at {times}": "{days} в {times}",
+  "Starts by itself": "Запускается сама"
 }

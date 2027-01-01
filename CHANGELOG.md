@@ -23,20 +23,9 @@ the whole screen.
   notes and schedule. Scripts that delete a run or a task put it there too, `?forever=true` and `forever=True` delete it
   at once.
 - `"touch_points": 10` in the fingerprint keys gives a profile of a Windows laptop its touch screen.
-- **Try again** in AI automation starts a run that did not succeed once more, in the same profile and with the same
-  values. Correct a wrong password right there. The run keeps its line of a list and its paid number of 5sim. The new try
-  takes the place of the earlier one, a link leads back to it. An **Unclear** run may have sent its form already, so the
-  app says it first.
-- **Try 3 again** does the same for all runs of a start without success, and **Start again** begins a start anew with one
-  press.
-
-### Changed
-
-- **Repeat…** in AI automation is called **Edit**, as it opens the task.
 
 ### Fixed
 
-- After you deleted one of two runs of a start in AI automation, the page of the other one did not open.
 - While an AI agent waits for you, the bar at the top no longer pushes **Start** and the field for an answer below the edge
   of the window.
 - With ABS 160 an extension is installed once and no longer at every start, so its menus, timers and settings stay. The

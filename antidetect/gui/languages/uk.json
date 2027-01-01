@@ -1428,7 +1428,6 @@
   "Leave it open": "Лишити відкритим",
   "A window that was open before the run, or has a tab of yours, stays open.": "Вікно, яке було відкрите до запуску або має вашу вкладку, залишиться відкритим.",
   "For all tasks together. A run that waits for you gives its place to the next one.": "На всі завдання разом. Запуск, який чекає на вас, поступається місцем наступному.",
-  "Only when I press Start": "Лише коли я натисну",
   "Every N minutes": "Кожні N хвилин",
   "Every N hours": "Кожні N годин",
   "Every day": "Щодня",
@@ -3560,5 +3559,10 @@
   },
   "They work in the same profiles with the values of the task.": "Вони працюють у тих самих профілях зі значеннями із завдання.",
   "Each one gets a new profile and the values of the task.": "У кожного буде новий профіль і значення із завдання.",
-  "This run has another try already": "У цього запуску вже є нова спроба"
+  "This run has another try already": "У цього запуску вже є нова спроба",
+  "Every {count} min": "Раз на {count} хв",
+  "Every {count} h": "Раз на {count} год",
+  "Every day at {times}": "Щодня о {times}",
+  "{days} at {times}": "{days} о {times}",
+  "Starts by itself": "Запускається саме"
 }

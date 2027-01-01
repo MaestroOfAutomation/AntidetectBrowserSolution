@@ -1028,7 +1028,6 @@
   "Leave it open": "열어 두기",
   "A window that was open before the run, or has a tab of yours, stays open.": "실행 전부터 열려 있던 창이나 내가 연 탭이 있는 창은 닫지 않습니다.",
   "For all tasks together. A run that waits for you gives its place to the next one.": "모든 작업을 합친 개수입니다. 답을 기다리는 실행은 다음 실행에 자리를 내줍니다.",
-  "Only when I press Start": "직접 시작할 때만",
   "Every N minutes": "N분마다",
   "Every N hours": "N시간마다",
   "Every day": "매일",
@@ -2805,5 +2804,10 @@
   "Start {count} runs again?": "실행 {count}건을 다시 시작할까요?",
   "They work in the same profiles with the values of the task.": "같은 프로필에서 작업의 값으로 진행됩니다.",
   "Each one gets a new profile and the values of the task.": "각 실행은 새 프로필과 작업의 값을 받습니다.",
-  "This run has another try already": "이 실행에는 이미 새 시도가 있습니다"
+  "This run has another try already": "이 실행에는 이미 새 시도가 있습니다",
+  "Every {count} min": "{count}분마다",
+  "Every {count} h": "{count}시간마다",
+  "Every day at {times}": "매일 {times}",
+  "{days} at {times}": "{days} {times}",
+  "Starts by itself": "스스로 시작"
 }

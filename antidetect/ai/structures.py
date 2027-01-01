@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Literal, NamedTuple
+from typing import Annotated, Literal, NamedTuple, Self
 
 from pydantic import (
     AliasChoices,
@@ -886,12 +886,45 @@ class StartPlan(StoredModel):
     Days and times when a task starts by itself, Monday is 0 and no days mean never.
     """
     week_days: list[int] = Field(default_factory=list)
+    # [0, 2, 4] of a plan that is off, 6.2 reads only 'week_days' and starts nothing then.
+    off_days: list[int] = Field(default_factory=list)
     clock_times: list[time] = Field(default_factory=lambda: [time(hour=9)])
     # 45 is '09:00, 09:45, 10:30' from the first to the last time, 0 is the times above.
     interval_min: int = 0
     first_time: time = time()
     last_time: time = time(hour=23, minute=59)
     max_delay_min: int = 0
+
+    @property
+    def is_on(self) -> bool:
+        """
+        Check if the plan starts its task at all.
+        """
+        return bool(self.week_days)
+
+    @property
+    def is_set(self) -> bool:
+        """
+        Check if the person has chosen days once, a plan that is off keeps them.
+        """
+        return bool(self.week_days or self.off_days)
+
+    def switch(self, is_on: bool) -> Self:
+        """
+        Return the plan turned on or off, its days and times stay for the next time.
+        """
+        if is_on is self.is_on:
+            return self
+
+        if is_on:
+            changes: dict[str, object] = {
+                'week_days': self.off_days or list(range(7)),
+                'off_days': [],
+            }
+        else:
+            changes = {'week_days': [], 'off_days': self.week_days}
+
+        return self.model_copy(update=changes)
 
     @property
     def is_over_midnight(self) -> bool:

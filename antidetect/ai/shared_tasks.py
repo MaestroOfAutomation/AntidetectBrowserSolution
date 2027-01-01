@@ -465,7 +465,7 @@ class TaskSharing:
         task.model = task.model if source else ''
         task.number.operator = ''
         task.number.max_price = 0.0
-        task.plan.week_days = []
+        task.plan = task.plan.switch(is_on=False)
         own_rules: str = self.service.manager.store.settings.ai_rules.strip()
         if shared.rules and shared.rules != own_rules:
             task.notes = f'{shared.rules}\n{task.notes}'.strip()
