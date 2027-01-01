@@ -590,6 +590,14 @@ class ProfilesPage(TablePage):
             'problems': sum(map(self.rows.is_problem, profiles)),
             'alike': len(self.alike_by_id),
         })
+        self.columns.hide_same(
+            values_by_column={
+                'tags': {tuple(profile.tags) for profile in profiles},
+                'notes': {profile.notes for profile in profiles},
+                'browser': set(map(self.rows.generate_browser_title, profiles)),
+            },
+            row_count=len(profiles),
+        )
         self.show_rows([
             self._generate_row(profile)
             for profile in found

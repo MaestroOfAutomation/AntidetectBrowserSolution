@@ -8,7 +8,11 @@ from nicegui.testing import user_simulation
 
 from antidetect.gui import slots
 from antidetect.gui.constants import TABLE_COLUMNS_FILE
+from antidetect.gui.profiles import ProfilesPage
+from antidetect.gui.state import GuiState
 from antidetect.gui.table_columns import ColumnBook, TableColumns
+from antidetect.manager import ProfileManager
+from antidetect.structures import Profile
 from tests.test_driver import run_node
 
 GUI_PATH = Path(slots.__file__).parent
@@ -102,6 +106,45 @@ async def test_menu_hides_and_returns_column(tmp_path: Path):
             assert columns.mark_by_column['notes'].visible is is_ticked
         columns.show_usual()
         assert columns.arrange(COLUMNS) == COLUMNS
+
+
+async def test_same_column_hides_until_choice(tmp_path: Path):
+    """У всех профилей один браузер и нет тегов: столбцы спрятаны сами, выбор человека сильнее и запоминается."""
+    manager = ProfileManager(tmp_path)
+    for index in range(3):
+        manager.store.save_profile(Profile(profile_id=f'p{index}', name=f'Shop {index}', notes='' if index else 'Ask Anna'))
+
+    def render():
+        page = ProfilesPage(state=GuiState(manager), open_proxies=print, connect_script=print, open_run=print, open_logins=print)
+        pages.append(page)
+        page.render()
+
+    def list_hidden() -> set[str]:
+        return {column['name'] for column in pages[-1].table.columns if 'unseen' in column.get('classes', '')}
+
+    pages: list[ProfilesPage] = []
+    async with user_simulation(render) as user:
+        await user.open('/')
+        page = pages[-1]
+        assert list_hidden() == {'tags', 'browser'}
+        page.columns._choose('browser', FakeEvent([False, True]))
+        assert list_hidden() == {'tags'}
+        manager.store.update_profile(profile_id='p1', changes={'tags': ['work']})
+        page.refresh()
+        assert list_hidden() == set()
+        manager.store.update_profile(profile_id='p1', changes={'tags': []})
+        await user.open('/')
+        assert list_hidden() == {'tags'}
+        pages[-1].columns.show_usual()
+        assert list_hidden() == {'tags', 'browser'}
+
+
+@pytest.mark.parametrize(('row_count', 'same_columns'), [(0, set()), (1, set()), (2, {'tags'})])
+def test_single_row_hides_nothing(tmp_path: Path, row_count: int, same_columns: set[str]):
+    """У одного профиля сравнивать нечего: все столбцы на месте."""
+    columns = TableColumns(name='profile', book=ColumnBook(tmp_path), on_choose=lambda: None)
+    columns.hide_same(values_by_column={'tags': {()}, 'notes': {'', 'Ask Anna'}}, row_count=row_count)
+    assert columns.same_columns == same_columns
 
 
 @pytest.mark.parametrize(('chosen_at', 'overflow', 'space', 'widths', 'total'), [

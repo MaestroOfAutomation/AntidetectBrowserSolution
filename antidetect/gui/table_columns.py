@@ -129,21 +129,29 @@ class TableColumns:
         self.name: str = name
         self.book: ColumnBook | None = book
         self.on_choose: Callable[[], object] | None = on_choose
+        self.same_columns: set[str] = set()
         self.item_by_column: dict[str, ui.menu_item] = {}
         self.mark_by_column: dict[str, ui.icon] = {}
+
+    def _find_choice(self, column_name: str) -> bool | None:
+        """
+        Return whether a column is shown, None when the width of the window decides.
+        """
+        look: TableLook = self.book.get_look(self.name)
+        usual: bool | None = False if column_name in self.same_columns else None
+
+        return look.is_shown_by_column.get(column_name, usual)
 
     def arrange(self, columns: list[dict]) -> list[dict]:
         """
         Return the columns with a mark on those that the person shows or hides.
         """
-        look: TableLook = self.book.get_look(self.name)
-        choice: dict[str, bool] = look.is_shown_by_column
         names: set[str] = {column['name'] for column in columns}
         for column_name, item in self.item_by_column.items():
             item.set_visibility(column_name in names)
         arranged: list[dict] = []
         for column in columns:
-            is_shown: bool | None = choice.get(column['name'])
+            is_shown: bool | None = self._find_choice(column['name'])
             if is_shown is None:
                 arranged.append(column)
                 continue
@@ -163,10 +171,8 @@ class TableColumns:
         """
         Tick the columns that the table shows.
         """
-        look: TableLook = self.book.get_look(self.name)
-        choice: dict[str, bool] = look.is_shown_by_column
         for column_name, mark in self.mark_by_column.items():
-            is_shown: bool | None = choice.get(column_name)
+            is_shown: bool | None = self._find_choice(column_name)
             mark.set_visibility(is_shown is not False)
             mark.classes(add='shown' if is_shown else '', remove='' if is_shown else 'shown')
 
@@ -175,12 +181,33 @@ class TableColumns:
         Hide a column or show it again, in a window without room for it too.
         """
         is_shown, has_room = event.args
-        is_wanted: bool | None = None if has_room else True
+        is_usual: bool = has_room and column_name not in self.same_columns
+        is_wanted: bool | None = None if is_usual else True
         self.book.choose(
             name=self.name,
             column_name=column_name,
             is_shown=False if is_shown else is_wanted,
         )
+        self._show_marks()
+        self.on_choose()
+
+    def hide_same(
+        self,
+        values_by_column: dict[str, set[object]],
+        row_count: int,
+    ):
+        """
+        Hide the columns that say the same in every row until the person shows them.
+        """
+        same_columns: set[str] = {
+            column_name
+            for column_name, values in values_by_column.items()
+            if row_count > 1 and len(values) == 1
+        }
+        if same_columns == self.same_columns:
+            return
+
+        self.same_columns = same_columns
         self._show_marks()
         self.on_choose()
 
