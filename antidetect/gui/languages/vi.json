@@ -2815,5 +2815,13 @@
   "Start {count} runs again?": "Chạy lại {count} lượt?",
   "They work in the same profiles with the values of the task.": "Chúng chạy trong cùng các profile với các giá trị của tác vụ.",
   "Each one gets a new profile and the values of the task.": "Mỗi lượt có một profile mới và các giá trị của tác vụ.",
-  "This run has another try already": "Lượt chạy này đã có lần thử mới"
+  "This run has another try already": "Lượt chạy này đã có lần thử mới",
+  "Width of {name}": "Độ rộng cột {name}",
+  "Drag to change the width, double-click to fit the text, right-click for more.": "Kéo để đổi độ rộng, nhấp đúp để vừa với nội dung, nhấp chuột phải để mở menu cột.",
+  "Fit widths to the text": "Chỉnh độ rộng vừa nội dung",
+  "Reset columns": "Đặt lại các cột",
+  "Reset the columns of all tables": "Đặt lại cột của mọi bảng",
+  "Add a note": "Thêm ghi chú",
+  "The note of {name} is saved.": "Đã lưu ghi chú của {name}.",
+  "columns table width size reset show hide": "cột bảng độ rộng kích thước đặt lại hiện ẩn"
 }

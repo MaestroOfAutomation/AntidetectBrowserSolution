@@ -2815,5 +2815,13 @@
   "Start {count} runs again?": "{count}件の実行をもう一度開始しますか？",
   "They work in the same profiles with the values of the task.": "同じプロファイルで、タスクの値を使って動きます。",
   "Each one gets a new profile and the values of the task.": "それぞれに新しいプロファイルとタスクの値が用意されます。",
-  "This run has another try already": "この実行にはすでに新しい試行があります"
+  "This run has another try already": "この実行にはすでに新しい試行があります",
+  "Width of {name}": "「{name}」列の幅",
+  "Drag to change the width, double-click to fit the text, right-click for more.": "ドラッグで幅を変更、ダブルクリックで文字に合わせ、右クリックで列のメニューを開きます。",
+  "Fit widths to the text": "幅を文字に合わせる",
+  "Reset columns": "列を元に戻す",
+  "Reset the columns of all tables": "すべての表の列を元に戻す",
+  "Add a note": "メモを追加",
+  "The note of {name} is saved.": "{name} のメモを保存しました。",
+  "columns table width size reset show hide": "列 表 幅 サイズ 元に戻す 表示 非表示"
 }

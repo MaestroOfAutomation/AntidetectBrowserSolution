@@ -3580,5 +3580,13 @@
   },
   "They work in the same profiles with the values of the task.": "Вони працюють у тих самих профілях зі значеннями із завдання.",
   "Each one gets a new profile and the values of the task.": "У кожного буде новий профіль і значення із завдання.",
-  "This run has another try already": "У цього запуску вже є нова спроба"
+  "This run has another try already": "У цього запуску вже є нова спроба",
+  "Width of {name}": "Ширина стовпця «{name}»",
+  "Drag to change the width, double-click to fit the text, right-click for more.": "Потягніть, щоб змінити ширину. Подвійний клік підлаштує її під текст, права кнопка відкриє меню стовпців.",
+  "Fit widths to the text": "Підлаштувати ширину під текст",
+  "Reset columns": "Повернути стовпці як були",
+  "Reset the columns of all tables": "Повернути стовпці всіх таблиць як були",
+  "Add a note": "Додати нотатку",
+  "The note of {name} is saved.": "Нотатку профілю {name} збережено.",
+  "columns table width size reset show hide": "стовпці колонки таблиця ширина розмір повернути скинути показати сховати"
 }

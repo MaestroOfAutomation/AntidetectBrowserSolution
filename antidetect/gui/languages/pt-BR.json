@@ -3295,5 +3295,13 @@
   },
   "They work in the same profiles with the values of the task.": "Elas trabalham nos mesmos perfis com os valores da tarefa.",
   "Each one gets a new profile and the values of the task.": "Cada uma recebe um perfil novo e os valores da tarefa.",
-  "This run has another try already": "Esta execução já tem uma nova tentativa"
+  "This run has another try already": "Esta execução já tem uma nova tentativa",
+  "Width of {name}": "Largura de “{name}”",
+  "Drag to change the width, double-click to fit the text, right-click for more.": "Arraste para mudar a largura, clique duas vezes para ajustar ao texto e clique com o botão direito para ver o menu das colunas.",
+  "Fit widths to the text": "Ajustar as larguras ao texto",
+  "Reset columns": "Redefinir as colunas",
+  "Reset the columns of all tables": "Redefinir as colunas de todas as tabelas",
+  "Add a note": "Adicionar uma nota",
+  "The note of {name} is saved.": "A nota de {name} foi salva.",
+  "columns table width size reset show hide": "colunas tabela largura tamanho redefinir mostrar ocultar"
 }

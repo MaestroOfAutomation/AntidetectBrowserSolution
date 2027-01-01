@@ -55,6 +55,7 @@ PROFILE_COLUMNS: list[dict] = [
         'align': 'left',
         'sortable': True,
         'classes': 'col-main',
+        'headerStyle': 'min-width: 170px',
     },
     {
         'name': 'tags',
@@ -73,7 +74,7 @@ PROFILE_COLUMNS: list[dict] = [
         'sortable': True,
         'classes': 'col-location',
         'headerClasses': 'col-location',
-        'headerStyle': 'width: 266px',
+        'headerStyle': 'width: clamp(244px, 25cqw, 280px)',
     },
     {
         'name': 'notes',
@@ -193,7 +194,7 @@ RESULT_COLUMNS: list[dict] = [
         'field': 'profile_sort',
         'align': 'left',
         'sortable': True,
-        'headerStyle': 'width: clamp(130px, 12cqw, 160px)',
+        'headerStyle': 'width: clamp(144px, 13cqw, 160px)',
     },
     {
         'name': 'found',
@@ -237,7 +238,7 @@ VALUE_PROFILE_COLUMN: dict = {
     'label': 'Profile',
     'field': 'title',
     'align': 'left',
-    'headerStyle': 'width: 140px',
+    'headerStyle': 'width: 148px',
 }
 
 # 'da' sorts the highest numbers first with the first click.

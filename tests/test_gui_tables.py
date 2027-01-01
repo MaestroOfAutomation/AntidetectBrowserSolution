@@ -42,7 +42,7 @@ class FakeEvent:
 def count_widths(columns: list[tuple[str, int, bool]], look: dict, space: int) -> dict:
     """Ширины, которые считает скрипт окна."""
     script = (GUI_PATH / 'tables.js').read_text(encoding='utf-8').replace('LOOK_BY_TABLE', '{}', 1)
-    shown = [{'key': key, 'width': width, 'isFree': is_free} for key, width, is_free in columns]
+    shown = [{'key': key, 'width': width, 'isFree': is_free, 'least': 200 if key == 'name' else 120} for key, width, is_free in columns]
 
     return run_node(f"""
         {EMPTY_PAGE}
@@ -174,9 +174,9 @@ def test_single_row_hides_nothing(tmp_path: Path, row_count: int, same_columns: 
     (1100, 0, 1100, [40, 300, 160, 400, 100], 1000),
     # Окно выросло: лишнее место берёт первый свободный столбец.
     (1100, 0, 1300, [40, 500, 160, 400, 100], 1200),
-    # Окно сузилось: он же отдаёт, но не меньше 140.
-    (1100, 0, 900, [40, 200, 160, 400, 100], 900),
-    (1100, 0, 500, [40, 140, 160, 400, 100], 840),
+    # Окно сузилось: он же отдаёт, но не меньше своих 200.
+    (1100, 0, 950, [40, 250, 160, 400, 100], 950),
+    (1100, 0, 500, [40, 200, 160, 400, 100], 900),
     # Человек сам вытащил столбцы за край: в том же окне они там и остаются.
     (900, 100, 900, [40, 300, 160, 400, 100], 1000),
 ])
@@ -190,7 +190,7 @@ def test_window_changes_one_column(chosen_at: int, overflow: int, space: int, wi
 def test_usual_columns_scroll_in_narrow_window():
     """Никто ширин не выбирал: столбец без своей ширины не сжимается в кашу, таблица едет вбок."""
     columns = [('name', 30, True), ('location', 266, False), ('actions', 128, False)]
-    assert count_widths(columns=columns, look={}, space=424) == {'widths': None, 'total': 534}
+    assert count_widths(columns=columns, look={}, space=424) == {'widths': None, 'total': 594}
 
 
 def test_every_table_has_edges():
