@@ -335,10 +335,7 @@ class RunView:
         self.lines_box: ui.element | None = None
         self.picture_grid: ui.element | None = None
         self.verdict_box: ui.element | None = None
-        self.screen: LiveScreen = LiveScreen(
-            service=state.ai,
-            on_open=self._open_page,
-        )
+        self.screen: LiveScreen = LiveScreen(state=state, is_alone=True)
 
     def _generate_line(self, index: int) -> str:
         """
@@ -755,14 +752,9 @@ class RunView:
         """
         Show the live page or the last screenshot beside the steps.
         """
-        self.screen.show(run)
-        self.screen.box.set_visibility(self.view == 'steps' and self.screen.has_picture)
-
-    def _open_page(self):
-        """
-        Open the last screenshot in full size.
-        """
-        self._open_picture(RunPictures.find_last(self.run))
+        self.screen.show(profile_id=run.profile_id, run=run)
+        has_picture: bool = self.screen.is_open or bool(RunPictures.find_last(run))
+        self.screen.box.set_visibility(self.view == 'steps' and has_picture)
 
     def _show_last_step(self, is_followed: bool):
         """

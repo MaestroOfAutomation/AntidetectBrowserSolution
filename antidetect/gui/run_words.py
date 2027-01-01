@@ -74,6 +74,12 @@ class RunWords:
         """
         Return the outcome of a run, or its state while it works, and the colour of it.
         """
+        if run.is_page_taken:
+            return say('Waits for you'), 'warn'
+
+        if run.is_cut_short:
+            return say(RUN_TITLE_BY_STATUS[RunStatus.STOPPED]), 'muted'
+
         if run.verdict:
             return (
                 say(VERDICT_TITLES[run.verdict]),
@@ -115,6 +121,9 @@ class RunWords:
         """
         Generate the last words of a run: 'price: 749 €', 'The site has sent a code. What is it?'.
         """
+        if run.is_page_taken:
+            return say('You took control')
+
         if run.status is RunStatus.ASKING:
             return self.generate_line(run.entries[-1])
 
@@ -136,6 +145,12 @@ class RunWords:
         """
         Return the state of a run among the buttons that pick the shown ones.
         """
+        if run.is_page_taken:
+            return RUN_GROUP_BY_STATUS[RunStatus.ASKING]
+
+        if run.is_cut_short:
+            return RUN_GROUP_BY_STATUS[RunStatus.STOPPED]
+
         if run.verdict:
             return run.verdict
 

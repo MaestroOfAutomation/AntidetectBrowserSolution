@@ -29,6 +29,7 @@ from antidetect.gui.constants import (
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_finished
+from antidetect.gui.page_screens import PageScreens
 from antidetect.gui.table_columns import ColumnBook
 from antidetect.gui.tunnel_setup import TunnelSetup
 from antidetect.install import Installation
@@ -67,6 +68,7 @@ class GuiState:
         manager.passkeys.translate = say
         self.families: ProxyFamilies = ProxyFamilies(manager)
         self.ai: AiService = AiService(manager)
+        self.screens: PageScreens = PageScreens(self.ai.drivers)
         self.planner: StartPlanner = StartPlanner(self.ai)
         self.warm_up: WarmUpService = WarmUpService(
             manager=manager,

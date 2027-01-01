@@ -4,6 +4,7 @@ from datetime import date, datetime
 from enum import StrEnum
 from typing import NamedTuple, TypedDict
 
+from patchright.async_api import Page
 from pydantic import BaseModel, Field
 
 from antidetect.ai.pause_book import SourcePause
@@ -449,10 +450,42 @@ class LivePicture(NamedTuple):
 
 class ScreenSize(StrEnum):
     """
-    Size of the live screen of a run in the window.
+    Size of the live screen of a page in the window.
     """
     SMALL = 'small'
     FULL = 'full'
+
+
+class ScreenMode(StrEnum):
+    """
+    What the live screen of a page shows and who works there.
+    """
+    LIVE = 'live'
+    TAKING = 'taking'
+    DRIVEN = 'driven'
+    # Another window of the app drives the page.
+    HELD = 'held'
+    STEP = 'step'
+    ENDED = 'ended'
+
+
+class ScreenTab(NamedTuple):
+    """
+    Tab over the live screen, the one of a screenshot has no page.
+    """
+    title: str
+    is_shown: bool
+    page: Page | None
+
+
+class ShownStep(NamedTuple):
+    """
+    Screenshot of a step in place of the live page.
+    """
+    number: int
+    picture_url: str
+    address: str
+    time_text: str
 
 
 class Worker(NamedTuple):
