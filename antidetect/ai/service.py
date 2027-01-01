@@ -86,6 +86,7 @@ from antidetect.ai.structures import (
     ValueSource,
     Verdict,
 )
+from antidetect.ai.tab_cast import TabCast
 from antidetect.ai.task_trash import TaskTrash
 from antidetect.ai.two_factor_values import TwoFactorValues
 from antidetect.ai.value_book import ValueBook
@@ -1047,6 +1048,7 @@ class AiService:
         ]
         if not pages:
             pages = [await self._choose_page(session.context)]
+            await TabCast.prepare(pages[0])
             if run.last_url:
                 with contextlib.suppress(PlaywrightError):
                     await pages[0].goto(book.fill(run.last_url), wait_until='domcontentloaded')
@@ -1561,6 +1563,7 @@ class AiService:
                 ),
             )
             self.agent_by_run_id[run.run_id] = agent
+            self.mark_changed()
             files: RunFiles = RunFiles(
                 run=run,
                 reader=reader,

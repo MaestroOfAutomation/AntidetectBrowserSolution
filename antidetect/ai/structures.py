@@ -303,6 +303,15 @@ class Point(NamedTuple):
     y: float
 
 
+class CastFrame(NamedTuple):
+    """
+    Picture of the window of a tab with the size that its page has, in the points of a mouse.
+    """
+    picture: bytes
+    width: float
+    height: float
+
+
 @dataclass
 class MouseTrail:
     """

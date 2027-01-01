@@ -5,6 +5,7 @@ from pathlib import Path
 from time import monotonic
 
 from fastapi import FastAPI
+from nicegui import background_tasks
 from patchright.async_api import (
     Error as PlaywrightError,
     Page,
@@ -12,7 +13,9 @@ from patchright.async_api import (
 from PIL import Image
 from starlette.responses import Response
 
-from antidetect.ai.structures import AiRun
+from antidetect.ai.agent import Agent
+from antidetect.ai.structures import AiRun, CastFrame
+from antidetect.ai.tab_cast import TabCast
 from antidetect.constants import FOCUS_HIDDEN_STATE, FOCUS_VISIBILITY_SCRIPT
 from antidetect.gui.run_pictures import RunPictures
 from antidetect.gui.state import GuiState
@@ -40,6 +43,7 @@ class LivePictures:
         self.answer_timeout_s: float = 5.0
         self.request_time_s: float = 2.0
         self.small_side: int = 720
+        self.full_side: int = 1600
 
     @staticmethod
     def generate_url(profile_id: str, size: str) -> str:
@@ -109,10 +113,35 @@ class LivePictures:
 
         return base64.b64decode(answer['data'])
 
+    async def _shoot_run(self, run: AiRun) -> bytes:
+        """
+        Take a picture of the tab where the AI works, an empty one when the browser hides it.
+        """
+        agent: Agent | None = self.state.ai.agent_by_run_id.get(
+            run.run_id,
+        )
+        if not agent:
+            return b''
+
+        cast: TabCast = TabCast(page=agent.reader.page, side=self.full_side)
+        try:
+            await cast.start()
+            frame: CastFrame | None = await cast.wait_frame()
+
+        finally:
+            background_tasks.create(cast.stop())
+
+        return frame.picture if frame else b''
+
     async def _shoot_front_page(self, session: BrowserSession) -> bytes:
         """
         Take a picture of what a person would see, an empty one when the browser hides all tabs.
         """
+        profile_id: str = session.profile.profile_id
+        run: AiRun | None = self.state.find_working_run(profile_id)
+        if run:
+            return await self._shoot_run(run)
+
         page: Page | None = await self._find_front_page(session)
 
         return await self._shoot(page) if page else b''
@@ -241,13 +270,12 @@ class LivePictures:
         Return the picture of a profile, an empty answer when there is none.
         """
         run: AiRun | None = self.state.find_working_run(profile_id)
+        picture: LivePicture | None = await self.find(profile_id)
         body: bytes | None = None
-        if run:
+        if picture:
+            body = picture.full if size == 'full' else picture.small
+        elif run:
             body = self._read_run_picture(run)
-        else:
-            picture: LivePicture | None = await self.find(profile_id)
-            if picture:
-                body = picture.full if size == 'full' else picture.small
         if not body:
             return Response(status_code=204)
 

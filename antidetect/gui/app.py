@@ -74,6 +74,7 @@ from antidetect.gui.constants import (
     REFRESH_INTERVAL_S,
     REPORT_BUTTON_TITLE,
     ROW_MENU_SCRIPT,
+    RUN_SCREENS_SCRIPT,
     SHORTCUTS_SCRIPT,
     START_CSS_BY_THEME,
     TAG_ROW_SCRIPT,
@@ -99,6 +100,7 @@ from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.proxies import ProxiesPage
 from antidetect.gui.run_news import RunNews, SystemNotice, WarmUpNews
 from antidetect.gui.run_pictures import RunPictures
+from antidetect.gui.run_screens import RunScreens
 from antidetect.gui.run_webhook import RunWebhook
 from antidetect.gui.settings import LogsPage, SettingsPage
 from antidetect.gui.state import GuiState
@@ -1259,6 +1261,7 @@ class GuiServer:
         app.add_middleware(ChangeMarker, on_change=self.state.mark_changed)
         RunPictures(self.state.ai).register(app)
         LivePictures(self.state).register(app)
+        RunScreens(self.state.ai).register(app)
         app.on_shutdown(self.state.save_forms)
         app.on_shutdown(
             lambda: self.state.cancel_starts(self.manager.store.profile_by_id),
@@ -1287,6 +1290,7 @@ class GuiServer:
         ui.add_css(Path(__file__).with_name('theme.css'), shared=True)
         ui.add_body_html(SHORTCUTS_SCRIPT, shared=True)
         ui.add_body_html(LIVE_PICTURES_SCRIPT, shared=True)
+        ui.add_body_html(RUN_SCREENS_SCRIPT, shared=True)
         ui.add_body_html(PALETTE_SCRIPT, shared=True)
         ui.add_body_html(DOUBLE_CLICK_SCRIPT, shared=True)
         ui.add_body_html(CODE_SCRIPT, shared=True)

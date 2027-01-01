@@ -21,6 +21,7 @@ from antidetect.gui.structures import (
     BrowserRepairKind,
     NumberRow,
     PagePlace,
+    ScreenSize,
     ScriptExample,
     ShelfEntry,
     StartRisk,
@@ -1864,6 +1865,93 @@ setInterval(() => {
     if (isSeen && !image.isLoading && Date.now() >= (image.nextAt ?? 0)) loadLivePicture(image);
   }
 }, 500);
+</script>
+"""
+# Chrome makes a picture of a window of 3200 pixels smaller before it compresses it.
+SCREEN_SIDE_BY_SIZE: dict[ScreenSize, int] = {
+    ScreenSize.SMALL: 960,
+    ScreenSize.FULL: 1600,
+}
+# The server answers when the page or the mouse of the AI has changed, or after 5 s without news. A
+# window that looks away ends its question, and the pictures of the tab stop 2 s later.
+RUN_SCREENS_SCRIPT = """
+<script>
+(() => {
+  const leaveByCanvas = new Map();
+  const isSeen = (canvas) => {
+    if (document.visibilityState !== 'visible' || !canvas.isConnected) return false;
+    if (!canvas.dataset.screen) return false;
+    const box = canvas.parentElement.getBoundingClientRect();
+    return box.width > 0 && box.bottom > 0 && box.top < innerHeight;
+  };
+  const pause = (duration) => new Promise((done) => setTimeout(done, duration));
+  const isCovered = (canvas) => (
+    !canvas.closest('.dialog') && document.querySelector('.dialog.large canvas[data-screen]')
+  );
+  const moveMouse = (box, [, left, top, presses]) => {
+    const mouse = box.querySelector('.screen-mouse');
+    mouse.hidden = !left;
+    if (!left) return;
+    mouse.style.left = `${left * 100}%`;
+    mouse.style.top = `${top * 100}%`;
+    const isPress = mouse.dataset.presses !== undefined && mouse.dataset.presses !== presses;
+    mouse.dataset.presses = presses;
+    if (!isPress) return;
+    mouse.getAnimations({subtree: true}).forEach((animation) => animation.cancel());
+    mouse.classList.remove('pressed');
+    void mouse.offsetWidth;
+    mouse.classList.add('pressed');
+  };
+  const draw = async (canvas, answer) => {
+    const picture = await createImageBitmap(await answer.blob());
+    if (canvas.width !== picture.width || canvas.height !== picture.height) {
+      canvas.width = picture.width;
+      canvas.height = picture.height;
+    }
+    canvas.getContext('2d').drawImage(picture, 0, 0);
+    picture.close();
+  };
+  const watch = async (canvas) => {
+    const leave = new AbortController();
+    leaveByCanvas.set(canvas, leave);
+    const box = canvas.parentElement;
+    let shownAddress, seen;
+    try {
+      while (!leave.signal.aborted && canvas.dataset.screen) {
+        if (isCovered(canvas)) {
+          await pause(500);
+          continue;
+        }
+        const address = canvas.dataset.screen;
+        if (address !== shownAddress) seen = '';
+        shownAddress = address;
+        // A connection to another computer can be lost without a word.
+        const limit = setTimeout(() => leave.abort(), 15000);
+        const question = `${address}?seen=${encodeURIComponent(seen)}`;
+        const answer = await fetch(question, {cache: 'no-store', signal: leave.signal});
+        if (answer.status === 200) await draw(canvas, answer);
+        clearTimeout(limit);
+        seen = answer.headers.get('x-screen') ?? '';
+        box.toggleAttribute('data-live-now', Boolean(seen));
+        if (seen) moveMouse(box, seen.split(' '));
+        else await pause(1000);
+      }
+    } catch (error) {
+      console.debug('No screen', error);
+      box.removeAttribute('data-live-now');
+      if (!leave.signal.aborted) await pause(1000);
+    } finally {
+      box.removeAttribute('data-live-now');
+      leaveByCanvas.delete(canvas);
+    }
+  };
+  setInterval(() => {
+    for (const [canvas, leave] of leaveByCanvas) if (!isSeen(canvas)) leave.abort();
+    for (const canvas of document.querySelectorAll('canvas[data-screen]')) {
+      if (isSeen(canvas) && !leaveByCanvas.has(canvas)) watch(canvas);
+    }
+  }, 500);
+})();
 </script>
 """
 RECENT_COMMANDS_FILE = 'recent-commands.json'

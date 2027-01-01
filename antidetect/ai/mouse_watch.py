@@ -28,6 +28,7 @@ class MouseWatch:
         self.page: Page | None = None
         self.place: Point | None = None
         self.trail: MouseTrail = MouseTrail()
+        self.press_count: int = 0
         self.session: CDPSession | None = None
         self.painter: asyncio.Task[None] | None = None
         self.paint_lock: asyncio.Lock = asyncio.Lock()
@@ -72,6 +73,7 @@ class MouseWatch:
             self.trail.is_drawn = False
         if self.release_timer:
             self.release_timer.cancel()
+        self.press_count += 1
         self.is_pressed = True
         self.release_timer = asyncio.get_running_loop().call_later(self.press_s, self._release)
         self.has_moved.set()

@@ -447,6 +447,14 @@ class LivePicture(NamedTuple):
     small: bytes
 
 
+class ScreenSize(StrEnum):
+    """
+    Size of the live screen of a run in the window.
+    """
+    SMALL = 'small'
+    FULL = 'full'
+
+
 class Worker(NamedTuple):
     """
     Who works in a running profile in place of the person, 'text' says what it does now.
