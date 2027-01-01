@@ -972,6 +972,35 @@ def test_new_abs_profile_blocks_extensions_of_programs(
         assert json.loads(preferences_path.read_text(encoding='utf-8')).get('extensions') == extensions
 
 
+@pytest.mark.parametrize(
+    ('browser', 'version', 'saved', 'expected'),
+    [
+        (BrowserKind.ABS, (160, 0, 8195, 91), None, False),
+        (BrowserKind.ABS, (160, 0, 8195, 91), {}, False),
+        (BrowserKind.ABS, (160, 0, 8195, 91), {'extensions': {'pinned_by_default': True}}, True),
+        (BrowserKind.ABS, (159, 0, 8154, 113, 6), {}, None),
+        (BrowserKind.CHROME, (160, 0, 8195, 91), {}, None),
+    ],
+)
+def test_new_extensions_stay_off_toolbar(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    browser: BrowserKind,
+    version: tuple[int, ...],
+    saved: dict | None,
+    expected: bool | None,
+):
+    """Chrome 160 сам закрепляет новые расширения на панели. В ABS их там нет, пока человек не включит это сам."""
+    monkeypatch.setattr(ChromeSetup, '_find_abs_version', lambda _: version)
+    preferences_path = tmp_path / 'Default' / 'Preferences'
+    if saved is not None:
+        preferences_path.parent.mkdir()
+        preferences_path.write_text(json.dumps(saved), encoding='utf-8')
+    ChromeSetup(Settings()).write_preferences(make_plan(tmp_path, Profile(name='Shop', browser=browser)))
+    preferences = json.loads(preferences_path.read_text(encoding='utf-8'))
+    assert preferences.get('extensions', {}).get('pinned_by_default') is expected
+
+
 def test_server_closes_files_in_preferences(tmp_path: Path):
     """Сервер для чужих закрывает file: и страницы браузера списком в профиле, обычный запуск его снимает."""
     path = tmp_path / 'Default' / 'Preferences'

@@ -2448,6 +2448,14 @@ class ChromeSetup:
             # Programs add extensions to each profile in 'Software\Google\Chrome\Extensions'. In a
             # used profile this setting makes Chromium delete them, with those that a person took.
             preferences['extensions'] = {'block_external_extensions': True}
+        if (
+            plan.profile.browser is BrowserKind.ABS
+            and self._is_abs_since(ABS_FEATURES_VERSION)
+        ):
+            # Chrome 160 puts the icon of each new extension on the toolbar, a gray 'S' for that of
+            # the passkeys. A person turns this on in chrome://extensions, then it stays on.
+            extension_preferences: dict = preferences.setdefault('extensions', {})
+            extension_preferences.setdefault('pinned_by_default', False)
         if plan.languages:
             intl_preferences: dict = preferences.setdefault('intl', {})
             intl_preferences['accept_languages'] = ','.join(plan.languages)
