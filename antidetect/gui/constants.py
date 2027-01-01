@@ -1577,6 +1577,36 @@ document.addEventListener('click', (event) => {
 </script>
 """
 
+# Quasar closes a dialog on 'mousedown' of its backdrop and on 'keyup' of Esc, and the typed text
+# goes with it.
+KEEP_TYPED_SCRIPT = """
+<script>
+(() => {
+  const typed = new WeakSet();
+  const isTyped = (field) => (
+    typed.has(field) && field.value.trim() && !field.closest('.search, .palette')
+  );
+  const keep = (event, dialog) => {
+    const card = dialog?.querySelector('.dialog:not(.saves-itself)');
+    if (!card || document.querySelector('.q-menu')) return;
+    if (![...card.querySelectorAll('input, textarea')].some(isTyped)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    card.animate([{transform: 'none'}, {transform: 'scale(1.02)'}, {transform: 'none'}], 180);
+  };
+  document.addEventListener('input', (event) => typed.add(event.target), true);
+  window.addEventListener('mousedown', (event) => {
+    if (!event.target.matches?.('.q-dialog__backdrop')) return;
+    keep(event, event.target.closest('.q-dialog'));
+  }, true);
+  window.addEventListener('keyup', (event) => {
+    if (event.key === 'Escape') keep(event, [...document.querySelectorAll('.q-dialog')].at(-1));
+  }, true);
+})();
+</script>
+"""
+
 # The address of a tab leaves these out: '/?page=tasks&tab=results', '/' for the first page.
 USUAL_PLACE: PagePlace = PagePlace(
     page='profiles',

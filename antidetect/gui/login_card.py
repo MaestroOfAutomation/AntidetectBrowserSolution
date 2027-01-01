@@ -151,7 +151,7 @@ class LoginCard:
                         code,
                         value=code in self.login.used_codes,
                         on_change=partial(self._mark_code, code),
-                    ).classes('mono').props(f'title="{say("Used")}"')
+                    ).classes('mono').props(f'dense title="{say("Used")}"')
                     self._add_copy(
                         text=code,
                         title=say('Copy this backup code'),

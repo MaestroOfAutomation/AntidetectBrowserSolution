@@ -24,6 +24,14 @@ the whole screen.
   at once.
 - `"touch_points": 10` in the fingerprint keys gives a profile of a Windows laptop its touch screen.
 
+### Changed
+
+- **What you have typed or pasted into a dialog stays** when you click beside it or press Esc: a list of twenty proxies is
+  no longer gone with one click. Cancel closes such a dialog.
+- The dialog of a proxy has the cursor in its field, Enter uses what you have typed.
+- The browser that you pick for your first profile becomes the browser of the next ones, and **Several new profiles** names
+  the browser that they get.
+
 ### Fixed
 
 - While an AI agent waits for you, the bar at the top no longer pushes **Start** and the field for an answer below the edge

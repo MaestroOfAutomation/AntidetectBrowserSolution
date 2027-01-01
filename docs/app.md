@@ -264,7 +264,9 @@ profile made from a template gets a device of its own.
 
 - **⋮ → Several new profiles…** makes up to 500 of them at once, with a template or without one. With **Paste a list of
   proxies** each profile gets the next proxy of the list. The window names the lines that are not proxies, and when
-  the proxies are too few, you say what the other profiles get. It deletes a template too, the profiles made from it stay.
+  the proxies are too few, you say what the other profiles get. It names the browser of the new profiles: the one of the
+  template, or the one picked in Settings or for your first profile. It deletes a template too, the profiles made from it
+  stay.
 - The panel **New profile**, **Create profiles** on the **Proxies** page and the import of a table offer the saved
   templates. A line of a table keeps its own proxy, notes and start pages, and its tags join those of the template.
 - A login in the address of a start page stays out too: `https://shop.example/?lang=de&token=ab12` becomes

@@ -219,6 +219,11 @@ class FirstRun:
             ),
         )
         self.profile = Profile(name='')
+        if profile.browser is not self.state.determine_default_browser():
+            self.store.update_settings({
+                'default_browser': profile.browser,
+                'is_browser_chosen': True,
+            })
         self.state.mark_changed()
         await self.starter.start(profile.profile_id)
 

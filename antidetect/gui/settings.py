@@ -466,6 +466,12 @@ class SettingsPage:
             and getattr(settings, name) != value
             and form_values.values.get(name) == value
         }
+        shown_browser: BrowserKind = self.autosave.saved['default_browser']
+        if (
+                self.form.default_browser is shown_browser
+                and self.state.determine_default_browser() is not shown_browser
+        ):
+            changed_names.add('default_browser')
         if changed_names:
             self._load(changed_names)
             self.autosave.accept(changed_names)

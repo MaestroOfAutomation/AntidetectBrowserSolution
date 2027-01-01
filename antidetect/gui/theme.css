@@ -223,8 +223,8 @@ tr:hover .q-btn.btn-row, .q-btn.btn-row:focus-visible { border-color: var(--line
 .dialog .dialog-title { font-size: 18px; line-height: 24px; font-weight: 600; overflow-wrap: anywhere; }
 .dialog .dialog-text { white-space: pre-line; overflow-wrap: anywhere; }
 .dialog > .hint { overflow-wrap: anywhere; }
-.dialog:is(.wide, .export, .report, .update, .connect) { width: 640px; }
-.dialog:is(.history, .trash, .import, .news) { width: 960px; }
+.dialog:is(.wide, .export, .report, .update) { width: 640px; }
+.dialog:is(.history, .trash, .import, .news, .connect) { width: 960px; }
 .field-picks { display: flex; flex-wrap: wrap; gap: var(--gap-s); }
 .q-btn.field-pick { min-height: 28px; max-width: 100%; padding: 0 8px; border: 1px solid var(--line-control);
                     font-weight: 400; }

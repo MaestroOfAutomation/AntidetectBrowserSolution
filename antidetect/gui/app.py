@@ -57,6 +57,7 @@ from antidetect.gui.constants import (
     HELP_LINKS,
     IMPORT_STOPS_TEXT,
     IMPORTS_STOP_TEXT,
+    KEEP_TYPED_SCRIPT,
     LIGHT_ACCENT_COLOR,
     LIGHT_BAD_COLOR,
     LIGHT_OK_COLOR,
@@ -1290,6 +1291,7 @@ class GuiServer:
         ui.add_body_html(PALETTE_SCRIPT, shared=True)
         ui.add_body_html(DOUBLE_CLICK_SCRIPT, shared=True)
         ui.add_body_html(CODE_SCRIPT, shared=True)
+        ui.add_body_html(KEEP_TYPED_SCRIPT, shared=True)
         ui.add_body_html(PAGE_CLOSED_SCRIPT, shared=True)
         ui.add_body_html(CONNECTION_LOST_SCRIPT, shared=True)
         ui.add_body_html(HEADER_FIT_SCRIPT, shared=True)

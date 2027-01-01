@@ -165,7 +165,7 @@ class OfferTable:
             search_input: ui.input = ui.input(
                 placeholder=say('{title}: search', title=self.title),
             )
-            search_input.props('outlined dense clearable')
+            search_input.props('outlined dense clearable').classes('search')
             PropertySheet.name_control(
                 search_input,
                 say('Search: {title}', title=self.title),

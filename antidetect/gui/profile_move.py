@@ -464,7 +464,7 @@ class ProfileMovePanel:
             if self.mover.report_url:
                 self._add_help()
             search_input: ui.input = ui.input(placeholder=say('Search'))
-            search_input.props('outlined dense clearable debounce=200')
+            search_input.props('outlined dense clearable debounce=200').classes('search')
             search_input.props['aria-label'] = say('Search')
             self.table = self._add_line_table(
                 rows=[

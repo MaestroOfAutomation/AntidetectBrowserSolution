@@ -436,6 +436,7 @@ class ProxyEditDialog:
         """
         with PropertySheet.add_row(say('Address')):
             self.address_input = ui.input().bind_value(self.form, 'text').classes('mono')
+            self.address_input.props('autofocus')
             PropertySheet.name_control(control=self.address_input, title=say('Address'))
             self.address_input.on('blur', self._accept_address)
             self.address_input.on('keydown.enter', self._accept_address)
@@ -496,7 +497,10 @@ class ProxyEditDialog:
         self.proxy_id = proxy_id
         self._load({'url', 'label', 'tags', 'rotate_url', 'sticky_template'})
         self.saved_template = self.form.sticky_template
-        with ui.dialog() as self.dialog, ui.card().props('flat').classes('dialog'):
+        with (
+            ui.dialog() as self.dialog,
+            ui.card().props('flat').classes('dialog saves-itself'),
+        ):
             with ui.element('div').classes('sheet-line w-full'):
                 ui.label(say('Proxy')).classes('dialog-title')
                 self.save_status.render()
