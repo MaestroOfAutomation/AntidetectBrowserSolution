@@ -26,6 +26,8 @@ the whole screen.
 
 ### Fixed
 
+- While an AI agent waits for you, the bar at the top no longer pushes **Start** and the field for an answer below the edge
+  of the window.
 - With ABS 160 an extension is installed once and no longer at every start, so its menus, timers and settings stay. The
   page "Thank you for installing" does not come back in the profiles that you have.
 - With ABS 160 a video that you put on the whole screen fills the screen and not only the tab.
