@@ -396,12 +396,12 @@ prompt names.
 | `wait(run)` | Waits until a run has ended or needs a person |
 | `answer(run, text)` | Answers its question, then `wait` for it again |
 | `go_on(run, 'Now open the last order')` | Gives an ended run its next words. `after_run='keep'` at the start leaves the browser open for them |
-| `stop(run)`, `delete(run)` | Stops a run, deletes it with its screenshots |
+| `stop(run)`, `delete(run)` | Stops a run, moves it with its screenshots into the trash. `forever=True` deletes it at once |
 | `list_steps(run)` | What the run has done, to see why it failed |
 | `read_values(run)` | What it has typed, with the passwords that the app has made |
 | `save_file(run, name, folder)` | Saves a file that it has downloaded, `run.files` has the names |
 | `list_runs(task, status)`, `list_tasks()`, `list_ais()` | What the app has |
-| `delete_task(task)` | Deletes a task by its name or id with all its runs |
+| `delete_task(task)` | Moves a task by its name or id with all its runs into the trash, `forever=True` as above |
 
 - `run.status` is `success`, `failed`, `unclear` or `stopped` at the end, `asking` or `paused` when a person has to do
   something. `run.reason` says why.

@@ -144,8 +144,8 @@ ERASE_PASSKEY_TEXT = (
     'undo. Remove it in the settings of the site too.'
 )
 ERASE_ALL_TEXT = (
-    'Profiles with their cookies and wallets and logins with their passkeys are deleted from this '
-    'computer, also from the copies of the logins. There is no undo.'
+    'Everything in the trash is deleted from this computer, the copies of the logins included. '
+    'There is no undo.'
 )
 CLOSED_COPIES_TEXT = (
     'Deleted. {count} old copies of the logins do not open on this computer, so it can still be in '

@@ -2866,8 +2866,6 @@
   "Vanishes within 10 minutes": "Some em até 10 minutos",
   "It opens now and vanishes with everything in it when you close it.": "Ele abre agora e some com tudo o que tem quando você o fecha.",
   "The proxy of the last time is deleted. Without another one sites see your own IP.": "O proxy da última vez foi excluído. Sem outro, os sites veem seu próprio IP.",
-  "Deleted profiles and logins wait here for {days} days with all that is in them. Then they are deleted for good.": "Perfis e logins excluídos esperam aqui por {days} dias com tudo o que têm. Depois são excluídos para sempre.",
-  "The trash is empty. A deleted profile or login waits here for {days} days and can come back.": "A lixeira está vazia. Um perfil ou login excluído espera aqui por {days} dias e pode voltar.",
   "New profiles can take these settings, but not the cookies, the proxy and the notes. Each one gets a device of its own.": "Os perfis novos podem receber estas configurações, mas não os cookies, o proxy e as notas. Cada um recebe um dispositivo próprio.",
   "A new tab shows a folder with these sites on the bookmarks bar. A profile keeps its own bookmarks. Change the shared ones only here: each start of a profile brings them back.": "Uma aba nova mostra uma pasta com estes sites na barra de favoritos. Cada perfil mantém os próprios favoritos. Mude os compartilhados só aqui: a cada início do perfil eles voltam a ser como aqui.",
   "One link per line. A line without a link starts a folder.": "Um link por linha. Uma linha sem link começa uma pasta.",
@@ -2913,7 +2911,6 @@
   "one time temporary throwaway disposable incognito private clean profile browser": "descartável descartavel temporário temporario uso único unico anônimo anonimo privado limpo perfil navegador",
   "new create add several many bulk template profiles accounts": "novo novos criar adicionar vários varios muitos em massa lote modelo perfis perfil contas",
   "shared bookmarks links sites favorites": "favoritos marcadores compartilhados comuns links sites",
-  "trash bin deleted removed profiles logins passkeys restore undo recover back": "lixeira lixo excluídos excluidos apagados removidos perfis perfil logins chaves restaurar recuperar desfazer voltar",
   "extensions addons plugins wallet chrome web store update": "extensões extensoes extensão extensao complementos plugins carteira chrome web store atualizar",
   "To keep it, press Keep beside its name in the ABS app.": "Para mantê-lo, clique em “Manter” ao lado do nome dele no app ABS.",
   "This profile vanishes when you close it": "Este perfil some quando você o fecha",
@@ -2986,7 +2983,6 @@
   "{login_count} logins for {run_count} profiles: choose one for each, or a single one for all.": "{login_count} logins para {run_count} perfis: escolha um para cada, ou um só para todos.",
   "Its password, 2FA key, backup codes and passkeys are deleted from this computer, also from the copies of the logins. There is no undo.": "A senha, a chave 2FA, os códigos de backup e as chaves de acesso dele serão excluídos deste computador, também das cópias dos logins. Não dá para desfazer.",
   "The passkey is deleted from this computer, also from the copies of the logins. There is no undo. Remove it in the settings of the site too.": "A chave de acesso será excluída deste computador, também das cópias dos logins. Não dá para desfazer. Remova-a também nas configurações do site.",
-  "Profiles with their cookies and wallets and logins with their passkeys are deleted from this computer, also from the copies of the logins. There is no undo.": "Os perfis com os cookies e carteiras e os logins com as chaves de acesso serão excluídos deste computador, também das cópias dos logins. Não dá para desfazer.",
   "Deleted. {count} old copies of the logins do not open on this computer, so it can still be in them.": {
     "one": "Excluído. {count} cópia antiga dos logins não abre neste computador, então ele ainda pode estar nela.",
     "other": "Excluído. {count} cópias antigas dos logins não abrem neste computador, então ele ainda pode estar nelas."
@@ -3235,5 +3231,27 @@
     "one": "Há proxies para {own_count} de {count} perfil. Os outros ficam com:",
     "other": "Há proxies para {own_count} de {count} perfis. Os outros ficam com:"
   },
-  "The same proxies again": "Os mesmos proxies de novo"
+  "The same proxies again": "Os mesmos proxies de novo",
+  "What you delete waits here for {days} days with all that is in it. Then it is deleted for good.": "O que você exclui espera aqui por {days} dias com tudo o que tem. Depois é excluído para sempre.",
+  "The trash is empty. Deleted profiles, logins, AI tasks and their runs wait here for {days} days and can come back.": "A lixeira está vazia. Perfis, logins, tarefas de IA e suas execuções excluídos esperam aqui por {days} dias e podem voltar.",
+  "The trash keeps it all for {days} days.": "A lixeira guarda tudo por {days} dias.",
+  "Its runs, results and screenshots are deleted from this computer. There is no undo.": "As execuções, os resultados e as capturas dela serão excluídos deste computador. Não dá para desfazer.",
+  "Their results and screenshots are deleted from this computer. There is no undo.": "Os resultados e as capturas delas serão excluídos deste computador. Não dá para desfazer.",
+  "What it is": "Tipo",
+  "Passkey": "Chave de acesso",
+  "trash bin deleted removed profiles logins passkeys tasks results restore undo recover": "lixeira lixo excluídos excluidos apagados removidos perfis perfil logins chaves tarefas resultados restaurar recuperar desfazer voltar",
+  "Everything in the trash is deleted from this computer, the copies of the logins included. There is no undo.": "Tudo o que está na lixeira será excluído deste computador, também das cópias dos logins. Não dá para desfazer.",
+  "The task is in the trash.": "A tarefa está na lixeira.",
+  "{count} runs are in the trash.": {
+    "one": "{count} execução está na lixeira.",
+    "other": "{count} execuções estão na lixeira."
+  },
+  "{count} runs of {name}": {
+    "one": "{name}: {count} execução",
+    "other": "{name}: {count} execuções"
+  },
+  "Tasks and runs are back.": "As tarefas e as execuções voltaram.",
+  "The runs are back.": "As execuções voltaram.",
+  "It starts by itself again.": "Ela volta a iniciar sozinha.",
+  "The task {name} is back.": "A tarefa {name} voltou."
 }

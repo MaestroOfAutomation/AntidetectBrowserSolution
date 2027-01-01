@@ -18,10 +18,16 @@ the whole screen.
   them there.
 - **A password that you save in ABS 160 goes to the page Logins** by itself, for this profile only. A switch on that page
   turns it off.
+- **The trash keeps tasks of AI automation and their results too**: a task, a start or a single run that you delete waits
+  there for 30 days beside the profiles and logins. **Undo** in the notice brings it back at once, a task with its runs,
+  notes and schedule. Scripts that delete a run or a task put it there too, `?forever=true` and `forever=True` delete it
+  at once.
 - `"touch_points": 10` in the fingerprint keys gives a profile of a Windows laptop its touch screen.
 
 ### Fixed
 
+- While an AI agent waits for you, the bar at the top no longer pushes **Start** and the field for an answer below the edge
+  of the window.
 - With ABS 160 an extension is installed once and no longer at every start, so its menus, timers and settings stay. The
   page "Thank you for installing" does not come back in the profiles that you have.
 - With ABS 160 a video that you put on the whole screen fills the screen and not only the tab.

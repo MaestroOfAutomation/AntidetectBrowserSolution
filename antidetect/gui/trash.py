@@ -7,12 +7,16 @@ from math import ceil
 from nicegui import ui
 from nicegui.events import GenericEventArguments
 
+from antidetect.ai.structures import TrashedTask
 from antidetect.constants import TRASH_DAYS
 from antidetect.gui.constants import (
     DELETE_ONE_TEXT,
     DELETE_TEXT,
+    ERASE_RUNS_TEXT,
+    ERASE_TASK_TEXT,
     LOGIN_ROW_PREFIX,
     REFRESH_INTERVAL_S,
+    TASK_ROW_PREFIX,
     TRASH_COLUMNS,
     TRASH_EMPTY_TEXT,
     TRASH_TEXT,
@@ -38,7 +42,7 @@ from antidetect.trash import DamagedProfileError, NotInTrashError
 
 class TrashDialog:
     """
-    Table of deleted profiles and logins with the buttons that bring them back or erase them.
+    Table of everything deleted with the buttons that bring it back or erase it.
     """
 
     def __init__(self, state: GuiState):
@@ -54,6 +58,7 @@ class TrashDialog:
     def _generate_row(
         self,
         trash_id: str,
+        kind: str,
         name: str,
         deleted_at: datetime,
         size_bytes: int | None = None,
@@ -66,6 +71,7 @@ class TrashDialog:
 
         return {
             'trash_id': trash_id,
+            'kind': kind,
             'name': name,
             'deleted': self.formatter.ago(deleted_at),
             'deleted_at': deleted_at.timestamp(),
@@ -95,13 +101,27 @@ class TrashDialog:
         except VAULT_ERRORS:
             return []
 
+    @staticmethod
+    def _generate_task_name(trashed: TrashedTask) -> str:
+        """
+        Generate the name of a deleted task or of deleted runs: '12 runs of Compare prices'.
+        """
+        name: str = ' '.join(trashed.name.split())
+        if len(name) > 80:
+            name = f'{name[:79].rstrip()}…'
+        if trashed.has_task:
+            return name
+
+        return say('{count} runs of {name}', count=trashed.run_count, name=name)
+
     def _list_rows(self) -> list[dict[str, object]]:
         """
-        Return the rows of the deleted profiles and logins, the last one first.
+        Return the rows of everything deleted, the last one first.
         """
         rows: list[dict[str, object]] = [
             self._generate_row(
                 trash_id=trashed.trash_id,
+                kind=say('Profile'),
                 name=trashed.name,
                 deleted_at=trashed.deleted_at,
                 size_bytes=trashed.size_bytes,
@@ -111,10 +131,21 @@ class TrashDialog:
         rows += [
             self._generate_row(
                 trash_id=f'{LOGIN_ROW_PREFIX}{deleted.deleted_id}',
+                kind=say('Passkey') if deleted.is_passkey else say('Login'),
                 name=self._generate_login_name(deleted),
                 deleted_at=deleted.deleted_at,
             )
             for deleted in self._list_logins()
+        ]
+        rows += [
+            self._generate_row(
+                trash_id=f'{TASK_ROW_PREFIX}{trashed.trash_id}',
+                kind=say('AI task') if trashed.has_task else say('Results'),
+                name=self._generate_task_name(trashed),
+                deleted_at=trashed.deleted_at,
+                size_bytes=trashed.size_bytes,
+            )
+            for trashed in self.state.ai.trash.list_deleted()
         ]
 
         return sorted(rows, key=lambda row: row['deleted_at'], reverse=True)
@@ -168,22 +199,15 @@ class TrashDialog:
         Toast.show_until_closed('\n'.join(lines))
 
     @staticmethod
-    def _split_ids(trash_ids: list[str]) -> tuple[list[str], list[str]]:
+    def _pick_ids(trash_ids: list[str], prefix: str) -> list[str]:
         """
-        Split the ids of rows into those of profiles and those of logins.
+        Return the ids of the rows of one kind: 'login:4f1a' -> '4f1a'.
         """
-        login_ids: list[str] = [
-            trash_id.removeprefix(LOGIN_ROW_PREFIX)
+        return [
+            trash_id.removeprefix(prefix)
             for trash_id in trash_ids
-            if trash_id.startswith(LOGIN_ROW_PREFIX)
+            if trash_id.startswith(prefix)
         ]
-        profile_ids: list[str] = [
-            trash_id
-            for trash_id in trash_ids
-            if not trash_id.startswith(LOGIN_ROW_PREFIX)
-        ]
-
-        return profile_ids, login_ids
 
     async def _restore_logins(self, deleted_ids: list[str]):
         """
@@ -210,12 +234,55 @@ class TrashDialog:
         elif names:
             Toast.show(say('{count} logins are back.', count=len(names)))
 
+    def _report_tasks(self, restored: list[TrashedTask]):
+        """
+        Say which tasks and runs are back and whether a task starts by itself again.
+        """
+        if len(restored) > 1:
+            Toast.show(say('Tasks and runs are back.'))
+        elif restored and not restored[0].has_task:
+            Toast.show(say('The runs are back.'))
+        elif restored:
+            sentences: list[str] = [
+                say('The task {name} is back.', name=self._generate_task_name(restored[0])),
+            ]
+            if self.state.ai.task_by_id[restored[0].task_id].plan.week_days:
+                sentences.append(say('It starts by itself again.'))
+            Toast.show(Formatter.sentences(sentences))
+
+    async def _restore_tasks(self, trash_ids: list[str]):
+        """
+        Bring deleted tasks and runs back.
+        """
+        restored: list[TrashedTask] = []
+        for trash_id in trash_ids:
+            try:
+                restored.append(await self.state.ai.restore_deleted(trash_id))
+
+            except NotInTrashError:
+                continue
+
+            except OSError as error:
+                Toast.error(self.formatter.save_error(error))
+                continue
+
+        self._report_tasks(restored)
+
     async def restore(self, trash_ids: list[str]):
         """
-        Bring deleted profiles and logins back.
+        Bring something deleted back.
         """
-        profile_ids, login_ids = self._split_ids(trash_ids)
-        await self._restore_logins(login_ids)
+        await self._restore_logins(
+            self._pick_ids(trash_ids, prefix=LOGIN_ROW_PREFIX),
+        )
+        await self._restore_tasks(
+            self._pick_ids(trash_ids, prefix=TASK_ROW_PREFIX),
+        )
+        profile_ids: list[str] = [
+            trash_id
+            for trash_id in trash_ids
+            if not trash_id.startswith((LOGIN_ROW_PREFIX, TASK_ROW_PREFIX))
+        ]
         restored_profiles: list[RestoredProfile] = []
         for trash_id in profile_ids:
             try:
@@ -292,16 +359,27 @@ class TrashDialog:
         """
         Delete everything in the trash for good.
         """
-        _, login_ids = self._split_ids([row['trash_id'] for row in self.table.rows])
+        login_ids: list[str] = self._pick_ids(
+            trash_ids=[row['trash_id'] for row in self.table.rows],
+            prefix=LOGIN_ROW_PREFIX,
+        )
         if login_ids:
             await self._erase_logins(login_ids)
+        await self._delete(self.state.ai.trash.delete_all)
         await self._delete(self.manager.trash.delete_all)
 
     def _confirm_delete(self, trash_id: str, name: str):
         """
-        Ask before a profile or a login is deleted for good.
+        Ask before something is deleted for good.
         """
-        _, login_ids = self._split_ids([trash_id])
+        login_ids: list[str] = self._pick_ids(
+            trash_ids=[trash_id],
+            prefix=LOGIN_ROW_PREFIX,
+        )
+        task_ids: list[str] = self._pick_ids(
+            trash_ids=[trash_id],
+            prefix=TASK_ROW_PREFIX,
+        )
         text: str = say(DELETE_ONE_TEXT)
         on_confirm: Callable[[], object] = partial(
             self._delete,
@@ -319,6 +397,17 @@ class TrashDialog:
                 else say(ERASE_LOGIN_TEXT)
             )
             on_confirm = partial(self._erase_logins, login_ids)
+        elif task_ids:
+            has_task: bool = any(
+                trashed.has_task
+                for trashed in self.state.ai.trash.list_deleted()
+                if trashed.trash_id in task_ids
+            )
+            text = say(ERASE_TASK_TEXT) if has_task else say(ERASE_RUNS_TEXT)
+            on_confirm = partial(
+                self._delete,
+                partial(self.state.ai.trash.remove, task_ids[0]),
+            )
         ConfirmDialog.show(
             title=say('Delete {name} forever?', name=name),
             text=text,
@@ -330,14 +419,17 @@ class TrashDialog:
         """
         Ask before everything in the trash is deleted for good.
         """
-        _, login_ids = self._split_ids([row['trash_id'] for row in self.table.rows])
+        has_profiles_only: bool = not any(
+            row['trash_id'].startswith((LOGIN_ROW_PREFIX, TASK_ROW_PREFIX))
+            for row in self.table.rows
+        )
         ConfirmDialog.show(
             title=(
-                say('Empty the trash?')
-                if login_ids
-                else say('Delete {count} profiles forever?', count=len(self.table.rows))
+                say('Delete {count} profiles forever?', count=len(self.table.rows))
+                if has_profiles_only
+                else say('Empty the trash?')
             ),
-            text=say(ERASE_ALL_TEXT) if login_ids else say(DELETE_TEXT),
+            text=say(DELETE_TEXT) if has_profiles_only else say(ERASE_ALL_TEXT),
             button_title=say('Delete forever'),
             on_confirm=self._empty,
         )

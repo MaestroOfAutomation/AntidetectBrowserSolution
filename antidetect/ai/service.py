@@ -3,7 +3,6 @@ import contextlib
 import json
 import random
 import re
-import shutil
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Sequence
 from datetime import datetime, timedelta
@@ -78,13 +77,16 @@ from antidetect.ai.structures import (
     ResultNames,
     RunEntry,
     RunStatus,
+    StartPlan,
     TalkEntry,
     TaskPath,
+    TrashedTask,
     TroubleKind,
     ValueKind,
     ValueSource,
     Verdict,
 )
+from antidetect.ai.task_trash import TaskTrash
 from antidetect.ai.two_factor_values import TwoFactorValues
 from antidetect.ai.value_book import ValueBook
 from antidetect.ai.value_lists import ValueListError, ValueLists
@@ -165,7 +167,9 @@ class AiService:
         self.lists: ValueLists = ValueLists(self.folder / AI_LISTS_DIR)
         self.sites: SiteBook = SiteBook(self.folder / SITES_FILE)
         self.logins: LoginValues = LoginValues(manager.logins)
+        self.trash: TaskTrash = TaskTrash(manager.store)
         self.version: int = 0
+        self.trash_interval_s: float = 3600.0
         self.max_start_delay_s: float = 4.0
         self.max_left_windows: int = 20
         self.proxy_waits: int = 3
@@ -211,11 +215,21 @@ class AiService:
         """
         return self.get_run_folder(run) / RUN_FILES_DIR
 
-    def _load(self):
+    def _remember_run(self, run: AiRun):
+        """
+        Keep a run that is on the disk, one from the trash is not deleted any more.
+        """
+        self.deleted_run_by_id.pop(run.run_id, None)
+        self.run_by_id[run.run_id] = run
+
+    def _load(self, folder_name: str = '*'):
         """
         Load the tasks and their runs, a broken file is left out.
         """
-        for path in sorted(self.folder.glob(f'*/{TASK_FILE}')):
+        for path in sorted(self.folder.glob(f'{folder_name}/{TASK_FILE}')):
+            if path.parent.name in self.task_by_id:
+                continue
+
             try:
                 task: AiTask = AiTask.model_validate_json(path.read_bytes())
 
@@ -225,7 +239,10 @@ class AiService:
                 continue
 
             self.task_by_id[task.task_id] = task
-        for path in sorted(self.folder.glob(f'*/*/{RUN_FILE}')):
+        for path in sorted(self.folder.glob(f'{folder_name}/*/{RUN_FILE}')):
+            if path.parent.name in self.run_by_id:
+                continue
+
             try:
                 run: AiRun = AiRun.model_validate_json(path.read_bytes())
 
@@ -255,7 +272,7 @@ class AiService:
             if 'source_by_name' not in run.model_fields_set:
                 run.source_by_name = self.task_by_id[run.task_id].source_by_name
                 run.number = self.task_by_id[run.task_id].number
-            self.run_by_id[run.run_id] = run
+            self._remember_run(run)
 
     def find_saved_task(self, task: AiTask) -> AiTask | None:
         """
@@ -2304,18 +2321,75 @@ class AiService:
         if run.open_order_ids:
             self.deleted_run_by_id[run.run_id] = run
 
-    async def delete_run(self, run: AiRun):
+    async def _put_away(
+        self,
+        task: AiTask,
+        runs: list[AiRun],
+        has_task: bool,
+        is_forever: bool,
+    ) -> str | None:
         """
-        Stop a run and delete it with its screenshots, the task and the experience stay.
+        Move the files of a task or of its runs into the trash, None when they are gone for good.
         """
-        await self.stop(run)
-        self._forget_run(run)
+        try:
+            trash_id: str = await asyncio.to_thread(
+                self.trash.put,
+                task=task,
+                runs=runs,
+                has_task=has_task,
+            )
+
+        except FileNotFoundError:
+            return None
+
+        except OSError:
+            if has_task:
+                self.task_by_id[task.task_id] = task
+            for run in runs:
+                self._remember_run(run)
+            self.mark_changed()
+            raise
+
+        if not is_forever:
+            return trash_id
+
+        await asyncio.to_thread(self.trash.remove, trash_id)
+
+        return None
+
+    async def delete_runs(
+        self,
+        runs: Sequence[AiRun],
+        is_forever: bool = False,
+    ) -> list[str]:
+        """
+        Stop runs and move them into the trash, the tasks and the experience stay.
+        """
+        await asyncio.gather(*(self.stop(run) for run in runs))
+        # A second click on 'Delete' or another tab was faster.
+        known_runs: list[AiRun] = [
+            run
+            for run in runs
+            if run.run_id in self.run_by_id
+        ]
+        tasks: dict[str, AiTask] = {
+            run.task_id: self.task_by_id[run.task_id]
+            for run in known_runs
+        }
+        for run in known_runs:
+            self._forget_run(run)
         self.mark_changed()
-        await asyncio.to_thread(
-            shutil.rmtree,
-            self.get_run_folder(run),
-            ignore_errors=True,
-        )
+        trash_ids: list[str | None] = [
+            await self._put_away(
+                task=task,
+                runs=[run for run in known_runs if run.task_id == task_id],
+                has_task=False,
+                is_forever=is_forever,
+            )
+            for task_id, task in tasks.items()
+        ]
+
+        return [trash_id for trash_id in trash_ids if trash_id]
 
     def measure_runs(self, runs: list[AiRun]) -> int:
         """
@@ -2330,16 +2404,70 @@ class AiService:
 
         return size_bytes
 
-    async def delete_task(self, task_id: str):
+    async def delete_task(
+        self,
+        task_id: str,
+        is_forever: bool = False,
+    ) -> str | None:
         """
-        Stop the runs of a task and delete it with its screenshots.
+        Stop the runs of a task and move it with them into the trash, return its id there.
         """
-        for run in self.list_runs(task_id):
+        runs: list[AiRun] = self.list_runs(task_id)
+        for run in runs:
             await self.stop(run)
             self._forget_run(run)
-        self.task_by_id.pop(task_id, None)
-        shutil.rmtree(self._get_task_folder(task_id), ignore_errors=True)
+        task: AiTask | None = self.task_by_id.pop(task_id, None)
         self.mark_changed()
+        if not task:
+            return None
+
+        return await self._put_away(
+            task=task,
+            runs=runs,
+            has_task=True,
+            is_forever=is_forever,
+        )
+
+    async def restore_deleted(self, trash_id: str) -> TrashedTask:
+        """
+        Take a deleted task with its runs or deleted runs back.
+        """
+        trashed: TrashedTask = await asyncio.to_thread(self.trash.get, trash_id)
+        task_id: str = trashed.task_id
+        if not trashed.has_task and task_id not in self.task_by_id:
+            deleted_task: TrashedTask | None = await asyncio.to_thread(
+                self.trash.find_task,
+                task_id,
+            )
+            if deleted_task:
+                await self.restore_deleted(deleted_task.trash_id)
+        is_new: bool = task_id not in self.task_by_id
+        await asyncio.to_thread(self.trash.restore, trash_id)
+        self._load(task_id)
+        task: AiTask | None = self.task_by_id.get(task_id)
+        if task and is_new:
+            if not trashed.has_task:
+                task.plan = StartPlan()
+            task.planned = PlannedStart(next_at=task.plan.find_next(utc_now()))
+            self.save_task(task)
+        self.mark_changed()
+
+        return trashed
+
+    async def trash_worker(self):
+        """
+        Delete the tasks and runs for good whose days in the trash are over.
+        """
+        while not self.is_closing:
+            try:
+                count: int = await asyncio.to_thread(self.trash.clean)
+                if count:
+                    logger.info('Old deleted tasks are gone for good', count=count)
+
+            except Exception:
+                logger.exception('Failed to clean the trash of tasks')
+
+            await asyncio.sleep(self.trash_interval_s)
 
     async def fetch_models(self, source: AiSource) -> list[ModelInfo]:
         """

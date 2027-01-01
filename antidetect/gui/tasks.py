@@ -8,12 +8,15 @@ from nicegui.events import ValueChangeEventArguments
 from antidetect.ai.forecast import RunForecast
 from antidetect.ai.service import AiService, AiUnavailableError
 from antidetect.ai.structures import AiRun, AiTask, Verdict
+from antidetect.constants import TRASH_DAYS
 from antidetect.gui.ai_settings import ModelField
 from antidetect.gui.batch_view import BatchView
 from antidetect.gui.constants import (
     AUTOMATION_TAB_TITLES,
     REFRESH_INTERVAL_S,
     RUN_VIEW_TITLES,
+    TASK_ROW_PREFIX,
+    TRASH_KEEPS_TEXT,
 )
 from antidetect.gui.experience import ExperienceView
 from antidetect.gui.formatter import Formatter
@@ -28,6 +31,7 @@ from antidetect.gui.task_list import TaskList
 from antidetect.gui.task_notices import TaskNotices
 from antidetect.gui.task_script import TaskScriptDialog
 from antidetect.gui.task_sharing import ShareDialog, ShareImportDialog
+from antidetect.gui.trash import TrashDialog
 from antidetect.gui.value_lists import ValueListsView
 from antidetect.gui.widgets import Buttons, ConfirmDialog, PropertySheet, Segments, Toast
 
@@ -70,10 +74,12 @@ class TasksPage:
             service=self.service,
             on_import=self.show_form,
         )
+        self.trash_dialog: TrashDialog = TrashDialog(state)
         self.results: RunResults = RunResults(
             service=self.service,
             column_book=state.column_book,
             on_open=self.show_run,
+            on_delete=self._move_runs_to_trash,
         )
         self.lists: ValueListsView = ValueListsView(state)
         self.experience: ExperienceView = ExperienceView(state)
@@ -297,14 +303,38 @@ class TasksPage:
             form_task.model = saved.model
             await self.form.show_sources()
 
-    async def _delete(self, task_id: str):
+    def _offer_undo(self, text: str, trash_ids: list[str]):
         """
-        Delete a task and open the form of a new one.
+        Say what is in the trash now, with the button that takes it back.
+        """
+        Toast.show_undo(
+            text=text,
+            on_undo=partial(
+                self.trash_dialog.restore,
+                [f'{TASK_ROW_PREFIX}{trash_id}' for trash_id in trash_ids],
+            ),
+        )
+
+    async def _delete(self, task: AiTask):
+        """
+        Move a task into the trash and open the form of a new one.
         """
         # The form of a deleted task would save it again.
         self.form.task = AiTask()
-        await self.service.delete_task(task_id)
+        try:
+            trash_id: str | None = await self.service.delete_task(task.task_id)
+
+        except OSError as error:
+            Toast.error(self.formatter.save_error(error))
+            self.open_form(task)
+            return
+
         self.open_form(self.form.generate_task())
+        if trash_id:
+            text: str = say('The task is in the trash.')
+            if task.name:
+                text = say('{name} is in the trash.', name=task.name)
+            self._offer_undo(text=text, trash_ids=[trash_id])
 
     def _ask_delete(self, task: AiTask):
         """
@@ -313,13 +343,14 @@ class TasksPage:
         text: str = say(
             'Its runs, results, screenshots and notes go too. The profiles stay.',
         )
+        sentences: list[str] = [text, say(TRASH_KEEPS_TEXT, days=TRASH_DAYS)]
         if task.plan.week_days:
-            text = Formatter.sentences([say('It does not start by itself any more.'), text])
+            sentences.insert(0, say('It does not start by itself any more.'))
         ConfirmDialog.show(
             title=say('Delete this task?'),
-            text=text,
+            text=Formatter.sentences(sentences),
             button_title=say('Delete'),
-            on_confirm=partial(self._delete, task.task_id),
+            on_confirm=partial(self._delete, task),
         )
 
     def _add_task_buttons(
@@ -677,14 +708,28 @@ class TasksPage:
         else:
             self._open_batch(batches[0][0].batch_id)
 
+    async def _move_runs_to_trash(self, runs: list[AiRun]):
+        """
+        Move runs into the trash and offer to take them back.
+        """
+        try:
+            trash_ids: list[str] = await self.service.delete_runs(runs)
+
+        except OSError as error:
+            Toast.error(self.formatter.save_error(error))
+            return
+
+        if trash_ids:
+            self._offer_undo(
+                text=say('{count} runs are in the trash.', count=len(runs)),
+                trash_ids=trash_ids,
+            )
+
     async def _delete_runs(self, runs: list[AiRun]):
         """
         Delete runs and show the others of their start, or the start before it.
         """
-        for run in runs:
-            # A second click on 'Delete' or another tab was faster.
-            if run.run_id in self.service.run_by_id:
-                await self.service.delete_run(run)
+        await self._move_runs_to_trash(runs)
         # Trap: 'ui.timer' draws the page again while the files go, and shows the last start then.
         batch_id: str = runs[0].batch_id
         self.batch_id = batch_id
@@ -703,7 +748,10 @@ class TasksPage:
 
         ConfirmDialog.show(
             title=say('Delete this run?'),
-            text=say('Its result and screenshots go too. The task and the profile stay.'),
+            text=Formatter.sentences([
+                say('Its result and screenshots go too. The task and the profile stay.'),
+                say(TRASH_KEEPS_TEXT, days=TRASH_DAYS),
+            ]),
             button_title=say('Delete'),
             on_confirm=partial(self._delete_runs, [run]),
         )
@@ -715,9 +763,10 @@ class TasksPage:
         runs: list[AiRun] = self._list_batch()
         ConfirmDialog.show(
             title=say('Delete these {count} runs?', count=len(runs)),
-            text=say(
-                'Their results and screenshots go too. The task and the profiles stay.',
-            ),
+            text=Formatter.sentences([
+                say('Their results and screenshots go too. The task and the profiles stay.'),
+                say(TRASH_KEEPS_TEXT, days=TRASH_DAYS),
+            ]),
             button_title=say('Delete'),
             on_confirm=partial(self._delete_runs, runs),
         )
@@ -880,8 +929,13 @@ class TasksPage:
             ui.label(say('AI automation')).classes('page-title')
             self.tabs.render('tasks')
             ui.element('div').classes('space')
-            Buttons.default(say('Import automation…'), on_click=self.import_dialog.show)
             Buttons.default(say('New task'), on_click=self._open_new, icon='add')
+            with Buttons.icon(icon='more_vert', label=say('More')), ui.menu():
+                ui.menu_item(
+                    say('Import automation…'),
+                    on_click=self.import_dialog.show,
+                )
+                ui.menu_item(say('Trash'), on_click=self.trash_dialog.show)
         with ui.element('div').classes('tasks') as self.box_by_tab['tasks']:
             self.task_list.render()
             self.view_box = ui.element('div').classes('task-view')

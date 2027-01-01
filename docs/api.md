@@ -1098,12 +1098,12 @@ without a body of its own can come as JSON too: `{"headless": true}`.
 | `POST /api/runs/{run_id}/answer` | Answer its question: `{"text": "Yes", "number": 1}`. |
 | `POST /api/runs/{run_id}/continue` | Go on with an ended or paused run: `{"text": "…"}`. |
 | `POST /api/runs/{run_id}/stop` | Stop it. An ended one is no error. |
-| `DELETE /api/runs/{run_id}` | Delete it with its screenshots and files. |
+| `DELETE /api/runs/{run_id}` | Move it with its screenshots and files into the trash of the window. `?forever=true` deletes it at once. |
 | `GET /api/runs/{run_id}/steps` | What it has done, with screenshots. |
 | `GET /api/runs/{run_id}/values` | What it has typed, with passwords. |
 | `GET /api/runs/{run_id}/files/{name}` | A file that it has downloaded. |
 | `GET /api/tasks` | List the tasks of AI automation. |
-| `DELETE /api/tasks/{reference}` | Delete a task with its runs, by its `task_id` or name. |
+| `DELETE /api/tasks/{reference}` | Move a task with its runs into the trash of the window, by its `task_id` or name. `?forever=true` deletes it at once. |
 | `GET /api/ai` | Connected AIs, why their runs stand. |
 | `GET /api/info` | Version of the app, browsers that are ready. |
 | `GET /api/devices` | Devices of `abs`. `?os=windows`. |

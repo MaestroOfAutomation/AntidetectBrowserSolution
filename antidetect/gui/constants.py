@@ -1124,13 +1124,22 @@ TRASH_MANY_TEXT = (
     'cookies and logins.'
 )
 TRASH_TEXT = (
-    'Deleted profiles and logins wait here for {days} days with all that is in them. Then they '
-    'are deleted for good.'
+    'What you delete waits here for {days} days with all that is in it. Then it is deleted for '
+    'good.'
 )
 TRASH_EMPTY_TEXT = (
-    'The trash is empty. A deleted profile or login waits here for {days} days and can come back.'
+    'The trash is empty. Deleted profiles, logins, AI tasks and their runs wait here for {days} '
+    'days and can come back.'
+)
+TRASH_KEEPS_TEXT = 'The trash keeps it all for {days} days.'
+ERASE_TASK_TEXT = (
+    'Its runs, results and screenshots are deleted from this computer. There is no undo.'
+)
+ERASE_RUNS_TEXT = (
+    'Their results and screenshots are deleted from this computer. There is no undo.'
 )
 LOGIN_ROW_PREFIX = 'login:'
+TASK_ROW_PREFIX = 'task:'
 TEMPLATE_TEXT = (
     'New profiles can take these settings, but not the cookies, the proxy and the notes. Each one '
     'gets a device of its own.'
@@ -1154,6 +1163,13 @@ NO_TEMPLATES_TEXT = 'To make one, open the menu of a profile and choose “Save 
 DELETE_QUESTION_COUNT = 5
 TRASH_COLUMNS: tuple[dict[str, str], ...] = (
     {'name': 'name', 'label': 'Name', 'field': 'name', 'align': 'left'},
+    {
+        'name': 'kind',
+        'label': 'What it is',
+        'field': 'kind',
+        'align': 'left',
+        'headerStyle': 'width: 96px',
+    },
     {
         'name': 'deleted',
         'label': 'Deleted',
@@ -1908,7 +1924,9 @@ PALETTE_WORDS: dict[str, str] = {
         'import add bring move profiles accounts excel csv table file folder logins computer '
         'dolphin anty adspower octo gologin multilogin morelogin vision undetectable'
     ),
-    'trash': 'trash bin deleted removed profiles logins passkeys restore undo recover back',
+    'trash': (
+        'trash bin deleted removed profiles logins passkeys tasks results restore undo recover'
+    ),
     'stop-all': 'stop close all everything browsers',
     'add-proxies': (
         'add import paste new proxy list vpn link subscription vless vmess trojan shadowsocks '

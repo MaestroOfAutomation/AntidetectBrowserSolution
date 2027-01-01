@@ -1275,6 +1275,7 @@ class GuiServer:
         app.on_startup(self.manager.throwaway_worker)
         app.on_startup(self.manager.trash_worker)
         app.on_startup(self.state.ai.left_numbers_worker)
+        app.on_startup(self.state.ai.trash_worker)
         app.on_startup(self.state.planner.start_worker)
         webhook: RunWebhook = RunWebhook(self.state)
         app.on_startup(webhook.look_worker)

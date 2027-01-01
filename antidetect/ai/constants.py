@@ -555,6 +555,8 @@ MANY_WINDOWS_TEXT = 'This window is closed: 20 windows of other runs are open al
 AI_DIR = 'ai'
 TASK_FILE = 'task.json'
 RUN_FILE = 'run.json'
+# 'ai/trash/3f9a1c2e/task': 6.2 reads 'ai/*/task.json' and 'ai/*/*/run.json' and finds none there.
+TRASHED_TASK_DIR = 'task'
 # Chrome shows its own page at this address when a site does not open: 'ERR_NAME_NOT_RESOLVED'.
 ERROR_PAGE_URL = 'chrome-error://chromewebdata/'
 # The address that Chrome gives for a failure, in the errors of Playwright and on its own page:
