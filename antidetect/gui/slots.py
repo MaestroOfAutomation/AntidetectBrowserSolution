@@ -55,6 +55,7 @@ PROFILE_COLUMNS: list[dict] = [
         'align': 'left',
         'sortable': True,
         'classes': 'col-main',
+        'headerStyle': 'min-width: 200px',
     },
     {
         'name': 'tags',

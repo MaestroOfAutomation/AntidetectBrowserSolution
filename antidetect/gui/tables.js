@@ -7,7 +7,8 @@ const tableColumns = (() => {
   const spaceByTable = new WeakMap();
   const narrowest = 48;
   const widest = 1600;
-  // A column without a width of its own takes the rest of the window, but never less than this.
+  // A column without a width of its own takes the rest of the window, but never less than this or
+  // the 'min-width' of its title.
   const freeWidth = 120;
   // A longer text stays cut, or the next columns go out of the window.
   const readable = 640;
@@ -30,19 +31,19 @@ const tableColumns = (() => {
   const countWidths = (columns, look, space) => {
     const last = columns.length - 1;
     if (!look.widths) {
-      const missing = columns.map((column) => (column.isFree ? freeWidth - column.width : 0));
+      const missing = columns.map((column) => (column.isFree ? column.least - column.width : 0));
       const total = space + sum(missing.filter((width) => width > 0));
       return {widths: null, total};
     }
-    const widths = columns.map(({key, width, isFree}) => (
-      look.widths[key] ?? (isFree ? Math.min(width, freeWidth) : width)
+    const widths = columns.map(({key, width, isFree, least}) => (
+      look.widths[key] ?? (isFree ? Math.min(width, least) : width)
     ));
     const main = columns.findIndex((column) => column.isFree);
     if (main >= 0 && main < last && look.widths[columns[main].key]) {
       const total = sum(widths);
       const added = Math.max(space - Math.max(total, look.space), 0);
       const taken = space < look.space ? Math.max(total - space - look.overflow, 0) : 0;
-      const left = Math.max(widths[main] - freeWidth, 0);
+      const left = Math.max(widths[main] - columns[main].least, 0);
       widths[main] += added - Math.min(taken, left);
     }
     return {widths, total: sum(widths)};
@@ -57,6 +58,7 @@ const tableColumns = (() => {
       key: title.dataset.column,
       width: title.offsetWidth,
       isFree: Boolean(title.dataset.column) && !title.style.width,
+      least: parseFloat(title.style.minWidth) || freeWidth,
     }));
     style.disabled = false;
     return {columns, left};
