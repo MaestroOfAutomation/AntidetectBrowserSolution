@@ -3545,5 +3545,13 @@
   "Tasks and runs are back.": "Завдання та запуски повернуто.",
   "The runs are back.": "Запуски повернуто.",
   "It starts by itself again.": "Воно знову запускається саме.",
-  "The task {name} is back.": "Завдання {name} повернуто."
+  "The task {name} is back.": "Завдання {name} повернуто.",
+  "Width of {name}": "Ширина стовпця «{name}»",
+  "Drag to change the width, double-click to fit the text, right-click for more.": "Потягніть, щоб змінити ширину. Подвійний клік підлаштує її під текст, права кнопка відкриє меню стовпців.",
+  "Fit widths to the text": "Підлаштувати ширину під текст",
+  "Reset columns": "Повернути стовпці як були",
+  "Reset the columns of all tables": "Повернути стовпці всіх таблиць як були",
+  "Add a note": "Додати нотатку",
+  "The note of {name} is saved.": "Нотатку профілю {name} збережено.",
+  "columns table width size reset show hide": "стовпці колонки таблиця ширина розмір повернути скинути показати сховати"
 }

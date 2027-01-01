@@ -3530,5 +3530,13 @@
   "Tasks and runs are back.": "Задачи и запуски вернулись.",
   "The runs are back.": "Запуски вернулись.",
   "It starts by itself again.": "Она снова запускается сама.",
-  "The task {name} is back.": "Задача {name} вернулась."
+  "The task {name} is back.": "Задача {name} вернулась.",
+  "Width of {name}": "Ширина столбца «{name}»",
+  "Drag to change the width, double-click to fit the text, right-click for more.": "Потяните, чтобы изменить ширину. Двойной щелчок подгонит её под текст, правая кнопка откроет меню столбцов.",
+  "Fit widths to the text": "Подогнать ширину под текст",
+  "Reset columns": "Вернуть столбцы как были",
+  "Reset the columns of all tables": "Вернуть столбцы всех таблиц как были",
+  "Add a note": "Добавить заметку",
+  "The note of {name} is saved.": "Заметка профиля {name} сохранена.",
+  "columns table width size reset show hide": "столбцы колонки таблица ширина размер вернуть сбросить показать скрыть"
 }

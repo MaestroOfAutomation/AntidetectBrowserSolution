@@ -3278,5 +3278,13 @@
   "Tasks and runs are back.": "Aufgaben und Durchläufe sind wieder da.",
   "The runs are back.": "Die Durchläufe sind wieder da.",
   "It starts by itself again.": "Sie startet wieder von selbst.",
-  "The task {name} is back.": "Die Aufgabe {name} ist wieder da."
+  "The task {name} is back.": "Die Aufgabe {name} ist wieder da.",
+  "Width of {name}": "Breite von „{name}“",
+  "Drag to change the width, double-click to fit the text, right-click for more.": "Ziehen ändert die Breite, ein Doppelklick passt sie an den Text an, ein Rechtsklick öffnet das Menü der Spalten.",
+  "Fit widths to the text": "Breiten an den Text anpassen",
+  "Reset columns": "Spalten zurücksetzen",
+  "Reset the columns of all tables": "Spalten aller Tabellen zurücksetzen",
+  "Add a note": "Notiz hinzufügen",
+  "The note of {name} is saved.": "Die Notiz von {name} ist gespeichert.",
+  "columns table width size reset show hide": "spalten tabelle breite größe zurücksetzen zeigen ausblenden"
 }

@@ -2795,5 +2795,13 @@
   "Tasks and runs are back.": "タスクと実行を復元しました。",
   "The runs are back.": "実行を復元しました。",
   "It starts by itself again.": "再び自動で起動します。",
-  "The task {name} is back.": "タスク「{name}」を復元しました。"
+  "The task {name} is back.": "タスク「{name}」を復元しました。",
+  "Width of {name}": "「{name}」列の幅",
+  "Drag to change the width, double-click to fit the text, right-click for more.": "ドラッグで幅を変更、ダブルクリックで文字に合わせ、右クリックで列のメニューを開きます。",
+  "Fit widths to the text": "幅を文字に合わせる",
+  "Reset columns": "列を元に戻す",
+  "Reset the columns of all tables": "すべての表の列を元に戻す",
+  "Add a note": "メモを追加",
+  "The note of {name} is saved.": "{name} のメモを保存しました。",
+  "columns table width size reset show hide": "列 表 幅 サイズ 元に戻す 表示 非表示"
 }
