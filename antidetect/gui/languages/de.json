@@ -3284,7 +3284,6 @@
     "other": "{count} warten"
   },
   "Now and last time": "Jetzt und letztes Mal",
-  "Next start": "Nächster Start",
   "What happened": "Was passiert ist",
   "Took {length}": "Dauerte {length}",
   "ended {moment}": "{moment} beendet",
@@ -3475,5 +3474,6 @@
   "Warming up": "Wärmt auf",
   "Not warmed up": "Nicht aufgewärmt",
   "Warm-up ended early": "Aufwärmen brach ab",
-  "Same as {neighbours}": "Gleich wie {neighbours}"
+  "Same as {neighbours}": "Gleich wie {neighbours}",
+  "column|Next start": "Nächster"
 }

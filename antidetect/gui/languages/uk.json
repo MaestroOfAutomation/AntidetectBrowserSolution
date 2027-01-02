@@ -3560,7 +3560,6 @@
     "other": "{count} чекають"
   },
   "Now and last time": "Зараз і минулого разу",
-  "Next start": "Наступний запуск",
   "What happened": "Що сталося",
   "Took {length}": "Тривало {length}",
   "ended {moment}": "закінчено {moment}",
@@ -3776,5 +3775,6 @@
   "Warming up": "Прогрівається",
   "Not warmed up": "Не прогрівся",
   "Warm-up ended early": "Прогрів перервано",
-  "Same as {neighbours}": "Як у {neighbours}"
+  "Same as {neighbours}": "Як у {neighbours}",
+  "column|Next start": "Наступний"
 }

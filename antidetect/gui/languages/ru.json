@@ -3545,7 +3545,6 @@
     "other": "{count} ждут"
   },
   "Now and last time": "Сейчас и в прошлый раз",
-  "Next start": "Следующий запуск",
   "What happened": "Что произошло",
   "Took {length}": "Заняло {length}",
   "ended {moment}": "закончено {moment}",
@@ -3761,5 +3760,6 @@
   "Warming up": "Прогревается",
   "Not warmed up": "Не прогрелся",
   "Warm-up ended early": "Прогрев прерван",
-  "Same as {neighbours}": "Как у {neighbours}"
+  "Same as {neighbours}": "Как у {neighbours}",
+  "column|Next start": "Следующий"
 }

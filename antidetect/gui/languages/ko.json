@@ -2810,7 +2810,6 @@
   "runs|{count} work": "{count}건 실행 중",
   "runs|{count} wait": "{count}건 대기 중",
   "Now and last time": "지금과 지난번",
-  "Next start": "다음 시작",
   "What happened": "무슨 일이 있었나",
   "Took {length}": "{length} 걸림",
   "ended {moment}": "{moment} 종료",
@@ -2971,5 +2970,6 @@
   "Warming up": "워밍업 중",
   "Not warmed up": "워밍업 실패",
   "Warm-up ended early": "워밍업 중단됨",
-  "Same as {neighbours}": "{neighbours}와 같음"
+  "Same as {neighbours}": "{neighbours}와 같음",
+  "column|Next start": "다음"
 }

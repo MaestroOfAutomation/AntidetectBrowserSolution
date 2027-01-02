@@ -102,6 +102,15 @@ const tableColumns = (() => {
       return sum(hidden) + Math.ceil(end - line.getBoundingClientRect().right) + 1;
     }));
   };
+  // The reason of a failure stands over several columns, each of them gives a part of its room.
+  const readNeedAt = (row, place) => {
+    let end = 0;
+    for (const cell of [...row.cells].filter((other) => other.offsetWidth)) {
+      end += cell.colSpan;
+      if (place < end) return Math.ceil(readNeed(cell) / cell.colSpan);
+    }
+    return 0;
+  };
   // A text that changes every second must not move the columns: they only grow while the rows
   // stay the same.
   const readNeeds = (table) => {
@@ -109,13 +118,12 @@ const tableColumns = (() => {
     const mark = `${rows.length} ${findMiddle(table).clientWidth} ${titlesByTable.get(table)}`;
     const known = needsByTable.get(table);
     const needs = known?.mark === mark ? {...known.needs} : {};
-    for (const title of listTitles(table)) {
+    for (const [place, title] of listTitles(table).entries()) {
       if (!title.dataset.column || title.classList.contains('col-actions')) continue;
       const words = title.querySelector('.column-title');
       const {paddingLeft, paddingRight} = getComputedStyle(title);
-      const head = words.scrollWidth + 18 + parseFloat(paddingLeft) + parseFloat(paddingRight);
-      const cells = rows.map((row) => row.cells[title.cellIndex]).filter(Boolean);
-      const need = Math.max(...cells.map(readNeed), 0);
+      const head = words.scrollWidth + 20 + parseFloat(paddingLeft) + parseFloat(paddingRight);
+      const need = Math.max(...rows.map((row) => readNeedAt(row, place)), 0);
       if (need) needs[title.dataset.column] = Math.max(needs[title.dataset.column] ?? 0, need, head);
     }
     return {mark, needs};
@@ -357,6 +365,7 @@ const tableColumns = (() => {
   return {
     countWidths,
     shareRoom,
+    readNeedAt,
     fitAll: (name) => listTables(name).forEach((table) => fitText(table)),
     reset,
     resetAll: () => Object.keys(lookByTable).forEach(reset),
@@ -392,7 +401,7 @@ const tableColumns = (() => {
   let hideTimer = 0;
 
   const isCut = (element) => element.scrollWidth > element.clientWidth + 1
-    || (element.matches('.two-lines') && element.scrollHeight > element.clientHeight + 1);
+    || (element.matches('.clamped') && element.scrollHeight > element.clientHeight + 1);
   const findCut = (target) => {
     const typed = target.closest('[data-table] input[data-cell]:not(.secret)');
     if (typed) return isCut(typed) ? typed : null;

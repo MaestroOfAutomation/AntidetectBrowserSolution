@@ -3281,7 +3281,6 @@
   },
   "runs|{count} wait": "{count} na fila",
   "Now and last time": "Agora e da última vez",
-  "Next start": "Próximo início",
   "What happened": "O que aconteceu",
   "Took {length}": "Levou {length}",
   "ended {moment}": "terminou {moment}",
@@ -3472,5 +3471,6 @@
   "Warming up": "Aquecendo",
   "Not warmed up": "Não aqueceu",
   "Warm-up ended early": "Aquecimento parou antes",
-  "Same as {neighbours}": "Igual a {neighbours}"
+  "Same as {neighbours}": "Igual a {neighbours}",
+  "column|Next start": "Próximo"
 }

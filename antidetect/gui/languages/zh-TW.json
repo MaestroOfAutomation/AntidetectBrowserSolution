@@ -2810,7 +2810,6 @@
   "runs|{count} work": "{count} 個執行中",
   "runs|{count} wait": "{count} 個排隊中",
   "Now and last time": "現在和上次",
-  "Next start": "下次啟動",
   "What happened": "發生了什麼",
   "Took {length}": "用時 {length}",
   "ended {moment}": "{moment}結束",
@@ -2971,5 +2970,6 @@
   "Warming up": "預熱中",
   "Not warmed up": "未能預熱",
   "Warm-up ended early": "預熱提前結束",
-  "Same as {neighbours}": "與 {neighbours} 相同"
+  "Same as {neighbours}": "與 {neighbours} 相同",
+  "column|Next start": "下次"
 }

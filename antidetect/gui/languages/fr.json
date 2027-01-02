@@ -3272,7 +3272,6 @@
   "runs|{count} work": "{count} en cours",
   "runs|{count} wait": "{count} en attente",
   "Now and last time": "Maintenant et la dernière fois",
-  "Next start": "Prochain lancement",
   "What happened": "Ce qui s’est passé",
   "Took {length}": "A duré {length}",
   "ended {moment}": "terminé {moment}",
@@ -3466,5 +3465,6 @@
   "Warming up": "En chauffe",
   "Not warmed up": "Pas chauffé",
   "Warm-up ended early": "Chauffe écourtée",
-  "Same as {neighbours}": "Comme {neighbours}"
+  "Same as {neighbours}": "Comme {neighbours}",
+  "column|Next start": "Prochain"
 }

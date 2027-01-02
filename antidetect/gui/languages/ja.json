@@ -2810,7 +2810,6 @@
   "runs|{count} work": "{count}件実行中",
   "runs|{count} wait": "{count}件待機中",
   "Now and last time": "今回と前回",
-  "Next start": "次回の開始",
   "What happened": "何が起きたか",
   "Took {length}": "所要時間 {length}",
   "ended {moment}": "{moment}に終了",
@@ -2971,5 +2970,6 @@
   "Warming up": "ウォームアップ中",
   "Not warmed up": "ウォームアップ失敗",
   "Warm-up ended early": "ウォームアップ中断",
-  "Same as {neighbours}": "{neighbours}と同じ"
+  "Same as {neighbours}": "{neighbours}と同じ",
+  "column|Next start": "次回"
 }

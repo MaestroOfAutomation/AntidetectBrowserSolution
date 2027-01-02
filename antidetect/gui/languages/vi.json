@@ -2810,7 +2810,6 @@
   "runs|{count} work": "{count} đang làm",
   "runs|{count} wait": "{count} đang đợi",
   "Now and last time": "Bây giờ và lần trước",
-  "Next start": "Lần chạy tới",
   "What happened": "Diễn biến",
   "Took {length}": "Mất {length}",
   "ended {moment}": "kết thúc {moment}",
@@ -2971,5 +2970,6 @@
   "Warming up": "Đang nuôi",
   "Not warmed up": "Chưa nuôi được",
   "Warm-up ended early": "Nuôi dừng sớm",
-  "Same as {neighbours}": "Giống {neighbours}"
+  "Same as {neighbours}": "Giống {neighbours}",
+  "column|Next start": "Lần tới"
 }

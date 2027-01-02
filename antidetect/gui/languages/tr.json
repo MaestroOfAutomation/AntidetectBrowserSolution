@@ -2810,7 +2810,6 @@
   "runs|{count} work": "{count} çalışıyor",
   "runs|{count} wait": "{count} bekliyor",
   "Now and last time": "Şimdi ve geçen sefer",
-  "Next start": "Sonraki başlangıç",
   "What happened": "Ne oldu",
   "Took {length}": "{length} sürdü",
   "ended {moment}": "{moment} bitti",
@@ -2971,5 +2970,6 @@
   "Warming up": "Isıtılıyor",
   "Not warmed up": "Isıtılmadı",
   "Warm-up ended early": "Isıtma erken bitti",
-  "Same as {neighbours}": "{neighbours} ile aynı"
+  "Same as {neighbours}": "{neighbours} ile aynı",
+  "column|Next start": "Sonraki"
 }

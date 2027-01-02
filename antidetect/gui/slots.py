@@ -262,6 +262,7 @@ TASK_COLUMNS: list[dict] = [
     },
     {
         'name': 'now',
+        'most': 420,
         'label': 'Now and last time',
         'field': 'now',
         'align': 'left',
@@ -269,13 +270,15 @@ TASK_COLUMNS: list[dict] = [
     },
     {
         'name': 'next',
-        'label': 'Next start',
+        'most': 200,
+        'label': 'column|Next start',
         'field': 'next',
         'align': 'left',
         'headerStyle': 'width: var(--next-width)',
     },
     {
         'name': 'cost',
+        'most': 160,
         'label': 'Cost',
         'field': 'cost',
         'align': 'left',
@@ -292,10 +295,19 @@ TASK_COLUMNS: list[dict] = [
     },
 ]
 
-VALUE_COLUMN: dict[str, object] = {
-    'align': 'left',
-    'sortable': True,
-    'headerStyle': 'min-width: var(--found-width)',
+VALUE_COLUMN_BY_KIND: dict[str, dict[str, object]] = {
+    'given': {
+        'most': 260,
+        'align': 'left',
+        'sortable': True,
+        'headerStyle': 'min-width: var(--given-width)',
+    },
+    'found': {
+        'most': 420,
+        'align': 'left',
+        'sortable': True,
+        'headerStyle': 'min-width: var(--found-width)',
+    },
 }
 RUN_COLUMNS: list[dict] = [
     {
@@ -306,6 +318,7 @@ RUN_COLUMNS: list[dict] = [
     },
     {
         'name': 'profile',
+        'most': 220,
         'label': 'Profile',
         'field': 'profile_sort',
         'align': 'left',
@@ -314,6 +327,7 @@ RUN_COLUMNS: list[dict] = [
     },
     {
         'name': 'outcome',
+        'most': 160,
         'label': 'Outcome',
         'field': 'rank',
         'align': 'left',
@@ -322,6 +336,7 @@ RUN_COLUMNS: list[dict] = [
     },
     {
         'name': 'words',
+        'most': 640,
         'label': 'What happened',
         'field': 'words',
         'align': 'left',
@@ -1028,28 +1043,34 @@ TASK_BODY_SLOT = """
     </div>
   </q-td>
   <q-td key="task" :props="props">
-    <div class="cut task-name">{{ props.row.title }}</div>
-    <div class="hint cut two-lines" :data-full="props.row.prompt">{{ props.row.prompt_start }}</div>
+    <div class="first-line"><span class="cut task-name">{{ props.row.title }}</span></div>
+    <div class="hint cut clamped" :data-full="props.row.prompt">{{ props.row.prompt_start }}</div>
   </q-td>
   <q-td key="now" :props="props">
-    <div class="state-line" :class="props.row.look">
+    <div class="state-line first-line" :class="props.row.look">
       <i v-if="props.row.look" class="state-dot" :class="{beats: props.row.is_working}"></i>
       <span class="cut">{{ props.row.now }}</span>
     </div>
-    <div class="hint cut two-lines" :data-full="props.row.detail">{{ props.row.detail }}</div>
+    <div class="hint cut clamped" :data-full="props.row.detail">{{ props.row.detail }}</div>
   </q-td>
   <q-td key="next" :props="props">
-    <div class="cut" :class="props.row.next_look">{{ props.row.next }}</div>
-    <div class="hint cut">{{ props.row.plan }}</div>
+    <div class="first-line">
+      <span class="cut" :class="props.row.next_look">{{ props.row.next }}</span>
+    </div>
+    <div v-if="props.row.plan" class="second-line">
+      <span class="cut">{{ props.row.plan }}</span>
+    </div>
   </q-td>
   <q-td key="cost" :props="props">
-    <div class="cut">{{ props.row.cost }}</div>
-    <div class="hint cut run-cost">{{ props.row.run_cost }}</div>
+    <div class="first-line"><span class="cut">{{ props.row.cost }}</span></div>
+    <div v-if="props.row.run_cost" class="second-line run-cost">
+      <span class="cut">{{ props.row.run_cost }}</span>
+    </div>
   </q-td>
   <q-td key="actions" :props="props" @click.stop>
     <div class="row-actions">
       <q-btn flat no-caps :label="props.row.button_title"
-             class="btn-default btn-row"
+             class="btn-default btn-row" :title="props.row.button_hint"
              :class="{warn: ['answer', 'give_back'].includes(props.row.button)}"
              :icon="['start', 'others'].includes(props.row.button)
                     ? 'sym_o_play_arrow' : undefined"
@@ -1083,27 +1104,35 @@ RUN_BODY_SLOT = """
   <q-td key="color" :props="props">
     <i class="run-color" :style="{background: props.row.color || 'var(--line)'}"></i>
   </q-td>
-  <q-td key="profile" :props="props"><div class="cut name">{{ props.row.profile }}</div></q-td>
+  <q-td key="profile" :props="props">
+    <div class="first-line"><span class="cut name">{{ props.row.profile }}</span></div>
+  </q-td>
   <q-td v-for="col in props.cols.filter(col => col.name.startsWith('given_'))" :key="col.name"
         :props="props">
-    <div class="cut">{{ props.row[col.name] }}</div>
+    <div class="first-line"><span class="cut">{{ props.row[col.name] }}</span></div>
   </q-td>
   <q-td key="outcome" :props="props">
-    <div class="state-line" :class="props.row.look">
+    <div class="state-line first-line" :class="props.row.look">
       <i class="state-dot" :class="{beats: props.row.is_working}"></i>
       <span class="cut">{{ props.row.outcome }}</span>
     </div>
   </q-td>
   <q-td key="words" :props="props">
-    <div class="cut" :class="props.row.words_look">{{ props.row.words }}</div>
+    <div class="first-line">
+      <span class="cut" :class="props.row.words_look">{{ props.row.words }}</span>
+    </div>
   </q-td>
-  <q-td v-if="props.row.found_count && !props.row.has_found" :colspan="props.row.found_count">
-    <div class="cut" :class="props.row.words_look">{{ props.row.words }}</div>
+  <q-td v-if="props.row.found_count && !props.row.has_found"
+        :colspan="props.cols.filter(col => col.name.startsWith('found_')
+                                           && !col.classes?.includes('unseen')).length">
+    <div class="first-line">
+      <span class="cut" :class="props.row.words_look">{{ props.row.words }}</span>
+    </div>
   </q-td>
   <template v-else>
     <q-td v-for="col in props.cols.filter(col => col.name.startsWith('found_'))" :key="col.name"
           :props="props">
-      <div class="cut">{{ props.row[col.name] }}</div>
+      <div class="first-line"><span class="cut">{{ props.row[col.name] }}</span></div>
     </q-td>
   </template>
   <q-td key="time" :props="props"><div class="cut muted">{{ props.row.time }}</div></q-td>

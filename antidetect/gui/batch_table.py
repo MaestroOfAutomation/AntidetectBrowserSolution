@@ -16,7 +16,7 @@ from antidetect.gui.slots import (
     RUN_COLUMNS,
     TABLE_PAGE_SIZE,
     TABLE_PROPS,
-    VALUE_COLUMN,
+    VALUE_COLUMN_BY_KIND,
 )
 from antidetect.gui.state import GuiState
 from antidetect.gui.table_columns import TableColumns
@@ -77,7 +77,7 @@ class BatchTable:
         Generate a column for each value: 'given_0' with the title 'Product'.
         """
         return [
-            VALUE_COLUMN | {
+            VALUE_COLUMN_BY_KIND[kind] | {
                 'name': f'{kind}_{index}',
                 'label': f'{name[:1].upper()}{name[1:]}',
                 'field': f'{kind}_{index}',

@@ -242,6 +242,15 @@ class TaskList:
 
         return 'start', say('Start')
 
+    def _generate_button_hint(self, runs: list[AiRun]) -> str:
+        """
+        Generate the whole words of a short button: 'Start the other 29' for 'Start 29'.
+        """
+        return say(
+            'Start the other {count}',
+            count=len(self.service.list_waiting_rows(runs[0])),
+        )
+
     def _generate_row(
         self,
         task: AiTask,
@@ -283,6 +292,7 @@ class TaskList:
             'run_cost': run_cost,
             'button': button,
             'button_title': button_title,
+            'button_hint': self._generate_button_hint(runs) if button == 'others' else None,
             'menu': self._generate_menu(task=task, has_runs=bool(runs)),
         }
 

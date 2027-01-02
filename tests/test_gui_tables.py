@@ -85,6 +85,23 @@ def test_long_text_takes_spare_room(columns: list[tuple[int, int, int, int]], wi
     assert shared == widths
 
 
+def test_reason_over_columns_asks_each():
+    """Причина стоит над тремя столбцами: каждый просит треть её места, спрятанный столбец не в счёт."""
+    script = (GUI_PATH / 'tables.js').read_text(encoding='utf-8').replace('LOOK_BY_TABLE', '{}', 1)
+    needs = run_node(f"""
+        {EMPTY_PAGE}
+        {script}
+        const makeCell = (colSpan, width, hidden) => {{
+          const text = {{scrollWidth: width + hidden, clientWidth: width, getBoundingClientRect: () => ({{right: width}})}};
+          const line = {{lastElementChild: text, children: [text], querySelectorAll: () => [text], getBoundingClientRect: () => ({{right: width}})}};
+          return {{colSpan, offsetWidth: width, querySelectorAll: () => [line]}};
+        }};
+        const row = {{cells: [makeCell(1, 100, 0), makeCell(1, 0, 0), makeCell(3, 300, 59), makeCell(1, 60, 0)]}};
+        console.log(JSON.stringify([0, 1, 2, 3, 4, 5].map((index) => tableColumns.readNeedAt(row, index))));
+    """)
+    assert needs == [101, 120, 120, 120, 61, 0]
+
+
 def test_columns_survive_restart(tmp_path: Path):
     """Ширины и выбранные столбцы лежат в папке данных, «Reset columns» убирает таблицу из файла."""
     book = ColumnBook(tmp_path)
