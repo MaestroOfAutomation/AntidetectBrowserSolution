@@ -698,6 +698,7 @@ tr:hover .line-tool, .line-tool:focus-visible { opacity: 1; }
 .ai-number .q-field__prefix, .typed-line .q-field__prefix { padding: 0 6px 0 0; line-height: 32px; color: var(--text-2); }
 .ai-number .q-field__suffix { padding: 0 0 0 var(--gap-xs); line-height: 32px; color: var(--text-2); }
 .tasks { flex: 1 1 0; min-height: 0; width: 100%; display: grid; grid-template-columns: 240px minmax(0, 1fr); }
+.tasks:has(> .task-list.hidden) { grid-template-columns: minmax(0, 1fr); }
 .task-list { overflow-y: auto; scrollbar-width: thin;
              padding: var(--gap-s) var(--gap-s) var(--gap-s) calc(var(--page-pad) - var(--gap-s)); }
 .task-item { display: block; width: 100%; padding: 6px var(--gap-s); border: 0; border-radius: 8px; background: none;
