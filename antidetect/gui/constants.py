@@ -1794,7 +1794,7 @@ SCROLLBAR_SCRIPT = """
   const measure = () => {
     const probe = document.body.appendChild(document.createElement('div'));
     probe.style.cssText = `position: fixed; visibility: hidden; width: 50px; height: 50px;
-      overflow: scroll; scrollbar-width: thin;`;
+      overflow: auto; scrollbar-gutter: stable; scrollbar-width: thin;`;
     const width = probe.offsetWidth - probe.clientWidth;
     document.documentElement.style.setProperty('--bar', `${width}px`);
     probe.remove();
