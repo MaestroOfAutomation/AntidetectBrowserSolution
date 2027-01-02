@@ -389,6 +389,18 @@ async def test_one_person_drives(monkeypatch: pytest.MonkeyPatch, field_name: st
     await stand.drivers.leave(stand.profile.profile_id)
 
 
+async def test_silent_window_loses_page(monkeypatch: pytest.MonkeyPatch):
+    """Окно замолчало, связь пропала: руль отпущен, даже если экран больше никто не смотрит, ИИ ждёт слов человека."""
+    stand = Stand(monkeypatch, has_agent=True)
+    stand.drivers.watch_interval_s = 0.01
+    driver = await stand.take()
+    driver.heard_at -= 60.0
+    profile_id = stand.profile.profile_id
+    await wait_until(lambda: not stand.drivers.find_driver(profile_id), 'руль не отпущен')
+    assert stand.agent.actions.is_page_taken
+    assert not stand.agent.take_page.called
+
+
 async def test_programs_wait_for_person(monkeypatch: pytest.MonkeyPatch):
     """В профиле без задачи программы MCP не трогают страницу, пока за рулём человек."""
     stand = Stand(monkeypatch, has_agent=False)

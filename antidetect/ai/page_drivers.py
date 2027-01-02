@@ -1,4 +1,5 @@
 import asyncio
+from collections.abc import Coroutine
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
@@ -44,9 +45,10 @@ class PageDrivers:
         self.driver_by_profile: dict[str, PageDriver] = {}
         self.reader_by_profile: dict[str, PageReader] = {}
         self.held_ids: set[str] = set()
-        self.leaving_jobs: set[asyncio.Task[None]] = set()
+        self.jobs: set[asyncio.Task[None]] = set()
         self.folder_by_profile: dict[str, TemporaryDirectory[str]] = {}
         self.answer_timeout_s: float = 1.0
+        self.watch_interval_s: float = 0.5
 
     def find_agent(self, profile_id: str) -> Agent | None:
         """
@@ -176,6 +178,25 @@ class PageDrivers:
 
         return reader
 
+    def _run_soon(self, work: Coroutine[None, None, None]):
+        """
+        Do some work without waiting for it.
+        """
+        job: asyncio.Task[None] = asyncio.create_task(work)
+        self.jobs.add(job)
+        job.add_done_callback(self.jobs.discard)
+
+    async def _watch_worker(self, profile_id: str, driver: PageDriver):
+        """
+        End the driving of a window that is silent for too long, the person looks elsewhere.
+        """
+        while self.find_driver(profile_id) is driver:
+            if driver.is_lost:
+                await self.leave(profile_id)
+                return
+
+            await asyncio.sleep(self.watch_interval_s)
+
     async def take(self, profile_id: str, holder: str) -> PageDriver:
         """
         Let the person of a window of the app drive the page of a profile.
@@ -224,6 +245,7 @@ class PageDrivers:
             raise PageNotGivenError('The page is not free now: try again')
 
         driver.start()
+        self._run_soon(self._watch_worker(profile_id=profile_id, driver=driver))
 
         return driver
 
@@ -256,9 +278,7 @@ class PageDrivers:
         """
         End the driving of a window that is gone.
         """
-        job: asyncio.Task[None] = asyncio.create_task(self.leave(profile_id))
-        self.leaving_jobs.add(job)
-        job.add_done_callback(self.leaving_jobs.discard)
+        self._run_soon(self.leave(profile_id))
 
     def get_files_folder(self, profile_id: str) -> Path:
         """
