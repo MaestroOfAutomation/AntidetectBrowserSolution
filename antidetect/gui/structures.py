@@ -589,6 +589,7 @@ class ScreenMode(StrEnum):
     LIVE = 'live'
     TAKING = 'taking'
     DRIVEN = 'driven'
+    FINISHING = 'finishing'
     HELD = 'held'
     STEP = 'step'
     ENDED = 'ended'

@@ -262,10 +262,12 @@
     addEventListener(name, (event) => { if (findKeys(event)) event.stopPropagation(); }, true);
   }
   addEventListener('input', (event) => {
-    const field = findKeys(event);
+    const field = event.target.closest?.('.screen-keys');
     if (!field) return;
     event.stopPropagation();
-    if (!event.isComposing) sendText(field);
+    // The page is not the person's any more: these letters would come with their next ones.
+    if (!findKeys(event)) field.value = '';
+    else if (!event.isComposing) sendText(field);
   }, true);
   addEventListener('compositionend', (event) => {
     const field = findKeys(event);

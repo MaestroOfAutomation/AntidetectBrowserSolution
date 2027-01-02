@@ -407,7 +407,7 @@ class TasksPage:
         """
         for run in self.service.list_runs(task_id):
             if run.is_page_taken:
-                await self.service.drivers.give_back(run.profile_id)
+                await self.state.give_page_back(run.profile_id)
 
     def _render_form(
         self,

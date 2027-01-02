@@ -102,7 +102,11 @@ class RunPage:
         """
         Check if the person of this window drives the page, or takes it now.
         """
-        return self.screen.mode in (ScreenMode.DRIVEN, ScreenMode.TAKING)
+        return self.screen.mode in (
+            ScreenMode.TAKING,
+            ScreenMode.DRIVEN,
+            ScreenMode.FINISHING,
+        )
 
     def _is_changed(self, part: str, state: object) -> bool:
         """
@@ -146,6 +150,9 @@ class RunPage:
         if mode is ScreenMode.DRIVEN:
             return say('You drive, the AI waits'), 'go'
 
+        if mode is ScreenMode.FINISHING:
+            return self.screen.describe_finish(), 'go'
+
         if mode is ScreenMode.HELD:
             return say('Another window drives, the AI waits'), 'warn'
 
@@ -178,13 +185,6 @@ class RunPage:
         self.state_label.props['title'] = text
         self.state_box.classes(replace=f'run-state {look}')
 
-    async def _give_back(self):
-        """
-        Give the page back with the words that the person has left for the AI.
-        """
-        text: str = self.state.draft_by_run.pop(self.run.run_id, '').strip()
-        await self.screen.give_back(text)
-
     async def _stop(self):
         """
         Stop the run.
@@ -207,7 +207,7 @@ class RunPage:
         """
         Buttons.primary(
             say('Give back to the AI'),
-            on_click=self._give_back,
+            on_click=self.screen.give_back,
             icon='auto_awesome',
         )
 
@@ -215,11 +215,9 @@ class RunPage:
         """
         Add the buttons of a run that has no outcome yet, one of them leads at most.
         """
-        if self.screen.mode is ScreenMode.TAKING:
-            return
-
         if self.screen.mode is ScreenMode.DRIVEN:
             self._add_give_button()
+        if self.is_driven:
             return
 
         if self.screen.is_left:
@@ -440,7 +438,7 @@ class RunPage:
             with ui.element('div').classes('reason-line'):
                 Buttons.primary(
                     say('Go on'),
-                    on_click=partial(self.message_field.say, 'Go on'),
+                    on_click=self.message_field.go_on,
                 )
             return
 
@@ -765,6 +763,7 @@ class RunPage:
         if not self.run or not self.box or self.box.is_deleted:
             return
 
+        self.steps.show(self.run)
         if not self.screen.step and self.steps.picked_index is not None:
             self.steps.pick(None)
         self._show_clock()
@@ -785,7 +784,6 @@ class RunPage:
         """
         self.run = run
         self.screen.show(profile_id=run.profile_id, run=run)
-        self.steps.show(run)
         self._show_now()
         self._show_about()
         self._show_reason()

@@ -1,16 +1,22 @@
 """Страница одного прогона: кто ведёт, какие кнопки есть, что нашлось и шаги от последнего."""
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
 from nicegui import ui
-from nicegui.testing import User, user_simulation
+from nicegui.testing import User, UserInteraction, user_simulation
 
 from antidetect.ai.catalog import ModelCatalog
-from antidetect.ai.constants import DRIVEN_ANSWERS, DRIVEN_LOG_TEXT, DRIVEN_TEXT
+from antidetect.ai.constants import (
+    DRIVEN_ANSWERS,
+    DRIVEN_LOG_TEXT,
+    DRIVEN_TEXT,
+    LEFT_TYPED_TEXT,
+)
 from antidetect.ai.structures import (
     AiRun,
     AiTask,
@@ -23,6 +29,7 @@ from antidetect.ai.structures import (
 )
 from antidetect.gui.constants import SECRET_DOTS
 from antidetect.gui.formatter import Formatter
+from antidetect.gui.run_words import RunWords
 from antidetect.gui.state import GuiState
 from antidetect.gui.step_words import StepWords
 from antidetect.gui.structures import ScreenMode
@@ -165,10 +172,43 @@ async def test_page_is_taken_and_given_back(state: GuiState):
         await user.should_see('The time stands still and the model is not asked')
         user.find(kind=ui.textarea).type('I have signed in')
         run.is_page_taken = False
-        await page.run_page._give_back()
+        await page.run_page.screen.give_back()
         assert (drivers.given, state.draft_by_run.get(run.run_id)) == (['I have signed in'], None)
         refresh(page)
         assert list_buttons(page) == ['Stop', 'Take control']
+
+
+async def test_run_says_that_typing_ends(state: GuiState):
+    """Рука ещё допечатывает за человеком: в шапке это сказано, кнопки нет, остановить можно из меню, поле записки не мигает."""
+    run = save_run(state, is_page_taken=True)
+    drivers = start(state, run)
+    async with open_run(state, run) as (_, page):
+        await page.run_page.screen.take()
+        note = page.run_page.talk_box.default_slot.children[0]
+        drivers.driver.had_typing = drivers.driver.is_ending = True
+        refresh(page)
+        assert page.run_page.state_label.text == 'Finishing your typing…'
+        assert (list_buttons(page), list_menu(page)[0]) == ([], 'Stop the run')
+        assert page.run_page.talk_box.default_slot.children[0] is note
+
+
+async def test_returned_run_looks_at_page(state: GuiState):
+    """Сразу после «Give back» плитка и строка пачки говорят о прогоне, а не о человеке за рулём и не об очереди задачи."""
+    run = save_run(state)
+    words = RunWords(state.ai)
+    driven = RunEntry(kind=EntryKind.QUESTION, text=DRIVEN_TEXT, answers=DRIVEN_ANSWERS, at_s=8.0)
+    run.entries.append(driven)
+    start(state, run)
+    assert words.generate_text(run) == 'Looks at the page'
+    run.status = RunStatus.WAITING
+    assert words.generate_text(run) == 'Waits for its turn'
+    run.status = RunStatus.RUNNING
+    run.entries.append(RunEntry(kind=EntryKind.PERSON, text=DRIVEN_ANSWERS[0], at_s=8.0))
+    assert words.generate_text(run) == 'Looks at the page'
+    run.entries.append(RunEntry(kind=EntryKind.NOTE, text=DRIVEN_LOG_TEXT, at_s=8.0))
+    assert words.generate_text(run) == 'Looks at the page'
+    run.entries.append(RunEntry(kind=EntryKind.STEP, text='click button "Buy"', seen='A cart', at_s=9.0))
+    assert words.generate_text(run) == 'A cart'
 
 
 async def test_left_page_offers_to_give_it_back(state: GuiState):
@@ -212,6 +252,21 @@ async def test_question_stays_while_person_drives(state: GuiState):
         await user.should_not_see(kind=ui.button, content='Send')
 
 
+@pytest.mark.parametrize('box_name', ['reason_box', 'talk_box'])
+@pytest.mark.parametrize(('draft', 'said'), [('Buy it now', 'Buy it now'), ('', 'Go on')])
+async def test_go_on_takes_words_of_field(state: GuiState, box_name: str, draft: str, said: str):
+    """У остановленного прогона две кнопки «Go on»: обе отправляют слова из поля, а не теряют их."""
+    run = save_run(state, status=RunStatus.STOPPED)
+    texts: list[str] = []
+    state.ai.say = lambda run, text, source_id, model: texts.append(text)
+    state.draft_by_run[run.run_id] = draft
+    async with open_run(state, run) as (user, page):
+        box = getattr(page.run_page, box_name)
+        [button] = [element for element in box.descendants() if isinstance(element, ui.button) and element.text == 'Go on']
+        UserInteraction(user=user, elements={button}, target=None).click()
+    assert (texts, state.draft_by_run.get(run.run_id)) == ([said], None)
+
+
 async def test_taking_page_shows_at_once(state: GuiState):
     """ИИ ещё заканчивает шаг: это сказано сразу, нажать больше нечего."""
     run = save_run(state)
@@ -248,7 +303,7 @@ async def test_steps_say_how_long_person_drove(state: GuiState):
     """Часы прогона за рулём стоят, поэтому время человека стоит отдельной строкой."""
     run = save_run(state)
     run.entries += [
-        RunEntry(kind=EntryKind.QUESTION, text=DRIVEN_TEXT, answers=DRIVEN_ANSWERS, at_s=8.0),
+        RunEntry(kind=EntryKind.QUESTION, text=DRIVEN_TEXT, outcome=LEFT_TYPED_TEXT, answers=DRIVEN_ANSWERS, at_s=8.0),
         RunEntry(kind=EntryKind.PERSON, text='I searched for it myself', at_s=8.0, driven_s=15.3),
         RunEntry(kind=EntryKind.NOTE, text=DRIVEN_LOG_TEXT, at_s=9.0, driven_s=4.0),
         RunEntry(kind=EntryKind.QUESTION, text=DRIVEN_TEXT, answers=DRIVEN_ANSWERS, at_s=10.0),
@@ -261,8 +316,23 @@ async def test_steps_say_how_long_person_drove(state: GuiState):
             ['0:10', 'You took control'],
             ['0:09', DRIVEN_LOG_TEXT, 'You drove for 0:04'],
             ['0:08', 'You: I searched for it myself', 'You drove for 0:15'],
-            ['0:08', 'You took control'],
+            ['0:08', 'You took control', LEFT_TYPED_TEXT],
         ]
+
+
+async def test_steps_of_old_run_stand_in_order(state: GuiState):
+    """Прогон начат до 7.0 и продолжен: у старых строк есть только время суток, у одной новой его нет совсем, часы назад не идут."""
+    run = save_run(state)
+    begun_at = run.entries[0].created_at
+    for minutes, entry in enumerate(run.entries):
+        entry.at_s, entry.created_at = None, begun_at + timedelta(minutes=minutes)
+    run.entries += [
+        RunEntry(kind=EntryKind.NOTE, text='Stopped', at_s=72.4, created_at=begun_at + timedelta(hours=5)),
+        RunEntry(kind=EntryKind.NOTE, text='The tab has crashed', created_at=begun_at + timedelta(hours=6)),
+    ]
+    start(state, run)
+    async with open_run(state, run) as (_, page):
+        assert [line[0] for line in list_steps(page)[1:]] == ['1:12', '1:12', '1:12', '1:00']
 
 
 async def test_ended_run_has_its_results(state: GuiState):

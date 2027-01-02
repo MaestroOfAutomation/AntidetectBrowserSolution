@@ -9,6 +9,8 @@ from loguru import logger
 from antidetect import __version__
 from antidetect.abs_install import AbsInstallation, AbsInstallError
 from antidetect.agents.structures import AgentWork
+from antidetect.ai.agent import Agent
+from antidetect.ai.page_drivers import PageDrivers
 from antidetect.ai.service import AiService
 from antidetect.ai.start_planner import StartPlanner
 from antidetect.ai.structures import AiRun
@@ -574,6 +576,20 @@ class GuiState:
             return None
 
         return report
+
+    async def give_page_back(self, profile_id: str) -> bool:
+        """
+        Give a page back after the typing that waits, with the note that the person has left.
+        """
+        drivers: PageDrivers = self.ai.drivers
+        is_whole: bool = await drivers.leave(profile_id)
+        agent: Agent | None = drivers.find_agent(profile_id)
+        note: str = ''
+        if agent and drivers.is_given_to_person(profile_id):
+            note = self.draft_by_run.pop(agent.run.run_id, '').strip()
+        await drivers.give_back(profile_id=profile_id, text=note)
+
+        return is_whole
 
     def find_working_run(self, profile_id: str) -> AiRun | None:
         """

@@ -28,6 +28,7 @@ from antidetect.ai.constants import (
     LIST_AT_POINT_JS,
     LIST_LINES_JS,
     SELECTED_TEXT_JS,
+    TYPED_KINDS,
     WRITE_CLIPBOARD_JS,
 )
 from antidetect.ai.page_reader import PageReader
@@ -77,6 +78,11 @@ class PageDriver:
         self.list_place: Point | None = None
         self.secret_by_field: dict[str, str] = {}
         self.is_silent: bool = False
+        self.is_ending: bool = False
+        self.is_cut: bool = False
+        self.has_lost: bool = False
+        self.had_typing: bool = False
+        self.ending: asyncio.Task[bool] | None = None
         self.started_at: float = monotonic()
         self.heard_at: float = self.started_at
         self.used_at: float = monotonic()
@@ -118,6 +124,23 @@ class PageDriver:
         Check if the person has left the page alone for some time.
         """
         return monotonic() - self.used_at > self.idle_limit_s
+
+    @property
+    def is_working(self) -> bool:
+        """
+        Check if the hand has not done all steps of the person yet.
+        """
+        return bool(self.steps or self.job_step)
+
+    @property
+    def is_typing(self) -> bool:
+        """
+        Check if letters or keys of the person are not on the page yet.
+        """
+        return any(
+            isinstance(step, HandStep) and step.kind in TYPED_KINDS
+            for step in (self.job_step, *self.steps)
+        )
 
     @property
     def dialog(self) -> Dialog | None:
@@ -202,6 +225,40 @@ class PageDriver:
         if not is_same_place:
             self.job.cancel()
 
+    def _is_extra(self, step: HandStep) -> bool:
+        """
+        Check if a step repeats what a slow hand has too much of, like a held arrow.
+        """
+        if len(self.steps) < self.max_steps or step.kind is HandStepKind.DOWN:
+            return False
+
+        last_step: HandStep | PersonPress = self.steps[-1]
+        if step.kind is not HandStepKind.KEY:
+            return step.kind not in TYPED_KINDS
+
+        return isinstance(last_step, HandStep) and last_step.key == step.key
+
+    def _join(self, step: HandStep) -> HandStep | None:
+        """
+        Join a step with the last one that waits, None for one that stands alone.
+        """
+        if not self.steps:
+            return None
+
+        last_step: HandStep | PersonPress = self.steps[-1]
+        if isinstance(last_step, PersonPress) or last_step.kind is not step.kind:
+            return None
+
+        if step.kind is HandStepKind.TEXT:
+            return step.model_copy(update={'text': last_step.text + step.text})
+
+        if step.kind is HandStepKind.WHEEL:
+            return step.model_copy(
+                update={'dx': last_step.dx + step.dx, 'dy': last_step.dy + step.dy},
+            )
+
+        return step if step.kind is HandStepKind.REST else None
+
     def _follow_press(self, step: HandStep):
         """
         Move the pressed button of the person or let it go.
@@ -219,7 +276,7 @@ class PageDriver:
         Take a step of the person, the hand does it after the ones before.
         """
         self.heard_at = monotonic()
-        if step.kind is HandStepKind.ALIVE:
+        if step.kind is HandStepKind.ALIVE or self.is_ending:
             return
 
         self.used_at = self.heard_at
@@ -227,44 +284,19 @@ class PageDriver:
             self._follow_press(step)
             return
 
-        if len(self.steps) >= self.max_steps:
+        if self._is_extra(step):
             return
 
-        if step.kind is HandStepKind.DOWN:
+        joined_step: HandStep | None = self._join(step)
+        if joined_step:
+            self.steps[-1] = joined_step
+        elif step.kind is HandStepKind.DOWN:
             self.press = PersonPress(step=step, started_at=self.heard_at)
-        self.steps.append(
-            self.press if step.kind is HandStepKind.DOWN else step,
-        )
+            self.steps.append(self.press)
+        else:
+            self.steps.append(step)
         self._leave_rest(step)
         self.has_steps.set()
-
-    def _take_next(self) -> HandStep | PersonPress:
-        """
-        Return the next step, letters and turns of the wheel in a row are one.
-        """
-        step: HandStep | PersonPress = self.steps.popleft()
-        if isinstance(step, PersonPress):
-            return step
-
-        while self.steps and isinstance(self.steps[0], HandStep):
-            other: HandStep = self.steps[0]
-            if other.kind is not step.kind:
-                break
-
-            if step.kind is HandStepKind.TEXT:
-                step = step.model_copy(update={'text': step.text + other.text})
-            elif step.kind is HandStepKind.WHEEL:
-                step = other.model_copy(
-                    update={'dx': step.dx + other.dx, 'dy': step.dy + other.dy},
-                )
-            elif step.kind is HandStepKind.REST:
-                step = other
-            else:
-                break
-
-            self.steps.popleft()
-
-        return step
 
     async def _rest(self, page: Page, step: HandStep):
         """
@@ -441,10 +473,14 @@ class PageDriver:
             await asyncio.sleep(
                 0 if max(abs(dx), abs(dy)) > notch_px else self.wheel_pause_s,
             )
-            if not self.steps or self.steps[0].kind is not HandStepKind.WHEEL:
+            if not self.steps:
                 break
 
-            other: HandStep = self._take_next()
+            other: HandStep | PersonPress = self.steps[0]
+            if isinstance(other, PersonPress) or other.kind is not step.kind:
+                break
+
+            self.steps.popleft()
             dx, dy = dx + other.dx, dy + other.dy
         if notch_px:
             # A touchpad of the person sends 3 pixels at a time, a mouse has whole notches only.
@@ -571,9 +607,9 @@ class PageDriver:
         """
         return self.step_limit_s + self.letter_limit_s * len(step.text)
 
-    async def _wait_job(self):
+    async def _wait_job(self) -> bool:
         """
-        Wait for the end of a step, a page that does not answer loses it.
+        Wait for the end of a step, return False when a page that does not answer has lost it.
         """
         deadline: float = monotonic() + self._determine_limit(self.job_step)
         while not self.job.done():
@@ -586,7 +622,9 @@ class PageDriver:
                 self.is_silent = True
                 self.job.cancel()
                 await asyncio.wait([self.job], timeout=self.leave_timeout_s)
-                return
+                return False
+
+        return True
 
     async def _work_worker(self):
         """
@@ -596,10 +634,14 @@ class PageDriver:
             if not self.steps:
                 self.has_steps.clear()
                 await self.has_steps.wait()
-            step: HandStep | PersonPress = self._take_next()
+            step: HandStep | PersonPress = self.steps.popleft()
             self.job_step = step.step if isinstance(step, PersonPress) else step
             self.job = asyncio.create_task(self._do(step))
-            await self._wait_job()
+            is_taken: bool = await self._wait_job()
+            # Trap: without a lost 'Tab' the password goes into the field before it.
+            if self.is_ending and not is_taken:
+                self.steps.clear()
+                self.has_lost = True
             self.job_step = None
             if not self.job.done() or self.job.cancelled():
                 continue
@@ -749,6 +791,53 @@ class PageDriver:
         self.started_at = self.heard_at = self.used_at = monotonic()
         self.worker = asyncio.create_task(self._work_worker())
         self.watcher = asyncio.create_task(self._watch_worker())
+
+    def close(self):
+        """
+        Take nothing new from the person, a button that they still hold goes up.
+        """
+        if self.is_ending:
+            return
+
+        self.is_ending = True
+        self.had_typing = self.is_typing
+        self.steps = deque(
+            step
+            for step in self.steps
+            if isinstance(step, PersonPress)
+            or step.kind is not HandStepKind.REST
+        )
+        if self.job_step and self.job_step.kind is HandStepKind.REST:
+            self.job.cancel()
+        if self.press:
+            self.press.is_over = True
+            self.press.has_news.set()
+
+    def drop(self):
+        """
+        Leave out the steps that are not done yet, the page goes at once.
+        """
+        self.close()
+        self.is_cut = True
+        self.steps.clear()
+
+    async def finish(self, limit_s: float) -> bool:
+        """
+        Do what the person has begun, return if the page has taken all of it.
+        """
+        self.close()
+        deadline: float = monotonic() + limit_s
+        while self.is_working:
+            if self.is_cut or monotonic() > deadline:
+                return False
+
+            # Trap: the 'Enter' that has opened an alert() ends only with its answer.
+            if self.dialog:
+                return not self.steps
+
+            await asyncio.sleep(self.poll_s)
+
+        return not (self.is_cut or self.has_lost)
 
     async def stop(self):
         """

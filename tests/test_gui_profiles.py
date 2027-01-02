@@ -165,7 +165,7 @@ async def test_taken_page_is_given_back_from_row(tmp_path: Path, monkeypatch: py
     state.ai.run_by_id[run.run_id] = run
     given: list[str] = []
 
-    async def give_back(profile_id: str):
+    async def give_back(profile_id: str, text: str):
         given.append(profile_id)
 
     monkeypatch.setattr(state.ai.drivers, 'give_back', give_back)
@@ -177,6 +177,34 @@ async def test_taken_page_is_given_back_from_row(tmp_path: Path, monkeypatch: py
             assert [(row['state_text'], row['action']) for row in page.table.rows] == [('Needs you', 'give_back')]
             await page._handle_row_event('give_back', SimpleNamespace(args={'profile_id': 'p1'}))
     assert given == ['p1']
+
+
+async def test_row_says_who_drives(tmp_path: Path):
+    """Человек взял управление, пока модель думает: строка тут же говорит «You drive» и попадает в «Needs you», после ухода «Needs you»."""
+    state = GuiState(ProfileManager(tmp_path))
+    state.ai.save_task(AiTask(task_id='t1', name='Compare prices', prompt='Find the price'))
+    state.manager.store.save_profile(Profile(profile_id='p1', name='Shop'))
+    run = AiRun(task_id='t1', profile_id='p1', profile_name='Shop', model='m', status=RunStatus.RUNNING)
+    state.ai.run_by_id[run.run_id] = run
+    page = ProfilesPage(state=state, open_proxies=print, connect_script=print, open_run=print, open_logins=print)
+
+    def read_row() -> tuple[str, str, str, int]:
+        page._refresh_runs()
+        [row] = page.table.rows
+
+        return row['state_text'], row['state_note'], row['action'], page._needs_person(state.manager.store.get_profile('p1'))
+
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            assert read_row() == ('AI task', 'Compare prices', 'watch', False)
+            run.is_page_taken = True
+            state.ai.drivers.driver_by_profile['p1'] = SimpleNamespace()
+            assert read_row() == ('You drive', 'Compare prices', 'give_back', True)
+            state.ai.drivers.driver_by_profile.clear()
+            assert read_row() == ('Needs you', 'You took control', 'give_back', True)
+            run.is_page_taken = False
+            assert read_row() == ('AI task', 'Compare prices', 'watch', False)
 
 
 async def test_last_run_opens_from_row(tmp_path: Path):
