@@ -46,7 +46,6 @@
   "Saved. Applies after a restart.": "Gespeichert. Gilt nach einem Neustart.",
   "Saved": "Gespeichert",
   "Stopping": "Wird geschlossen",
-  "What sites see after a restart": "Was Websites nach einem Neustart sehen",
   "What sites see": "Was Websites sehen",
   "New fingerprint…": "Neuer Fingerabdruck…",
   "New fingerprint": "Neuer Fingerabdruck",
@@ -2951,7 +2950,6 @@
   "Delete the template": "Vorlage löschen",
   "Save as a template": "Als Vorlage speichern",
   "A number is added to each one.": "Jeder Name bekommt eine Nummer.",
-  "Each profile gets a device of its own.": "Jedes Profil bekommt ein eigenes Gerät.",
   "Empty the trash?": "Papierkorb leeren?",
   "Download, {megabytes} MB": "Herunterladen, {megabytes} MB",
   "About Mihomo": "Über Mihomo",
@@ -3414,6 +3412,40 @@
   "Reset columns": "Spalten zurücksetzen",
   "Reset the columns of all tables": "Spalten aller Tabellen zurücksetzen",
   "Add a note": "Notiz hinzufügen",
+  "Device and browser": "Gerät und Browser",
+  "Language and time": "Sprache und Zeit",
+  "Not known yet": "Noch nicht bekannt",
+  "Both follow the IP of the proxy": "Beides folgt der IP des Proxys",
+  "Chosen by you: {names}": "Von dir gewählt: {names}",
+  "Screen {size}": "Bildschirm {size}",
+  "Shows this computer, the same one in every such profile.": "Zeigt diesen Computer, in jedem solchen Profil denselben.",
+  "Each profile gets a device of its own.": "Jedes Profil bekommt ein eigenes Gerät.",
+  "Paste another proxy": "Anderen Proxy einfügen",
+  "What happened": "Was geschehen ist",
+  "All {count} starts": {
+    "one": "{count} Start",
+    "other": "Alle {count} Starts"
+  },
+  "Opens with": "Öffnet mit",
+  "Warm-up": "Aufwärmen",
+  "{count} saved tabs": {
+    "one": "{count} gespeicherter Tab",
+    "other": "{count} gespeicherte Tabs"
+  },
+  "{count} in every profile": {
+    "one": "{count} in jedem Profil",
+    "other": "{count} in jedem Profil"
+  },
+  "{count} with a 2FA code": {
+    "one": "{count} mit 2FA-Code",
+    "other": "{count} mit 2FA-Code"
+  },
+  "Counted when the profile is closed": "Wird gezählt, wenn das Profil geschlossen ist",
+  "Not warmed up yet": "Noch nicht aufgewärmt",
+  "Any size": "Beliebige Größe",
+  "CDP port": "CDP-Port",
+  "Add a tag": "Tag hinzufügen",
+  "profile|Opened": "Geöffnet",
   "The note of {name} is saved.": "Die Notiz von {name} ist gespeichert.",
   "columns table width size reset show hide": "spalten tabelle breite größe zurücksetzen zeigen ausblenden",
   "The AI finds it": "Die KI findet es",

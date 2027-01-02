@@ -2084,6 +2084,14 @@ class SavedCookies(BaseModel):
     skipped: list[SkippedCookie] = Field(description='Given cookies that it did not take.')
 
 
+class CookieCount(NamedTuple):
+    """
+    Number of the cookies of a profile and of the sites that have set them.
+    """
+    cookies: int
+    sites: int
+
+
 class ParsedCookies(NamedTuple):
     """
     Cookies of a file, the ones that no browser takes apart from the others.

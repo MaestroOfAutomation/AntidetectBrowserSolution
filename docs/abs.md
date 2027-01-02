@@ -138,7 +138,7 @@ A profile keeps its device when the lists change.
 </picture>
 </p>
 
-In the app the editor of a profile shows what sites see. **New fingerprint** draws the device anew, and
+In the app the page of a profile shows what sites see. **New fingerprint…** in its **⋮** draws the device anew, and
 **Change device** picks a model or changes the graphics card, cores, memory or screen of any device.
 The menu of a profile has **New fingerprint…** and **Reset browser data…** under **More**, see
 [Start over with a profile](app.md#start-over-with-a-profile).
@@ -282,7 +282,8 @@ Chrome makes a key, the login cookie lives for minutes, and the site gives a new
 with this key. ABS does not answer such an offer, and the server of the site can see that.
 
 `"bound_keys": true` makes a profile with a macOS or a Windows 11 device answer as Chrome does. Put it into
-**More settings** → **Fingerprint keys**, or into `fingerprint_config` of the library and the local API.
+**For developers** → **Fingerprint keys** on the page of a profile, or into `fingerprint_config` of the library and the
+local API.
 Windows 10 and Linux devices stay silent: many Windows 10 PCs have no chip for such keys, and Chrome on Linux
 has no bound logins. It needs ABS 159.0.8154.113-1.
 
@@ -403,7 +404,7 @@ Google Chrome with this app still makes sense: on the device of your computer it
   with relaxed SIMD dot products takes a third to a half longer in a Windows or Linux profile: ABS computes them as
   an x86 processor does.
 - Extensions that programs of the computer add to Google Chrome do not get into a new ABS profile. Add yours with
-  **Add extension…** in the editor of the profile or from the Chrome Web Store.
+  **Extensions** → **Add extension…** on the page of the profile or from the Chrome Web Store.
 - In a window all macOS profiles share your real display. On Windows all profiles do, also without a window.
 - A window of a Windows or Linux profile is never larger than the screen of the profile: on a bigger monitor the
   green button and stretching by hand stop there, a second click on the button brings the old size back. Full screen

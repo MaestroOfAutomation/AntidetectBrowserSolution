@@ -586,3 +586,18 @@ async def test_import_goes_into_history_not_into_log(manager: ProfileManager, fo
     assert 'Cookies read' in log
     assert SECRET not in log
     assert SECRET not in (manager.store.profiles_path / profile_id / 'history.jsonl').read_text(encoding='utf-8')
+
+
+def test_count_of_closed_profile(manager: ProfileManager, folder: Path):
+    """Страница профиля считает cookies без браузера: '.mail.example' и 'mail.example' один сайт, у нового профиля их нет."""
+    profile = manager.store.find_profile('Shop')
+    write_cookies(folder / OLD_FILE, [make_cookie('sid', 'mail.example'), make_cookie('cart', '.mail.example'), make_cookie('sid', 'shop.example')])
+    assert manager.cookie_jar.count_cookies(profile) == (3, 2)
+    fresh = manager.store.save_profile(Profile(name='New'))
+    assert manager.cookie_jar.count_cookies(fresh) == (0, 0)
+
+
+def test_count_of_damaged_file(manager: ProfileManager, folder: Path):
+    """Испорченный файл cookies не роняет страницу профиля."""
+    (folder / OLD_FILE).write_bytes(b'not a database' * 100)
+    assert manager.cookie_jar.count_cookies(manager.store.find_profile('Shop')) is None

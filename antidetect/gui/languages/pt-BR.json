@@ -46,7 +46,6 @@
   "Saved. Applies after a restart.": "Salvo. Vale depois de reiniciar.",
   "Saved": "Salvo",
   "Stopping": "Fechando",
-  "What sites see after a restart": "O que os sites vão ver depois de reiniciar",
   "What sites see": "O que os sites veem",
   "New fingerprint…": "Novo fingerprint…",
   "New fingerprint": "Novo fingerprint",
@@ -2951,7 +2950,6 @@
   "Delete the template": "Excluir o modelo",
   "Save as a template": "Salvar como modelo",
   "A number is added to each one.": "Cada um recebe um número.",
-  "Each profile gets a device of its own.": "Cada perfil recebe um dispositivo próprio.",
   "Empty the trash?": "Esvaziar a lixeira?",
   "Download, {megabytes} MB": "Baixar, {megabytes} MB",
   "About Mihomo": "Sobre o Mihomo",
@@ -3411,6 +3409,40 @@
   "Reset columns": "Redefinir as colunas",
   "Reset the columns of all tables": "Redefinir as colunas de todas as tabelas",
   "Add a note": "Adicionar uma nota",
+  "Device and browser": "Dispositivo e navegador",
+  "Language and time": "Idioma e hora",
+  "Not known yet": "Ainda não se sabe",
+  "Both follow the IP of the proxy": "Os dois seguem o IP do proxy",
+  "Chosen by you: {names}": "Escolhido por você: {names}",
+  "Screen {size}": "Tela {size}",
+  "Shows this computer, the same one in every such profile.": "Mostra este computador, o mesmo em todos os perfis assim.",
+  "Each profile gets a device of its own.": "Cada perfil recebe um dispositivo próprio.",
+  "Paste another proxy": "Cole outro proxy",
+  "What happened": "O que aconteceu",
+  "All {count} starts": {
+    "one": "{count} início",
+    "other": "Todos os {count} inícios"
+  },
+  "Opens with": "Abre com",
+  "Warm-up": "Aquecimento",
+  "{count} saved tabs": {
+    "one": "{count} aba salva",
+    "other": "{count} abas salvas"
+  },
+  "{count} in every profile": {
+    "one": "{count} em todos os perfis",
+    "other": "{count} em todos os perfis"
+  },
+  "{count} with a 2FA code": {
+    "one": "{count} com código 2FA",
+    "other": "{count} com código 2FA"
+  },
+  "Counted when the profile is closed": "Contados quando o perfil está fechado",
+  "Not warmed up yet": "Ainda não aquecido",
+  "Any size": "Qualquer tamanho",
+  "CDP port": "Porta CDP",
+  "Add a tag": "Adicionar uma tag",
+  "profile|Opened": "Aberto",
   "The note of {name} is saved.": "A nota de {name} foi salva.",
   "columns table width size reset show hide": "colunas tabela largura tamanho redefinir mostrar ocultar",
   "The AI finds it": "A IA encontra",

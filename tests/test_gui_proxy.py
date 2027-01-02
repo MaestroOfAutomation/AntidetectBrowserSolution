@@ -1,4 +1,5 @@
 import asyncio
+from functools import partial
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -15,6 +16,7 @@ from antidetect.gui.sticky_field import SessionStateLine
 from antidetect.gui.widgets import ConfirmDialog
 from antidetect.manager import ProfileManager
 from antidetect.structures import Profile
+from tests.conftest import show_editor
 
 PROXY_TEXT = '203.0.113.7:1080:shop:secret'
 SESSION_TEXT = 'customer-bob:secret@pr.oxylabs.io:7777'
@@ -66,7 +68,7 @@ def add_proxy(state: GuiState, text: str = PROXY_TEXT) -> str:
 
 async def test_create_takes_typed_proxy(state: GuiState, editor: ProfileEditor):
     """Прокси и тег набраны без Enter, и сразу нажато «Create»: профиль получает оба, а не ходит со своего IP."""
-    async with user_simulation(lambda: editor.show(None)) as user:
+    async with user_simulation(partial(show_editor, editor, None)) as user:
         await user.open('/')
         editor.form.name = 'Shop'
         editor.tags_field.typed_text = 'warm'
@@ -81,7 +83,7 @@ async def test_create_takes_typed_proxy(state: GuiState, editor: ProfileEditor):
 @pytest.mark.parametrize(('text', 'is_sticky'), [(SESSION_TEXT, True), (PROXY_TEXT, False)])
 async def test_typed_proxy_turns_session_on(state: GuiState, editor: ProfileEditor, text: str, is_sticky: bool):
     """Набран прокси, который принимает id сессии: «Keep one IP» включается сам, иначе IP менялся бы на каждый запрос."""
-    async with user_simulation(lambda: editor.show(None)) as user:
+    async with user_simulation(partial(show_editor, editor, None)) as user:
         await user.open('/')
         editor.form.name = 'Shop'
         editor.proxy_field.paste_input.set_value(text)
@@ -96,7 +98,7 @@ async def test_picked_proxy_turns_session_on(state: GuiState, editor: ProfileEdi
     """Выбор из списка включает «Keep one IP», а выключенный человеком переключатель сам назад не включается."""
     proxy_id = add_proxy(state, SESSION_TEXT)
     profile = add_profiles(state=state, proxy_ids=[None])[0]
-    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
+    async with user_simulation(partial(show_editor, editor, profile.profile_id)) as user:
         await user.open('/')
         editor.proxy_field.select.set_value(proxy_id)
         editor._refresh()
@@ -113,7 +115,7 @@ async def test_script_choice_stays_off(state: GuiState, editor: ProfileEditor):
     """Прокси профилю дал скрипт, пока панель открыта: переключатель остаётся таким, каким его оставил скрипт."""
     proxy_id = add_proxy(state, SESSION_TEXT)
     profile = add_profiles(state=state, proxy_ids=[None])[0]
-    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
+    async with user_simulation(partial(show_editor, editor, profile.profile_id)) as user:
         await user.open('/')
         state.manager.store.update_profile(profile_id=profile.profile_id, changes={'proxy_id': proxy_id})
         editor._refresh()
@@ -160,7 +162,7 @@ async def test_new_template_turns_sessions_on(state: GuiState):
 
 async def test_create_stops_on_wrong_proxy(state: GuiState, editor: ProfileEditor):
     """Текст не похож на прокси: профиль не создаётся, причина остаётся под полем."""
-    async with user_simulation(lambda: editor.show(None)) as user:
+    async with user_simulation(partial(show_editor, editor, None)) as user:
         await user.open('/')
         editor.form.name = 'Shop'
         editor.proxy_field.paste_input.set_value('not a proxy')
@@ -187,7 +189,7 @@ async def test_close_with_typed_proxy(
 ):
     """Панель закрыли, не нажав Enter: прокси сохранён, а про неверный текст есть вопрос."""
     profile = add_profiles(state=state, proxy_ids=[None])[0]
-    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
+    async with user_simulation(partial(show_editor, editor, profile.profile_id)) as user:
         await user.open('/')
         editor.proxy_field.paste_input.set_value(text)
         editor._close()
@@ -198,7 +200,7 @@ async def test_close_with_typed_proxy(
 async def test_field_takes_rotation_link(state: GuiState, editor: ProfileEditor):
     """В поле профиля вставлена строка продавца со ссылкой смены IP: прокси сохранён вместе с ней, как на странице Proxies."""
     profile = add_profiles(state=state, proxy_ids=[None])[0]
-    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
+    async with user_simulation(partial(show_editor, editor, profile.profile_id)) as user:
         await user.open('/')
         editor.proxy_field.paste_input.set_value(f'{PROXY_TEXT} https://modem.example/change?key=1')
         editor._close()
@@ -215,7 +217,7 @@ async def test_field_takes_rotation_link(state: GuiState, editor: ProfileEditor)
 ])
 async def test_field_says_what_is_wrong(state: GuiState, editor: ProfileEditor, text: str, reason: str):
     """Две строки в поле для одного прокси, чужой тип, неверный порт: под полем своя причина, ничего не сохранено."""
-    async with user_simulation(lambda: editor.show(None)) as user:
+    async with user_simulation(partial(show_editor, editor, None)) as user:
         await user.open('/')
         editor.proxy_field.paste_input.set_value(text)
         assert not editor.proxy_field.take_typed()
@@ -226,7 +228,7 @@ async def test_field_says_what_is_wrong(state: GuiState, editor: ProfileEditor, 
 async def test_blur_keeps_half_typed_tag(state: GuiState, editor: ProfileEditor):
     """Запоздалый blur соседнего поля сохраняет форму, но недописанный тег не трогает."""
     profile = add_profiles(state=state, proxy_ids=[None])[0]
-    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
+    async with user_simulation(partial(show_editor, editor, profile.profile_id)) as user:
         await user.open('/')
         editor.form.notes = 'typed'
         editor.tags_field.typed_text = 'wa'
@@ -241,7 +243,7 @@ async def test_blur_keeps_half_typed_tag(state: GuiState, editor: ProfileEditor)
 async def test_typed_texts_survive_quit(state: GuiState, editor: ProfileEditor, is_app_closed: bool):
     """Тег и прокси набраны без Enter, и тут закрыли приложение или вкладку: они сохранены."""
     profile = add_profiles(state=state, proxy_ids=[None])[0]
-    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
+    async with user_simulation(partial(show_editor, editor, profile.profile_id)) as user:
         await user.open('/')
         editor.tags_field.typed_text = 'warm'
         editor.proxy_field.paste_input.set_value(PROXY_TEXT)
@@ -276,7 +278,7 @@ async def test_typed_address_survives_quit(state: GuiState, text: str, saved_url
 async def test_one_undo_after_new_fingerprint(state: GuiState, editor: ProfileEditor):
     """После нового отпечатка на панели одна кнопка Undo, после следующей правки — обе: они отменяют разное."""
     profile = add_profiles(state=state, proxy_ids=[None], browser='abs', seed=7)[0]
-    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
+    async with user_simulation(partial(show_editor, editor, profile.profile_id)) as user:
         await user.open('/')
         editor._renew_fingerprint()
         assert editor.save_status.undo_button.visible is False

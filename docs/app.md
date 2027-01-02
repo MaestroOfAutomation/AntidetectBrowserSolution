@@ -126,7 +126,7 @@ A switch in Settings → Behaviour turns it off, the text about the versions the
   open tabs.
 - A new profile starts on ABS where it has a build. Google Chrome and Chromium are one click away, for
   one profile or for all new ones in Settings.
-- Every change saves itself. When a running browser has to start again for it, the editor offers
+- Every change saves itself. When a running browser has to start again for it, the page of the profile offers
   **Restart**. A profile that runs on an older ABS than the installed one offers **Restart to update**
   in its row.
 - A row says where sites see the profile, on which device and what it does: **Open** and for how long, an **AI task**,
@@ -153,8 +153,9 @@ A switch in Settings → Behaviour turns it off, the text about the versions the
   unlike low-end or battery-saver modes.
 - Every profile has a color in the table, on the wall and in the frame of its browser. In ABS from 160 on its name stands
   on this color in the toolbar, and the icon of the browser in the Dock or on the taskbar of Windows has the number of the
-  profile, `17` for `Shop 17`, or its first letters. In other browsers the profile menu shows the name. **Color** in the
-  editor changes the color, the browser follows at its next start. Sites see none of it.
+  profile, `17` for `Shop 17`, or its first letters. In other browsers the profile menu shows the name. A click on the
+  name on the page of the profile changes the name and the color, the browser follows at its next start. Sites see none
+  of it.
 - `Ctrl+K`, on a Mac `⌘K`, or **Find** on the left finds a profile, a proxy, an extension, a task, an action or a setting
   by any word for it and does it: `start shop 1`, `import`, `own ip`, `dark`. Without a word it shows what you did last.
   `delete`, `stop`, `restart` and `new ip` without the whole name of a profile ask first.
@@ -163,12 +164,16 @@ A switch in Settings → Behaviour turns it off, the text about the versions the
 - The own window opens in the size and at the place where you closed it. When that monitor is gone, it comes up whole on
   another one.
 
-The editor shows what sites see of a profile:
+A click on a profile opens its page. Three cards at the top say what sites see: the place, the device with the browser,
+the language with the time. The links in them change the proxy, the device and the rest. Below stand the logins with
+their 2FA codes, the first pages, extensions, cookies, warm-up, AI tasks, the window and what developers need, a click
+opens a row. On the right is the live screen of an open profile and what happened in it before. `Esc` or **‹** brings
+the list back, and the address of the page opens the same profile again:
 
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-editor-dark.png">
-  <img alt="The editor of a profile: a Windows laptop with a German proxy and what sites see of it" src="screenshots/gui-editor-light.png">
+  <img alt="The page of a profile: a Windows laptop with a German proxy and what sites see of it" src="screenshots/gui-editor-light.png">
 </picture>
 </p>
 
@@ -345,7 +350,7 @@ folder of its own. Once it has left, they land in your downloads folder again.
 
 ### Check a profile
 
-**Check profile…** in the menu of a profile or in the editor opens a copy of the profile without a
+**Check profile…** in the menu of a profile or on its page opens a copy of the profile without a
 window and reads what a page sees: the device, the time zone, the languages, WebRTC and the exit IP. A problem
 has a link to the setting that fixes it. Below the problems it names what is good to know, such as a missing
 proxy or a second profile with the same device.
@@ -515,7 +520,7 @@ a file can be dropped on the page. Before it adds one, it shows what the extensi
 </p>
 
 The button of an extension says where it loads: in every profile, in those with a tag, in those that you choose or
-in none. Later profiles with the tag load it too. **More settings → Extensions** in the editor of a profile turns
+in none. Later profiles with the tag load it too. **Extensions** on the page of a profile turns
 each one on or off for this profile alone.
 
 **Updates.** The app asks the Chrome Web Store once a day, over your own IP and not through your proxies, and puts a
