@@ -116,6 +116,8 @@ def test_every_text_of_window_is_in_catalogs(code: str):
 
 def test_messages_of_core_are_translated(code: str, used_keys: set[str], monkeypatch: pytest.MonkeyPatch):
     """Сообщения ядра узнаются по словарю, и лишних текстов в нём нет."""
+    # Готовый перевод из другого теста этого процесса ключей уже не спросит.
+    LANGUAGE.catalog.finished_by_text.clear()
     find = LANGUAGE.catalog.find
 
     def find_and_remember(english: str, count: object) -> str:
