@@ -3048,5 +3048,7 @@
   "{count} starts, {cost} for the AI": "시작 {count}회, AI 비용 {cost}",
   "No results yet": "아직 결과가 없습니다",
   "What the AI finds comes here as soon as a run ends.": "실행이 끝나면 AI가 찾은 내용이 여기에 표시됩니다.",
-  "The AI at {host} does not answer: check its address or pick another AI": "{host}의 AI가 응답하지 않습니다. 주소를 확인하거나 다른 AI를 선택하세요"
+  "The AI at {host} does not answer: check its address or pick another AI": "{host}의 AI가 응답하지 않습니다. 주소를 확인하거나 다른 AI를 선택하세요",
+  "Its page will show up here.": "페이지가 여기에 나타납니다.",
+  "{days} d": "{days}일"
 }

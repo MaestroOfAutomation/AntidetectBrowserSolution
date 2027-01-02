@@ -3893,5 +3893,7 @@
   },
   "No results yet": "Результатів поки немає",
   "What the AI finds comes here as soon as a run ends.": "Що ШІ знайшов, з’явиться тут, щойно запуск завершиться.",
-  "The AI at {host} does not answer: check its address or pick another AI": "ШІ за адресою {host} не відповідає: перевірте адресу або виберіть інший ШІ"
+  "The AI at {host} does not answer: check its address or pick another AI": "ШІ за адресою {host} не відповідає: перевірте адресу або виберіть інший ШІ",
+  "Its page will show up here.": "Тут з’явиться його сторінка.",
+  "{days} d": "{days} д"
 }

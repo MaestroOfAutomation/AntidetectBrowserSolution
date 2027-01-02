@@ -23,6 +23,8 @@ from antidetect.structures import GeoInfo, Proxy, ProxyCheck, ProxyEntry, utc_no
         (timedelta(seconds=20), 'Just now'),
         (timedelta(minutes=5), '5 min'),
         (timedelta(hours=2, minutes=10), '2 h 10 min'),
+        (timedelta(hours=1, seconds=40), '1 h'),
+        (timedelta(days=3, minutes=9), '3 d'),
         (timedelta(days=3, hours=4), '3 d 4 h'),
     ],
 )

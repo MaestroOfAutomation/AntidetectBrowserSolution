@@ -105,6 +105,27 @@ def test_arrows_open_and_close_submenu(code: str, place: str, pressed: list[str]
     """) == pressed
 
 
+@pytest.mark.parametrize(('focus_place', 'pressed'), [('', ['back']), ('input, textarea', ['blur']), ('.screen', [])])
+def test_escape_leaves_page(focus_place: str, pressed: list[str]):
+    """Esc возвращает к списку, из поля сначала выводит, а в живом экране принадлежит сайту."""
+    script = SHORTCUTS_SCRIPT.replace('<script>', '').replace('</script>', '')
+    assert run_node(f"""
+        const pressed = [], handlers = {{click: [], keydown: []}};
+        const back = {{offsetParent: {{}}, click: () => pressed.push('back')}};
+        const document = {{
+          addEventListener: (name, handler) => handlers[name].push(handler), querySelector: () => null,
+          querySelectorAll: (selector) => selector === '.page-back' ? [{{offsetParent: null}}, back] : [],
+        }};
+        {script}
+        const target = {{
+          matches: (selector) => selector === {json.dumps(focus_place)}, closest: (selector) => selector === {json.dumps(focus_place)} ? {{}} : null,
+          blur: () => pressed.push('blur'),
+        }};
+        handlers.keydown.forEach((handler) => handler({{code: 'Escape', target, preventDefault() {{}}}}));
+        console.log(JSON.stringify(pressed));
+    """) == pressed
+
+
 @pytest.mark.parametrize(('shown', 'pressed'), [([True, False], ['0']), ([False, True], ['1']), ([False, False], [])])
 def test_shortcut_n_presses_visible_button(shown: list[bool], pressed: list[str]):
     """На пустой странице кнопка шапки скрыта: клавиша N нажимает ту, что на экране."""

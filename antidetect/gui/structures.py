@@ -585,12 +585,11 @@ class ScreenSize(StrEnum):
 
 class ScreenMode(StrEnum):
     """
-    What the live screen of a page shows and who works there.
+    State of the live screen of a page by the one who works there.
     """
     LIVE = 'live'
     TAKING = 'taking'
     DRIVEN = 'driven'
-    # Another window of the app drives the page.
     HELD = 'held'
     STEP = 'step'
     ENDED = 'ended'
@@ -759,7 +758,7 @@ class Amount(NamedTuple):
 
 class RunActions(NamedTuple):
     """
-    What the page of a run leaves to the page with the tasks.
+    Work that the page of a run leaves to the page with the tasks.
     """
     go_back: Callable[[], object]
     open_run: Callable[[str], object]

@@ -3878,5 +3878,7 @@
   },
   "No results yet": "Результатов пока нет",
   "What the AI finds comes here as soon as a run ends.": "Что ИИ нашёл, появится здесь, как только запуск закончится.",
-  "The AI at {host} does not answer: check its address or pick another AI": "ИИ по адресу {host} не отвечает: проверьте адрес или выберите другой ИИ"
+  "The AI at {host} does not answer: check its address or pick another AI": "ИИ по адресу {host} не отвечает: проверьте адрес или выберите другой ИИ",
+  "Its page will show up here.": "Здесь появится его страница.",
+  "{days} d": "{days} д"
 }

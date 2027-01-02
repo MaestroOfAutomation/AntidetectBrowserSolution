@@ -497,10 +497,17 @@ HISTORY_COLUMNS: list[dict] = [
     },
     {
         'name': 'exit',
+        'label': 'Location',
+        'field': 'place',
+        'align': 'left',
+        'headerStyle': 'width: clamp(104px, 20vw, 200px)',
+    },
+    {
+        'name': 'ip',
         'label': 'Exit IP',
         'field': 'ip',
         'align': 'left',
-        'headerStyle': 'width: clamp(150px, 27vw, 250px)',
+        'headerStyle': 'width: clamp(104px, 12vw, 120px)',
     },
     {
         'name': 'device',
@@ -654,19 +661,20 @@ LAST_STARTED_SLOT = """
 PROFILE_ACTIONS_SLOT = """
 <q-td :props="props">
   <div class="row-actions">
-    <q-btn v-if="props.row.action === 'cancel'" flat no-caps label="[[Cancel]]" class="btn-row"
+    <q-btn v-if="props.row.action === 'cancel'" flat no-caps icon="sym_o_close"
+           label="[[Cancel]]" class="btn-row"
            :aria-label="'[[Cancel {name}]]'.replace('{name}', () => props.row.name)"
            @click="() => $parent.$emit('stop', props.row)"></q-btn>
-    <q-btn v-else-if="props.row.action === 'stopping'" flat no-caps disable label="[[Stopping]]"
-           class="btn-row btn-stopping"
+    <q-btn v-else-if="props.row.action === 'stopping'" flat no-caps disable icon="sym_o_stop"
+           label="[[Stopping]]" class="btn-row btn-stopping"
            :aria-label="'[[{name} is stopping]]'
              .replace('{name}', () => props.row.name)"></q-btn>
-    <q-btn v-else-if="props.row.action === 'answer'" flat no-caps label="[[Answer]]"
-           class="btn-row asks"
+    <q-btn v-else-if="props.row.action === 'answer'" flat no-caps icon="sym_o_reply"
+           label="[[Answer]]" class="btn-row asks"
            :aria-label="'[[Answer in {name}]]'.replace('{name}', () => props.row.name)"
            @click="() => $parent.$emit('open_run', props.row)"></q-btn>
-    <q-btn v-else-if="props.row.action === 'give_back'" flat no-caps label="[[Give back]]"
-           class="btn-row asks"
+    <q-btn v-else-if="props.row.action === 'give_back'" flat no-caps icon="sym_o_undo"
+           label="[[Give back]]" class="btn-row asks"
            :aria-label="'[[Give {name} back to the AI]]'.replace('{name}', () => props.row.name)"
            @click="() => $parent.$emit('give_back', props.row)"></q-btn>
     <q-btn v-else-if="props.row.action === 'watch'" flat no-caps icon="sym_o_visibility"
@@ -800,9 +808,9 @@ CHILD_LOCATION_TEMPLATE = """
 # A long list draws only the rows in sight, 36 px each.
 # Trap: a cell that spans a column hidden by theme.css makes Chrome add an empty column, and the
 # table gets narrower than the page.
-PROXY_COLUMN_WIDTH_BY_CLASS: dict[str, int] = {
-    'col-label': 1240,
-    'col-used': 1090,
+PROXY_COLUMN_WIDTH_BY_CLASS: dict[str, str] = {
+    'col-label': '1240',
+    'col-used': '(/^(en|zh|ja|ko)/.test($q.lang.isoName) ? 1090 : 1140)',
 }
 HIDDEN_COLUMN_COUNT = ' + '.join([
     "props.cols.filter((col) => col.classes?.endsWith(' unseen')).length",
@@ -1350,23 +1358,19 @@ OFFER_BODY_SLOT = """
 
 HISTORY_ROW_SLOT = """
 <q-tr v-if="props.row.day" class="day">
-  <q-td colspan="5">{{ props.row.day }}</q-td>
+  <q-td colspan="6">{{ props.row.day }}</q-td>
 </q-tr>
 <q-tr>
   <q-td>{{ props.row.time }}</q-td>
   <q-td :class="props.row.length_class" :title="props.row.length_title">
     {{ props.row.length }}
   </q-td>
-  <q-td v-if="props.row.ip || props.row.exit_text">
-    <div v-if="props.row.ip" class="event-exit">
-      <span class="mono">{{ props.row.country_code }}</span>
-      <span class="cut">{{ props.row.city }}</span>
-      <span class="mono muted" :title="props.row.full_ip">{{ props.row.ip }}</span>
-    </div>
-    <div v-else :class="props.row.exit_class">{{ props.row.exit_text }}</div>
+  <q-td v-if="props.row.place" :colspan="props.row.ip ? 1 : 2">
+    <div :class="props.row.place_class">{{ props.row.place }}</div>
     <div v-for="text in props.row.exit_changes" class="hint warn">{{ text }}</div>
   </q-td>
-  <q-td v-if="props.row.text" class="muted" :colspan="props.row.ip ? 2 : 3">
+  <q-td v-if="props.row.ip" class="muted" :title="props.row.full_ip">{{ props.row.ip }}</q-td>
+  <q-td v-if="props.row.text" class="muted" :colspan="props.row.ip ? 2 : 4">
     {{ props.row.text }}
   </q-td>
   <template v-else>

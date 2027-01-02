@@ -3048,5 +3048,7 @@
   "{count} starts, {cost} for the AI": "{count} 次啟動，AI 費用 {cost}",
   "No results yet": "還沒有結果",
   "What the AI finds comes here as soon as a run ends.": "執行結束後，AI 找到的內容會顯示在這裡。",
-  "The AI at {host} does not answer: check its address or pick another AI": "位於 {host} 的 AI 沒有回應：請檢查位址或選擇其他 AI"
+  "The AI at {host} does not answer: check its address or pick another AI": "位於 {host} 的 AI 沒有回應：請檢查位址或選擇其他 AI",
+  "Its page will show up here.": "頁面會顯示在這裡。",
+  "{days} d": "{days} 天"
 }

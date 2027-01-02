@@ -11,7 +11,7 @@
 - [Logins](#logins), [sign in](#sign-in), [passkeys](#passkeys), [where they are](#where-the-logins-are)
 - [AI automation](#ai-automation), [connect an AI](#connect-an-ai), [write a task](#write-a-task),
   [values for many runs](#values-for-many-runs), [schedule](#start-by-a-schedule),
-  [start from a script](#start-from-a-script), [watch and answer](#watch-and-answer),
+  [start from a script](#start-from-a-script), [watch and answer](#watch-and-answer), [take control](#take-control),
   [results](#compare-the-results), [what it learns](#what-it-learns), [share an automation](#share-an-automation),
   [codes by SMS](#codes-by-sms), [what the AI gets](#what-the-ai-gets)
 - [Use with your AI agent](#use-with-your-ai-agent)
@@ -181,7 +181,8 @@ the list back, and the address of the page opens the same profile again:
 
 The second of the two buttons beside **New profile** shows the running profiles as a wall of their pages, live. A card
 says who works in the profile: the AI with its step, or a warm-up. A click brings the window of the profile to the
-front, or shows a large picture of one without a window. The search and the tags work here too.
+front, or opens the live page of one without a window: press **Take control** there and
+[use it yourself](#take-control). The search and the tags work here too.
 
 - **Arrange windows** puts the open windows in a grid or in a row. Their size stays, as sites see it: windows that do not
   fit lie over each other. A minimized or full screen window stays where it is.
@@ -869,12 +870,19 @@ changes the profiles, the values and the schedule of a task that you have made.
 </picture>
 </p>
 
-**Steps** shows what the AI saw and did beside its last page, **Screenshots** each page, **Details** the values, the
-exit IP, the model and the cost, and **AI talk** every question to the AI with its answer. The AI asks you for a code
-from a letter, a captcha, a choice that costs money, and before a payment, unless the task itself says to pay. Type
-the answer below, Enter sends it. After the end the same field takes what to do next, in the same browser if it is
-still open. A file that a site gives stays in the folder of the run: **Open the folder** under the steps shows it. The
-downloads folder has it too. A program that Chrome asks you about before it keeps it is no reason for the task to wait.
+The page of a run shows its browser **live**: the tabs, the address and the page, as the AI works in them. The pointer
+shows where its mouse is and a ring shows each click. The arrows in the corner of the page make it as large as the window.
+Below are the values of the task and what the AI has found so far. The app takes these pictures only while you look at
+them, and the page does not notice it.
+
+**Steps** go from the last one down, with the time of the run, what the AI did and what it saw. Click a step and its
+screenshot takes the place of the live page, the arrow keys go to the next one. **Details** has the values, the exit IP,
+the model, the cost and **The whole talk with the AI**. All screenshots and files are in **⋮ → Files and pictures…**
+
+The AI asks you for a code from a letter, a captcha, a choice that costs money, and before a payment, unless the task
+itself says to pay. Type the answer beside the page, Enter sends it. After the end the same field takes what to do next,
+in the same browser if it is still open. A file that a site gives stays in the folder of the run, the downloads folder has
+it too. A program that Chrome asks you about before it keeps it is no reason for the task to wait.
 
 A task that finds a thing by its look, "my stolen bike: blue frame, flat handlebar", is decided by photos. The AI looks
 closer at the photo of each ad before it writes to somebody, and the step shows this photo with what the AI saw on it.
@@ -952,7 +960,8 @@ gone. Its runs then stand where they are with their pages open, and a line above
   the next starts of the task*.
 
 When the AI says that it is done, a second question checks the last page against the task: **Success**, **Failed** or
-**Unclear**, with the reason. It can be wrong: **Mark as…** sets another outcome, and yours stays.
+**Unclear**, with the reason. When the AI is not sure, **It is right** and **It failed** beside the reason let you
+decide. It can be wrong: **⋮ → Mark as…** sets another outcome, and yours stays.
 On 24 December 2026 we ran 22 test tasks twice each, and all 44 runs ended right. Earlier runs of the same tasks got 40
 and 43.
 
@@ -965,8 +974,31 @@ takes the place of the earlier one, and a line above it leads to the tries befor
 **Try 3 failed again** does the same for all failed runs of a start. The unclear ones wait in **⋮ → Try 2 unclear
 again…**. When a task makes new profiles, **In new profiles…** opens the form with only these runs.
 
-After a success the button is **Start again**, it begins the same runs anew. **Edit** opens the task. **Run in them
-again** there takes the profiles that the runs have made, in place of new ones.
+After a success **Try again** on the page of a run begins it anew, **Start again** above the runs of a start does it for
+all of them. **Edit** opens the task, for one run it is **⋮ → Edit task**. **Run in them again** there takes the profiles
+that the runs have made, in place of new ones.
+
+### Take control
+
+A login that only you can do, a captcha, a wrong turn of the AI: press **Take control** on the page of the run and use its
+browser right there, in the live picture. It works without a window, in Docker and from another computer too.
+
+- **You see and do what the page needs**: click, double-click, drag, scroll, type, paste and copy, go back, open an
+  address, change the tab. Lists, questions of the site and the choice of a file open over the picture.
+- **Sites see the usual mouse and typing of this profile.** The app does not send your own movements: the hand of the
+  profile goes to the place that you click, so a press in a new place comes about a second later. It types at its own pace.
+- **The AI waits and sees nothing.** It gets no screenshots and no questions, the time of the run stands still, and what
+  you type is in no step and no log. Only an answer that the model has already begun can still add its price. Write beside
+  the page what the AI should know, such as *I signed in, go on with the price*, and press **Give back to the AI**. It then
+  reads the page as you left it, so close what it should not see.
+- **One person drives.** Another window of the app sees *Another window drives*. When you close the tab or the connection
+  is lost, the app lets go of the mouse and the keys, and the AI waits until somebody presses **Give back to the AI**.
+
+Without a task it is the same: open a running profile without a window on the [wall](#wall-of-running-profiles), press
+**Take control**, and **Done** at the end.
+
+What does not work in the picture: questions of the browser itself, such as *shop.example wants to know your location*,
+a right click in a profile with a window, and its tabs. Use **⋮ → Show the window** for them.
 
 ### Compare the results
 

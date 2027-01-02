@@ -307,7 +307,7 @@ class Point(NamedTuple):
 
 class HandStepKind(StrEnum):
     """
-    What a person does over the live picture of a page.
+    Kind of a step that a person does over the live picture of a page.
     """
     ALIVE = 'alive'
     REST = 'rest'
@@ -322,13 +322,12 @@ class HandStepKind(StrEnum):
 
 class HandStep(BaseModel):
     """
-    One step of a person over the live picture, with its place in the points of the page.
+    Step of a person over the live picture, with its place in the points of the page.
     """
     kind: HandStepKind
     x: float = 0.0
     y: float = 0.0
     button: Literal['left', 'middle', 'right'] = 'left'
-    # The second press of a double click has 2.
     count: int = 1
     dx: float = 0.0
     dy: float = 0.0
@@ -846,7 +845,6 @@ class AiRun(StoredModel):
     model: str
     status: RunStatus = RunStatus.WAITING
     is_opening: bool = Field(default=False, exclude=True)
-    # The person has taken control of the page, the AI waits until they give it back.
     is_page_taken: bool = Field(default=False, exclude=True)
     is_broken_off: bool = False
     verdict: Verdict | None = None

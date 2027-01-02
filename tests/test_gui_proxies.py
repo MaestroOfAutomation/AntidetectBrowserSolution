@@ -277,13 +277,22 @@ async def test_failed_child_keeps_proxy(state: GuiState, page: ProxiesPage, prov
 def test_open_row_spans_shown_columns():
     """Ширины, при которых theme.css прячет столбцы, те же, что в шаблоне раскрытой строки."""
     theme = (Path(slots.__file__).parent / 'theme.css').read_text(encoding='utf-8')
-    hidden_below = {
-        column: int(width) + 1
-        for width, column in re.findall(r'@media \(max-width: (\d+)px\) \{ \.(col-[a-z]+) \{ display: none; \} \}', theme)
-    }
+    hidden_below: dict[str, list[int]] = {}
+    for width, column in re.findall(r'@media \(max-width: (\d+)px\) \{.*?\.(col-[a-z]+) \{ display: none; \} \}', theme):
+        hidden_below.setdefault(column, []).append(int(width) + 1)
     columns = {column['classes'] for column in slots.PROXY_COLUMNS if 'classes' in column}
-    shown_from = {column: width for column, width in hidden_below.items() if column in columns}
-    assert shown_from == slots.PROXY_COLUMN_WIDTH_BY_CLASS
+    shown_from = {column: widths for column, widths in hidden_below.items() if column in columns}
+    assert shown_from == {
+        column: [int(width) for width in re.findall(r'\d+', text)]
+        for column, text in slots.PROXY_COLUMN_WIDTH_BY_CLASS.items()
+    }
+
+
+def test_notice_takes_room_of_page():
+    """Полоса сообщения сверху сжимает страницу: с height: 100% последние кнопки уходили за край окна."""
+    theme = (Path(slots.__file__).parent / 'theme.css').read_text(encoding='utf-8')
+    assert '.main > .q-tab-panels { flex: 1 1 0; min-height: 0;' in theme
+    assert '.page-notices { flex: none;' in theme
 
 
 def test_theme_knows_steps_of_tight_header():

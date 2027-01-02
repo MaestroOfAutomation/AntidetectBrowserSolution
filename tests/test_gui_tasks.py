@@ -1927,7 +1927,7 @@ async def test_one_run_goes_before_others(state: GuiState, monkeypatch, uses_new
         [trial] = state.ai.run_by_id.values()
         assert trial.row_id == row_ids[0]
         trial.status, trial.duration_s, trial.cost_usd = RunStatus.STOPPED, 90.0, 0.01
-        for verdict, words in ((None, TRIAL_FAILED_TEXT), (Verdict.SUCCESS, 'It works: 0:90, $0.010.')):
+        for verdict, words in ((None, TRIAL_FAILED_TEXT), (Verdict.SUCCESS, 'It works: 1:30, $0.010.')):
             trial.verdict = verdict
             state.ai.mark_changed()
             with user:

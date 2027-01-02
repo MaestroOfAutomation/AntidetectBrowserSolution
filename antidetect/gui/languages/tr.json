@@ -33,7 +33,7 @@
   "This proxy is deleted already.": "Bu proxy zaten silinmiş.",
   "Saved. Applies after a restart.": "Kaydedildi. Yeniden başlatınca geçerli olur.",
   "Saved": "Kaydedildi",
-  "Stopping": "Durduruluyor",
+  "Stopping": "Kapanıyor",
   "What sites see": "Sitelerin gördüğü",
   "New fingerprint…": "Yeni parmak izi…",
   "New fingerprint": "Yeni parmak izi",
@@ -3048,5 +3048,7 @@
   "{count} starts, {cost} for the AI": "{count} başlatma, yapay zekâ için {cost}",
   "No results yet": "Henüz sonuç yok",
   "What the AI finds comes here as soon as a run ends.": "Yapay zekânın buldukları, bir çalıştırma biter bitmez burada görünür.",
-  "The AI at {host} does not answer: check its address or pick another AI": "{host} adresindeki yapay zekâ yanıt vermiyor: adresini kontrol edin ya da başka bir yapay zekâ seçin"
+  "The AI at {host} does not answer: check its address or pick another AI": "{host} adresindeki yapay zekâ yanıt vermiyor: adresini kontrol edin ya da başka bir yapay zekâ seçin",
+  "Its page will show up here.": "Sayfası burada görünecek.",
+  "{days} d": "{days} g"
 }

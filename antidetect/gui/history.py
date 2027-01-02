@@ -20,7 +20,12 @@ from antidetect.gui.table_columns import TableColumns
 from antidetect.gui.widgets import Buttons
 from antidetect.history import ProfileHistory
 from antidetect.store import Store
-from antidetect.structures import HistoryEvent, HistoryEventKind, Profile
+from antidetect.structures import (
+    HistoryChangeCode,
+    HistoryEvent,
+    HistoryEventKind,
+    Profile,
+)
 from antidetect.warm_up.structures import DeedCounts
 
 
@@ -91,23 +96,22 @@ class HistoryDialog:
 
     def _generate_exit_cells(self, event: HistoryEvent) -> dict:
         """
-        Generate the country, city and IP of an event, or why it has none.
+        Generate the place and the IP of an event, or why it has none.
         """
         if event.geo:
             return {
-                'country_code': event.geo.country_code,
-                'city': event.geo.city,
+                'place': Formatter.city(event.geo.place),
                 'ip': self.formatter.short_ip(event.geo.ip),
                 'full_ip': event.geo.ip,
             }
 
         if event.has_proxy:
             return {
-                'exit_text': say('The proxy did not answer'),
-                'exit_class': 'bad',
+                'place': say('The proxy did not answer'),
+                'place_class': 'bad',
             }
 
-        return {'exit_text': say('Your own IP')}
+        return {'place': say('Your own IP')}
 
     def _generate_length_cells(
         self,
@@ -138,7 +142,13 @@ class HistoryDialog:
         cells: dict[str, list[str]] = {}
         for change in event.changes:
             text: str = say('another fingerprint')
-            if change.before:
+            if change.code in {
+                HistoryChangeCode.COUNTRY,
+                HistoryChangeCode.OWN_IP,
+            }:
+                place: str = Formatter.city(change.before)
+                text = say('before: {what}', what=place)
+            elif change.before:
                 text = say('before: {what}', what=Formatter.device(change.before))
             cells.setdefault(HISTORY_CELL_BY_CODE[change.code], []).append(text)
         if event.ip_changes:

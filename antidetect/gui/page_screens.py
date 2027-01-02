@@ -38,15 +38,7 @@ class PageScreen:
         self.front_interval_s: float = 1.0
         self.start_timeout_s: float = 5.0
         self.watch_pause_s: float = 0.1
-        # A person who drives sees what a click has done at once.
         self.drive_pause_s: float = 0.03
-
-    @property
-    def is_watched(self) -> bool:
-        """
-        Check if somebody looks at the pictures now.
-        """
-        return self._determine_side() > 0
 
     def _determine_side(self) -> int:
         """
@@ -62,6 +54,13 @@ class PageScreen:
             ),
             default=0,
         )
+
+    @property
+    def is_watched(self) -> bool:
+        """
+        Check if somebody looks at the pictures now.
+        """
+        return self._determine_side() > 0
 
     def _leave(self):
         """
@@ -83,10 +82,14 @@ class PageScreen:
             self.drivers.find_agent(self.profile_id)
             or self.drivers.find_driver(self.profile_id),
         )
-        is_late: bool = monotonic() - self.looked_for_front_at > self.front_interval_s
+        known_s: float = monotonic() - self.looked_for_front_at
+        is_late: bool = known_s > self.front_interval_s
         if not has_hand and is_late:
             self.looked_for_front_at = monotonic()
-            reader.page = await self.drivers.find_front_page(self.profile_id) or reader.page
+            front_page: Page | None = await self.drivers.find_front_page(
+                self.profile_id,
+            )
+            reader.page = front_page or reader.page
 
         return reader.page
 
@@ -107,7 +110,11 @@ class PageScreen:
             self._leave()
             self.cast = TabCast(page=page, side=side)
         is_driven: bool = bool(self.drivers.find_driver(self.profile_id))
-        self.cast.interval_s = self.drive_pause_s if is_driven else self.watch_pause_s
+        self.cast.interval_s = (
+            self.drive_pause_s
+            if is_driven
+            else self.watch_pause_s
+        )
         if is_same:
             return
 
@@ -201,7 +208,10 @@ class PageScreens:
         if not screen or not screen.frame:
             return None
 
-        return Point(x=place.x / screen.frame.width, y=place.y / screen.frame.height)
+        return Point(
+            x=place.x / screen.frame.width,
+            y=place.y / screen.frame.height,
+        )
 
     def _find_screen(self, profile_id: str) -> PageScreen | None:
         """

@@ -45,7 +45,7 @@
   "This proxy is deleted already.": "Ce proxy est déjà supprimé.",
   "Saved. Applies after a restart.": "Enregistré. Pris en compte après un redémarrage.",
   "Saved": "Enregistré",
-  "Stopping": "Arrêt en cours",
+  "Stopping": "Arrêt…",
   "What sites see": "Ce que voient les sites",
   "New fingerprint…": "Nouvelle empreinte…",
   "New fingerprint": "Nouvelle empreinte",
@@ -3564,5 +3564,7 @@
   },
   "No results yet": "Pas encore de résultats",
   "What the AI finds comes here as soon as a run ends.": "Ce que l’IA trouve arrive ici dès qu’une exécution se termine.",
-  "The AI at {host} does not answer: check its address or pick another AI": "L’IA à l’adresse {host} ne répond pas : vérifiez son adresse ou choisissez une autre IA"
+  "The AI at {host} does not answer: check its address or pick another AI": "L’IA à l’adresse {host} ne répond pas : vérifiez son adresse ou choisissez une autre IA",
+  "Its page will show up here.": "Sa page apparaîtra ici.",
+  "{days} d": "{days} j"
 }

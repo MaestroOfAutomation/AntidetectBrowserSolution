@@ -3,24 +3,25 @@
           display: flex; flex-direction: column; border-radius: 10px; background: var(--bar);
           box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
 .screen[data-mode=driven] { --bar: var(--accent); box-shadow: 0 0 0 3px var(--accent); }
-.screen-tabs { flex: none; display: flex; align-items: center; gap: var(--gap-s); height: 36px; padding: 6px 8px 0;
+.screen-tabs { flex: none; display: flex; align-items: center; gap: var(--gap-s); height: 36px; padding: 4px 8px 0;
                font-size: 12px; line-height: 16px; }
 .screen-tab-list { flex: 1 1 0; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 4px;
                    overflow: hidden; }
-.screen-tab { flex: 0 1 auto; display: flex; align-items: center; gap: 4px; min-width: 32px; max-width: 220px; height: 30px;
+.screen-tab { flex: 0 5 auto; display: flex; align-items: center; gap: 4px; min-width: 32px; max-width: 220px; height: 32px;
               padding: 0 10px; border-radius: 8px 8px 0 0; color: var(--text-2); }
-.screen-tab.shown { flex-shrink: 0.2; background: var(--bg); color: var(--text); }
+/* Trap: shrinks that sum up to less than 1 take only that part of the missing room. */
+.screen-tab.shown { flex-shrink: 1; background: var(--bg); color: var(--text); }
 .screen-tabs .q-btn.btn-icon { flex: none; width: 22px; min-width: 22px; height: 22px; min-height: 22px; font-size: 8px; }
 .screen-tab .q-btn.btn-icon { margin-right: -6px; }
 [data-mode=driven] .screen-tab:not(.shown) { color: var(--on-accent); cursor: pointer; }
 [data-mode=driven] .screen-tab:not(.shown):hover { background: color-mix(in srgb, var(--on-accent) 16%, transparent); }
 [data-mode=driven] :is(.screen-tab:not(.shown), .screen-tab-list) > .q-btn.btn-icon .q-icon { color: var(--on-accent); }
-.screen-mark, .screen-take { flex: none; display: flex; align-items: center; gap: 6px; padding: 0 4px; font-weight: 600;
+.screen-mark, .screen-take { flex: none; display: flex; align-items: center; gap: 6px; padding: 0 5px; font-weight: 600;
                              white-space: nowrap; }
 .screen-mark .muted { font-weight: 400; }
 .screen-mark .q-icon { font-size: 16px; }
 .screen-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--bad); }
-.screen-take .q-btn.btn-primary { height: 24px; min-height: 24px; margin-bottom: 4px; padding: 0 10px; border-radius: 6px;
+.screen-take .q-btn.btn-primary { height: 24px; min-height: 24px; padding: 0 10px; border-radius: 6px;
                                   font-size: 12px; }
 [data-mode=driven] .screen-mark { color: var(--on-accent); }
 [data-mode=driven] .screen-take .q-btn.btn-primary { background: var(--on-accent) !important; color: var(--accent) !important; }
@@ -28,7 +29,7 @@
 
 .screen-line { flex: none; display: flex; align-items: center; gap: 2px; height: 40px; padding: 0 8px; background: var(--bg);
                border-bottom: 1px solid var(--line); }
-.screen-address { flex: 1 1 0; min-width: 0; padding: 0 8px; color: var(--text-2); }
+.screen-address { flex: 1 1 0; min-width: 0; padding: 0 10px; color: var(--text-2); }
 .screen-field { flex: 1 1 0; min-width: 0; margin: 0 4px; }
 .screen-field.q-field .q-field__control { height: 28px; min-height: 28px; padding: 0 12px; border-radius: 14px;
                                   background: var(--chip, color-mix(in srgb, var(--text) 7%, var(--bg))); }
@@ -66,6 +67,9 @@
                                padding: 8px 14px; border-radius: 8px; background: rgb(20 28 31 / 0.9); color: #ffffff; }
 .screen-hint { opacity: 0; pointer-events: none; }
 .screen-hint.shown { animation: screen-hint 2.4s; }
+.screen-soon { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; color: var(--text-2);
+               text-align: center; }
+.screen-page[data-live-now] .screen-soon { display: none; }
 @keyframes screen-hint { 0%, 85% { opacity: 1; } to { opacity: 0; } }
 
 .screen-over { position: absolute; z-index: 3; inset: 0; cursor: default; }
@@ -92,7 +96,7 @@
 
 .dialog.screen-dialog { width: min(1180px, calc(100vw - 48px), calc((100vh - 200px) * 1.9)); }
 .screen-dialog .dialog-line { width: 100%; }
-.screen-dialog > .screen { width: 100%; }
+.screen-dialog > .screen:not(.large) { width: 100%; }
 
 /* The small live picture on the card of a run. */
 .run-card-live { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;

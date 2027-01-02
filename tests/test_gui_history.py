@@ -23,7 +23,7 @@ from antidetect.structures import (
 from tests.test_gui_cookies import wait_for
 
 BERLIN = GeoInfo(ip='198.51.100.4', country_code='DE', timezone='Europe/Berlin', city='Berlin')
-BERLIN_CELLS = {'country_code': 'DE', 'city': 'Berlin', 'ip': '198.51.100.4', 'full_ip': '198.51.100.4'}
+BERLIN_CELLS = {'place': 'Berlin, DE', 'ip': '198.51.100.4', 'full_ip': '198.51.100.4'}
 
 
 @pytest.fixture
@@ -93,8 +93,8 @@ async def test_open_window_follows_browser(manager: ProfileManager, monkeypatch:
 
 @pytest.mark.parametrize(('fields', 'cells'), [
     ({}, BERLIN_CELLS | {'browser': 'ABS 159.0.8154.113-1', 'mode': ''}),
-    ({'geo': None}, {'exit_text': 'The proxy did not answer', 'exit_class': 'bad'}),
-    ({'geo': None, 'has_proxy': False}, {'exit_text': 'Your own IP'}),
+    ({'geo': None}, {'place': 'The proxy did not answer', 'place_class': 'bad'}),
+    ({'geo': None, 'has_proxy': False}, {'place': 'Your own IP'}),
     ({'ip_changes': True}, {'exit_changes': ['changes with each request']}),
     ({'headless': True}, {'mode': 'No window'}),
     ({'browser': 'chrome', 'browser_version': '159.0.8154.110'}, {'browser': 'Chrome 159.0.8154.110'}),
@@ -107,9 +107,9 @@ async def test_row_of_start(manager: ProfileManager, fields: dict, cells: dict):
 
 
 @pytest.mark.parametrize(('code', 'before', 'cell', 'text'), [
-    (HistoryChangeCode.COUNTRY, 'PL Warsaw', 'exit_changes', 'before: PL Warsaw'),
+    (HistoryChangeCode.COUNTRY, 'PL Warsaw', 'exit_changes', 'before: Warsaw, PL'),
     (HistoryChangeCode.PROXY, 'your own IP', 'exit_changes', 'before: your own IP'),
-    (HistoryChangeCode.OWN_IP, 'PL Warsaw', 'exit_changes', 'before: PL Warsaw'),
+    (HistoryChangeCode.OWN_IP, 'PL Warsaw', 'exit_changes', 'before: Warsaw, PL'),
     (HistoryChangeCode.DEVICE, 'This Mac', 'device_changes', 'before: This Mac'),
     (HistoryChangeCode.FINGERPRINT, None, 'device_changes', 'another fingerprint'),
     (HistoryChangeCode.BROWSER, 'Chrome', 'browser_changes', 'before: Chrome'),
@@ -145,7 +145,7 @@ async def test_row_without_browser_is_one_phrase(manager: ProfileManager, fields
     """Сброс, импорт cookies или истории и прогрев это одна фраза, без выхода и устройства."""
     [row] = await list_rows(manager, HistoryEvent(at=utc_now(), **fields))
     assert row['text'] == text
-    assert not row.keys() & {'ip', 'exit_text', 'device', 'browser', 'length'}
+    assert not row.keys() & {'ip', 'place', 'device', 'browser', 'length'}
 
 
 async def test_new_ip_of_open_browser_has_own_row(manager: ProfileManager):
@@ -160,7 +160,7 @@ async def test_new_ip_of_open_browser_has_own_row(manager: ProfileManager):
         changes=[HistoryChange(code=HistoryChangeCode.COUNTRY, before='DE Berlin')],
     )
     exit_row, start_row = await list_rows(manager, make_start(started_at), moved)
-    assert (exit_row['ip'], exit_row['exit_changes']) == ('198.51.100.7', ['before: DE Berlin'])
+    assert (exit_row['ip'], exit_row['exit_changes']) == ('198.51.100.7', ['before: Berlin, DE'])
     assert exit_row['text'] == 'The IP changed while the browser was open'
     assert (start_row['ip'], start_row['text']) == ('198.51.100.4', '')
 

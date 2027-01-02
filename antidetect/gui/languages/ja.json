@@ -3048,5 +3048,7 @@
   "{count} starts, {cost} for the AI": "起動 {count} 回、AIの料金 {cost}",
   "No results yet": "結果はまだありません",
   "What the AI finds comes here as soon as a run ends.": "実行が終わると、AIが見つけたものがここに表示されます。",
-  "The AI at {host} does not answer: check its address or pick another AI": "{host}のAIが応答しません。アドレスを確認するか、別のAIを選んでください"
+  "The AI at {host} does not answer: check its address or pick another AI": "{host}のAIが応答しません。アドレスを確認するか、別のAIを選んでください",
+  "Its page will show up here.": "ページはここに表示されます。",
+  "{days} d": "{days}日"
 }

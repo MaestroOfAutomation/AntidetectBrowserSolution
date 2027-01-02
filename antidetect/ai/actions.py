@@ -121,7 +121,7 @@ def describe_error(error: Exception) -> str:
 
 class PageTakenError(ActionError):
     """
-    The person drives the page of a run now.
+    Step of a run that a person has stopped by taking its page.
     """
 
 
@@ -283,7 +283,7 @@ class ActionRunner:
 
         finally:
             self.is_page_idle = False
-        # A password typed now would go where the person has clicked meanwhile.
+        # Trap: a password typed now would go where the person has clicked meanwhile.
         if self.is_page_taken:
             raise PageTakenError('the person has taken the page')
 

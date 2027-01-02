@@ -3570,5 +3570,7 @@
   },
   "No results yet": "Ainda não há resultados",
   "What the AI finds comes here as soon as a run ends.": "O que a IA encontra aparece aqui assim que uma execução termina.",
-  "The AI at {host} does not answer: check its address or pick another AI": "A IA em {host} não responde: confira o endereço ou escolha outra IA"
+  "The AI at {host} does not answer: check its address or pick another AI": "A IA em {host} não responde: confira o endereço ou escolha outra IA",
+  "Its page will show up here.": "A página vai aparecer aqui.",
+  "{days} d": "{days} d"
 }
