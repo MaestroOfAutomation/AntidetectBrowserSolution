@@ -956,10 +956,10 @@ browser right there, in the live picture. It works without a window, in Docker a
   address, change the tab. Lists, questions of the site and the choice of a file open over the picture.
 - **Sites see the usual mouse and typing of this profile.** The app does not send your own movements: the hand of the
   profile goes to the place that you click, so a press in a new place comes about a second later. It types at its own pace.
-- **The AI waits and sees nothing.** It gets no screenshots and no questions, the time and the money of the run stand
-  still, and what you type is in no step and no log. Write beside the page what it should know, such as *I signed in, go on
-  with the price*, and press **Give back to the AI**. It then reads the page as you left it, so close what it should not
-  see.
+- **The AI waits and sees nothing.** It gets no screenshots and no questions, the time of the run stands still, and what
+  you type is in no step and no log. Only an answer that the model has already begun can still add its price. Write beside
+  the page what the AI should know, such as *I signed in, go on with the price*, and press **Give back to the AI**. It then
+  reads the page as you left it, so close what it should not see.
 - **One person drives.** Another window of the app sees *Another window drives*. When you close the tab or the connection
   is lost, the app lets go of the mouse and the keys, and the AI waits until somebody presses **Give back to the AI**.
 
