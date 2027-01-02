@@ -536,6 +536,7 @@ a:hover, .nicegui-link:hover { text-decoration: underline; opacity: 1; }
                             background: var(--bg); border: 0; }
 .ledger .q-table thead th.sortable:hover { color: var(--text); }
 .ledger .q-table thead th .q-table__sort-icon { font-size: 14px; }
+.ledger .q-table thead th.text-right .q-table__sort-icon { margin-left: -18px; }
 /* The background lies in the cells: the one of a row has no round corners. */
 .ledger tbody tr { --row-bg: var(--bg); }
 .ledger tbody tr:hover { --row-bg: var(--hover); }
