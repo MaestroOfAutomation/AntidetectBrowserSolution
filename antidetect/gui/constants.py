@@ -834,9 +834,11 @@ PICKER_LEFT_HANDLER = """(event) => {
   emit(event.target.value);
 }"""
 SEVERAL_MATCH_ERROR = 'Several options match "{text}". Pick one from the list.'
-# 'NVIDIA GeForce RTX 4060 Laptop GPU', 'Mesa Intel UHD Graphics 770': the rest names the card.
-GPU_COMMON_WORDS: frozenset[str] = frozenset(
-    {'AMD', 'Corporation', 'GPU', 'GeForce', 'Graphics', 'Laptop', 'Mesa', 'NVIDIA'},
+# 'NVIDIA GeForce RTX 4060 Laptop GPU' -> 'RTX 4060', 'Mesa Intel UHD Graphics 770' ->
+# 'Intel UHD 770', 'Intel Iris Xe Graphics' -> 'Iris Xe', 'Intel Graphics' stays.
+GPU_COMMON_PATTERN = (
+    r'\b(?:Mesa|NVIDIA|GeForce|AMD) |\bIntel (?=Iris|Arc \w*\d)|(?: Laptop)? GPU\b'
+    r'|(?<!\bIntel) Graphics\b'
 )
 GPU_FORMAT_ERROR = 'This is not in the list. A WebGL renderer starts with "ANGLE (".'
 SCREEN_FORMAT_ERROR = 'Write a width and a height from 200 to 10000: 1920 × 1080.'

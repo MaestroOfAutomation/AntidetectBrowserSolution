@@ -539,7 +539,7 @@ class RowGenerator:
                 if part
             ),
             'device_note': note,
-            'device_sort': f'{name} {note}',
+            'device_sort': ' · '.join((name, note)),
         }
         if not alike:
             return cells
