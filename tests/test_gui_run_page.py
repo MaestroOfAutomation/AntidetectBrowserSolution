@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from nicegui import ui
-from nicegui.testing import User, user_simulation
+from nicegui.testing import User, UserInteraction, user_simulation
 
 from antidetect.ai.catalog import ModelCatalog
 from antidetect.ai.constants import (
@@ -250,6 +250,21 @@ async def test_question_stays_while_person_drives(state: GuiState):
         await user.should_see('Which size?')
         await user.should_see('What should it know?')
         await user.should_not_see(kind=ui.button, content='Send')
+
+
+@pytest.mark.parametrize('box_name', ['reason_box', 'talk_box'])
+@pytest.mark.parametrize(('draft', 'said'), [('Buy it now', 'Buy it now'), ('', 'Go on')])
+async def test_go_on_takes_words_of_field(state: GuiState, box_name: str, draft: str, said: str):
+    """У остановленного прогона две кнопки «Go on»: обе отправляют слова из поля, а не теряют их."""
+    run = save_run(state, status=RunStatus.STOPPED)
+    texts: list[str] = []
+    state.ai.say = lambda run, text, source_id, model: texts.append(text)
+    state.draft_by_run[run.run_id] = draft
+    async with open_run(state, run) as (user, page):
+        box = getattr(page.run_page, box_name)
+        [button] = [element for element in box.descendants() if isinstance(element, ui.button) and element.text == 'Go on']
+        UserInteraction(user=user, elements={button}, target=None).click()
+    assert (texts, state.draft_by_run.get(run.run_id)) == ([said], None)
 
 
 async def test_taking_page_shows_at_once(state: GuiState):

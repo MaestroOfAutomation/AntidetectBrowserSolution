@@ -440,7 +440,7 @@ class RunPage:
             with ui.element('div').classes('reason-line'):
                 Buttons.primary(
                     say('Go on'),
-                    on_click=partial(self.message_field.say, 'Go on'),
+                    on_click=self.message_field.go_on,
                 )
             return
 

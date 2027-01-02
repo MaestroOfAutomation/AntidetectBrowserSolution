@@ -57,7 +57,7 @@ class PageDrivers:
         self.watch_interval_s: float = 0.5
         self.settle_s: float = 0.05
         self.end_limit_s: float = 300.0
-        self.left_limit_s: float = 30.0
+        self.left_limit_s: float = 60.0
 
     def find_agent(self, profile_id: str) -> Agent | None:
         """
