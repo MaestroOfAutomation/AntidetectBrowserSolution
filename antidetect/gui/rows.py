@@ -625,6 +625,9 @@ class RowGenerator:
         """
         Generate what the AI does in a profile: 'AI works here', 'OpenRouter has no money left. …'.
         """
+        if run.is_page_taken:
+            return self.states.run_words.describe(run)[0]
+
         if run.status is RunStatus.ASKING:
             return say(AI_ASKS_TEXT)
 

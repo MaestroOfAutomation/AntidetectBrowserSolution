@@ -1,11 +1,11 @@
 from collections.abc import Callable
-from datetime import datetime
+from datetime import timedelta
 from functools import partial
 from typing import NamedTuple
 
 from nicegui import ui
 
-from antidetect.ai.constants import DRIVEN_TEXT
+from antidetect.ai.constants import DRIVEN_LOG_TEXT, DRIVEN_TEXT
 from antidetect.ai.structures import (
     AiRun,
     EntryKind,
@@ -53,16 +53,23 @@ class StepList:
         self.top_row: ui.element | None = None
         self.box: ui.element | None = None
 
-    def _calculate_time(self, entry: RunEntry) -> float:
+    def _calculate_time(self, index: int) -> float:
         """
         Return the time of the run at an entry, runs before 7.0 have only the time of the day.
         """
-        if entry.at_s is not None:
-            return entry.at_s
+        entries: list[RunEntry] = self.run.entries
+        for entry in reversed(entries[:index + 1]):
+            if entry.at_s is not None:
+                return entry.at_s
 
-        started_at: datetime = self.run.entries[0].created_at
+        length: timedelta = entries[index].created_at - entries[0].created_at
+        later_times: list[float] = [
+            entry.at_s
+            for entry in entries[index + 1:]
+            if entry.at_s is not None
+        ]
 
-        return (entry.created_at - started_at).total_seconds()
+        return min([length.total_seconds(), *later_times[:1]])
 
     def _is_taken_now(self, index: int) -> bool:
         """
@@ -122,8 +129,10 @@ class StepList:
         seen: str = entry.seen
         if self._is_taken_now(index):
             seen = say(DRIVEN_STEP_HINT)
-        elif entry.driven_s:
+        elif entry.driven_s >= 1.0:
             seen = say('You drove for {time}', time=Formatter.clock(entry.driven_s))
+        if entry.text in (DRIVEN_TEXT, DRIVEN_LOG_TEXT) and entry.outcome:
+            seen = say(entry.outcome)
         close_up_url: str = ''
         if entry.close_up:
             close_up_url = RunPictures.generate_url(
@@ -132,7 +141,7 @@ class StepList:
             )
 
         return StepLine(
-            time_text=Formatter.clock(self._calculate_time(entry)),
+            time_text=Formatter.clock(self._calculate_time(index)),
             done=done,
             seen=seen,
             look=look,

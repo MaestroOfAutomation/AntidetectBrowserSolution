@@ -1,7 +1,7 @@
 from collections import Counter
 from datetime import datetime, timedelta
 
-from antidetect.ai.constants import ACTIVE_STATUSES
+from antidetect.ai.constants import ACTIVE_STATUSES, DRIVEN_LOG_TEXT
 from antidetect.ai.pause_book import SourcePause
 from antidetect.ai.service import AiService
 from antidetect.ai.structures import (
@@ -68,6 +68,12 @@ class RunWords:
             cost=ModelField.format_cost(self.service.calculate_start_cost(run)),
         )
 
+    def is_driven(self, run: AiRun) -> bool:
+        """
+        Check if a window of the app drives the page of a run now.
+        """
+        return self.service.drivers.find_driver(run.profile_id) is not None
+
     def generate_wait(self, run: AiRun) -> str:
         """
         Generate what a run waits for: 'Waits for OpenRouter', empty for one that works.
@@ -81,6 +87,9 @@ class RunWords:
 
         if run.status is not RunStatus.WAITING or run.is_opening:
             return ''
+
+        if run.run_id in self.service.agent_by_run_id:
+            return say('Waits for its turn')
 
         if self.service.is_start_stopped(run):
             return say('Waits for your word')
@@ -105,7 +114,7 @@ class RunWords:
         Return the outcome of a run, or its state while it works, and the colour of it.
         """
         if run.is_page_taken:
-            return say('Waits for you'), 'warn'
+            return say('You drive') if self.is_driven(run) else say('Waits for you'), 'warn'
 
         if run.is_cut_short:
             return say(RUN_TITLE_BY_STATUS[RunStatus.STOPPED]), 'muted'
@@ -168,11 +177,21 @@ class RunWords:
         if wait:
             return wait
 
-        for entry in reversed(run.entries):
-            if entry.kind is not EntryKind.PERSON:
-                return entry.seen or self.generate_line(entry)
+        if run.is_opening:
+            return say(OPENING_RUN_TITLE)
 
-        return ''
+        if len(run.entries) < 2:
+            return ''
+
+        last_entry: RunEntry = run.entries[-1]
+        is_by_person: bool = (
+            last_entry.kind in (EntryKind.PERSON, EntryKind.QUESTION)
+            or last_entry.text == DRIVEN_LOG_TEXT
+        )
+        if is_by_person:
+            return say('Looks at the page')
+
+        return last_entry.seen or self.generate_line(last_entry)
 
     def determine_group(self, run: AiRun) -> str:
         """

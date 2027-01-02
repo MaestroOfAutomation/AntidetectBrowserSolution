@@ -21,6 +21,7 @@ from antidetect.gui.structures import (
     BrowserRepairKind,
     NumberRow,
     PagePlace,
+    ScreenMode,
     ScreenSize,
     ScriptExample,
     ShelfEntry,
@@ -2025,6 +2026,10 @@ SCREEN_SIDE_BY_SIZE: dict[ScreenSize, int] = {
 EMPTY_TAB_URL = 'about:blank'
 # 500 MB, a video for a site.
 GIVEN_FILE_SIZE_LIMIT = 1024 * 1024 * 500
+HAND_MODES: frozenset[ScreenMode] = frozenset({
+    ScreenMode.DRIVEN,
+    ScreenMode.FINISHING,
+})
 RECENT_COMMANDS_FILE = 'recent-commands.json'
 TABLE_COLUMNS_FILE = 'table-columns.json'
 # The window alone knows whether a column of the usual ones fits it: '@media' of theme.css.

@@ -5,7 +5,12 @@ from pathlib import Path
 import pytest
 
 from antidetect.ai.actions import ActionRunner
-from antidetect.ai.constants import DRIVEN_ANSWERS, DRIVEN_LOG_TEXT, DRIVEN_TEXT
+from antidetect.ai.constants import (
+    DRIVEN_ANSWERS,
+    DRIVEN_LOG_TEXT,
+    DRIVEN_TEXT,
+    LEFT_CUT_TEXT,
+)
 from antidetect.ai.mouse_watch import MouseWatch
 from antidetect.ai.structures import (
     AgentAction,
@@ -211,6 +216,43 @@ async def test_way_of_person_is_not_on_screenshot(tmp_path: Path):
     assert len(agent.reader.mouse.trail.points) == 1
     assert not agent.reader.mouse.trail.presses
     assert agent.reader.mouse.trail.is_drawn
+
+
+async def test_found_waits_for_person(tmp_path: Path, done_actions: list[AgentAction]):  # noqa: F811
+    """Ответ, который модель писала до «Take control», не пополняет результаты, пока человек за рулём: экран обещает, что ИИ ничего не видит."""
+    view = HOME_VIEW._replace(text='Order A-101')
+    model = SlowModel([{'seen': 'An order', 'found': {'order': 'A-101'}, 'actions': [{'do': 'scroll'}]}, DONE])
+    agent = make_driven_agent(tmp_path, model=model, views=[view, HOME_VIEW])
+    work = asyncio.create_task(agent.work())
+    await asyncio.wait_for(model.is_asked.wait(), timeout=5.0)
+    await asyncio.wait_for(agent.give_page(), timeout=5.0)
+    model.can_answer.set()
+    await wait_until(lambda: agent.run.status is RunStatus.ASKING, 'прогон не ждёт человека')
+    assert not agent.run.result_by_name
+    agent.take_page('')
+    await asyncio.wait_for(work, timeout=5.0)
+    assert agent.run.result_by_name['order'] == 'A-101'
+
+
+@pytest.mark.parametrize('is_asked', [True, False])
+async def test_steps_say_how_typing_ended(tmp_path: Path, done_actions: list[AgentAction], is_asked: bool):  # noqa: F811
+    """Человек ушёл посреди набора: это стоит у строки «You took control» и до, и после вопроса прогона, модель об этом знает."""
+    model = SlowModel([LOG_IN, DONE])
+    agent = make_driven_agent(tmp_path, model=model)
+    work = asyncio.create_task(agent.work())
+    await asyncio.wait_for(model.is_asked.wait(), timeout=5.0)
+    await asyncio.wait_for(agent.give_page(), timeout=5.0)
+    if not is_asked:
+        agent.note_driving(LEFT_CUT_TEXT)
+    model.can_answer.set()
+    await wait_until(lambda: agent.run.status is RunStatus.ASKING, 'прогон не ждёт человека')
+    if is_asked:
+        agent.note_driving(LEFT_CUT_TEXT)
+        agent.note_driving('')
+    assert (agent.run.entries[-1].text, agent.run.entries[-1].outcome) == (DRIVEN_TEXT, LEFT_CUT_TEXT)
+    agent.take_page('')
+    await asyncio.wait_for(work, timeout=5.0)
+    assert f'{DRIVEN_LOG_TEXT} {LEFT_CUT_TEXT}' in model.questions[1]
 
 
 @pytest.mark.parametrize('is_back_first', [True, False])

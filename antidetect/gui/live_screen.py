@@ -9,6 +9,7 @@ from urllib.parse import urlsplit
 from nicegui import Client, ui
 from nicegui.events import GenericEventArguments, MultiUploadEventArguments
 from patchright.async_api import (
+    CDPSession,
     Dialog,
     Error as PlaywrightError,
     FileChooser,
@@ -16,11 +17,16 @@ from patchright.async_api import (
 )
 from pydantic import ValidationError
 
+from antidetect.ai.constants import ERROR_PAGE_URL, GIVEN_CUT_TEXT
 from antidetect.ai.page_driver import PageDriver
 from antidetect.ai.page_drivers import PageDrivers, PageNotGivenError
 from antidetect.ai.page_reader import PageReader
 from antidetect.ai.structures import AiRun, HandStep, ListLine, Point
-from antidetect.gui.constants import EMPTY_TAB_URL, GIVEN_FILE_SIZE_LIMIT
+from antidetect.gui.constants import (
+    EMPTY_TAB_URL,
+    GIVEN_FILE_SIZE_LIMIT,
+    HAND_MODES,
+)
 from antidetect.gui.language import say
 from antidetect.gui.page_screens import PageScreens
 from antidetect.gui.run_pictures import RunPictures
@@ -59,6 +65,7 @@ class LiveScreen:
         self.is_large: bool = False
         self.is_typing_address: bool = False
         self.title_by_page: dict[Page, str] = {}
+        self.failed_url_by_page: dict[Page, str] = {}
         self.pages: list[Page] = []
         self.titles_at: float = 0.0
         self.known_mode: ScreenMode | None = None
@@ -98,11 +105,13 @@ class LiveScreen:
     @property
     def driver(self) -> PageDriver | None:
         """
-        Return the person of this window who drives the page.
+        Return the person of this window who drives the page, None while their typing ends.
         """
         driver: PageDriver | None = self.drivers.find_driver(self.profile_id)
+        if not driver or driver.is_ending or driver.holder != self.holder:
+            return None
 
-        return driver if driver and driver.holder == self.holder else None
+        return driver
 
     @property
     def has_ai(self) -> bool:
@@ -139,11 +148,11 @@ class LiveScreen:
         if not self.is_open:
             return ScreenMode.ENDED
 
-        return (
-            ScreenMode.HELD
-            if self.drivers.find_driver(self.profile_id)
-            else ScreenMode.LIVE
-        )
+        driver: PageDriver | None = self.drivers.find_driver(self.profile_id)
+        if not driver:
+            return ScreenMode.LIVE
+
+        return ScreenMode.FINISHING if driver.is_ending else ScreenMode.HELD
 
     @staticmethod
     def _describe_address(url: str) -> str:
@@ -156,6 +165,15 @@ class LiveScreen:
         scheme, _, place = url.partition('://')
 
         return place if scheme in ('http', 'https') and place else url
+
+    def _find_url(self, page: Page) -> str:
+        """
+        Return the address of a tab, for a page that has not opened the one that was asked for.
+        """
+        if page.url != ERROR_PAGE_URL:
+            return page.url
+
+        return self.failed_url_by_page.get(page, '')
 
     def _hide(self, text: str) -> str:
         """
@@ -198,7 +216,9 @@ class LiveScreen:
 
         page: Page | None = self._find_page()
         if page:
-            return self._hide(self._describe_address(page.url)) or say('Empty tab')
+            address: str = self._describe_address(self._find_url(page))
+
+            return self._hide(address) or say('Empty tab')
 
         return self._describe_address(self.run.last_url) if self.run else ''
 
@@ -218,7 +238,7 @@ class LiveScreen:
         return [
             ScreenTab(
                 title=self._hide(self.title_by_page.get(page, ''))
-                or urlsplit(page.url).hostname
+                or urlsplit(self._find_url(page)).hostname
                 or say('Empty tab'),
                 is_shown=page is shown_page,
                 page=page,
@@ -237,6 +257,21 @@ class LiveScreen:
         except (PlaywrightError, TimeoutError):
             return self.title_by_page.get(page, '')
 
+    async def _read_failed_url(self, page: Page) -> str:
+        """
+        Read the address of a page that has not opened, Chrome itself calls it ERROR_PAGE_URL.
+        """
+        try:
+            async with asyncio.timeout(self.title_timeout_s):
+                devtools: CDPSession = await page.context.new_cdp_session(page)
+                history: dict = await devtools.send('Page.getNavigationHistory')
+                await devtools.detach()
+
+        except (PlaywrightError, TimeoutError):
+            return self.failed_url_by_page.get(page, '')
+
+        return history['entries'][history['currentIndex']]['url']
+
     async def _read_tabs(self):
         """
         Read the titles of the tabs when somebody looks at them.
@@ -248,7 +283,24 @@ class LiveScreen:
             else []
         )
         is_watched: bool = self.state.screens.is_watched(self.profile_id)
-        if is_early or not self.pages or not is_watched:
+        if not self.pages or not is_watched:
+            return
+
+        failed_pages: list[Page] = [
+            page
+            for page in self.pages
+            if page.url == ERROR_PAGE_URL
+        ]
+        is_known: bool = set(failed_pages) == self.failed_url_by_page.keys()
+        # Trap: 'page.url' stays the same when the next address does not open either.
+        if not is_early or not is_known:
+            failed_urls: list[str] = await asyncio.gather(
+                *map(self._read_failed_url, failed_pages),
+            )
+            self.failed_url_by_page = dict(
+                zip(failed_pages, failed_urls, strict=True),
+            )
+        if is_early:
             return
 
         self.titles_at = monotonic()
@@ -286,11 +338,22 @@ class LiveScreen:
         self._show_state()
         self.on_change()
 
-    async def give_back(self, text: str = ''):
+    async def give_back(self):
         """
-        Let the AI go on with the page, a profile without one is left as it is.
+        Let the AI go on with the page after the typing that waits, or leave a profile without one.
         """
-        await self.drivers.give_back(profile_id=self.profile_id, text=text)
+        driver: PageDriver | None = self.driver
+        if driver and driver.is_working:
+            driver.close()
+            self._show_state()
+            self.on_change()
+        is_whole: bool = await self.state.give_page_back(self.profile_id)
+        if self.box.is_deleted:
+            return
+
+        if not is_whole:
+            with self.box:
+                Toast.error(say(GIVEN_CUT_TEXT))
         self._show_state()
         self.on_change()
 
@@ -373,8 +436,10 @@ class LiveScreen:
         Show the address of the page in its field, an empty tab leaves the field empty.
         """
         page: Page | None = self._find_page()
-        is_empty: bool = bool(page) and not self._describe_address(page.url)
-        self.address_input.set_value('' if is_empty else self._generate_address())
+        address: str = self._generate_address()
+        if page and not self._describe_address(self._find_url(page)):
+            address = ''
+        self.address_input.set_value(address)
 
     def _begin_address(self):
         """
@@ -434,6 +499,15 @@ class LiveScreen:
                     on_click=partial(self._move, PageDriver.add_tab),
                 )
 
+    def describe_finish(self) -> str:
+        """
+        Describe what the hand still does for the person who has given the page back.
+        """
+        driver: PageDriver | None = self.drivers.find_driver(self.profile_id)
+        is_typing: bool = driver is not None and driver.had_typing
+
+        return say('Finishing your typing…') if is_typing else say('One moment…')
+
     def _return_to_live(self):
         """
         Show the live page in place of the picture of a step.
@@ -454,6 +528,8 @@ class LiveScreen:
                 ui.label(say('Live'))
             elif mode is ScreenMode.TAKING:
                 ui.label(say('The AI ends its step…') if self.has_ai else say('One moment…'))
+            elif mode is ScreenMode.FINISHING:
+                ui.label(self.describe_finish())
             elif mode is ScreenMode.DRIVEN:
                 ui.icon('sym_o_arrow_selector_tool')
                 ui.label(say('You drive'))
@@ -652,7 +728,7 @@ class LiveScreen:
             self.canvas.update()
             return
 
-        is_sharp: bool = self.is_large or mode is ScreenMode.DRIVEN
+        is_sharp: bool = self.is_large or mode in HAND_MODES
         self.canvas.props['data-screen'] = PageScreens.generate_url(
             profile_id=self.profile_id,
             size=ScreenSize.FULL if is_sharp else ScreenSize.SMALL,
@@ -731,6 +807,7 @@ class LiveScreen:
             self.step = None
             self.pages = []
             self.title_by_page = {}
+            self.failed_url_by_page = {}
             self.titles_at = 0.0
         self.profile_id = profile_id
         self.run = run
@@ -747,10 +824,9 @@ class LiveScreen:
         """
         Follow the page, its tabs and the person who drives it.
         """
-        driver: PageDriver | None = self.driver
         pause_s: float = (
             self.drive_interval_s
-            if driver
+            if self.mode in HAND_MODES
             else self.watch_interval_s
         )
         is_early: bool = monotonic() - self.looked_at < pause_s * 0.9

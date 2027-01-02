@@ -70,13 +70,15 @@ class ProfileStates:
         }
         if run.is_page_taken:
             outcome, _ = self.run_words.describe(run)
-
-            return cells | {
+            cells |= {
                 'state_text': outcome,
                 'state_look': 'asks',
-                'state_note': self.run_words.generate_text(run),
                 'action': 'give_back',
             }
+            if not self.run_words.is_driven(run):
+                cells['state_note'] = self.run_words.generate_text(run)
+
+            return cells
 
         if run.status is RunStatus.ASKING:
             return cells | {

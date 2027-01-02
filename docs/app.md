@@ -991,8 +991,11 @@ browser right there, in the live picture. It works without a window, in Docker a
   you type is in no step and no log. Only an answer that the model has already begun can still add its price. Write beside
   the page what the AI should know, such as *I signed in, go on with the price*, and press **Give back to the AI**. It then
   reads the page as you left it, so close what it should not see.
+- **The hand finishes what you have typed.** It types slower than you: after **Give back to the AI** it first types the
+  rest, the window says *Finishing your typing…* and takes no new keys. **Stop the run** in the menu **⋮** ends it at once.
 - **One person drives.** Another window of the app sees *Another window drives*. When you close the tab or the connection
-  is lost, the app lets go of the mouse and the keys, and the AI waits until somebody presses **Give back to the AI**.
+  is lost, the app types the rest for up to 30 seconds, lets go of the mouse and the keys, and the AI waits until somebody
+  presses **Give back to the AI**. The steps of the run say if all of the typing was done.
 
 Without a task it is the same: open a running profile without a window on the [wall](#wall-of-running-profiles), press
 **Take control**, and **Done** at the end.
