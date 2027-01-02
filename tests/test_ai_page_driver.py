@@ -323,6 +323,7 @@ class Stand:
             run=SimpleNamespace(profile_id=self.profile.profile_id, status=RunStatus.RUNNING),
             reader=self.reader,
             actions=SimpleNamespace(is_page_taken=False),
+            driven_s=0.0,
             give_page=AsyncMock(side_effect=self._give),
             take_page=Mock(side_effect=self._take),
         )
@@ -359,11 +360,13 @@ class Stand:
 
 
 async def test_ai_waits_after_window_is_gone(monkeypatch: pytest.MonkeyPatch):
-    """Закрытая вкладка приложения не отдаёт страницу ИИ: он ждёт, пока её вернут словами."""
+    """Закрытая вкладка приложения не отдаёт страницу ИИ: он ждёт, пока её вернут словами. В прогон идёт время за рулём."""
     stand = Stand(monkeypatch, has_agent=True)
-    await stand.take()
+    driver = await stand.take()
     stand.agent.give_page.assert_awaited_once()
+    driver.started_at -= 15.0
     await stand.drivers.leave(stand.profile.profile_id)
+    assert round(stand.agent.driven_s) == 15
     assert stand.drivers.is_given_to_person(stand.profile.profile_id)
     stand.agent.take_page.assert_not_called()
     await stand.drivers.give_back(stand.profile.profile_id, 'I have logged in')

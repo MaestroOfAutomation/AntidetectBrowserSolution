@@ -165,6 +165,7 @@ class Agent:
         self.waited_s: float = 0.0
         # The clock of the run stands since then: the person is asked or drives the page.
         self.stands_since: float | None = None
+        self.driven_s: float = 0.0
         self.max_cost_usd: float = max_cost_usd
         self.max_turns: int = 60
         self.max_names: int = 8
@@ -222,6 +223,9 @@ class Agent:
         entry.at_s = self.worked_s
         if entry.picture:
             entry.page_url = self.run.last_url
+        if entry.kind is EntryKind.PERSON or entry.text == DRIVEN_LOG_TEXT:
+            entry.driven_s = self.driven_s
+            self.driven_s = 0.0
         self.run.entries.append(entry)
         self.on_change()
 

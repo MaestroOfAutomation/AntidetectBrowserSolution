@@ -747,6 +747,8 @@ click. Say what to do and what to write down. A word in {braces} is a value, and
 - **a phone number from 5sim**, and **the code** that the site sends to it, see [codes by SMS](#codes-by-sms);
 - **a login of the page [Logins](#logins)**: its login, password or 2FA code. The task gets only the accounts that you
   choose, or the one that each profile has used;
+- **the AI finds it** in the run: `{price}` in “Write down {price}” needs no value, the form chooses this by itself. The
+  AI gets the word without the braces. Choose **I type it** when the words mean something else;
 - **a 2FA code** of an authenticator app: its key comes from a login of that page, or from a part of a line of a list. The code is made at the moment of typing. When it has only a few seconds left, the run waits for the
   next one.
 
@@ -793,7 +795,7 @@ Copy cells in Excel or Google Sheets and paste them into a cell of the table: th
 
 ### Start by a schedule
 
-**Schedule** in the form starts a task by itself:
+The switch **Starts by itself** in the row **Schedule** of the form starts a task by a schedule:
 
 - **Every N minutes** and **Every N hours**, on the days that you tick, all day or only within some hours, such as
   `09:00–21:00`. Hours over midnight belong to the day on which they begin: `22:00–06:00` on Friday ends on Saturday
@@ -806,6 +808,9 @@ Copy cells in Excel or Google Sheets and paste them into a cell of the table: th
   <img alt="A task that starts every 45 minutes from Monday to Friday between 09:00 and 21:00, each time up to 10 minutes later. Its next start is today at 16:21" src="screenshots/gui-ai-schedule-light.png">
 </picture>
 </p>
+
+The switch beside *Every day at 09:00* above the runs turns the schedule off and on with one press. The days and times
+stay.
 
 *Up to 20 min later* adds a random delay to each start, so it does not come at the same minute every time. The list on
 the left shows the next start.
@@ -940,8 +945,11 @@ that the AI has typed its own answers, and the run lists them in **Filled in by 
 another form* stands under a text that can be a translation or a date of your task. What the AI picks from a list of the
 page is not there.
 
-**Export…** writes the runs that you see, or only those that you have selected in the table. Press the fields that you
-need, the number on a field is its place. CSV and Excel are for tables, JSON is for scripts, and **Lines** gives a line
+**Export…** writes the runs that you see, or only those that you have selected in the table. **⋮** above the runs of a
+start has it too. When a profile has done the task several times, the file has only its last run: switch **Only the last
+run of each profile** off for all of them, it is off by itself for a task with a schedule. Each run has its outcome and
+the reason. Press the fields that you need, the number on a field is its place, **More fields** has the rest, such as the
+IP, the cost and the last page. CSV and Excel are for tables, JSON is for scripts, and **Lines** gives a line
 for each run, such as `ann@mail.example:Kq7-secret`. **Copy** takes the same text without a file. The task remembers
 the fields and the format. Passwords in the file are in plain text.
 

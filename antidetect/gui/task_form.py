@@ -6,7 +6,7 @@ from nicegui import background_tasks, ui
 from nicegui.events import GenericEventArguments, ValueChangeEventArguments
 
 from antidetect.ai.cells import CellReader
-from antidetect.ai.constants import NEW_PROFILE_LIMIT
+from antidetect.ai.constants import LEARNED_TASK_FIELDS, NEW_PROFILE_LIMIT
 from antidetect.ai.five_sim import FiveSimError
 from antidetect.ai.model import ModelError
 from antidetect.ai.profile_maker import ProfileMaker
@@ -26,6 +26,7 @@ from antidetect.ai.value_book import ValueBook
 from antidetect.ai.value_maker import PasswordMaker
 from antidetect.constants import NEW_PROFILE_ID
 from antidetect.gui.ai_settings import SourceField
+from antidetect.gui.autosave import Autosave
 from antidetect.gui.constants import (
     AFTER_RUN_HINT,
     AFTER_RUN_TITLES,
@@ -36,6 +37,7 @@ from antidetect.gui.constants import (
     CODE_HINT,
     CODE_NAME_PATTERN,
     FINGERPRINT_PLATFORM_TITLE_BY_NAME,
+    FOUND_VALUE_HINT,
     LIST_PART_TITLES,
     MADE_UP_SITE_PATTERN,
     MADE_UP_SITE_TEXT,
@@ -53,6 +55,7 @@ from antidetect.gui.constants import (
     TASK_VALUES_HINT,
     TASKS_TEXT,
     TRIAL_HINT,
+    TYPED_TASK_FIELDS,
     VALUE_KIND_TITLES,
 )
 from antidetect.gui.device import DeviceFields
@@ -64,9 +67,15 @@ from antidetect.gui.plan_fields import PlanFields
 from antidetect.gui.proxy_field import ProxyActions
 from antidetect.gui.slots import PROXY_OPTION_LABEL, PROXY_OPTION_SLOT
 from antidetect.gui.state import DOWNLOAD_ERRORS, GuiState
-from antidetect.gui.structures import TaskExample
+from antidetect.gui.structures import FormValues, TaskExample
 from antidetect.gui.value_table import ValueTable
-from antidetect.gui.widgets import Buttons, PropertySheet, Segments, Toast
+from antidetect.gui.widgets import (
+    Buttons,
+    PropertySheet,
+    SaveStatus,
+    Segments,
+    Toast,
+)
 from antidetect.store import Store
 from antidetect.structures import BrowserKind, FingerprintPlatform, Profile
 
@@ -106,8 +115,44 @@ class ValueFields:
         )
         self.task: AiTask = AiTask()
         self.shown_state: tuple[object, ...] = ()
+        self.guess_by_name: dict[str, ValueSource] = {}
         self.lines_label_by_name: dict[str, ui.label] = {}
         self.box: ui.element | None = None
+
+    def _is_typed(self, name: str) -> bool:
+        """
+        Check if the person has typed a value for a run.
+        """
+        return any(
+            text_by_name.get(name)
+            for text_by_name in self.task.text_by_name_by_profile.values()
+        )
+
+    def _generate_source(self, name: str) -> ValueSource:
+        """
+        Generate the source of a new value: a run finds {price} of 'Write down {price}' itself.
+        """
+        is_found: bool = (
+            not self._is_typed(name)
+            and not ValueBook.is_secret_name(name)
+            and ValueBook.is_found_name(prompt=self.task.prompt, name=name)
+        )
+
+        return ValueSource(kind=ValueKind.FOUND if is_found else ValueKind.OWN)
+
+    def _fit_new_names(self):
+        """
+        Choose where the new values of the text come from, more of it can change the choice.
+        """
+        source_by_name: dict[str, ValueSource] = self.task.source_by_name
+        for name in ValueBook.list_names(self.task.prompt):
+            is_guess: bool = (
+                name in self.guess_by_name
+                and source_by_name.get(name) == self.guess_by_name[name]
+            )
+            if name not in source_by_name or is_guess:
+                self.guess_by_name[name] = self._generate_source(name)
+                source_by_name[name] = self.guess_by_name[name]
 
     def _get_source(self, name: str) -> ValueSource:
         """
@@ -139,10 +184,7 @@ class ValueFields:
             return
 
         for name in self.list_kind_names(ValueKind.OWN):
-            is_typed: bool = any(
-                texts.get(name)
-                for texts in self.task.text_by_name_by_profile.values()
-            )
+            is_typed: bool = self._is_typed(name)
             if re.fullmatch(name_pattern, name, re.IGNORECASE) and not is_typed:
                 self._change(name=name, changes={'kind': kind})
                 return
@@ -568,6 +610,12 @@ class ValueFields:
         else:
             self.login_fields.add(name)
 
+    def _add_found(self, _name: str):
+        """
+        Say where the value that the AI finds goes.
+        """
+        ui.label(say(FOUND_VALUE_HINT)).classes('hint line')
+
     def _generate_state(self) -> tuple[object, ...]:
         """
         Return what the fields depend on, the lines of a list change under the hands of a person.
@@ -595,6 +643,7 @@ class ValueFields:
         """
         Show the fields of the values.
         """
+        self._fit_new_names()
         self._fit_lists()
         self.box.clear()
         self.lines_label_by_name = {}
@@ -607,6 +656,7 @@ class ValueFields:
             ValueKind.CODE: self._add_code,
             ValueKind.TWO_FACTOR: self._add_two_factor,
             ValueKind.LOGIN: self.login_fields.add,
+            ValueKind.FOUND: self._add_found,
         }
         with self.box:
             for name in ValueBook.list_names(self.task.prompt):
@@ -632,6 +682,7 @@ class ValueFields:
         """
         Show the fields and the table when something that they depend on has changed.
         """
+        self._fit_new_names()
         self._fit_lists()
         # Chrome takes the cursor out of a field that is drawn again while the person types.
         if self._generate_state() == self.shown_state:
@@ -646,6 +697,8 @@ class ValueFields:
         """
         Add the values of a task to the current container.
         """
+        if task is not self.task:
+            self.guess_by_name = {}
         self.task = task
         self.login_fields.task = task
         self.box = ui.element('div').classes('sheet')
@@ -989,9 +1042,11 @@ class TaskForm:
         self,
         state: GuiState,
         on_new_list: Callable[[], object],
+        on_restore: Callable[[], object],
         on_connect_agent: Callable[[], object] | None = None,
     ):
         self.state: GuiState = state
+        self.on_restore: Callable[[], object] = on_restore
         self.on_connect_agent: Callable[[], object] | None = on_connect_agent
         self.service: AiService = state.ai
         self.store: Store = state.manager.store
@@ -1014,7 +1069,9 @@ class TaskForm:
         self.task: AiTask = AiTask()
         self.left_out_ids: Sequence[str] = ()
         self.awaited_browser: BrowserKind | None = None
-        self.kept_text: str = ''
+        self.saves: Autosave = self._create_saves()
+        self.save_status: SaveStatus | None = None
+        self.save_box: ui.element | None = None
         self.refused_text: str = ''
         self.seen_task: AiTask | None = None
         self.has_steps: bool = False
@@ -1038,6 +1095,57 @@ class TaskForm:
         Return the saved task of the form, None for a new or a deleted one.
         """
         return self.service.task_by_id.get(self.task.task_id)
+
+    def _read_fields(self) -> FormValues:
+        """
+        Return what the person changes in the form, a task without a text is not saved.
+        """
+        values: dict[str, object] = {}
+        if self.task.prompt.strip():
+            task: AiTask = self.task.model_copy(deep=True)
+            values = {
+                name: getattr(task, name)
+                for name in AiTask.model_fields
+                if name not in LEARNED_TASK_FIELDS
+            }
+            # The field of a new '{email}' brings its own source along.
+            values['source_by_name'] = {
+                name: source
+                for name, source in task.source_by_name.items()
+                if source != self.values.guess_by_name.get(name, ValueSource())
+            }
+
+        return FormValues(values=values, problems={})
+
+    def _write_fields(self, values: dict[str, object]) -> dict[str, object]:
+        """
+        Save the task with the given fields and return the ones that were saved before.
+        """
+        shown_values: dict[str, object] = self._read_fields().values
+        for name, value in values.items():
+            if value != shown_values.get(name):
+                setattr(self.task, name, value)
+        self.service.save_form(self.task)
+        self.seen_task = self._find_saved()
+
+        return {name: self.saves.saved.get(name) for name in values}
+
+    def _show_restored(self, _names: set[str]):
+        """
+        Draw the form again with the values that Undo has brought back.
+        """
+        self.on_restore()
+
+    def _create_saves(self) -> Autosave:
+        """
+        Create the saves of a task that the form has just opened.
+        """
+        return Autosave(
+            read=self._read_fields,
+            write=self._write_fields,
+            load=self._show_restored,
+            typed_fields=TYPED_TASK_FIELDS,
+        )
 
     def list_row_ids(self) -> list[str]:
         """
@@ -1243,7 +1351,10 @@ class TaskForm:
         """
         Show the lists, the profiles and the proxies that runs and other pages have changed.
         """
+        self.save()
         self._sort_profiles()
+        # Workaround: a profile with a new name is no step for Undo of the person.
+        self.saves.accept({'profile_ids'})
         self.places.refresh()
         self._show_runs()
 
@@ -1290,21 +1401,31 @@ class TaskForm:
                 )
         self.prompt_input.set_value(example.prompt)
 
+    def _add_name(self):
+        """
+        Add the field for the name of the task.
+        """
+        name_input: ui.input = ui.input(
+            value=self.task.name,
+            placeholder=say('Name (optional)'),
+            on_change=self._set_name,
+        )
+        name_input.props('outlined dense maxlength=80')
+        PropertySheet.name_control(name_input, say('Name of the task'))
+
     def _add_prompt(self):
         """
         Add the field for the request with examples and the values of its text.
         """
         with ui.element('div').classes('prompt'):
-            if self.has_steps:
-                PropertySheet.add_title(say('2. Say what to do'))
-            else:
-                name_input: ui.input = ui.input(
-                    value=self.task.name,
-                    placeholder=say('Name (optional)'),
-                    on_change=self._set_name,
-                )
-                name_input.props('outlined dense maxlength=80')
-                PropertySheet.name_control(name_input, say('Name of the task'))
+            with ui.element('div').classes('prompt-head'):
+                if self.has_steps:
+                    PropertySheet.add_title(say('2. Say what to do'))
+                else:
+                    self._add_name()
+                with ui.element('div').classes('sheet-line') as self.save_box:
+                    self.save_status = SaveStatus(self.saves)
+                    self.save_status.render()
             self.prompt_input = ui.textarea(
                 value=self.task.prompt,
                 placeholder=say(TASK_PLACEHOLDER),
@@ -1357,6 +1478,16 @@ class TaskForm:
         self.refusal_label.set_text(say_finished(text))
         self.refusal_label.set_visibility(bool(text))
 
+    def show_saves(self):
+        """
+        Show that the task is saved, a new one without a text is not.
+        """
+        self.save_status.show()
+        self.save_box.set_visibility(
+            bool(self.task.prompt.strip())
+            and bool(self._find_saved() or self.saves.error),
+        )
+
     def save(self):
         """
         Save what the person has changed since the last time.
@@ -1364,11 +1495,11 @@ class TaskForm:
         text: str = self.task.model_dump_json()
         if self.refused_text and text != self.refused_text:
             self.show_refusal('')
+        is_new: bool = not self._find_saved()
         # Another tab of the app can have the same task open: an untouched form writes nothing.
-        if text != self.kept_text and self.task.prompt.strip():
-            self.kept_text = text
-            self.service.save_form(self.task)
-            self.seen_task = self._find_saved()
+        self.saves.flush()
+        if is_new:
+            self.saves.steps.clear()
 
     def is_outdated(self) -> bool:
         """
@@ -1454,12 +1585,15 @@ class TaskForm:
         # A task from another computer can ask for abs, which has no build for this one.
         if task.new_profiles.browser is BrowserKind.ABS and not self.state.is_abs_available():
             task.new_profiles.browser = self.state.determine_default_browser()
+        is_other: bool = task is not self.task
         self.task = task
         self.seen_task = self._find_saved()
         self.left_out_ids = left_out_ids
         self.awaited_browser = None
         self._sort_profiles()
-        self.kept_text = task.model_dump_json()
+        if is_other:
+            self.saves = self._create_saves()
+            self.saves.accept()
         self.start_button = None
         has_ai: bool = bool(self.store.settings.ai_sources)
         self.has_steps = not (has_ai and self.service.run_by_id)
@@ -1475,6 +1609,7 @@ class TaskForm:
             if not self.has_steps:
                 self.source_field.render()
             self._add_run_rows()
+        self.show_saves()
 
     def render_start(self, on_start: Callable[..., object]) -> ui.element:
         """

@@ -1,6 +1,6 @@
 import re
 
-from antidetect.gui.constants import STEP_WORDS_BY_PATTERN
+from antidetect.gui.constants import STEP_TITLE_BY_START
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say
 
@@ -22,7 +22,7 @@ class StepWords:
         """
         Describe a step, one without words of its own stays as the AI has done it.
         """
-        for pattern, words in STEP_WORDS_BY_PATTERN.items():
+        for pattern, words in STEP_TITLE_BY_START.items():
             found: re.Match[str] | None = re.search(pattern, text, flags=re.DOTALL)
             if found:
                 parts: dict[str, str] = {

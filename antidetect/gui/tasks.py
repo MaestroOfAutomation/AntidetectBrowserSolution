@@ -20,6 +20,8 @@ from antidetect.gui.experience import ExperienceView
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_titles
 from antidetect.gui.next_try import TryAgainDialog, TryAllDialog
+from antidetect.gui.plan_fields import PlanLine
+from antidetect.gui.result_export import ResultExport
 from antidetect.gui.run_page import RunPage
 from antidetect.gui.run_results import RunResults
 from antidetect.gui.run_words import RunWords
@@ -58,6 +60,7 @@ class TasksPage:
         self.form: TaskForm = TaskForm(
             state=state,
             on_new_list=self._create_list,
+            on_restore=self._show_restored_form,
             on_connect_agent=on_connect_agent,
         )
         self.run_page: RunPage = RunPage(
@@ -91,6 +94,7 @@ class TasksPage:
             on_start=self._show_next_tries,
             on_new_profiles=self._open_rows,
         )
+        self.plan_line: PlanLine = PlanLine(self.service)
         self.script_dialog: TaskScriptDialog = TaskScriptDialog()
         self.import_dialog: ShareImportDialog = ShareImportDialog(
             service=self.service,
@@ -270,6 +274,30 @@ class TasksPage:
                 on_click=partial(self._ask_delete, task),
             )
 
+    def _render_form(
+        self,
+        task: AiTask,
+        left_out_ids: Sequence[str],
+        past_runs: Sequence[AiRun],
+    ):
+        """
+        Draw the form with its notes and the buttons below it.
+        """
+        self._clear_view(is_run=False)
+        with self.view_box:
+            with ui.element('div').classes('task-form'):
+                with ui.element('div').classes('task-fields'):
+                    self.form.render(
+                        task=task,
+                        left_out_ids=left_out_ids,
+                        past_runs=past_runs,
+                    )
+                if task.notes:
+                    self._add_notes(task)
+            start_bar: ui.element = self.form.render_start(self._start)
+            if self.task_id:
+                self._add_form_buttons(start_bar)
+
     def open_form(
         self,
         task: AiTask,
@@ -280,25 +308,26 @@ class TasksPage:
         Show the fields of a new task or of a repeat, of some of its runs too.
         """
         self._save_form()
-        is_repeat: bool = task.task_id in self.service.task_by_id
-        self.task_id = task.task_id if is_repeat else None
+        is_saved: bool = task.task_id in self.service.task_by_id
+        self.task_id = task.task_id if is_saved else None
         self.run_id = None
         self.batch_id = None
-        self._clear_view(is_run=False)
-        with self.view_box:
-            with ui.element('div').classes('task-form'):
-                with ui.element('div').classes('task-fields'):
-                    self.form.render(
-                        task=task.model_copy(deep=True),
-                        left_out_ids=left_out_ids,
-                        past_runs=past_runs,
-                    )
-                if task.notes:
-                    self._add_notes(task)
-            start_bar: ui.element = self.form.render_start(self._start)
-            if is_repeat:
-                self._add_form_buttons(start_bar)
+        self._render_form(
+            task=task.model_copy(deep=True),
+            left_out_ids=left_out_ids,
+            past_runs=past_runs,
+        )
         self.task_list.show(self.task_id)
+
+    def _show_restored_form(self):
+        """
+        Draw the open form again once Undo has changed its task.
+        """
+        self._render_form(
+            task=self.form.task,
+            left_out_ids=self.form.left_out_ids,
+            past_runs=self.form.places.past_runs,
+        )
 
     async def _show_new_ai(self):
         """
@@ -352,7 +381,7 @@ class TasksPage:
             'Its runs, results, screenshots and notes go too. The profiles stay.',
         )
         sentences: list[str] = [text, say(TRASH_KEEPS_TEXT, days=TRASH_DAYS)]
-        if task.plan.week_days:
+        if task.plan.is_on:
             sentences.insert(0, say('It does not start by itself any more.'))
         ConfirmDialog.show(
             title=say('Delete this task?'),
@@ -371,6 +400,7 @@ class TasksPage:
         self,
         delete_title: str,
         on_delete: Callable[[], object],
+        on_export: Callable[[], object] | None = None,
     ):
         """
         Add the button that shares the task and the menu with its script and what can be deleted.
@@ -378,6 +408,8 @@ class TasksPage:
         task: AiTask = self.service.task_by_id[self.task_id]
         Buttons.default(say('Share…'), on_click=self._share)
         with Buttons.icon(icon='more_vert', label=say('More actions')), ui.menu():
+            if on_export:
+                ui.menu_item(say('Export the results…'), on_click=on_export)
             ui.menu_item(
                 say('Start from a script…'),
                 on_click=self._show_script,
@@ -396,6 +428,13 @@ class TasksPage:
         runs: list[AiRun] = self._list_batch()
         if runs:
             await self.service.stop_batch(runs[0])
+
+    def _export(self):
+        """
+        Ask which fields of the shown runs go into a file.
+        """
+        with self.view_box:
+            ResultExport(service=self.service, runs=self._list_batch()).show()
 
     def _list_unsuccessful(self) -> list[AiRun]:
         """
@@ -626,6 +665,7 @@ class TasksPage:
         self.notices.show()
         if self.is_form_open:
             self.form.show_download()
+            self.form.show_saves()
         # '5 min ago' changes without the runs.
         state: tuple[int, int, int] = (
             self.service.version,
@@ -647,6 +687,7 @@ class TasksPage:
             self._show_run()
             return
 
+        self.plan_line.show(self.task_id)
         self.run_select.set_options(
             self._generate_run_titles(),
             value=self.run_id or self.batch_id,
@@ -681,6 +722,7 @@ class TasksPage:
                 self._add_task_buttons(
                     delete_title=say('Delete these runs…'),
                     on_delete=self._ask_delete_batch,
+                    on_export=self._export,
                 )
 
     def _open_batch(self, batch_id: str):
@@ -692,6 +734,7 @@ class TasksPage:
         self._clear_view(is_run=False)
         with self.view_box:
             self._add_batch_bar()
+            self.plan_line.render()
             self.batch_view.render()
         self.shown_state = None
         self._refresh()

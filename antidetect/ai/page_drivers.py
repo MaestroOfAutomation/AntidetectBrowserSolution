@@ -2,6 +2,7 @@ import asyncio
 from collections.abc import Coroutine
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from time import monotonic
 
 from patchright.async_api import (
     Error as PlaywrightError,
@@ -258,6 +259,9 @@ class PageDrivers:
             return
 
         await driver.stop()
+        agent: Agent | None = self.find_agent(profile_id)
+        if agent:
+            agent.driven_s += monotonic() - driver.started_at
         if profile_id in self.held_ids:
             self.held_ids.discard(profile_id)
             self.handovers.give_back(profile_id)

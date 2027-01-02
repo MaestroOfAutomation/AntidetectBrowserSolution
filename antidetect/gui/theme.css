@@ -633,6 +633,8 @@ a:hover, .nicegui-link:hover { text-decoration: underline; opacity: 1; }
 .task-fields { width: 100%; display: flex; flex-direction: column; gap: var(--gap-l); }
 .task-fields > .sheet:empty { display: none; }
 .prompt { display: flex; flex-direction: column; gap: 6px; }
+.prompt-head { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-m); }
+.prompt-head > .q-field { flex: 1 1 0; min-width: 0; }
 .value-row { display: grid; grid-template-columns: 160px minmax(0, 1fr); gap: var(--gap-s); align-items: start; }
 .value-fields > .hint.line { line-height: 32px; }
 @container (max-width: 519px) {
@@ -650,6 +652,7 @@ a:hover, .nicegui-link:hover { text-decoration: underline; opacity: 1; }
 .plan-line > .plan-delay { flex: 0 0 164px; }
 .plan-delay .q-field__suffix, .plan-interval .q-field__suffix { padding: 0 0 0 var(--gap-xs); line-height: 32px;
                                                                 color: var(--text-2); }
+.plan-fields { display: flex; flex-direction: column; gap: var(--gap-s); }
 .plan-days { display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap-s) var(--gap-l); }
 .plan-days > .toggles { flex-wrap: wrap; gap: var(--gap-xs) var(--gap-l); }
 .plan-days > .q-field { flex: 1 1 176px; }

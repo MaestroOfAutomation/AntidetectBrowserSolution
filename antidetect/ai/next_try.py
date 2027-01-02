@@ -23,7 +23,7 @@ class NextTry:
         self.task: AiTask = task
         self.profile: Profile = profile
         self.origin: AiRun | AiTask = task
-        self.prompt: str = task.prompt
+        self.prompt: str = task.run_prompt
         if run.is_from_script:
             self.origin = run
             self.prompt = run.entries[0].text

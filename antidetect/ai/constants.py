@@ -447,12 +447,39 @@ SECRET_FIELD_PATTERN = (
 SECRET_VALUE_PATTERN = (
     r'(?:\b|_)(?:pw|cc|key|seed|otp|2fa|totp|ssn)\d*(?:\b|_)(?!.?words?\b)|ключ(?!ев)'
 )
+VALUE_AND_PATTERN = r'[,、，]|和|以及|及|与|與|と|와|과|\b(?:and|и|та|і|und|et|y|e|ve|và)\b'
+# What can stand between the values of 'write down the {price}, {delivery cost} and {date}'.
+VALUE_JOINT_PATTERN = (
+    rf'(?:[\s:：]|\{{[^{{}}]+\}}|{VALUE_AND_PATTERN}|'
+    r'\b(?:the|an?|its|their|les?|la|el|los|las|os?|as)\b)*'
+)
+# 'Write down {text} in the field' gives the text to the run.
+VALUE_END_PATTERN = rf'[^\S\n]*(?:$|[\n.:;!?)。：；！？]|{VALUE_AND_PATTERN})'
+WRITE_DOWN_PATTERN = (
+    r'(?:\b(?:(?:write|note|jot)\s+down|record|(?:за|вы)пи(?:ши(?:те)?|сать)|'
+    r'(?:за|ви)пи(?:ши|шіть|сати)|занотуй(?:те)?|notieren?|note[rz]?|relève[rz]?|'
+    r'an[oó]t[ae]r?|apunt[ae]r?|registr[ae]r?|ghi\s+lại)\b|[记記]下|记录|記錄)'
+)
+# These languages put the verb last: '{price} ve {date} not et'.
+WRITTEN_DOWN_PATTERN = (
+    r'(?:\s*(?:not\s+(?:et|al)|kaydet)|を(?:書き留め|記録|メモ|控え)|'
+    r'(?:을|를)?\s*(?:적어|기록|메모))'
+)
 # A site in the words of a person, 'ann@mail.example' is none.
 HOST_PATTERN = r'(?<![@\w.-])(?:(?:[\w-]+\.)+[\w-]+|localhost)'
 # Neither '$5.99' nor 'ann.lee@mail.example' is a site.
 SITE_PATTERN = r'(?<![@\w.-])(?:[\w-]+\.)+[^\W\d_]{2,}(?![\w-]*@)'
 # 'the shop (https://shop.example)', 'https://wiki.example/Jaguar_(car)'.
 URL_PATTERN = r'https?://(?:[^\s"\'<>()]|\([^\s"\'<>()]*\))+'
+LEARNED_TASK_FIELDS: frozenset[str] = frozenset({
+    'notes',
+    'path',
+    'planned',
+    'result_choice',
+    'result_names',
+    'trusted_hosts',
+    'used_at',
+})
 YES_WORDS: frozenset[str] = frozenset({'yes', 'y', 'ok', 'okay', 'sure', 'да', 'ага', 'ок'})
 NO_WORDS: frozenset[str] = frozenset({'no', 'n', 'nope', 'stop', 'нет', 'не', 'стоп', 'хватит'})
 ASK_SECRET_TEXT = '{host} asks for {names}. The task does not name this site. Type it there?'
@@ -941,6 +968,7 @@ SHARED_TASK_PREFIX = 'abs-automation:'
 SHARED_PROXY_ID = 'of-another-person'
 
 VALUE_COLUMN_PREFIX = 'value: '
+OUTCOME_COLUMNS: tuple[str, ...] = ('outcome', 'reason')
 FOUND_COLUMN_PREFIX = 'found: '
 EXCEL_PART_BY_NAME: dict[str, str] = {
     '[Content_Types].xml': (

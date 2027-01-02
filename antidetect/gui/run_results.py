@@ -18,6 +18,7 @@ from antidetect.gui.constants import (
     DELETE_RUN_TEXT,
     DELETE_RUNS_TEXT,
     OPENING_RUN_TITLE,
+    RESULT_ROWS_HINT,
     RUN_GROUP_TITLES,
     RUN_TITLE_BY_STATUS,
     SECRET_DOTS,
@@ -414,6 +415,7 @@ class RunResults:
             service=self.service,
             runs=self._list_shown(),
             selected_runs=self._list_selected(),
+            rows_hint=say(RESULT_ROWS_HINT),
         ).show()
 
     async def _ask_delete(self):

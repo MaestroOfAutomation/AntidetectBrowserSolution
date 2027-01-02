@@ -20,7 +20,6 @@ from antidetect.ai.structures import (
 from antidetect.ai.value_book import ValueBook
 from antidetect.gui.ai_settings import ModelField
 from antidetect.gui.constants import (
-    DRIVING_PROMISES,
     OPENING_RUN_TITLE,
     REFRESH_INTERVAL_S,
     SECRET_DOTS,
@@ -33,6 +32,7 @@ from antidetect.gui.live_screen import LiveScreen
 from antidetect.gui.message_field import MessageField
 from antidetect.gui.next_try import TriesLine, TryAgainForm
 from antidetect.gui.profile_windows import ProfileWindows
+from antidetect.gui.plan_fields import PlanLine
 from antidetect.gui.run_details import RunDetails
 from antidetect.gui.run_pictures import RunPictures
 from antidetect.gui.run_results import RunResults
@@ -66,6 +66,7 @@ class RunPage:
             service=self.service,
             on_start=actions.start_waiting,
         )
+        self.plan_line: PlanLine = PlanLine(self.service)
         self.tries_line: TriesLine = TriesLine(
             service=self.service,
             on_open=actions.open_run,
@@ -617,10 +618,17 @@ class RunPage:
         with ui.element('div').classes('driving'):
             if self.is_driven:
                 ui.label(say('While you drive, the AI sees nothing')).classes('driving-title')
-                for icon, text in DRIVING_PROMISES:
+                for icon, text in (
+                    ('article', say('When you give it back, it reads the page as you left it')),
+                    ('schedule', say('The time stands still and the model is not asked')),
+                    (
+                        'arrow_selector_tool',
+                        say('Sites see the usual mouse and typing of this profile'),
+                    ),
+                ):
                     with ui.element('div').classes('driving-line'):
                         ui.icon(f'sym_o_{icon}')
-                        ui.label(say(text))
+                        ui.label(text)
             else:
                 ui.label(say('You took control')).classes('driving-title')
                 ui.label(say('The AI waits until you give the browser back.'))
@@ -749,6 +757,7 @@ class RunPage:
         self._show_reason()
         self._show_others()
         self._show_heading()
+        self.plan_line.show(run.task_id)
         self.tries_line.show(run)
         self.trial_offer.show(run)
         if self.has_details:
@@ -803,6 +812,7 @@ class RunPage:
         with ui.element('div').classes('run-sheet') as self.box:
             self._add_head(run)
             self.about_box = ui.element('div').classes('run-about')
+            self.plan_line.render()
             self.tries_line.render()
             self.trial_offer.render()
             self._add_columns()

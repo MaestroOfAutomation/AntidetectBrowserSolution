@@ -379,8 +379,9 @@ class LiveScreen:
         """
         Add a tab of the browser, only the person who drives can press it.
         """
-        look: str = 'screen-tab shown' if tab.is_shown else 'screen-tab'
-        with ui.element('div').classes(look) as tab_box:
+        with ui.element('div').classes('screen-tab') as tab_box:
+            if tab.is_shown:
+                tab_box.classes('shown')
             ui.label(tab.title).classes('cut').props['title'] = tab.title
             if not self.driver:
                 return

@@ -117,6 +117,11 @@ AI_PROVIDER_TITLES: dict[str, str] = {
     'local': 'This computer',
     'other': 'Other',
 }
+TYPED_TASK_FIELDS: frozenset[str] = frozenset({
+    'name',
+    'prompt',
+    'text_by_name_by_profile',
+})
 TASK_PLACEHOLDER = (
     'What to do, in your words. For example: open tennis.example and book a court on the first '
     'evening of this week when one is free after 18:00. Use {name} and {email}. Write down the day,'
@@ -226,7 +231,9 @@ VALUE_KIND_TITLES: dict[str, str] = {
     ValueKind.CODE.value: '5sim code',
     ValueKind.TWO_FACTOR.value: '2FA code',
     ValueKind.LOGIN.value: 'From Logins',
+    ValueKind.FOUND.value: 'The AI finds it',
 }
+FOUND_VALUE_HINT = 'Nothing to type.'
 CELLS_HINT = 'Paste cells from Excel or Google Sheets into any cell, or'
 ONE_RUN_CELLS_HINT = 'Several runs? Paste rows of a spreadsheet into a field, or'
 NO_RUN_CELLS_HINT = 'A file with a column “profile” chooses the profiles and fills the values:'
@@ -265,14 +272,12 @@ AFTER_RUN_TITLES: dict[str, str] = {
 AFTER_RUN_HINT = 'A window that was open before the run, or has a tab of yours, stays open.'
 AT_ONCE_HINT = 'For all tasks together. A run that waits for you gives its place to the next one.'
 PLAN_TITLES: dict[str, str] = {
-    'never': 'Only when I press Start',
     'minutes': 'Every N minutes',
     'hours': 'Every N hours',
     'daily': 'Every day',
     'days': 'On chosen days',
 }
 WEEK_DAYS_BY_PLAN: dict[str, tuple[int, ...]] = {
-    'never': (),
     'minutes': (0, 1, 2, 3, 4, 5, 6),
     'hours': (0, 1, 2, 3, 4, 5, 6),
     'daily': (0, 1, 2, 3, 4, 5, 6),
@@ -2582,14 +2587,8 @@ curl -H "X-Token: $ANTIDETECT_TOKEN" \\
     ),
 }
 DRIVEN_STEP_HINT = 'The steps go on when you give the browser back.'
-# What is true while the person drives the page of a run, with its icon.
-DRIVING_PROMISES: tuple[tuple[str, str], ...] = (
-    ('article', 'When you give it back, it reads the page as you left it'),
-    ('schedule', 'The time stands still and the model is not asked'),
-    ('arrow_selector_tool', 'Sites see the usual mouse and typing of this profile'),
-)
 # Texts of the steps as the agent writes them: 'type lamp in textbox "Search" (Name) near: Shop'.
-STEP_WORDS_BY_PATTERN: dict[str, str] = {
+STEP_TITLE_BY_START: dict[str, str] = {
     r'^click [\w ]+? "(?P<name>.+?)"(?= \(| near: |$)': 'Clicked “{name}”',
     r'^click ': 'Clicked on the page',
     r'^type (?P<text>.+) in [\w ]+ "(?P<name>.+?)"(?= \(| near: |$)': (
