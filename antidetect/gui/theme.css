@@ -438,10 +438,13 @@ a:hover, .nicegui-link:hover { text-decoration: underline; opacity: 1; }
   .q-btn.library-place { grid-area: 2 / 2; justify-self: start; max-width: 100%; }
 }
 .library-shelf-title { padding: var(--gap-xl) 0 var(--gap-s); }
-.shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(272px, 1fr)); gap: var(--gap-m); padding-bottom: var(--gap-m); }
+.shelf { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: var(--gap-m); padding-bottom: var(--gap-m); }
 .shelf-card { display: flex; align-items: center; gap: var(--gap-m); min-width: 0; padding: var(--gap-m);
               border-radius: 10px; background: var(--hover); }
 .shelf-card .extension-icon { background: var(--chip); }
+.dialog .library-shelf-title { padding: var(--gap-s) 0 0; }
+.dialog .shelf { width: 100%; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: var(--gap-s); padding: 0; }
+.dialog .shelf .extension-icon { width: 20px; background: none; }
 .place-choice { width: 100%; display: flex; flex-direction: column; gap: var(--gap-m); }
 .place-choice > .segments { flex-wrap: wrap; align-self: flex-start; max-width: 100%; }
 .place-picks { padding-block: var(--gap-xs); max-height: 36vh; }
