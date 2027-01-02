@@ -276,7 +276,7 @@ class RunPage:
         """
         Add the ways to the next and the previous run of the start, a single one has other starts.
         """
-        runs: list[AiRun] = self.service.list_batch(self.run)
+        runs: list[AiRun] = self.service.list_batch(self.run)[::-1]
         if len(runs) < 2:
             batches: list[list[AiRun]] = self.service.list_batches(self.run.task_id)
             runs = [other for batch in reversed(batches) for other in batch]
@@ -558,7 +558,7 @@ class RunPage:
         """
         runs: list[AiRun] = [
             other
-            for other in self.service.list_batch(self.run)
+            for other in reversed(self.service.list_batch(self.run))
             if other is not self.run and other.run_id in self.service.agent_by_run_id
         ]
         runs.sort(key=lambda other: not other.needs_person)
