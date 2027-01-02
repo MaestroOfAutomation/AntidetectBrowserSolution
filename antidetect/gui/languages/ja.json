@@ -2967,5 +2967,6 @@
   "The page is not free now: try again": "ページは今使えません。もう一度試してください",
   "You drive the page now. The AI waits until you give it back.": "今はあなたがページを操作しています。返すまでAIは待ちます。",
   "The person has used the page by hand.": "ページは手動で操作されました。",
-  "Also {count} that may have sent the form already": "フォームをすでに送信したかもしれない{count}件も"
+  "Also {count} that may have sent the form already": "フォームをすでに送信したかもしれない{count}件も",
+  "The page now": "現在のページ"
 }

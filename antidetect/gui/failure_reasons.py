@@ -69,7 +69,8 @@ class FailureReasons:
         """
         runs_by_key: dict[tuple[str, str], list[AiRun]] = {}
         for run in runs:
-            if run.verdict is verdict and not run.is_cut_short:
+            has_reason: bool = bool(run.verdict_reason) and not run.is_cut_short
+            if run.verdict is verdict and has_reason:
                 runs_by_key.setdefault(self._generate_key(run), []).append(run)
         groups: list[FailureGroup] = [
             FailureGroup(

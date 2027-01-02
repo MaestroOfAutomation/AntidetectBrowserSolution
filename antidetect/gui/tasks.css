@@ -11,6 +11,7 @@ body:is(:lang(zh), :lang(ja), :lang(ko)) { --task-actions-width: 140px; --outcom
   .task-table .btn-row .on-left, .task-table .run-cost { display: none; }
   .run-table .q-table { --found-width: 84px; }
   .run-table .q-table:not(:lang(en)) { --run-actions-width: 156px; }
+  .run-table .q-table:lang(de) { --run-actions-width: 176px; --outcome-width: 112px; }
   .run-table-bar .segments .q-btn { padding: 0 7px; }
 }
 .tasks.home { border-top: 0; }
@@ -63,12 +64,12 @@ body:is(:lang(zh), :lang(ja), :lang(ko)) { --task-actions-width: 140px; --outcom
 .task-more > .hint { min-width: 0; }
 
 .batch-body { flex: 1 1 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; }
-.facts { flex: none; display: flex; flex-wrap: wrap; gap: 8px 40px; padding: var(--gap-m) var(--page-pad) 0; }
+.facts { flex: none; display: flex; flex-wrap: wrap; gap: 8px 40px; padding: var(--gap-m) var(--page-pad) var(--gap-s); }
 .fact { min-width: 0; max-width: 100%; }
 .fact-line { display: flex; align-items: center; gap: var(--gap-s); min-height: 24px; }
 .fact-title { font-size: 16px; line-height: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .live-row { flex: none; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--gap-l) var(--gap-m);
-            padding: var(--gap-l) var(--page-pad) var(--gap-s); }
+            padding: var(--gap-s) var(--page-pad); }
 .live-row[data-look=asks] { grid-template-columns: minmax(0, 2.2fr) repeat(3, minmax(0, 1fr)); }
 .live-row[data-look=few] { grid-template-columns: repeat(2, minmax(0, 420px)); }
 /* All pages are open: the question keeps a line of its own. */
@@ -90,7 +91,7 @@ body:is(:lang(zh), :lang(ja), :lang(ko)) { --task-actions-width: 140px; --outcom
 .question-words > .q-btn { align-self: flex-start; }
 .live-more { flex: none; display: flex; align-items: center; gap: 0 var(--gap-xl); flex-wrap: wrap; padding: 0 var(--page-pad); }
 .failure-cards { flex: none; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--gap-m);
-                 padding: var(--gap-l) var(--page-pad) var(--gap-s); }
+                 padding: var(--gap-s) var(--page-pad); }
 .failure-card { min-width: 0; display: grid; grid-template-columns: 148px minmax(0, 1fr); gap: 14px; align-items: start; padding: 10px;
                 border-radius: 10px; background: color-mix(in srgb, var(--bad) 8%, transparent); }
 .failure-words { align-self: stretch; min-width: 0; display: flex; flex-direction: column; gap: 2px; }

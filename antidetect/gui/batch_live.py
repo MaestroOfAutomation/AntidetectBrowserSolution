@@ -48,20 +48,20 @@ class SmallScreen:
         """
         Follow the page while the AI works there.
         """
-        address: str = ''
+        picture: ui.element = self.canvas if self.is_smooth else self.live_image
+        picture.set_visibility(is_live)
+        picture.props.pop('data-screen', None)
+        picture.props.pop('data-live', None)
         if is_live and self.is_smooth:
-            address = PageScreens.generate_url(
+            picture.props['data-screen'] = PageScreens.generate_url(
                 profile_id=self.run.profile_id,
                 size=ScreenSize.SMALL,
             )
         elif is_live:
-            address = LivePictures.generate_url(
+            picture.props['data-live'] = LivePictures.generate_url(
                 profile_id=self.run.profile_id,
                 size='small',
             )
-        picture: ui.element = self.canvas if self.is_smooth else self.live_image
-        picture.set_visibility(is_live)
-        picture.props['data-screen' if self.is_smooth else 'data-live'] = address
 
     def show(self, run: AiRun):
         """

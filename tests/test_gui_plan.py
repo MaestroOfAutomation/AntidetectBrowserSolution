@@ -100,8 +100,10 @@ async def test_schedule_in_form(state: GuiState):
             page._refresh()
         saved = state.ai.task_by_id[task.task_id]
         assert saved.plan == StartPlan(week_days=list(range(7)), clock_times=[time(9), time(18, 30)], max_delay_min=20)
-        assert page.task_list.lines[0].plan_text.startswith('Starts today at 18:')
-        await user.should_see('Starts today at 18:')
+        with user:
+            page.open_list()
+        [row] = page.task_list.table.rows
+        assert (row['next'][:12], row['plan']) == ('Today at 18:', 'Every day at 09:00, 18:30')
 
 
 async def test_chosen_days(state: GuiState):
@@ -153,7 +155,9 @@ async def test_interval_in_form(state: GuiState):
         assert saved.plan == StartPlan(week_days=list(range(6)), interval_min=45, max_delay_min=10, **hours)
         moment = Formatter.at(saved.planned.next_at)
         assert plan.next_label.text == f'Next start: {moment}. ABS has to be open then.'
-        assert page.task_list.lines[0].plan_text == f'Starts {moment}'
+        with user:
+            page.open_list()
+        assert page.task_list.table.rows[0]['next'] == Formatter.upper_start(moment)
 
 
 async def test_interval_becomes_hours_and_ends(state: GuiState):
@@ -385,7 +389,7 @@ async def test_missed_start_is_offered(state: GuiState, monkeypatch: pytest.Monk
     async with user_simulation(page.render) as user:
         await user.open('/')
         await user.should_see('2 tasks did not start by their schedule:')
-        assert page.task_list.lines[0].plan_text == 'Did not start today at 09:00'
+        assert [(row['next'], row['plan']) for row in page.task_list.table.rows] == [('Missed', 'Today at 09:00')] * 2
         user.find('Start now').click()
         await user.should_see('Broken: Choose a model first')
         assert started == ['Check prices']

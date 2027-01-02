@@ -279,6 +279,11 @@ TASK_COLUMNS: list[dict] = [
     },
 ]
 
+VALUE_COLUMN: dict[str, object] = {
+    'align': 'left',
+    'sortable': True,
+    'headerStyle': 'min-width: var(--found-width)',
+}
 RUN_COLUMNS: list[dict] = [
     {
         'name': 'color',

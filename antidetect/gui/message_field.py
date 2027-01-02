@@ -124,21 +124,6 @@ class MessageField:
         if self.say(text or 'Go on'):
             text_input.set_value('')
 
-    def render_short(self):
-        """
-        Add the field for the answer to a question to the current container.
-        """
-        with ui.element('div').classes('typed-line'):
-            text_input: ui.textarea = self._add_input(
-                placeholder=say('Answer'),
-                on_send=self._send,
-            )
-            Buttons.icon(
-                icon='send',
-                label=say('Send'),
-                on_click=partial(self._send, text_input),
-            )
-
     def render_answer(self):
         """
         Add the field for the answer to a question with the main button of the page.

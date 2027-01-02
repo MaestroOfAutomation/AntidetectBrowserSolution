@@ -2967,5 +2967,6 @@
   "The page is not free now: try again": "Sayfa şu anda boş değil: yeniden deneyin",
   "You drive the page now. The AI waits until you give it back.": "Sayfanın kontrolü şimdi sizde. AI, geri vermenizi bekliyor.",
   "The person has used the page by hand.": "Sayfa elle kullanıldı.",
-  "Also {count} that may have sent the form already": "Formu zaten göndermiş olabilecek {count} tane de"
+  "Also {count} that may have sent the form already": "Formu zaten göndermiş olabilecek {count} tane de",
+  "The page now": "Sayfanın şu anki hâli"
 }

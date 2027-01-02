@@ -366,7 +366,7 @@ async def test_failed_run_offers_another_model(state: GuiState):
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await user.open('/')
-        await user.should_see('Failed · Just now')
+        assert [row['now'] for row in page.task_list.table.rows] == ['Failed']
         with user:
             page.open_task(run.task_id)
         await user.should_see('A login form')
@@ -1408,8 +1408,9 @@ async def test_draft_stays_in_the_list(state: GuiState):
         await user.open('/')
         user.find(kind=ui.textarea).type('Buy bread')
         with user:
-            page._open_new()
-        await user.should_see('Not started')
+            page.open_list()
+        [row] = page.task_list.table.rows
+        assert (row['title'], row['now'], row['button']) == ('Buy bread', 'Not started yet', 'start')
         task = next(iter(state.ai.task_by_id.values()))
         with user:
             page.open_task(task.task_id)
@@ -1578,7 +1579,7 @@ async def test_task_deleted_in_another_tab(state: GuiState, has_runs: bool):
 
 
 async def test_run_deleted_in_another_tab(state: GuiState):
-    """Прогон удалили в другой вкладке: здесь вместо пустой страницы прогон перед ним, а без него форма задачи."""
+    """Прогон удалили в другой вкладке: здесь вместо пустой страницы запуск перед ним, а без него форма задачи."""
     connect(state)
     runs = [save_run(state, status=RunStatus.DONE, batch_id=batch_id) for batch_id in ('b1', 'b2')]
     task_id = runs[0].task_id
@@ -1591,7 +1592,7 @@ async def test_run_deleted_in_another_tab(state: GuiState):
             assert page.run_id == runs[1].run_id
             await state.ai.delete_runs([runs[1]])
             page._refresh()
-            assert page.run_id == runs[0].run_id
+            assert (page.run_id, page.batch_id) == (None, 'b1')
             await state.ai.delete_runs([runs[0]])
             page._refresh()
         assert (page.is_form_open, page.task_id) == (True, task_id)
@@ -1612,17 +1613,20 @@ async def test_runs_of_one_start_are_seen_together(state: GuiState):
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await user.open('/')
-        await user.should_see('1 needs you · 2 of 3 done · Just now')
+        [row] = [row for row in page.task_list.table.rows if row['task_id'] == task_id]
+        assert (row['now'], row['detail'], row['button']) == ('1 needs you', '2 of 3 done', 'answer')
         with user:
             page.open_task(task_id)
-        assert list(page.run_select.options.values())[0].startswith('All 3 runs')
-        assert (page.stop_button.visible, page.retry_button.visible) == (True, False)
+        header = page.task_header
+        assert (header.stop_button.visible, header.main_button.visible) == (True, False)
         with user:
             runs[0].status = RunStatus.STOPPED
             page._show_batch()
-            page.task_list.show(task_id)
-        assert (page.stop_button.visible, page.retry_button.text) == (False, 'Try 2 again')
-        await user.should_see('1 success · 1 failed · 1 stopped · Just now')
+        assert (header.stop_button.visible, header.main_button.text) == (False, 'Try 2 again')
+        with user:
+            page.open_list()
+        [row] = [row for row in page.task_list.table.rows if row['task_id'] == task_id]
+        assert row['now'] == '1 failed, 1 stopped, 1 success'
 
 
 async def test_new_step_leaves_earlier_ones(state: GuiState):
@@ -1665,7 +1669,8 @@ async def test_run_in_check_is_no_failure(state: GuiState):
         await user.open('/')
         with user:
             page.open_task(first_run.task_id)
-        assert (page.stop_button.visible, page.retry_button.visible) == (True, False)
+        header = page.task_header
+        assert (header.stop_button.visible, header.main_button.visible) == (True, False)
         with user:
             page._open_run(second_run.run_id)
         await user.should_see(kind=ui.button, content='Stop')
@@ -1674,7 +1679,7 @@ async def test_run_in_check_is_no_failure(state: GuiState):
             page._show_run()
             await user.should_not_see(kind=ui.button, content='Stop')
             page.open_task(first_run.task_id)
-        assert (page.stop_button.visible, page.retry_button.visible) == (False, True)
+        assert (header.stop_button.visible, header.main_button.visible) == (False, True)
 
 
 async def test_runs_of_start_keep_order_on_slow_clock(state: GuiState, monkeypatch: pytest.MonkeyPatch):
@@ -1703,6 +1708,8 @@ async def test_name_of_new_profile_in_form(state: GuiState, monkeypatch: pytest.
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await user.open('/')
+        with user:
+            page.open_form(next(iter(state.ai.task_by_id.values())))
         await user.should_not_see('Add to the name:')
         user.find(kind=ui.textarea).type('Sign up with {email} and {password}')
         await user.should_see('Add to the name:')
@@ -1806,6 +1813,8 @@ async def test_start_downloads_browser(state: GuiState, monkeypatch: pytest.Monk
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await user.open('/')
+        with user:
+            page.open_form(next(iter(state.ai.task_by_id.values())))
         user.find('Download ABS, then start').click()
         await user.should_see('Write what to do first')
         assert not state.download_by_browser
@@ -1890,7 +1899,6 @@ async def test_one_run_goes_before_others(state: GuiState, monkeypatch, uses_new
             page.open_task(task.task_id)
         user.find('Try one first').click()
         await user.should_see('The others wait for this run.')
-        await user.should_see('2 more wait · Just now')
         [trial] = state.ai.run_by_id.values()
         assert trial.row_id == row_ids[0]
         trial.status, trial.duration_s, trial.cost_usd = RunStatus.STOPPED, 90.0, 0.01
@@ -1900,8 +1908,14 @@ async def test_one_run_goes_before_others(state: GuiState, monkeypatch, uses_new
             with user:
                 page._refresh()
             await user.should_see(words)
+        with user:
+            page.open_list()
+        [row] = page.task_list.table.rows
+        assert (row['detail'], row['button_title']) == ('2 more wait for your word', 'Start 2')
+        with user:
+            page.open_task(task.task_id)
         user.find('Start the other 2: about $0.020, 3 min').click()
-        await user.should_see('All 3 runs · Just now')
+        await user.should_see('1 of 3 done')
         await state.ai.stop_all()
     runs = state.ai.list_batch(trial)
     assert sorted(run.row_id for run in runs) == row_ids
@@ -1941,7 +1955,10 @@ async def test_run_has_one_outcome(state: GuiState, status: RunStatus, verdict: 
             page.open_task(run.task_id)
         assert page.run_page.state_label.text == state_text
         assert look in page.run_page.state_box.classes
-        await user.should_see(f'{word} · Just now')
+        with user:
+            page.open_list()
+        [row] = page.task_list.table.rows
+        assert (row['now'], row['look']) == (word, look)
 
 
 async def test_closed_browser_goes_on(state: GuiState, monkeypatch: pytest.MonkeyPatch):
@@ -2528,11 +2545,11 @@ def test_first_task_of_a_new_person(state: GuiState):
 
 
 async def test_first_screen_has_three_steps(state: GuiState):
-    """Без нейросети и прогонов форма ведёт по шагам, нейросеть первой, потом шаги уходят."""
+    """Без задач открыта форма, без нейросети и прогонов она ведёт по шагам, нейросеть первой, потом шаги уходят."""
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await user.open('/')
-        for title in ('1. Connect an AI', '2. Say what to do', '3. Start', 'Your tasks stay here.'):
+        for title in ('1. Connect an AI', '2. Say what to do', '3. Start'):
             await user.should_see(title)
         assert page.form.source_field.select.id < page.form.prompt_input.id
         connect(state)
@@ -2540,7 +2557,6 @@ async def test_first_screen_has_three_steps(state: GuiState):
         with user:
             page.open_form(page.form.generate_task())
         await user.should_not_see('1. Connect an AI')
-        await user.should_not_see('Your tasks stay here.')
         assert page.form.source_field.select.id > page.form.prompt_input.id
 
 

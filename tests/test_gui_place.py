@@ -351,7 +351,7 @@ async def test_page_of_short_break_goes_on(state: GuiState):
 async def test_closed_tab_is_forgotten(state: GuiState, shells: list[GuiShell]):
     """Вкладку закрыли: её страница уходит с сервера сразу, а набранное в форме задачи сохранено."""
     async with user_simulation(lambda: render_shell(state, shells)) as user:
-        client = await user.open('/?page=tasks')
+        client = await user.open('/?page=tasks&view=new')
         shells[0].tasks_page.form.task.prompt = 'Buy a cup'
         [listener] = [
             listener

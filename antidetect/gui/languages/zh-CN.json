@@ -2967,5 +2967,6 @@
   "The page is not free now: try again": "页面现在不空闲：请重试",
   "You drive the page now. The AI waits until you give it back.": "现在由你操作页面。AI 会等到你交还。",
   "The person has used the page by hand.": "有人手动使用过页面。",
-  "Also {count} that may have sent the form already": "还有 {count} 个可能已提交表单的"
+  "Also {count} that may have sent the form already": "还有 {count} 个可能已提交表单的",
+  "The page now": "当前页面"
 }

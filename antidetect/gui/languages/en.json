@@ -239,10 +239,6 @@
     "one": "{count} line is pasted into {name}.",
     "other": "{count} lines are pasted into {name}."
   },
-  "{count} more wait": {
-    "one": "{count} more waits",
-    "other": "{count} more wait"
-  },
   "{count} runs wait.": {
     "one": "{count} run waits.",
     "other": "{count} runs wait."
@@ -559,14 +555,6 @@
     "one": "{count} run of {name}",
     "other": "{count} runs of {name}"
   },
-  "Also {count} unclear: they may have sent the form already": {
-    "one": "Also {count} unclear: it may have sent the form already",
-    "other": "Also {count} unclear: they may have sent the form already"
-  },
-  "Start {count} runs again?": {
-    "one": "Start {count} run again?",
-    "other": "Start {count} runs again?"
-  },
   "runs|{count} work": {
     "one": "{count} works",
     "other": "{count} work"
@@ -588,7 +576,7 @@
     "other": "{count} more wait for your word"
   },
   "Starts after one of the {count} that work": {
-    "one": "Starts after the one that works",
+    "one": "Starts after the {count} that works",
     "other": "Starts after one of the {count} that work"
   },
   "{count} steps": {

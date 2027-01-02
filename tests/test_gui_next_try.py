@@ -22,6 +22,7 @@ from antidetect.gui.tasks import TasksPage
 from antidetect.manager import ProfileManager
 from antidetect.structures import AiSource, Profile
 from tests.conftest import wait_until
+from tests.test_gui_extension_page import pick_menu, press_last
 
 
 @pytest.fixture
@@ -146,7 +147,7 @@ async def test_wrong_password_is_corrected_in_place(state: GuiState):
     (False, Verdict.UNCLEAR, True),
 ])
 async def test_question_only_when_needed(state: GuiState, has_values: bool, verdict: Verdict, is_asked: bool):
-    """Без значений и без сомнений новая попытка начинается одним нажатием прямо с плитки."""
+    """Без значений и без сомнений новая попытка начинается одним нажатием прямо из строки."""
     save_task(state, **({} if has_values else {'prompt': 'Buy bread', 'text_by_name_by_profile': {}}))
     save_run(state, 'bob', verdict=Verdict.SUCCESS)
     save_run(state, 'ann', verdict=verdict)
@@ -155,21 +156,23 @@ async def test_question_only_when_needed(state: GuiState, has_values: bool, verd
         await user.open('/')
         with user:
             page.open_task('t1')
-        assert not page.batch_view.card_by_run_id['bob-1'].retry_button.visible
+        row_by_id = {row['run_id']: row for row in page.batch_view.table.table.rows}
+        assert row_by_id['bob-1']['button'] == ''
+        assert row_by_id['ann-1']['button'] == ('check' if verdict is Verdict.UNCLEAR else 'retry')
         with user:
             page._ask_retry(state.ai.run_by_id['ann-1'])
         if is_asked:
             await user.should_see('Try again in ann?')
             assert len(state.ai.run_by_id) == 2
         else:
-            await wait_until(lambda: 'ann-1' not in page.batch_view.card_by_run_id, 'плитка прежняя')
+            await wait_until(lambda: 'ann-1' not in [row['run_id'] for row in page.batch_view.table.table.rows], 'строка прежняя')
             assert [run.profile_id for run in state.ai.list_batches('t1')[0]] == ['bob', 'ann']
         if verdict is Verdict.UNCLEAR:
             await user.should_see(MAYBE_SENT_TEXT)
 
 
 async def test_unclear_runs_wait_for_word(state: GuiState):
-    """Два не удались, один непонятен: начинаются два, третий только с галочкой."""
+    """Два не удались, один непонятен: кнопка берёт два, непонятный ждёт в меню со своим предупреждением."""
     save_task(state, prompt='Buy bread', text_by_name_by_profile={})
     runs = [
         save_run(state, name, verdict=verdict)
@@ -180,17 +183,13 @@ async def test_unclear_runs_wait_for_word(state: GuiState):
         await user.open('/')
         with user:
             page.open_task('t1')
-        assert page.retry_button.text == 'Try 3 again'
-        user.find('Try 3 again').click()
-        await user.should_see('Also 1 unclear: it may have sent the form already')
-        [box] = user.find(kind=ui.checkbox, content='Also 1 unclear').elements
-        with user:
-            box.set_value(True)
-        assert page.retry_all_dialog.start_button.text == 'Try 3 again'
-        with user:
-            box.set_value(False)
-        assert page.retry_all_dialog.start_button.text == 'Try 2 again'
-        user.find(kind=ui.button, content='Try 2 again').click()
+        assert page.task_header.main_button.text == 'Try 2 failed again'
+        pick_menu(user, 'Try 1 unclear again…')
+        await user.should_see(MAYBE_SENT_TEXT)
+        user.find(kind=ui.button, content='Cancel').click()
+        assert len(state.ai.run_by_id) == 3
+        user.find('Try 2 failed again').click()
+        press_last(user, 'Try 2 again')
         await wait_until(lambda: len(state.ai.run_by_id) == 5, 'попытки не начались')
         shown = state.ai.list_batches('t1')[0]
         assert [run.profile_id for run in shown] == ['ann', 'bob', 'eve']
@@ -201,7 +200,7 @@ async def test_unclear_runs_wait_for_word(state: GuiState):
 
 
 async def test_start_again_runs_same_rows(state: GuiState):
-    """Всё удалось: «Start again» спрашивает и начинает новый запуск тех же профилей."""
+    """Всё удалось: главная кнопка спрашивает и начинает всю задачу заново, с профилями из её формы."""
     save_task(state, prompt='Buy bread', text_by_name_by_profile={})
     for name in ('ann', 'bob'):
         save_run(state, name, verdict=Verdict.SUCCESS)
@@ -210,12 +209,12 @@ async def test_start_again_runs_same_rows(state: GuiState):
         await user.open('/')
         with user:
             page.open_task('t1')
-        user.find(kind=ui.button, content='Start again').click()
-        await user.should_see('Start 2 runs again?')
+        user.find(kind=ui.button, content='Start 3 runs').click()
+        await user.should_see('Start 3 runs?')
         with user:
-            await page._start_again(page._list_batch())
+            await page._start_task('t1')
         new_batch, old_batch = state.ai.list_batches('t1')
-        assert [run.profile_id for run in new_batch] == ['ann', 'bob']
+        assert [run.profile_id for run in new_batch] == ['ann', 'bob', 'eve']
         assert all(run.first_run_id == '' for run in new_batch)
         assert [run.run_id for run in old_batch] == ['ann-1', 'bob-1']
         assert page.batch_id == new_batch[0].batch_id
@@ -250,7 +249,7 @@ async def test_failed_runs_go_to_new_profiles(state: GuiState):
         await user.open('/')
         with user:
             page.open_task('t1')
-        user.find('Try 2 again').click()
+        user.find('Try 2 failed again').click()
         await user.should_see('In new profiles…')
         user.find('In new profiles…').click()
         await user.should_see('Start 2 runs')
@@ -275,5 +274,4 @@ async def test_deleted_run_takes_its_tries_along(state: GuiState, monkeypatch: p
         assert [[run.run_id for run in runs] for runs in state.ai.list_batches('t1')] == [['bob-1']]
         assert undos == ['1 run is in the trash. 1']
         assert list(state.ai.run_by_id) == ['bob-1']
-        # В запуске остался один прогон: он и открыт.
-        assert page.run_id == 'bob-1'
+        assert [row['run_id'] for row in page.batch_view.table.table.rows] == ['bob-1']

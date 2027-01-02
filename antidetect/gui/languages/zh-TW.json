@@ -2967,5 +2967,6 @@
   "The page is not free now: try again": "頁面目前忙碌：請再試一次",
   "You drive the page now. The AI waits until you give it back.": "現在由你操作頁面。AI 會等到你交還。",
   "The person has used the page by hand.": "有人手動使用過頁面。",
-  "Also {count} that may have sent the form already": "還有 {count} 次可能已送出表單的"
+  "Also {count} that may have sent the form already": "還有 {count} 次可能已送出表單的",
+  "The page now": "目前的頁面"
 }

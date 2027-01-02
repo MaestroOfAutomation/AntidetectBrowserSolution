@@ -772,8 +772,11 @@ most. A window that was open before the run, or has a tab of yours, stays open i
 **Try one first** starts the first run alone. When it has ended, its page has the button for the others with the money
 and the time that they need, such as *Start the other 29: about $0.03, 4 min*.
 
-The list on the left keeps every task, also one that you have not started yet. A name makes a task easy to find there,
-and a list of more than seven tasks has a search.
+**Tasks** is a table of all tasks, also of those that you have not started yet: the last page, how the last start went
+and why it failed, when the next one begins and what it has cost. Each line has one button, the one that fits now:
+**Answer**, **Watch** or **Start**. The rest is under **⋮** in the line: edit it, turn its schedule off, earlier starts,
+results, share, delete. Above the table are the runs that wait for you, the next start and the money of 30 days. A list
+of more than twelve tasks also has the words **Needs you**, **Working**, **With failures** and **On a schedule**.
 
 ### Values for many runs
 
@@ -829,10 +832,10 @@ the left shows the next start.
 
 ### Start from a script
 
-**Start from a script…** in the menu above the runs of a task shows the code that starts it, for Python and curl. A
-script can also give a task of its own, wait for the result and answer the questions:
-[Python library](library.md#ai-tasks), [API](api.md#let-an-ai-do-a-task). The app has to be open, and such runs show up
-in it as all others do. A script never changes the profiles, the values and the schedule of a task that you have made.
+**⋮ → Start from a script…** of a task shows the code that starts it, for Python and curl. A script can also give a task
+of its own, wait for the result and answer the questions: [Python library](library.md#ai-tasks),
+[API](api.md#let-an-ai-do-a-task). The app has to be open, and such runs show up in it as all others do. A script never
+changes the profiles, the values and the schedule of a task that you have made.
 
 ### Watch and answer
 
@@ -888,9 +891,18 @@ the window of a profile an orange dot moves with the mouse of the AI. Sites do n
 A run asks before it starts when the proxy comes out in another country than the last time or the profile has lost its
 proxy. A proxy that does not answer ends the run at once, without a question to the AI.
 
-A start in several profiles opens a board: a card for each run with its last page and the last words of the AI. The runs
-that wait for you come first, and you answer right in the card. When others ask the same, **Send your answer there too**
-answers them all. Above the cards are the outcomes so far, the money, the time that is left and **Stop all**.
+A click on a task opens its page with the last start. At the top are the outcomes so far, the time that is left, the
+money and the next start with the switch of the schedule. Below are the pages of the runs that work, live. A run that
+waits for you comes first with its question, and you answer right there. When others ask the same, **Send your answer
+there too** answers them all.
+
+The table below has a line for each run: the profile, the values that differ between the runs, the outcome and a column
+for each thing that the run has found. In place of what it has not found stands the step or the reason. The runs that
+need you stand first, then those at work and the failed ones. The button of a line is what it needs: **Answer**, **Try
+again** or **Is it right?** for an unclear one. A click on the line opens the run.
+
+After the end the reasons that several runs share stand above the table, each with **Try 3 again**, and a proxy that
+does not work has **Change proxy…**. **⋮ → Earlier starts…** opens any start before the last one.
 
 <p>
 <picture>
@@ -927,8 +939,8 @@ line of a list and its number of 5sim: it takes no second line, and it rents ano
 no message and you say yes. An **Unclear** run may have sent its form already, so the app says it first. The new try
 takes the place of the earlier one, and a line above it leads to the tries before.
 
-**Try 3 again** does the same for all runs of a start without success, for the unclear ones only if you tick them. When a
-task makes new profiles, **In new profiles…** opens the form with only these runs.
+**Try 3 failed again** does the same for all failed runs of a start. The unclear ones wait in **⋮ → Try 2 unclear
+again…**. When a task makes new profiles, **In new profiles…** opens the form with only these runs.
 
 After a success the button is **Start again**, it begins the same runs anew. **Edit** opens the task. **Run in them
 again** there takes the profiles that the runs have made, in place of new ones.
@@ -976,7 +988,7 @@ the AI and 35 seconds, the second 4 and 26.
 
 ### Share an automation
 
-**Share…** above the runs of a task, or below its form, gives the task to another person: **Copy** makes a text for a
+**⋮ → Share…** of a task, in the list, on its page or in its form, gives the task to another person: **Copy** makes a text for a
 messenger, **Download** makes a file. The other person presses **⋮ → Import automation…**, pastes the text or drops the
 file there and has the same task with its experience: your rules for all tasks, the notes about the task and its sites, and
 the steps of the last good run.

@@ -233,21 +233,26 @@ class RunWords:
         )
 
     @staticmethod
-    def find_end(runs: list[AiRun]) -> datetime:
+    def _find_last_moment(run: AiRun) -> datetime:
+        """
+        Return when something has happened in a run for the last time.
+        """
+        return run.entries[-1].created_at if run.entries else run.created_at
+
+    def find_end(self, runs: list[AiRun]) -> datetime:
         """
         Return when the last run of a start has ended.
         """
-        return max(run.entries[-1].created_at for run in runs)
+        return max(map(self._find_last_moment, runs))
 
-    @staticmethod
-    def measure_work(runs: list[AiRun]) -> timedelta:
+    def measure_work(self, runs: list[AiRun]) -> timedelta:
         """
         Return how long the runs of a start took, the pause before another try does not count.
         """
         length: timedelta = timedelta()
         busy_until: datetime | None = None
         for run in sorted(runs, key=lambda run: run.created_at):
-            ended_at: datetime = run.entries[-1].created_at
+            ended_at: datetime = self._find_last_moment(run)
             begun_at: datetime = run.created_at
             if busy_until:
                 begun_at = max(begun_at, busy_until)

@@ -3315,7 +3315,7 @@
   "Earlier starts…": "Inícios anteriores…",
   "The proxy does not work: {reason}": "O proxy não funciona: {reason}",
   "Starts after one of the {count} that work": {
-    "one": "Começa depois da que está em andamento",
+    "one": "Começa depois da {count} em andamento",
     "other": "Começa depois de uma das {count} em andamento"
   },
   "started {moment}": "iniciado em {moment}",
@@ -3468,5 +3468,6 @@
   "Also {count} that may have sent the form already": {
     "one": "Também {count} que talvez já tenha enviado o formulário",
     "other": "Também {count} que talvez já tenham enviado o formulário"
-  }
+  },
+  "The page now": "A página agora"
 }

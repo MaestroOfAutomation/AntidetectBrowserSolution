@@ -2967,5 +2967,6 @@
   "The page is not free now: try again": "지금은 페이지를 쓸 수 없습니다. 다시 시도하세요",
   "You drive the page now. The AI waits until you give it back.": "지금은 직접 페이지를 조작하고 있습니다. 돌려줄 때까지 AI가 기다립니다.",
   "The person has used the page by hand.": "페이지를 직접 사용했습니다.",
-  "Also {count} that may have sent the form already": "양식을 이미 전송했을 수 있는 {count}건도"
+  "Also {count} that may have sent the form already": "양식을 이미 전송했을 수 있는 {count}건도",
+  "The page now": "지금 페이지"
 }
