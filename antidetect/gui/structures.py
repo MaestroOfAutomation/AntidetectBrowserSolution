@@ -666,3 +666,20 @@ class NumberRow(NamedTuple):
     most: float
     prefix: str
     suffix: str
+
+
+class RunActions(NamedTuple):
+    """
+    What the page of a run leaves to the page with the tasks.
+    """
+    go_back: Callable[[], object]
+    open_run: Callable[[str], object]
+    try_again: Callable[[AiRun], object]
+    start_again: Callable[[], object]
+    start_waiting: Callable[[], object]
+    open_rows: Callable[[list[AiRun]], object]
+    edit_task: Callable[[], object]
+    share: Callable[[], object]
+    show_script: Callable[[], object]
+    delete_run: Callable[[], object]
+    delete_task: Callable[[], object]

@@ -20,7 +20,7 @@ from antidetect.ai.page_driver import PageDriver
 from antidetect.ai.page_drivers import PageDrivers, PageNotGivenError
 from antidetect.ai.page_reader import PageReader
 from antidetect.ai.structures import AiRun, HandStep, ListLine, Point
-from antidetect.gui.constants import GIVEN_FILE_SIZE_LIMIT
+from antidetect.gui.constants import EMPTY_TAB_URL, GIVEN_FILE_SIZE_LIMIT
 from antidetect.gui.language import say
 from antidetect.gui.page_screens import PageScreens
 from antidetect.gui.run_pictures import RunPictures
@@ -136,7 +136,7 @@ class LiveScreen:
         """
         Describe an address: 'https://shop.example/cart' -> 'shop.example/cart'.
         """
-        if url in ('', 'about:blank'):
+        if url in ('', EMPTY_TAB_URL):
             return ''
 
         scheme, _, place = url.partition('://')
@@ -161,6 +161,19 @@ class LiveScreen:
         reader: PageReader | None = self.drivers.find_reader(self.profile_id)
 
         return reader.page if reader else None
+
+    def _is_empty(self) -> bool:
+        """
+        Check if the tab has no page yet, a dark Chrome paints it black.
+        """
+        page: Page | None = self._find_page()
+
+        return (
+            page is not None
+            and self.mode is not ScreenMode.STEP
+            and page.url == EMPTY_TAB_URL
+            and not self.title_by_page.get(page)
+        )
 
     def _generate_address(self) -> str:
         """
@@ -414,8 +427,10 @@ class LiveScreen:
             elif mode is ScreenMode.HELD:
                 ui.label(say('Another window drives'))
             elif mode is ScreenMode.STEP:
-                if self.is_open:
-                    Buttons.link(say('Back to live'), on_click=self._return_to_live)
+                Buttons.link(
+                    say('Back to live') if self.is_open else say('The last page'),
+                    on_click=self._return_to_live,
+                )
                 ui.label(self.step.time_text).classes('muted')
             else:
                 ui.label(say('The last page')).classes('muted')
@@ -637,6 +652,7 @@ class LiveScreen:
 
         self.shown_state = shown_state
         self.box.props['data-mode'] = mode.value
+        self.box.props['data-empty'] = str(self._is_empty()).lower()
         self.box.classes(add='large') if self.is_large else self.box.classes(remove='large')
         self.size_button.props(
             f'icon={"sym_o_close_fullscreen" if self.is_large else "sym_o_open_in_full"}',

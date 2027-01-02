@@ -14,7 +14,7 @@
 .screen-tab .q-btn.btn-icon { margin-right: -6px; }
 [data-mode=driven] .screen-tab:not(.shown) { color: var(--on-accent); cursor: pointer; }
 [data-mode=driven] .screen-tab:not(.shown):hover { background: color-mix(in srgb, var(--on-accent) 16%, transparent); }
-[data-mode=driven] :is(.screen-tab:not(.shown), .screen-tab-list) > .q-btn.btn-icon { color: var(--on-accent); }
+[data-mode=driven] :is(.screen-tab:not(.shown), .screen-tab-list) > .q-btn.btn-icon .q-icon { color: var(--on-accent); }
 .screen-mark, .screen-take { flex: none; display: flex; align-items: center; gap: 6px; padding: 0 4px; font-weight: 600;
                              white-space: nowrap; }
 .screen-mark .muted { font-weight: 400; }
@@ -28,7 +28,7 @@
                border-bottom: 1px solid var(--line); }
 .screen-address { flex: 1 1 0; min-width: 0; padding: 0 8px; color: var(--text-2); }
 .screen-field { flex: 1 1 0; min-width: 0; margin: 0 4px; }
-.screen-field .q-field__control { height: 28px; min-height: 28px; padding: 0 12px; border-radius: 14px;
+.screen-field.q-field .q-field__control { height: 28px; min-height: 28px; padding: 0 12px; border-radius: 14px;
                                   background: var(--chip, color-mix(in srgb, var(--text) 7%, var(--bg))); }
 .screen-field :is(.q-field__native, .q-field__marginal) { height: 28px; min-height: 28px; padding: 0; }
 .screen-field:focus-within .q-field__control { box-shadow: inset 0 0 0 2px var(--accent); }
@@ -41,6 +41,7 @@
                                   object-fit: contain; }
 .screen-page:not([data-live-now]) :is(.screen-now, .screen-mouse),
 .screen-page[data-live-now] .screen-last { display: none; }
+.screen[data-empty=true] .screen-now { visibility: hidden; }
 .screen[data-mode=driven] .screen-page { cursor: default; touch-action: none; user-select: none; }
 /* The pointer of the hand: orange while the AI has it, as in the window of the browser. */
 .screen-mouse { position: absolute; z-index: 1; width: 22px; height: 22px; margin: -3px 0 0 -4px; pointer-events: none;

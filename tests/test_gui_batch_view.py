@@ -206,9 +206,7 @@ async def test_run_opens_from_its_card(state: GuiState):
         with user:
             page.open_task('t1')
         assert page.run_id == 'Lonely'
-        assert page.run_view.screen.image.props['src'] == '/run-pictures/Lonely/001.jpg'
-        titles = [title.split(' · ')[0] for title in page.run_select.options.values()]
-        assert titles == ['Lonely', 'All 2 runs', 'Shop 1', 'Shop 2']
+        assert page.run_page.screen.image.props['src'] == '/run-pictures/Lonely/001.jpg'
         with user:
             page._pick_run(SimpleNamespace(value='b1'))
         picture, *_ = [element for element in page.batch_view.card_by_run_id['Shop 2'].box.descendants() if element.tag == 'button']
@@ -318,16 +316,20 @@ async def test_step_shows_what_it_looked_at(state: GuiState):
         await user.open('/')
         with user:
             page.open_task('t1')
-        [picture] = [element for element in page.run_view.lines_box.descendants() if isinstance(element, ui.image)]
-        assert picture.source == '/run-pictures/Bike/002-closer.jpg'
-        assert page.run_view.screen.image.props['src'] == '/run-pictures/Bike/002.1.jpg'
-        assert page.run_view._list_pictures() == {
+        run_page = page.run_page
+        pictures = [element.props.get('src') for element in run_page.steps.box.descendants()]
+        assert [picture for picture in pictures if picture] == ['/run-pictures/Bike/002-closer.jpg']
+        assert run_page.screen.image.props['src'] == '/run-pictures/Bike/002.1.jpg'
+        with user:
+            run_page.steps.pick(2)
+            assert run_page.screen.image.props['src'] == '/run-pictures/Bike/002-closer.jpg'
+            run_page.details.show_files(run_page.run)
+        assert run_page.details._list_pictures() == {
             '001.1.jpg': 'Twelve ads\nclick "Blue bike"',
             '002-closer.jpg': 'look closer at img "Photo"\nflat bar: yes',
             '002.1.jpg': 'The ad of a bike\nclick "Message"',
         }
-        UserInteraction(user=user, elements={picture.parent_slot.parent}, target=None).trigger('click')
-        await user.should_see('2 of 3')
+        await user.should_see('3. The ad of a bike')
 
 
 async def test_browser_that_opens_is_no_queue(state: GuiState, monkeypatch: pytest.MonkeyPatch):
@@ -336,7 +338,7 @@ async def test_browser_that_opens_is_no_queue(state: GuiState, monkeypatch: pyte
 
     async def open_browser(run: AiRun, **_):
         page._refresh()
-        seen.append((page.status_label.text, run.is_queued))
+        seen.append((page.run_page.state_label.text, run.is_queued))
         raise ConnectionError('No browser here')
 
     monkeypatch.setattr(state.ai, '_open_browser', open_browser)

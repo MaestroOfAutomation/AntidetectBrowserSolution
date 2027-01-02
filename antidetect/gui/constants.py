@@ -208,14 +208,6 @@ MADE_UP_HINT = (
     'fits you.'
 )
 SEND_HINT = 'Enter sends, Shift+Enter starts a new line'
-STEPS_SCROLL_HANDLER = """(event) => {
-  const box = event.target;
-  box.isReading = box.scrollHeight - box.scrollTop - box.clientHeight > 40;
-}"""
-FOLLOW_STEPS_SCRIPT = """
-  const box = getHtmlElement(BOX_ID);
-  if (box && !box.isReading) box.scrollTo(0, box.scrollHeight);
-"""
 CARD_WARNING = (
     'Not safe yet: the number can be typed wrong or reach the AI. Pay by hand.'
 )
@@ -305,12 +297,6 @@ NEAR_DAY_TITLE_BY_SHIFT: dict[int, str] = {
     -1: 'yesterday',
     0: 'today',
     1: 'tomorrow',
-}
-RUN_VIEW_TITLES: dict[str, str] = {
-    'steps': 'Steps',
-    'pictures': 'Screenshots',
-    'details': 'Details',
-    'talk': 'AI talk',
 }
 # A step ends with advice for the model: 'ok, the site asks for a file here: give it with upload on
 # the same thing'.
@@ -1929,6 +1915,7 @@ SCREEN_SIDE_BY_SIZE: dict[ScreenSize, int] = {
 }
 # The server answers when the page or the mouse of the AI has changed, or after 5 s without news. A
 # window that looks away ends its question, and the pictures of the tab stop 2 s later.
+EMPTY_TAB_URL = 'about:blank'
 # 500 MB, a video for a site.
 GIVEN_FILE_SIZE_LIMIT = 1024 * 1024 * 500
 RECENT_COMMANDS_FILE = 'recent-commands.json'
@@ -2598,4 +2585,35 @@ curl -H "X-Token: $ANTIDETECT_TOKEN" \\
   'http://127.0.0.1:8188/api/runs/<run_id>/wait?timeout_s=600'
 """,
     ),
+}
+DRIVEN_STEP_HINT = 'The steps go on when you give the browser back.'
+# What is true while the person drives the page of a run, with its icon.
+DRIVING_PROMISES: tuple[tuple[str, str], ...] = (
+    ('article', 'When you give it back, it reads the page as you left it'),
+    ('schedule', 'The time stands still and the model is not asked'),
+    ('arrow_selector_tool', 'Sites see the usual mouse and typing of this profile'),
+)
+# Texts of the steps as the agent writes them: 'type lamp in textbox "Search" (Name) near: Shop'.
+STEP_WORDS_BY_PATTERN: dict[str, str] = {
+    r'^click [\w ]+? "(?P<name>.+?)"(?= \(| near: |$)': 'Clicked “{name}”',
+    r'^click ': 'Clicked on the page',
+    r'^type (?P<text>.+) in [\w ]+ "(?P<name>.+?)"(?= \(| near: |$)': (
+        'Typed “{text}” into “{name}”'
+    ),
+    r'^type (?P<text>.+) in ': 'Typed “{text}”',
+    r'^select (?P<text>.+) in ': 'Chose “{text}”',
+    r'^upload (?P<text>.+) in ': 'Gave the site {text}',
+    r'^open (?P<address>\S+)$': 'Opened {address}',
+    r'^press (?P<key>\S+)$': 'Pressed {key}',
+    r'^scroll up': 'Scrolled up',
+    r'^scroll': 'Scrolled down',
+    r'^find (?P<text>.+)$': 'Looked for “{text}” on the page',
+    r'^look closer at [\w ]+? "(?P<name>.+?)"': 'Looked closer at “{name}”',
+    r'^look closer at ': 'Looked closer at the page',
+    r'^wait': 'Waited',
+    r'^back$': 'Went back',
+    r'^tab \d+$': 'Went to another tab',
+    r'^dialog (accept|ok)': 'Pressed OK in the window of the site',
+    r'^dialog dismiss': 'Pressed Cancel in the window of the site',
+    r'^new number$': 'Took another phone number',
 }
