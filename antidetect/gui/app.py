@@ -729,6 +729,17 @@ class GuiShell:
             item.set_visibility(page == 'tasks')
         self._mark(item_by_name=self.item_by_page, open_name=page)
 
+    def _press_page(self, page: str):
+        """
+        Show a page from the navigation, its list and not the profile that was open over it.
+        """
+        self._open_page(page)
+        view: LoginsPage | TablePage | TasksPage | None = (
+            self.view_by_page.get(page)
+        )
+        if isinstance(view, ProfilesPage | ProxiesPage):
+            view.editor.show_list()
+
     def _open_proxy_list(self):
         """
         Open the Proxies page with the field for a list of proxies.
@@ -783,7 +794,7 @@ class GuiShell:
             self.item_by_page[name] = SideItem(
                 title=title,
                 icon=icon,
-                on_click=partial(self._open_page, name),
+                on_click=partial(self._press_page, name),
             )
         for tab, title in say_titles(AUTOMATION_TAB_TITLES).items():
             self.item_by_tab[tab] = SideItem(
@@ -877,6 +888,8 @@ class GuiShell:
         self.proxies_page = ProxiesPage(
             state=self.state,
             open_profiles=partial(self._open_page, 'profiles'),
+            run_action=profiles_page.run_action,
+            open_run=self._open_run,
         )
         self.view_by_page = {
             'profiles': profiles_page,
@@ -1367,6 +1380,7 @@ class GuiServer:
         ui.add_css(Path(__file__).with_name('tables.css'), shared=True)
         ui.add_css(Path(__file__).with_name('live_screen.css'), shared=True)
         ui.add_css(Path(__file__).with_name('run_page.css'), shared=True)
+        ui.add_css(Path(__file__).with_name('profile_page.css'), shared=True)
         ui.add_body_html(SHORTCUTS_SCRIPT, shared=True)
         ui.add_body_html(LIVE_PICTURES_SCRIPT, shared=True)
         LiveScreen.add_script()

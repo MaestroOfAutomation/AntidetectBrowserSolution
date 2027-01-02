@@ -48,18 +48,23 @@ def catalog(manager: ProfileManager) -> ExtensionCatalog:
 
 @asynccontextmanager
 async def open_editor(manager: ProfileManager, profile_id: str | None = 'shop', is_local: bool = True) -> AsyncIterator[User]:
-    """Страница с открытым редактором профиля."""
+    """Страница с открытым редактором профиля, у сохранённого раскрыта строка расширений."""
+    editors: list[ProfileEditor] = []
 
     def build():
         state = GuiState(manager)
         state.is_local = is_local
         editor = ProfileEditor(state=state, starter=None, on_created=lambda _: None)
+        editor.render()
+        editors.append(editor)
         ui.button('Edit', on_click=lambda: editor.show(profile_id))
 
     async with user_simulation(root=build) as user:
         await user.open('/')
         user.find('Edit').click()
-        await make_patient(user).should_see('More settings')
+        await make_patient(user).should_see('What happened' if profile_id else 'More settings')
+        if profile_id:
+            editors[0].settings.open_row('extensions')
         yield user
 
 

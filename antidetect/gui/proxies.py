@@ -1,11 +1,12 @@
 import asyncio
 import dataclasses
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from functools import partial
 
 from nicegui import ui
 from nicegui.events import GenericEventArguments
 
+from antidetect.ai.structures import AiRun
 from antidetect.constants import OWN_EXIT_KINDS
 from antidetect.gui.constants import (
     MIXED_PLATFORMS,
@@ -264,7 +265,13 @@ class ProxiesPage(TablePage):
     Saved proxies with checks, their profiles and bulk actions.
     """
 
-    def __init__(self, state: GuiState, open_profiles: Callable[[], None]):
+    def __init__(
+        self,
+        state: GuiState,
+        open_profiles: Callable[[], None],
+        run_action: Callable[[str, str], Awaitable[None]] | None = None,
+        open_run: Callable[[AiRun], None] | None = None,
+    ):
         super().__init__(state=state, row_key='proxy_id', noun='proxy')
         starter: ProfileStarter = ProfileStarter(state)
         self.rows: RowGenerator = RowGenerator(state)
@@ -274,6 +281,8 @@ class ProxiesPage(TablePage):
             state=state,
             starter=starter,
             on_created=lambda profile_id: state.mark_changed(),
+            run_action=run_action,
+            open_run=open_run,
         )
         self.warm_up_hint: WarmUpHint = WarmUpHint(
             state=state,
@@ -1148,6 +1157,7 @@ class ProxiesPage(TablePage):
         """
         Add the page to the current container.
         """
+        self.editor.render()
         self._add_header()
         self._add_words()
         self.tunnel_notice.render()

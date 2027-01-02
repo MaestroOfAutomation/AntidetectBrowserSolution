@@ -637,7 +637,8 @@ tr:hover .line-tool, .line-tool:focus-visible { opacity: 1; }
 .page-body > .empty { padding-inline: 0; }
 .empty { padding: var(--gap-xl) var(--gap-l); display: flex; flex-direction: column; align-items: flex-start; gap: var(--gap-s); }
 .first-run { width: 640px; max-width: 100%; display: flex; flex-direction: column; gap: var(--gap-l);
-             padding: var(--gap-xl) 0; margin: 0 auto; }
+             padding-bottom: var(--gap-xl); }
+.first-run > div:first-child > .page-title { font-size: 16px; line-height: 24px; }
 .first-run > .sheet { padding: var(--gap-m) var(--gap-l); border: 1px solid var(--line); border-radius: 10px; }
 .first-run > .section-title { margin-top: var(--gap-s); color: var(--text-2); }
 .first-ways { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--gap-m); }

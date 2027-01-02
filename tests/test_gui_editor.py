@@ -1,9 +1,11 @@
 import asyncio
 import json
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 import pytest
+from nicegui.testing import UserInteraction
 from nicegui.testing.user_simulation import user_simulation
 
 from antidetect.constants import DEVICE_TABLE
@@ -28,7 +30,7 @@ from antidetect.manager import ProfileManager
 from antidetect.proxy import ProxyParser
 from antidetect.store import Store
 from antidetect.structures import BrowserKind, FingerprintPlatform, Profile
-from tests.conftest import add_browser_data, needs_posix
+from tests.conftest import add_browser_data, needs_posix, show_editor
 
 
 @pytest.fixture
@@ -110,7 +112,7 @@ async def test_hidden_buttons_leave_keyboard(
 ):
     """Спрятанная кнопка шапки выключена: Quasar возвращал фокус на первую из них, и Tab уходил на страницу за панелью."""
     profile = manager.store.save_profile(Profile(name='Shop'))
-    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
+    async with user_simulation(partial(show_editor, editor, profile.profile_id)) as user:
         await user.open('/')
         buttons = [editor.save_status.undo_button, editor.restart_button, editor.start_button]
         assert [button.visible for button in buttons] == [button.enabled for button in buttons] == [False, False, True]
@@ -123,8 +125,7 @@ async def test_hidden_buttons_leave_keyboard(
 @needs_posix
 async def test_equal_facts_are_not_drawn_again(manager: ProfileManager, editor: ProfileEditor):
     """Рядом запустили профиль или меняют имя: «What sites see» не мигает, а от другого языка строится заново."""
-    profile = manager.store.save_profile(Profile(name='Shop'))
-    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
+    async with user_simulation(partial(show_editor, editor, None)) as user:
         await user.open('/')
         facts = list(editor.summary_box)
         editor.state.mark_changed()
@@ -140,7 +141,7 @@ async def test_equal_facts_are_not_drawn_again(manager: ProfileManager, editor: 
 async def test_older_mac_profile_gets_own_mac(manager: ProfileManager, editor: ProfileEditor):
     """Профиль старой версии показан как «этот Мак», его выбор Мака поднимает таблицу, а Undo возвращает всё назад."""
     profile = manager.store.save_profile(Profile(name='Shop', browser=BrowserKind.ABS, device_table=3))
-    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
+    async with user_simulation(partial(show_editor, editor, profile.profile_id)) as user:
         await user.open('/')
         assert editor.form.device == 'host'
         editor._refresh()
@@ -158,7 +159,7 @@ async def test_older_mac_profile_gets_own_mac(manager: ProfileManager, editor: P
 async def test_undo_keeps_this_computer(manager: ProfileManager, editor: ProfileEditor, linux_server: None):
     """На Linux профиль показывал этот компьютер: Undo после смены системы возвращает его, а не другой ПК."""
     profile = manager.store.save_profile(Profile(name='Shop', browser=BrowserKind.ABS, device='host'))
-    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
+    async with user_simulation(partial(show_editor, editor, profile.profile_id)) as user:
         await user.open('/')
         editor.mapper.device_fields.form.fingerprint_platform = FingerprintPlatform.WINDOWS
         editor.mapper.device_fields.refresh()
@@ -176,7 +177,7 @@ async def test_undo_keeps_this_computer(manager: ProfileManager, editor: Profile
 async def test_start_on_old_abs_keeps_its_table(manager: ProfileManager, editor: ProfileEditor):
     """Старая сборка при запуске пишет в профиль таблицу 3: открытая панель принимает её и не пишет свою назад."""
     profile = manager.store.save_profile(Profile(name='Shop', browser=BrowserKind.ABS))
-    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
+    async with user_simulation(partial(show_editor, editor, profile.profile_id)) as user:
         await user.open('/')
         manager.store.mark_started(profile_id=profile.profile_id, device_table=3, headless=False, has_proxy=False)
         editor._refresh()
@@ -190,7 +191,7 @@ async def test_start_on_old_abs_keeps_its_table(manager: ProfileManager, editor:
 async def test_outside_change_joins_open_panel(manager: ProfileManager, editor: ProfileEditor):
     """Скрипт меняет теги, пока в панели правят заметку: сохраняются обе правки."""
     profile = manager.store.save_profile(Profile(name='Shop', notes='old'))
-    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
+    async with user_simulation(partial(show_editor, editor, profile.profile_id)) as user:
         await user.open('/')
         editor.form.notes = 'typed'
         manager.store.update_profile(profile_id=profile.profile_id, changes={'tags': ['script'], 'notes': 'from script'})
@@ -219,9 +220,10 @@ async def test_new_fingerprint_and_its_undo(
         fingerprint_config={'gpu_vendor': 'NVIDIA', 'fonts': 'all'},
     ))
     add_browser_data(store=manager.store, profile=profile)
-    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
+    async with user_simulation(partial(show_editor, editor, profile.profile_id)) as user:
         await user.open('/')
-        user.find('New fingerprint…').click()
+        [title] = user.find('New fingerprint…').elements
+        UserInteraction(user=user, elements={title.parent_slot.parent}, target=None).click()
         await user.should_see(RENEW_USED_TEXT)
         assert manager.store.get_profile(profile.profile_id).seed == 7
         user.find('Change fingerprint').click()
@@ -244,7 +246,7 @@ async def test_other_seed_can_be_undone(manager: ProfileManager, editor: Profile
     """Номер отпечатка поправили руками: полоса говорит, что увидят сайты, и её Undo возвращает прежний номер."""
     profile = manager.store.save_profile(Profile(name='Shop', browser=BrowserKind.ABS, seed=7))
     add_browser_data(store=manager.store, profile=profile)
-    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
+    async with user_simulation(partial(show_editor, editor, profile.profile_id)) as user:
         await user.open('/')
         assert not editor.identity_bar.visible
         editor.form.seed = 8
@@ -268,7 +270,7 @@ async def test_new_device_is_free_on_its_exit(manager: ProfileManager, editor: P
             proxy_id=entry.proxy_id,
         ))
     taken = {store.catalog.determine_traits(profile).visitor for profile in store.list_profiles()}
-    async with user_simulation(lambda: editor.show(None)) as user:
+    async with user_simulation(partial(show_editor, editor, None)) as user:
         await user.open('/')
         first_seed = editor.form.seed
         editor.form.browser = BrowserKind.ABS
@@ -291,7 +293,7 @@ async def test_new_device_is_free_on_its_exit(manager: ProfileManager, editor: P
 async def test_chosen_device_stays_on_new_exit(manager: ProfileManager, editor: ProfileEditor, fields: dict):
     """Номер, устройство или его ключ, которые человек указал сам, не меняются с выбором прокси."""
     [entry] = manager.store.add_proxies([ProxyParser().parse('203.0.113.10:1080')], tags=[])
-    async with user_simulation(lambda: editor.show(None)) as user:
+    async with user_simulation(partial(show_editor, editor, None)) as user:
         await user.open('/')
         editor.form.browser = BrowserKind.ABS
         editor.form.fingerprint_platform = 'windows'
@@ -311,7 +313,7 @@ async def test_chosen_device_stays_on_new_exit(manager: ProfileManager, editor: 
 async def test_seed_shown_before_can_be_typed(manager: ProfileManager, editor: ProfileEditor):
     """Человек вписал номер, который окно показывало до выбора прокси: номер его, приложение свой на это место не ставит."""
     [entry] = manager.store.add_proxies([ProxyParser().parse('203.0.113.10:1080')], tags=[])
-    async with user_simulation(lambda: editor.show(None)) as user:
+    async with user_simulation(partial(show_editor, editor, None)) as user:
         await user.open('/')
         editor.form.browser = BrowserKind.ABS
         editor.form.fingerprint_platform = 'windows'
@@ -328,7 +330,7 @@ async def test_seed_shown_before_can_be_typed(manager: ProfileManager, editor: P
 @needs_posix
 async def test_new_fingerprint_of_draft_moves_on(manager: ProfileManager, editor: ProfileEditor):
     """«New fingerprint» в новом профиле не считается своим выбором: другая ОС по-прежнему берёт свободное устройство."""
-    async with user_simulation(lambda: editor.show(None)) as user:
+    async with user_simulation(partial(show_editor, editor, None)) as user:
         await user.open('/')
         editor.form.browser = BrowserKind.ABS
         editor._renew_fingerprint()
@@ -362,7 +364,7 @@ RENDERER = 'ANGLE (NVIDIA, NVIDIA GeForce RTX 4090 (0x00002684) Direct3D11 vs_5_
 async def test_typed_choice_is_taken(manager: ProfileManager, editor: ProfileEditor, field_name: str, text: str, value: str):
     """Текст, набранный в списке и оставленный без Enter, сохраняется: новый — в обычном виде, часть названия — как единственный вариант с ней."""
     profile = manager.store.save_profile(Profile(name='Shop', seed=7, browser=BrowserKind.ABS, fingerprint_platform=FingerprintPlatform.WINDOWS))
-    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
+    async with user_simulation(partial(show_editor, editor, profile.profile_id)) as user:
         await user.open('/')
         find_picker(editor, field_name).typed_text = text
         assert editor._save_all()
@@ -388,7 +390,7 @@ async def test_typed_choice_is_taken(manager: ProfileManager, editor: ProfileEdi
 async def test_wrong_typed_choice_says_why(manager: ProfileManager, editor: ProfileEditor, field_name: str, text: str, problem: str):
     """Непонятный текст не меняет профиль: причина стоит у поля и в шапке, пока человек не выберет значение."""
     profile = manager.store.save_profile(Profile(name='Shop', seed=7, browser=BrowserKind.ABS, fingerprint_platform=FingerprintPlatform.WINDOWS))
-    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
+    async with user_simulation(partial(show_editor, editor, profile.profile_id)) as user:
         await user.open('/')
         picker = find_picker(editor, field_name)
         kept = getattr(editor.form, field_name)
@@ -407,7 +409,7 @@ async def test_wrong_typed_choice_says_why(manager: ProfileManager, editor: Prof
 async def test_hidden_choice_does_not_block(manager: ProfileManager, editor: ProfileEditor):
     """Ошибка в экране другой системы не мешает сохранению, когда профиль вернули к системе этого компьютера."""
     profile = manager.store.save_profile(Profile(name='Shop', browser=BrowserKind.ABS, fingerprint_platform=FingerprintPlatform.WINDOWS))
-    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
+    async with user_simulation(partial(show_editor, editor, profile.profile_id)) as user:
         await user.open('/')
         find_picker(editor, 'screen').typed_text = 'wide'
         editor._save_all()
@@ -420,7 +422,7 @@ async def test_hidden_choice_does_not_block(manager: ProfileManager, editor: Pro
 @needs_posix
 async def test_draft_opens_section_with_mistake(manager: ProfileManager, editor: ProfileEditor):
     """Новый профиль с непонятным языком не создаётся, и свёрнутая секция с этим полем раскрывается."""
-    async with user_simulation(lambda: editor.show(None)) as user:
+    async with user_simulation(partial(show_editor, editor, None)) as user:
         await user.open('/')
         find_picker(editor, 'language').typed_text = 'French'
         await editor._create(is_started=False)
@@ -431,18 +433,18 @@ async def test_draft_opens_section_with_mistake(manager: ProfileManager, editor:
 
 @needs_posix
 async def test_refused_keys_open_their_section(manager: ProfileManager, editor: ProfileEditor):
-    """abs не принял ключи отпечатка при запуске: панель открывается сразу на поле, где их чинят."""
+    """abs не принял ключи отпечатка при запуске: страница открывается сразу на поле, где их чинят."""
     profile = manager.store.save_profile(Profile(name='Shop', browser=BrowserKind.ABS))
     editor.state.problem_by_profile[profile.profile_id] = 'ABS did not take the identity of this profile: no. Fix it'
-    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
+    async with user_simulation(partial(show_editor, editor, profile.profile_id)) as user:
         await user.open('/')
-        assert editor.more_expansion.value
+        assert editor.settings.opened_name == 'developers'
 
 
 @needs_posix
 async def test_new_profile_stays_draft(manager: ProfileManager, editor: ProfileEditor):
     """Открытая и закрытая форма нового профиля ничего не оставляет на диске, а создание сохраняет введённое."""
-    async with user_simulation(lambda: editor.show(None)) as user:
+    async with user_simulation(partial(show_editor, editor, None)) as user:
         await user.open('/')
         editor._refresh()
         assert not manager.store.list_profiles()
@@ -543,7 +545,7 @@ def test_linux_form_has_devices(tmp_path: Path, linux_server: None, device: str,
 async def test_color_is_chosen_and_undone(manager: ProfileManager, editor: ProfileEditor):
     """Кружок меняет цвет профиля, у профиля прежней версии отмечен тот, что виден в списке."""
     profile = manager.store.save_profile(Profile(name='Shop', color='teal'))
-    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
+    async with user_simulation(partial(show_editor, editor, profile.profile_id)) as user:
         await user.open('/')
         buttons = editor.color_field.button_by_name
         assert [name for name, button in buttons.items() if 'chosen' in button.classes] == ['teal']

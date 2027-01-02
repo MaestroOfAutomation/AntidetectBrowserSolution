@@ -476,3 +476,17 @@ async def test_page_is_dark_from_first_frame(state: GuiState, shells: list[GuiSh
     has_dark_css = START_CSS_BY_THEME[GuiTheme.DARK] in response.text
     assert has_dark_css is (theme is not GuiTheme.LIGHT)
     assert ('@media (prefers-color-scheme: dark) { body' in response.text) is (theme is GuiTheme.SYSTEM)
+
+
+async def test_menu_goes_back_to_list(state: GuiState, shells: list[GuiShell]):
+    """Профиль открыт поверх списка: «Profiles» в меню возвращает список, из него и из адреса страница профиля ушла."""
+    async with user_simulation(lambda: render_shell(state, shells)) as user:
+        await user.open('/?profile_id=p2')
+        [shell] = shells
+        editor = shell.view_by_page['profiles'].editor
+        assert editor.opened_id == 'p2'
+        with user:
+            assert read_address(shell._read_address())['profile_id'] == 'p2'
+            shell._press_page('profiles')
+            assert editor.opened_id == ''
+            assert 'profile_id' not in read_address(shell._read_address())

@@ -578,5 +578,13 @@
   "{count} fields filled in by the AI itself": {
     "one": "{count} field filled in by the AI itself",
     "other": "{count} fields filled in by the AI itself"
+  },
+  "All {count} starts": {
+    "one": "{count} start",
+    "other": "All {count} starts"
+  },
+  "{count} saved tabs": {
+    "one": "{count} saved tab",
+    "other": "{count} saved tabs"
   }
 }

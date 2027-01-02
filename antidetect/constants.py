@@ -877,6 +877,8 @@ JOIN meta ON meta.key = 'version' AND CAST(meta.value AS INTEGER) > 22
 WHERE has_expires = 0 OR expires_utc > ?
 """
 COOKIE_COUNT_QUERY = 'SELECT count(*) FROM cookies WHERE last_update_utc >= ?'
+# '.shop.example' and 'shop.example' are one site.
+COOKIE_SITES_QUERY = "SELECT count(*), count(DISTINCT ltrim(host_key, '.')) FROM cookies"
 # A visitor who is not signed in has 'NID' and 'AEC' there, a sign-out deletes 'SID'.
 GOOGLE_LOGIN_QUERY = """
 SELECT 1 FROM cookies WHERE host_key = '.google.com' AND name = 'SID'
