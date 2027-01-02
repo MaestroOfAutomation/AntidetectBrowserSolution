@@ -3048,5 +3048,8 @@
   "The AI at {host} does not answer: check its address or pick another AI": "位于 {host} 的 AI 没有响应：请检查地址或选择其他 AI",
   "Its page will show up here.": "网页会显示在这里。",
   "{days} d": "{days} 天",
-  "The first run did not succeed. Change the task with “Edit task”, or start the others as it is.": "第一个运行没有成功。请用“编辑任务”进行修改，或照原样启动其余的。"
+  "The first run did not succeed. Change the task with “Edit task”, or start the others as it is.": "第一个运行没有成功。请用“编辑任务”进行修改，或照原样启动其余的。",
+  "Open the task": "打开任务",
+  "The saved task still asks you for them.": "在已保存的任务中，它们仍由你填写。",
+  "message|{name} has no value: open the task and save it, then the AI finds it": "{name} 没有值。打开任务并保存，AI 就会自己查找"
 }

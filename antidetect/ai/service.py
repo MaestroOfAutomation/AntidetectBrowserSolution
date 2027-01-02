@@ -2058,6 +2058,11 @@ class AiService:
         if source.kind is not ValueKind.OWN:
             return
 
+        if name in ValueBook.list_old_found(task):
+            raise AiUnavailableError(
+                f'{{{name}}} has no value: open the task and save it, then the AI finds it',
+            )
+
         empty_count: int = sum(
             not task.get_typed_text(row_id=row_id, name=name)
             for row_id in row_ids

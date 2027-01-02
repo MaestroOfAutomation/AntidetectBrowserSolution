@@ -3048,5 +3048,8 @@
   "The AI at {host} does not answer: check its address or pick another AI": "{host}의 AI가 응답하지 않습니다. 주소를 확인하거나 다른 AI를 선택하세요",
   "Its page will show up here.": "페이지가 여기에 나타납니다.",
   "{days} d": "{days}일",
-  "The first run did not succeed. Change the task with “Edit task”, or start the others as it is.": "첫 실행이 잘 안 됐습니다. “작업 편집”으로 작업을 고치거나, 그대로 나머지를 시작하세요."
+  "The first run did not succeed. Change the task with “Edit task”, or start the others as it is.": "첫 실행이 잘 안 됐습니다. “작업 편집”으로 작업을 고치거나, 그대로 나머지를 시작하세요.",
+  "Open the task": "작업 열기",
+  "The saved task still asks you for them.": "저장된 작업에서는 아직 직접 입력해야 합니다.",
+  "message|{name} has no value: open the task and save it, then the AI finds it": "{name}: 값이 없습니다. 작업을 열어 저장하면 AI가 찾습니다"
 }

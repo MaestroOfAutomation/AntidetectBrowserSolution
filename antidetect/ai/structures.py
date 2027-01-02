@@ -1238,6 +1238,15 @@ class AiTask(StoredModel):
 
         return text_by_name.get(name, '')
 
+    def has_typed_text(self, name: str) -> bool:
+        """
+        Check if the person has typed a value for a row.
+        """
+        return any(
+            text_by_name.get(name)
+            for text_by_name in self.text_by_name_by_profile.values()
+        )
+
     def set_typed_text(self, row_id: str, name: str, text: str):
         """
         Keep the value that the person has typed for a row.

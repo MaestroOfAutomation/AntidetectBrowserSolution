@@ -141,7 +141,7 @@ async def test_long_start_has_filter(state: GuiState, count: int, is_long: bool)
             view.filter.segments._pick('failed')
         assert list_names(view) == ['Shop 0', 'Shop 1']
         with user:
-            view.show(state.ai.list_batches('t1')[0])
+            view.show(runs=state.ai.list_batches('t1')[0], is_last=True)
         assert len(view.table.table.rows) == (2 if is_long else count)
 
 
@@ -360,7 +360,8 @@ async def test_earlier_starts_are_chosen(state: GuiState):
         with user:
             page._open_task_page('t1')
             assert list_names(page.batch_view) == ['Shop 119']
-            assert not page.task_header.earlier_label.visible
+            assert not page.batch_view.facts.last_button.visible
+            assert page.batch_view.facts.time_fact.text_label.text.startswith('ended ')
             page._show_shown_starts()
         lines = [element for element in user.client.elements.values() if 'start-line' in element.classes]
         assert len(lines) == 50
@@ -370,7 +371,7 @@ async def test_earlier_starts_are_chosen(state: GuiState):
         assert [label.text for label in lines[-1].default_slot.children[1:]] == ['1\u00a0failed', '$0.010']
         UserInteraction(user=user, elements={lines[-1]}, target=None).trigger('click')
         assert (page.batch_id, list_names(page.batch_view)) == ('b0', ['Shop 0'])
-        assert page.task_header.earlier_label.text.startswith('started ')
+        assert page.batch_view.facts.time_fact.text_label.text.startswith('started ')
         user.find('Show the last one').click()
         assert page.batch_id == 'b119'
 
@@ -388,11 +389,11 @@ async def test_money_and_time_of_start(state: GuiState, durations: list[float], 
     runs = [make_run(state, 'Asks', cost_usd=0.01)]
     ask(runs[0], text='Which code?')
     runs += [make_run(state, f'Next {index}', status=RunStatus.WAITING) for index in range(waiting_count)]
-    view = BatchFacts(state.ai)
+    view = BatchFacts(service=state.ai, on_show_last=lambda: None)
     async with user_simulation(view.render) as user:
         await user.open('/')
         with user:
-            view.show(runs)
+            view.show(runs=runs, is_last=True)
         assert (view.time_fact.title_label.text, view.time_fact.text_label.text) == facts
         assert (view.cost_fact.title_label.text, view.cost_fact.text_label.text) == ('$0.010', 'for the AI')
         assert view.done_fact.title_label.text == f'0 of {len(runs)} done'

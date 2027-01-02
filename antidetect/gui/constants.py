@@ -247,7 +247,6 @@ VALUE_KIND_TITLES: dict[str, str] = {
 NEW_LIST_KEY = '/new'
 SHOWN_NEXT_LINE_COUNT = 3
 SHOWN_RUN_COUNT = 100
-SHOWN_PROFILE_NAME_COUNT = 30
 CELLS_HINT = 'Paste cells from Excel or Google Sheets into any cell, or'
 ONE_RUN_CELLS_HINT = 'Several runs? Paste rows of a spreadsheet into a field, or'
 NO_RUN_CELLS_HINT = 'A file with a column “profile” chooses the profiles and fills the values:'

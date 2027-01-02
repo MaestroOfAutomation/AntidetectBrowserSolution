@@ -358,14 +358,14 @@ async def test_stop_is_told_once(state: GuiState):
 async def test_standing_start_has_no_time_left(state: GuiState):
     """Сколько стоять, никто не знает: «About 1 min left» не обещают."""
     runs = [make_run(state, 1, status=RunStatus.DONE, duration_s=60.0, cost_usd=0.01), make_run(state, 2)]
-    view = BatchFacts(state.ai)
+    view = BatchFacts(service=state.ai, on_show_last=lambda: None)
     async with user_simulation(view.render) as user:
         await user.open('/')
         with user:
-            view.show(runs)
+            view.show(runs=runs, is_last=True)
             assert view.time_fact.title_label.text == 'About 1 min left'
             pause(state, run=runs[1])
-            view.show(runs)
+            view.show(runs=runs, is_last=True)
         assert (view.time_fact.title_label.text, view.time_fact.text_label.text) == ('1\u00a0works, 1\u00a0waits', '')
 
 

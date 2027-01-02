@@ -21,7 +21,6 @@ from antidetect.gui.constants import (
     NEW_PROFILES_HINT,
     OWN_PROFILES_HINT,
     PLACE_TITLES,
-    SHOWN_PROFILE_NAME_COUNT,
 )
 from antidetect.gui.device import DeviceFields
 from antidetect.gui.formatter import Formatter
@@ -56,6 +55,7 @@ class PlaceFields:
         self.choice_box: ui.element | None = None
         self.hint_box: ui.element | None = None
         self.box: ui.element | None = None
+        self.own_box: ui.element | None = None
         self.profile_select: ui.select | None = None
         self.name_input: ui.input | None = None
         self.names_box: ui.element | None = None
@@ -117,15 +117,18 @@ class PlaceFields:
 
     def _show_names_of_own(self):
         """
-        Show the chosen profiles in one line: 'Shop DE 1, Travel IT'.
+        Show the name of the chosen profile or how many there are, the card has all names.
         """
         names: list[str] = [
             self.store.profile_by_id[profile_id].name
-            for profile_id in self.task.profile_ids[:SHOWN_PROFILE_NAME_COUNT]
+            for profile_id in self.task.profile_ids
             if profile_id in self.store.profile_by_id
         ]
-        text: str = ', '.join(names) or say('Choose the profiles')
+        text: str = names[0] if names else say('Choose the profiles')
+        if len(names) > 1:
+            text = say('{count} profiles', count=len(names))
         self.profile_select.props['display-value'] = text
+        self.own_box.props['data-full'] = '\n'.join(names) if len(names) > 1 else ''
 
     def _set_profiles(self, event: ValueChangeEventArguments):
         """
@@ -312,6 +315,8 @@ class PlaceFields:
             for profile in self.list_profiles()
         }
         with self.choice_box:
+            self.own_box = ui.element('div').classes('own-profiles full-list')
+        with self.own_box:
             self.profile_select = ui.select(
                 name_by_id,
                 value=self.task.profile_ids,
@@ -320,7 +325,7 @@ class PlaceFields:
                 on_change=self._set_profiles,
             )
             self.profile_select.props('outlined dense options-dense')
-            self.profile_select.classes('own-profiles')
+            self.profile_select.props('popup-content-class="select-popup own-options"')
             PropertySheet.name_control(self.profile_select, say('Profiles'))
             self._show_names_of_own()
             self._add_tag_links()

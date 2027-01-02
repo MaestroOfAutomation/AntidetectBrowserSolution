@@ -63,10 +63,15 @@
 .place-line .new-count { flex: 0 0 72px; }
 .place-hints { display: flex; flex-direction: column; gap: var(--gap-xs); }
 .place-hints > .hint:empty { display: none; }
+.typed-line > .own-profiles { flex: 1 1 0; min-width: 0; }
 .own-profiles .q-field__native { flex-wrap: nowrap; }
 .own-profiles .q-field__native > span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .own-profiles .q-field__input { flex: 1 0 24px; min-width: 24px; }
-.own-profiles:not(.q-field--focused) .q-field__input { flex: 0 0 0; min-width: 0; }
+.own-profiles > :not(.q-field--focused) .q-field__input { flex: 0 0 0; min-width: 0; }
+/* The words of a search take the place of '24 profiles'. */
+.own-profiles > .q-field--focused .q-field__native > span { display: none; }
+/* Quasar gives the list the width of its field as the least one. */
+.own-options { width: min-content; }
 .option-links { display: flex; flex-wrap: wrap; gap: 2px var(--gap-s); padding: var(--gap-s) var(--gap-l) var(--gap-xs); }
 
 .words-line > .words { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }

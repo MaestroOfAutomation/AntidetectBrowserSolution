@@ -118,7 +118,6 @@ class TaskActions(NamedTuple):
     Actions of the header over the runs of a task.
     """
     go_back: Callable[[], object]
-    show_last: Callable[[], object]
     stop_all: Callable[[], object]
     start_all: Callable[[], object]
     start_trial: Callable[[], object]

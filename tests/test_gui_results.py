@@ -120,6 +120,20 @@ async def test_failure_says_why_in_place_of_finds(state: GuiState):
     assert cells == [(True, '9 €', '', ''), (False, '', 'The shop asked for a login', 'bad'), (True, '8 €', 'The price changed', '')]
 
 
+@pytest.mark.parametrize(('has_task', 'text'), [(False, 'What shall the AI do for you?'), (True, 'Write in {braces}')])
+async def test_empty_results_lead_to_example(state: GuiState, has_task: bool, text: str):
+    """Прогонов ещё не было: пустая страница ведёт к примерам, у первой задачи они на первом экране, дальше в форме."""
+    if not has_task:
+        state.ai.task_by_id.clear()
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await open_results(user, page)
+        await user.should_see('No results yet')
+        user.find(kind=ui.button, content='Start from an example').click()
+        await user.should_see(text)
+        assert (page.tabs.value, page.is_form_open) == ('tasks', has_task)
+
+
 async def test_empty_remark_takes_no_column(state: GuiState):
     """Сказать нечего или слова повторяют найденное: столбца Remark нет, причина неудачи стоит над найденным."""
     save_run(state, 'ann', result_by_name={'price': '9 €'}, verdict_reason='9 €', is_reason_by_ai=True)

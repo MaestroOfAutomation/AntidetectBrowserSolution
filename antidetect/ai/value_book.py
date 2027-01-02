@@ -10,6 +10,7 @@ from antidetect.ai.constants import (
     WRITE_DOWN_PATTERN,
     WRITTEN_DOWN_PATTERN,
 )
+from antidetect.ai.structures import AiTask, ValueKind, ValueSource
 from antidetect.secret_text import list_coded_forms
 
 PLACEHOLDER_PATTERN: re.Pattern = re.compile(r'\{([^{}\s][^{}]*)\}')
@@ -88,6 +89,35 @@ class ValueBook:
                 re.IGNORECASE,
             ),
         )
+
+    @classmethod
+    def is_left_to_run(cls, task: AiTask, name: str) -> bool:
+        """
+        Check if nobody has typed a value that the text asks a run to write down.
+        """
+        return (
+            not task.has_typed_text(name)
+            and not cls.is_secret_name(name)
+            and cls.is_found_name(prompt=task.prompt, name=name)
+        )
+
+    @classmethod
+    def list_old_found(cls, task: AiTask) -> list[str]:
+        """
+        Return the values of a task of 6.2 that a run finds now: {price} of 'Write down {price}'.
+        """
+        # 6.2 wrote 'I type it' for each new value.
+        sources: dict[str, ValueSource] = {
+            name: task.source_by_name.get(name, ValueSource())
+            for name in cls.list_names(task.prompt)
+        }
+
+        return [
+            name
+            for name, source in sources.items()
+            if source.kind is ValueKind.OWN
+            and cls.is_left_to_run(task=task, name=name)
+        ]
 
     def is_secret(self, name: str) -> bool:
         """

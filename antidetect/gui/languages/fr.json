@@ -3564,5 +3564,8 @@
   "The AI at {host} does not answer: check its address or pick another AI": "L’IA à l’adresse {host} ne répond pas : vérifiez son adresse ou choisissez une autre IA",
   "Its page will show up here.": "Sa page apparaîtra ici.",
   "{days} d": "{days} j",
-  "The first run did not succeed. Change the task with “Edit task”, or start the others as it is.": "La première exécution n’a pas réussi. Corrigez la tâche avec « Modifier la tâche » ou lancez les autres telles quelles."
+  "The first run did not succeed. Change the task with “Edit task”, or start the others as it is.": "La première exécution n’a pas réussi. Corrigez la tâche avec « Modifier la tâche » ou lancez les autres telles quelles.",
+  "Open the task": "Ouvrir la tâche",
+  "The saved task still asks you for them.": "Dans la tâche enregistrée, c’est encore à vous de les saisir.",
+  "message|{name} has no value: open the task and save it, then the AI finds it": "{name} n’a pas de valeur. Ouvrez la tâche et enregistrez-la, l’IA la trouvera elle-même"
 }

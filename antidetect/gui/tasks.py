@@ -121,7 +121,6 @@ class TasksPage:
             service=self.service,
             actions=TaskActions(
                 go_back=self.open_list,
-                show_last=self._open_last,
                 stop_all=self._stop_all,
                 start_all=self._start_shown,
                 start_trial=self._start_shown_trial,
@@ -145,6 +144,7 @@ class TasksPage:
             on_change_proxy=self._change_proxy,
             on_export=self._export,
             on_delete=self._ask_delete_run,
+            on_show_last=self._open_last,
         )
         self.earlier_starts: EarlierStarts = EarlierStarts(
             service=self.service,
@@ -182,6 +182,7 @@ class TasksPage:
             on_open=self.show_run,
             on_retry=self._ask_retries,
             on_delete=self._move_runs_to_trash,
+            on_example=self._open_examples,
         )
         self.lists: ValueListsView = ValueListsView(state)
         self.experience: ExperienceView = ExperienceView(state)
@@ -244,6 +245,7 @@ class TasksPage:
             self.form.runs.source_field.source_dialog.show(None)
             return
 
+        self.form.values.take_waiting_lines()
         row_ids: list[str] = self.form.list_row_ids()
         first_count: int = len(row_ids)
         pressed_button: ui.button = self.form.card.start_button
@@ -324,9 +326,9 @@ class TasksPage:
         tasks_box.classes(add='run-open') if is_run else tasks_box.classes(remove='run-open')
         self._show_parts()
 
-    def _save_form(self):
+    def _keep_form(self):
         """
-        Save the open form, a task that was not started stays in the list too.
+        Save what the open form has now, a task that was not started stays in the list too.
         """
         if not self.is_form_open:
             return
@@ -334,6 +336,14 @@ class TasksPage:
         self.form.save()
         if self.form.task.task_id in self.service.task_by_id:
             self.task_id = self.form.task.task_id
+
+    def _save_form(self):
+        """
+        Save the form that the person leaves, with the lines that wait in its fields.
+        """
+        if self.is_form_open:
+            self.form.values.take_waiting_lines()
+        self._keep_form()
 
     def _share_task(self, task_id: str):
         """
@@ -694,11 +704,9 @@ class TasksPage:
             return
 
         last_run: AiRun = self.service.list_runs(self.task_id)[0]
-        self.task_header.show(
-            runs=runs,
-            is_last=last_run.batch_id == self.batch_id,
-        )
-        self.batch_view.show(runs)
+        is_last: bool = last_run.batch_id == self.batch_id
+        self.task_header.show(runs=runs, is_last=is_last)
+        self.batch_view.show(runs=runs, is_last=is_last)
 
     def _show_run(self):
         """
@@ -760,7 +768,7 @@ class TasksPage:
         """
         Show what has changed since the last look.
         """
-        self._save_form()
+        self._keep_form()
         self.notices.show()
         if self.is_form_open:
             self.form.show_download()
@@ -1089,6 +1097,15 @@ class TasksPage:
         """
         self._press_tab('tasks')
         self.open_form(self.form.generate_task())
+
+    def _open_examples(self):
+        """
+        Show the examples, the first page has them until there is a task.
+        """
+        if self.service.task_by_id:
+            self._open_new()
+        else:
+            self.open_tab('tasks')
 
     def _open_first(self, text: str, example: TaskExample | None):
         """

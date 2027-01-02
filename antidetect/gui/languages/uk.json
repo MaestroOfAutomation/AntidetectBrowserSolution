@@ -3893,5 +3893,8 @@
   "The AI at {host} does not answer: check its address or pick another AI": "ШІ за адресою {host} не відповідає: перевірте адресу або виберіть інший ШІ",
   "Its page will show up here.": "Тут з’явиться його сторінка.",
   "{days} d": "{days} д",
-  "The first run did not succeed. Change the task with “Edit task”, or start the others as it is.": "Перший запуск не вдався. Натисніть «Змінити завдання» і виправте його або запустіть решту як є."
+  "The first run did not succeed. Change the task with “Edit task”, or start the others as it is.": "Перший запуск не вдався. Натисніть «Змінити завдання» і виправте його або запустіть решту як є.",
+  "Open the task": "Відкрити завдання",
+  "The saved task still asks you for them.": "У збереженому завданні їх досі вписуєте ви.",
+  "message|{name} has no value: open the task and save it, then the AI finds it": "{name}: немає значення. Відкрийте завдання і збережіть його, тоді ШІ знайде його сам"
 }

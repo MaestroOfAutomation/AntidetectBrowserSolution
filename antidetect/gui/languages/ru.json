@@ -3878,5 +3878,8 @@
   "The AI at {host} does not answer: check its address or pick another AI": "ИИ по адресу {host} не отвечает: проверьте адрес или выберите другой ИИ",
   "Its page will show up here.": "Здесь появится его страница.",
   "{days} d": "{days} д",
-  "The first run did not succeed. Change the task with “Edit task”, or start the others as it is.": "Первый запуск не удался. Нажмите «Изменить задачу» и поправьте её или запустите остальные как есть."
+  "The first run did not succeed. Change the task with “Edit task”, or start the others as it is.": "Первый запуск не удался. Нажмите «Изменить задачу» и поправьте её или запустите остальные как есть.",
+  "Open the task": "Открыть задачу",
+  "The saved task still asks you for them.": "В сохранённой задаче их по-прежнему вписываете вы.",
+  "message|{name} has no value: open the task and save it, then the AI finds it": "{name}: нет значения. Откройте задачу и сохраните её, тогда ИИ найдёт его сам"
 }
