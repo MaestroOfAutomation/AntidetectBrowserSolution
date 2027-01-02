@@ -301,7 +301,7 @@ class TasksPage:
         self.words_row.set_visibility(has_header)
         self.task_list.search_input.set_visibility(is_tasks and has_tasks)
         self.results.tools_box.set_visibility(is_results)
-        self.new_button.set_visibility(has_tasks and not is_results)
+        self.new_button.set_visibility(has_tasks and is_tasks)
         self.list_box.set_visibility(self.is_list_open and has_tasks)
         self.first_box.set_visibility(self.is_list_open and not has_tasks)
         self.view_box.set_visibility(not self.is_list_open)

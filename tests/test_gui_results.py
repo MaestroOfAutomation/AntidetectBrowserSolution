@@ -201,3 +201,7 @@ async def test_header_of_results(state: GuiState):
             page.open_tab('tasks')
         await user.should_not_see('Export 1…')
         assert page.new_button.visible
+        for name in ('lists', 'experience'):
+            with user:
+                page.open_tab(name)
+            assert not page.new_button.visible

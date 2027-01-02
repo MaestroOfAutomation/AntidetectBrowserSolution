@@ -25,7 +25,8 @@ body { --gap-xs: 4px; --gap-s: 8px; --gap-m: 12px; --gap-l: 16px; --gap-xl: 24px
        --switch-indent: 35px; --check-indent: 24px; --side-width: 224px; --page-pad: 24px; }
 /* A scrollbar that takes room stands in the edge of its page: the content does not move when the page gets longer.
    Trap: its width is 0, 11, 15 or 17 by the system and the mouse, a script measures it into '--bar'. */
-.page-body, .panel-body, .ledger:not(.values) .q-table__middle { scrollbar-gutter: stable; scrollbar-width: thin; }
+.page-body, .panel-body, .task-form, .form-fields, .first-task, .ledger:not(.values) .q-table__middle {
+  scrollbar-gutter: stable; scrollbar-width: thin; }
 body:not(:lang(en)) { --start-width: 112px; }
 body:is(:lang(ru), :lang(uk), :lang(fr)) { --start-width: 134px; }
 body:lang(de) { --start-width: 126px; }
@@ -686,14 +687,16 @@ tr:hover .line-tool, .line-tool:focus-visible { opacity: 1; }
 .ai-number .q-field__prefix, .typed-line .q-field__prefix { padding: 0 6px 0 0; line-height: 32px; color: var(--text-2); }
 .ai-number .q-field__suffix { padding: 0 0 0 var(--gap-xs); line-height: 32px; color: var(--text-2); }
 .tasks { flex: 1 1 0; min-height: 0; width: 100%; display: grid; grid-template-columns: 240px minmax(0, 1fr); }
-.task-list { overflow-y: auto; padding: var(--gap-s); border-right: 1px solid var(--line); }
+.task-list { overflow-y: auto; scrollbar-width: thin;
+             padding: var(--gap-s) var(--gap-s) var(--gap-s) calc(var(--page-pad) - var(--gap-s)); }
 .task-item { display: block; width: 100%; padding: 6px var(--gap-s); border: 0; border-radius: 8px; background: none;
              font: inherit; color: inherit; text-align: left; cursor: pointer; }
 .task-item:hover { background: var(--hover); }
 .task-item.active { background: var(--selected); }
 .task-item .hint { text-wrap: balance; }
 .task-view { min-height: 0; min-width: 0; display: flex; flex-direction: column; container-type: inline-size; }
-.task-form { flex: 1 1 0; min-height: 0; overflow-y: auto; padding: var(--gap-l); display: flex; flex-direction: column;
+.task-form { flex: 1 1 0; min-height: 0; overflow-y: auto; display: flex; flex-direction: column;
+             padding: var(--gap-l) max(0px, var(--page-pad) - var(--bar, 0px)) var(--gap-l) var(--page-pad);
              gap: var(--gap-l); }
 .task-form > * { max-width: 760px; }
 .typed-line { display: flex; align-items: center; gap: var(--gap-s); min-width: 0; }
