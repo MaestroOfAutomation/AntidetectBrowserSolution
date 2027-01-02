@@ -686,15 +686,9 @@
   "The last page": "La última página",
   "Outcome": "Resultado",
   "{seconds} s": "{seconds} s",
-  "{count} fields by AI": {
-    "one": "{count} campo rellenado por la IA",
-    "other": "{count} campos rellenados por la IA"
-  },
-  "{cost} for the AI": "{cost} por la IA",
   "All tasks": "Todas las tareas",
   "Export {count}…": "Exportar {count}…",
   "Export…": "Exportar…",
-  "Delete {count}…": "Eliminar {count}…",
   "Delete this run?": "¿Eliminar esta ejecución?",
   "Delete these {count} runs?": {
     "one": "¿Eliminar esta ejecución?",
@@ -704,7 +698,6 @@
   "Task": "Tarea",
   "Search": "Buscar",
   "Search the results": "Buscar en los resultados",
-  "No runs here yet.": "Aún no hay ejecuciones aquí.",
   "Waits for {name}": "Espera a {name}",
   "Waits until you answer other runs": "Espera a que respondas a otras ejecuciones",
   "Waits for its turn": "Espera su turno",
@@ -3568,5 +3561,20 @@
   "Open shop.example and look if this profile is still logged in. If it is, write down the name of the account. If the site asks for a login, do not log in: the task has failed.": "Abre shop.example y mira si este perfil sigue con la sesión iniciada. Si es así, anota el nombre de la cuenta. Si el sitio pide iniciar sesión, no lo hagas: la tarea ha fallado.",
   "Without a window.": "Sin ventana.",
   "Not started": "Sin iniciar",
-  "Starts {moment}": "Próximo inicio: {moment}"
+  "Starts {moment}": "Próximo inicio: {moment}",
+  "Remark": "Nota",
+  "Mark as unclear": "Marcar como incierta",
+  "No result matches \"{search}\".": "Ningún resultado coincide con “{search}”.",
+  "No result matches these filters.": "Ningún resultado coincide con estos filtros.",
+  "{count} starts": {
+    "one": "{count} inicio",
+    "other": "{count} inicios"
+  },
+  "{count} starts, {cost} for the AI": {
+    "one": "{count} inicio, {cost} para la IA",
+    "other": "{count} inicios, {cost} para la IA"
+  },
+  "No results yet": "Aún no hay resultados",
+  "What the AI finds comes here as soon as a run ends.": "Lo que encuentra la IA aparece aquí en cuanto termina una ejecución.",
+  "The AI at {host} does not answer: check its address or pick another AI": "La IA en {host} no responde: comprueba su dirección o elige otra IA"
 }

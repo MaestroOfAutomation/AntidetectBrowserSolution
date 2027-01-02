@@ -467,7 +467,7 @@ async def test_person_judges_unclear_run(state: GuiState):
         with user:
             page.open_task('t1')
         table = page.batch_view.table
-        assert (table.given_names, table.found_names) == (['item'], ['price'])
+        assert table.values.names_by_kind == {'given': ['item'], 'found': ['price']}
         [row, _] = sorted(table.table.rows, key=lambda row: row['rank'])
         assert (row['button'], row['words'], row['given_0']) == ('check', 'The page is empty', 'ring')
         with user:

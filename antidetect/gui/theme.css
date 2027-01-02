@@ -143,8 +143,8 @@ a:hover, .nicegui-link:hover { text-decoration: underline; opacity: 1; }
         background: var(--surface); box-shadow: var(--float-shadow); white-space: nowrap; }
 .bulk > .bulk-count { padding: 0 10px; font-weight: 600; }
 .bulk > .btn-link { margin: 0 var(--gap-s) 0 0; }
-.q-tab-panel:has(> .bulk:not(.hidden)) .ledger .q-table__middle { padding-bottom: 72px; }
-.q-tab-panel:has(.q-table__bottom:not(.q-table__bottom--nodata)) > .bulk { bottom: 44px; }
+:is(.q-tab-panel, .tasks):has(> .bulk:not(.hidden)) .ledger .q-table__middle { padding-bottom: 72px; }
+:is(.q-tab-panel, .tasks):has(.q-table__bottom:not(.q-table__bottom--nodata)) > .bulk { bottom: 44px; }
 .q-btn.btn-quiet.bad { color: var(--bad); }
 .q-btn.btn-link { font-weight: 400; min-height: 24px; padding: 0 4px; margin: 0 -4px; color: var(--accent); }
 .q-btn.btn-link:hover { background: transparent; }
@@ -689,15 +689,6 @@ tr:hover .line-tool, .line-tool:focus-visible { opacity: 1; }
 .source-text { flex: 1 1 0; min-width: 0; }
 .tasks.one { display: flex; flex-direction: column; }
 .task-form.wide { width: 100%; }
-.result-bar { flex: none; display: flex; flex-wrap: wrap; align-items: center; gap: var(--gap-s) var(--gap-l); padding: var(--gap-s) var(--gap-l); }
-.result-bar > .segments { flex: 0 1 auto; flex-wrap: wrap; }
-.result-tools { flex: 1 1 480px; min-width: 0; display: flex; align-items: center; gap: var(--gap-s); }
-.result-cost { flex: none; white-space: nowrap; }
-.result-tools .search { flex: 0 1 240px; min-width: 80px; }
-.result-tools .result-task { flex: 0 1 260px; min-width: 80px; }
-.ledger.results th:nth-child(2) { padding-left: 8px; }
-.ledger.results .q-table tbody td { height: 44px; padding-top: 4px; padding-bottom: 4px; }
-.ledger.results tbody .q-checkbox { position: relative; top: -4px; }
 .ledger.values.q-table__container { flex: none; max-height: 420px; border: 1px solid var(--line-control);
                                     border-radius: 8px; }
 .ledger.values .q-table__middle { flex: 0 1 auto; overflow: auto; }

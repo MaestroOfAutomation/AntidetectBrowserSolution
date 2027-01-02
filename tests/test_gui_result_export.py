@@ -70,7 +70,7 @@ def save_run(state: GuiState, name: str, task_id: str = '0000000a', **found: str
 def select(page: TasksPage, *names: str):
     """Отметить прогоны в таблице, как это делают галочки."""
     page.results.table.selected = [{'run_id': name} for name in names]
-    page.results._show_selection()
+    page.results.show_bulk_bar()
 
 
 def press(user: User, title: str):
@@ -102,9 +102,9 @@ async def test_selected_runs_and_fields_go_into_file(state: GuiState):
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await open_results(user, page)
-        assert find_button(user, 'Export…').enabled
+        assert find_button(user, 'Export 3…').enabled
         select(page, 'ann', 'kim')
-        user.find('Export 2…').click()
+        user.find('Export…').click()
         await user.should_see('Export the results')
         assert list_pressed(user) == {'profile': '1', 'email': '2', 'password': '3', 'account': '4', 'outcome': '5'}
         user.find('No fields').click()
@@ -126,7 +126,7 @@ async def test_all_runs_instead_of_selected(state: GuiState):
     async with user_simulation(page.render) as user:
         await open_results(user, page)
         select(page, 'ann')
-        user.find('Export 1…').click()
+        user.find('Export…').click()
         await user.should_see('1 selected')
         press(user, 'password')
         user.find('All 3 shown').click()
@@ -139,7 +139,7 @@ async def test_password_is_hidden_until_download(state: GuiState):
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await open_results(user, page)
-        user.find('Export…').click()
+        user.find('Export 3…').click()
         await user.should_see(RESULT_SECRET_TEXT)
         await user.should_not_see('Kq7-ann')
         assert 'Kq7-ann' in find_button(user, 'Copy').props['data-copy']
@@ -153,7 +153,7 @@ async def test_choice_stays_for_task(state: GuiState):
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await open_results(user, page)
-        user.find('Export…').click()
+        user.find('Export 3…').click()
         await user.should_see('Export the results')
         press(user, 'profile')
         user.find('Lines').click()
@@ -222,13 +222,13 @@ def test_name_of_file(state: GuiState, name: str, file_format: ResultFormat, fil
 
 
 async def test_no_runs_no_export(state: GuiState):
-    """Когда показывать нечего, кнопка выключена."""
+    """Когда показывать нечего, кнопки нет, а таблица говорит, чего не нашла."""
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await open_results(user, page)
         user.find(kind=ui.input, content='Search').type('nobody')
-        await user.should_see('No runs here yet.')
-        assert not find_button(user, 'Export…').enabled
+        await user.should_see('No result matches "nobody".')
+        await user.should_not_see('Export 0…')
 
 
 async def test_preview_shows_first_runs(state: GuiState):
@@ -237,7 +237,7 @@ async def test_preview_shows_first_runs(state: GuiState):
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await open_results(user, page)
-        user.find('Export…').click()
+        user.find('Export 4…').click()
         await user.should_see('Export the results')
         user.find('JSON').click()
         [preview] = [label for label in user.find(ui.label).elements if 'export-preview' in label.classes]
@@ -257,7 +257,7 @@ async def test_selected_runs_are_deleted(state: GuiState, names: tuple[str, ...]
         await open_results(user, page)
         await user.should_not_see('Delete')
         select(page, *names)
-        user.find(f'Delete {len(names)}…').click()
+        user.find('Delete…').click()
         await user.should_see(title)
         await user.should_see('screenshots go too, 3 MB on the disk')
         await user.should_not_see('is stopped first')
@@ -274,7 +274,7 @@ async def test_working_run_is_stopped_before_delete(state: GuiState, monkeypatch
     async with user_simulation(page.render) as user:
         await open_results(user, page)
         select(page, 'ann')
-        user.find('Delete 1…').click()
+        user.find('Delete…').click()
         await user.should_see('What still works is stopped first.')
 
 
@@ -322,14 +322,14 @@ async def test_switch_of_last_runs(state: GuiState):
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await open_results(user, page)
-        user.find('Export…').click()
+        user.find('Export 3…').click()
         await user.should_see('All 3 shown')
         await user.should_not_see('Only the last run of each profile')
     add_later_runs(state)
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await open_results(user, page)
-        user.find('Export…').click()
+        user.find('Export 4…').click()
         await user.should_see('3 of 4 runs')
         user.find('Only the last run of each profile').click()
         await user.should_see('4 of 4 runs')
@@ -341,7 +341,7 @@ async def test_rare_fields_wait_under_link(state: GuiState):
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await open_results(user, page)
-        user.find('Export…').click()
+        user.find('Export 3…').click()
         await user.should_see('outcome')
         await user.should_see('started')
         await user.should_not_see('last page')
@@ -349,7 +349,7 @@ async def test_rare_fields_wait_under_link(state: GuiState):
         press(user, 'last page')
         user.find('Copy').click()
         user.find('Close').click()
-        user.find('Export…').click()
+        user.find('Export 3…').click()
         await user.should_see('last page')
 
 
@@ -358,7 +358,7 @@ async def test_lines_have_no_outcome(state: GuiState):
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await open_results(user, page)
-        user.find('Export…').click()
+        user.find('Export 3…').click()
         await user.should_see('outcome')
         user.find('Lines').click()
         assert 'outcome' not in list_pressed(user)

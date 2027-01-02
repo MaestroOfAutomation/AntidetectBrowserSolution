@@ -183,10 +183,6 @@
     "one": "Delete this run?",
     "other": "Delete these {count} runs?"
   },
-  "{count} fields by AI": {
-    "one": "{count} field by AI",
-    "other": "{count} fields by AI"
-  },
   "{turn_count}, {count} steps from memory": {
     "one": "{turn_count}, {count} step from memory",
     "other": "{turn_count}, {count} steps from memory"
@@ -610,5 +606,13 @@
   "{count} saved tabs": {
     "one": "{count} saved tab",
     "other": "{count} saved tabs"
+  },
+  "{count} starts": {
+    "one": "{count} start",
+    "other": "{count} starts"
+  },
+  "{count} starts, {cost} for the AI": {
+    "one": "{count} start, {cost} for the AI",
+    "other": "{count} starts, {cost} for the AI"
   }
 }

@@ -5,18 +5,16 @@ from nicegui.events import GenericEventArguments
 
 from antidetect.ai.agent import Agent
 from antidetect.ai.structures import AiRun, AiTask, RunStatus, Verdict
-from antidetect.ai.value_book import ValueBook
 from antidetect.gui.constants import RUN_RANK_BY_GROUP, RUN_TITLE_BY_STATUS
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_columns, say_template
-from antidetect.gui.run_results import RunResults
+from antidetect.gui.run_results import ValueColumns
 from antidetect.gui.run_words import RunWords
 from antidetect.gui.slots import (
     RUN_BODY_SLOT,
     RUN_COLUMNS,
     TABLE_PAGE_SIZE,
     TABLE_PROPS,
-    VALUE_COLUMN_BY_KIND,
 )
 from antidetect.gui.state import GuiState
 from antidetect.gui.table_columns import TableColumns
@@ -50,58 +48,20 @@ class BatchTable:
             book=state.column_book,
             on_choose=self._show_columns,
         )
-        self.max_given_count: int = 2
-        self.max_found_count: int = 5
-        self.given_names: list[str] = []
-        self.found_names: list[str] = []
+        self.values: ValueColumns = ValueColumns()
         self.table: ui.table | None = None
-
-    def _list_given_names(self, runs: list[AiRun]) -> list[str]:
-        """
-        Return the values that tell the runs of a start apart, without the passwords.
-        """
-        texts_by_name: dict[str, set[str]] = {}
-        for run in runs:
-            book: ValueBook = RunResults.generate_book(run)
-            for name, text in run.text_by_name.items():
-                if text and not book.is_secret(name):
-                    texts_by_name.setdefault(name, set()).add(text)
-
-        return [
-            name
-            for name, texts in texts_by_name.items()
-            if len(texts) > 1 or len(runs) == 1
-        ][:self.max_given_count]
-
-    @staticmethod
-    def _generate_value_columns(kind: str, names: list[str]) -> list[dict]:
-        """
-        Generate a column for each value: 'given_0' with the title 'Product'.
-        """
-        return [
-            VALUE_COLUMN_BY_KIND[kind] | {
-                'name': f'{kind}_{index}',
-                'label': f'{name[:1].upper()}{name[1:]}',
-                'field': f'{kind}_{index}',
-                'width_name': f'{kind} {name}',
-            }
-            for index, name in enumerate(names)
-        ]
 
     def _generate_columns(self) -> list[dict]:
         """
         Generate the columns, the step or the reason stands in place of what is not found.
         """
         color, profile, outcome, words, *rest = say_columns(RUN_COLUMNS)
-        found_columns: list[dict] = self._generate_value_columns(
-            kind='found',
-            names=self.found_names,
-        )
+        found_columns: list[dict] = self.values.generate('found')
 
         return [
             color,
             profile,
-            *self._generate_value_columns(kind='given', names=self.given_names),
+            *self.values.generate('given'),
             outcome,
             *(found_columns or [words]),
             *rest,
@@ -179,13 +139,7 @@ class BatchTable:
         duration_s: float = self._measure_time(run)
         words_look: str = {'failed': 'bad', 'asking': '', 'working': ''}.get(group, 'muted')
 
-        return {
-            f'given_{index}': run.text_by_name.get(name, '')
-            for index, name in enumerate(self.given_names)
-        } | {
-            f'found_{index}': run.result_by_name.get(name, '')
-            for index, name in enumerate(self.found_names)
-        } | {
+        return self.values.generate_cells(run) | {
             'run_id': run.run_id,
             # '2000017': the 17th run of the start has failed.
             'rank': RUN_RANK_BY_GROUP[group] * 1_000_000 + place,
@@ -197,7 +151,7 @@ class BatchTable:
             'is_working': group == 'working',
             'words': text,
             'words_look': words_look,
-            'found_count': len(self.found_names),
+            'found_count': len(self.values.names_by_kind['found']),
             'has_found': bool(run.result_by_name) and group != 'failed',
             'duration': duration_s,
             'time': Formatter.clock(duration_s) if duration_s else '',
@@ -211,14 +165,10 @@ class BatchTable:
         Show some runs of a start, the columns come from all of them.
         """
         task: AiTask = self.state.ai.task_by_id[runs[0].task_id]
-        given_names: list[str] = self._list_given_names(runs)
         found_names: list[str] = self.state.ai.list_result_names(runs)
         if not found_names and any(map(self.words.is_working, runs)):
             found_names = task.result_names.names
-        found_names = found_names[:self.max_found_count]
-        if (given_names, found_names) != (self.given_names, self.found_names):
-            self.given_names = given_names
-            self.found_names = found_names
+        if self.values.fit(runs=runs, found_names=found_names):
             self._show_columns()
         place_by_id: dict[str, int] = {
             run.run_id: place
@@ -259,8 +209,7 @@ class BatchTable:
         """
         Add the table to the current container.
         """
-        self.given_names = []
-        self.found_names = []
+        self.values.clear()
         self.table = ui.table(
             columns=self.columns.arrange(self._generate_columns()),
             rows=[],

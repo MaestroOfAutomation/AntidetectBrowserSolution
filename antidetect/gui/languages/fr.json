@@ -671,15 +671,9 @@
   "The last page": "La dernière page",
   "Outcome": "Résultat",
   "{seconds} s": "{seconds} s",
-  "{count} fields by AI": {
-    "one": "{count} champ rempli par l’IA",
-    "other": "{count} champs remplis par l’IA"
-  },
-  "{cost} for the AI": "{cost} pour l’IA",
   "All tasks": "Toutes les tâches",
   "Export {count}…": "Exporter {count}…",
   "Export…": "Exporter…",
-  "Delete {count}…": "Supprimer {count}…",
   "Delete this run?": "Supprimer cette exécution ?",
   "Delete these {count} runs?": {
     "one": "Supprimer {count} exécution ?",
@@ -689,7 +683,6 @@
   "Task": "Tâche",
   "Search": "Rechercher",
   "Search the results": "Rechercher dans les résultats",
-  "No runs here yet.": "Pas encore d’exécutions.",
   "Waits for {name}": "Attend {name}",
   "Waits until you answer other runs": "Attend que vous répondiez à d’autres exécutions",
   "Waits for its turn": "Attend son tour",
@@ -3556,5 +3549,20 @@
   "Open shop.example and look if this profile is still logged in. If it is, write down the name of the account. If the site asks for a login, do not log in: the task has failed.": "Ouvre shop.example et regarde si ce profil est encore connecté. Si oui, note le nom du compte. Si le site demande de se connecter, ne te connecte pas : la tâche a échoué.",
   "Without a window.": "Sans fenêtre.",
   "Not started": "Non lancée",
-  "Starts {moment}": "Prochain lancement : {moment}"
+  "Starts {moment}": "Prochain lancement : {moment}",
+  "Remark": "Remarque",
+  "Mark as unclear": "Marquer comme incertaine",
+  "No result matches \"{search}\".": "Aucun résultat ne correspond à « {search} ».",
+  "No result matches these filters.": "Aucun résultat ne correspond à ces filtres.",
+  "{count} starts": {
+    "one": "{count} lancement",
+    "other": "{count} lancements"
+  },
+  "{count} starts, {cost} for the AI": {
+    "one": "{count} lancement, {cost} pour l’IA",
+    "other": "{count} lancements, {cost} pour l’IA"
+  },
+  "No results yet": "Pas encore de résultats",
+  "What the AI finds comes here as soon as a run ends.": "Ce que l’IA trouve arrive ici dès qu’une exécution se termine.",
+  "The AI at {host} does not answer: check its address or pick another AI": "L’IA à l’adresse {host} ne répond pas : vérifiez son adresse ou choisissez une autre IA"
 }

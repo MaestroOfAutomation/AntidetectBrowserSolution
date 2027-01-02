@@ -680,15 +680,9 @@
   "The last page": "A última página",
   "Outcome": "Resultado",
   "{seconds} s": "{seconds} s",
-  "{count} fields by AI": {
-    "one": "{count} campo pela IA",
-    "other": "{count} campos pela IA"
-  },
-  "{cost} for the AI": "{cost} pela IA",
   "All tasks": "Todas as tarefas",
   "Export {count}…": "Exportar {count}…",
   "Export…": "Exportar…",
-  "Delete {count}…": "Excluir {count}…",
   "Delete this run?": "Excluir esta execução?",
   "Delete these {count} runs?": {
     "one": "Excluir {count} execução?",
@@ -698,7 +692,6 @@
   "Task": "Tarefa",
   "Search": "Buscar",
   "Search the results": "Buscar nos resultados",
-  "No runs here yet.": "Ainda não há execuções.",
   "Waits for {name}": "Espera {name}",
   "Waits until you answer other runs": "Espera você responder a outras execuções",
   "Waits for its turn": "Espera a vez",
@@ -3562,5 +3555,20 @@
   "Open shop.example and look if this profile is still logged in. If it is, write down the name of the account. If the site asks for a login, do not log in: the task has failed.": "Abra shop.example e veja se este perfil ainda está conectado. Se estiver, anote o nome da conta. Se o site pedir login, não entre: a tarefa falhou.",
   "Without a window.": "Sem janela.",
   "Not started": "Não iniciada",
-  "Starts {moment}": "Próximo início: {moment}"
+  "Starts {moment}": "Próximo início: {moment}",
+  "Remark": "Observação",
+  "Mark as unclear": "Marcar como incerta",
+  "No result matches \"{search}\".": "Nenhum resultado bate com “{search}”.",
+  "No result matches these filters.": "Nenhum resultado passa por estes filtros.",
+  "{count} starts": {
+    "one": "{count} início",
+    "other": "{count} inícios"
+  },
+  "{count} starts, {cost} for the AI": {
+    "one": "{count} início, {cost} para a IA",
+    "other": "{count} inícios, {cost} para a IA"
+  },
+  "No results yet": "Ainda não há resultados",
+  "What the AI finds comes here as soon as a run ends.": "O que a IA encontra aparece aqui assim que uma execução termina.",
+  "The AI at {host} does not answer: check its address or pick another AI": "A IA em {host} não responde: confira o endereço ou escolha outra IA"
 }

@@ -674,15 +674,9 @@
   "The last page": "Die letzte Seite",
   "Outcome": "Ergebnis",
   "{seconds} s": "{seconds} s",
-  "{count} fields by AI": {
-    "one": "{count} Feld von der KI ausgefüllt",
-    "other": "{count} Felder von der KI ausgefüllt"
-  },
-  "{cost} for the AI": "{cost} für die KI",
   "All tasks": "Alle Aufgaben",
   "Export {count}…": "{count} exportieren…",
   "Export…": "Export…",
-  "Delete {count}…": "{count} löschen…",
   "Delete this run?": "Diesen Durchlauf löschen?",
   "Delete these {count} runs?": {
     "one": "Diesen Durchlauf löschen?",
@@ -692,7 +686,6 @@
   "Task": "Aufgabe",
   "Search": "Suchen",
   "Search the results": "Ergebnisse durchsuchen",
-  "No runs here yet.": "Noch keine Durchläufe.",
   "Waits for {name}": "Wartet auf {name}",
   "Waits until you answer other runs": "Wartet, bis du anderen Durchläufen geantwortet hast",
   "Waits for its turn": "In der Warteschlange",
@@ -3568,5 +3561,20 @@
   "Open shop.example and look if this profile is still logged in. If it is, write down the name of the account. If the site asks for a login, do not log in: the task has failed.": "Öffne shop.example und sieh nach, ob dieses Profil noch angemeldet ist. Wenn ja, notiere den Namen des Kontos. Wenn die Website eine Anmeldung verlangt, melde dich nicht an: Die Aufgabe ist gescheitert.",
   "Without a window.": "Ohne Fenster.",
   "Not started": "Noch nie gestartet",
-  "Starts {moment}": "Startet {moment}"
+  "Starts {moment}": "Startet {moment}",
+  "Remark": "Anmerkung",
+  "Mark as unclear": "Als unklar markieren",
+  "No result matches \"{search}\".": "Kein Ergebnis passt zu „{search}“.",
+  "No result matches these filters.": "Kein Ergebnis passt zu diesen Filtern.",
+  "{count} starts": {
+    "one": "{count} Start",
+    "other": "{count} Starts"
+  },
+  "{count} starts, {cost} for the AI": {
+    "one": "{count} Start, {cost} für die KI",
+    "other": "{count} Starts, {cost} für die KI"
+  },
+  "No results yet": "Noch keine Ergebnisse",
+  "What the AI finds comes here as soon as a run ends.": "Was die KI findet, erscheint hier, sobald ein Durchlauf fertig ist.",
+  "The AI at {host} does not answer: check its address or pick another AI": "Die KI unter {host} antwortet nicht: Prüfe ihre Adresse oder wähle eine andere KI"
 }

@@ -188,33 +188,55 @@ PROXY_COLUMNS: list[dict] = [
 RESULT_COLUMNS: list[dict] = [
     {
         'name': 'outcome',
+        'most': 160,
         'label': 'Outcome',
         'field': 'outcome',
         'align': 'left',
         'sortable': True,
-        'headerStyle': 'width: 96px',
-    },
-    {
-        'name': 'task',
-        'label': 'Task',
-        'field': 'task',
-        'align': 'left',
-        'sortable': True,
+        'headerStyle': 'width: var(--outcome-width)',
     },
     {
         'name': 'profile',
+        'most': 180,
         'label': 'Profile',
         'field': 'profile_sort',
         'align': 'left',
         'sortable': True,
-        'headerStyle': 'width: clamp(144px, 13cqw, 160px)',
+        'headerStyle': 'width: clamp(132px, 15cqw, 180px)',
+    },
+    {
+        'name': 'task',
+        'most': 200,
+        'label': 'Task',
+        'field': 'task',
+        'align': 'left',
+        'sortable': True,
+        'headerStyle': 'width: 18cqw',
     },
     {
         'name': 'found',
+        'most': 640,
         'label': 'Found',
         'field': 'found',
         'align': 'left',
         'sortable': True,
+        'headerStyle': 'min-width: 240px',
+    },
+    {
+        'name': 'remark',
+        'most': 420,
+        'label': 'Remark',
+        'field': 'remark',
+        'align': 'left',
+        'headerStyle': 'min-width: 88px',
+    },
+    {
+        'name': 'used',
+        'most': 320,
+        'label': 'Values',
+        'field': 'used',
+        'align': 'left',
+        'headerStyle': 'width: 160px',
     },
     {
         'name': 'cost',
@@ -223,8 +245,6 @@ RESULT_COLUMNS: list[dict] = [
         'align': 'right',
         'sortable': True,
         'headerStyle': 'width: 76px',
-        'classes': 'col-spent',
-        'headerClasses': 'col-spent',
     },
     {
         'name': 'duration',
@@ -233,16 +253,24 @@ RESULT_COLUMNS: list[dict] = [
         'align': 'right',
         'sortable': True,
         'headerStyle': 'width: 64px',
-        'classes': 'col-spent',
-        'headerClasses': 'col-spent',
     },
     {
         'name': 'started',
+        'most': 200,
         'label': 'Started',
         'field': 'started',
         'align': 'left',
         'sortable': True,
-        'headerStyle': 'width: 110px',
+        'headerStyle': 'width: var(--started-width)',
+    },
+    {
+        'name': 'actions',
+        'label': '',
+        'field': 'actions',
+        'align': 'right',
+        'headerStyle': 'width: 40px',
+        'classes': 'col-actions',
+        'headerClasses': 'col-actions',
     },
 ]
 
@@ -990,45 +1018,117 @@ DEVICE_OPTION_SLOT = """
 </q-item>
 """
 
-RESULT_BODY_SLOT = """
-<q-tr :props="props" class="result-row" :class="{selected: props.selected}" tabindex="0"
+RESULT_BODY_SLOT = f"""
+<q-tr :props="props" class="result-row" :class="{{selected: props.selected}}" tabindex="0"
       @click="() => $parent.$emit('open', props.row)"
-      @keydown.enter="() => $parent.$emit('open', props.row)">
-  <q-td class="q-table--col-auto-width" @click.stop @keydown.enter.stop>
-    <q-checkbox v-model="props.selected"
-                :aria-label="'[[Select {name}]]'
-                  .replace('{name}', () => props.row.profile)"></q-checkbox>
+      @keydown.enter.self="() => $parent.$emit('open', props.row)">
+  <q-td class="q-table--col-auto-width" @click.stop>
+    {ROW_COLOR_TEMPLATE}
+    <q-checkbox {PICK_ROWS_HANDLERS}
+                :aria-label="'[[Select {{name}}]]'
+                  .replace('{{name}}', () => props.row.profile)"></q-checkbox>
   </q-td>
   <q-td key="outcome" :props="props">
-    <div class="cut" :class="props.row.look" :title="props.row.reason">{{ props.row.outcome }}</div>
-    <div v-if="props.row.own_count" class="hint cut"
-         :title="'[[Filled in by the AI itself: {answers}]]'
-           .replace('{answers}', () => props.row.own_answers)">{{ props.row.own_text }}</div>
-  </q-td>
-  <q-td key="task" :props="props">
-    <div class="cut" :title="props.row.task_text">{{ props.row.task }}</div>
-    <div v-if="props.row.reason" class="hint cut">{{ props.row.reason }}</div>
+    <div v-if="props.row.can_mark" class="first-line">
+      <q-btn flat no-caps class="btn-state" :class="props.row.look"
+             title="[[Mark as…]]" @click.stop
+             :aria-label="`${{props.row.outcome}}: ${{props.row.profile}}, [[Mark as…]]`">
+        <i class="state-dot"></i>
+        <span class="cut">{{{{ props.row.outcome }}}}</span>
+        <q-icon name="sym_o_expand_more"></q-icon>
+        <q-menu auto-close>
+          <q-list>
+            <q-item v-if="props.row.verdict !== 'success'" clickable
+                    @click="() => $parent.$emit('act', {{run_id: props.row.run_id,
+                                                        name: 'success'}})">
+              <q-item-section>[[Mark as success]]</q-item-section>
+            </q-item>
+            <q-item v-if="props.row.verdict !== 'failed'" clickable
+                    @click="() => $parent.$emit('act', {{run_id: props.row.run_id,
+                                                        name: 'failed'}})">
+              <q-item-section>[[Mark as failed]]</q-item-section>
+            </q-item>
+            <q-item v-if="props.row.verdict !== 'unclear'" clickable
+                    @click="() => $parent.$emit('act', {{run_id: props.row.run_id,
+                                                        name: 'unclear'}})">
+              <q-item-section>[[Mark as unclear]]</q-item-section>
+            </q-item>
+          </q-list>
+        </q-menu>
+      </q-btn>
+    </div>
+    <div v-else class="state-line first-line" :class="props.row.look">
+      <i class="state-dot"></i>
+      <span class="cut">{{{{ props.row.outcome }}}}</span>
+    </div>
   </q-td>
   <q-td key="profile" :props="props">
-    <div class="cut">{{ props.row.profile }}</div>
-    <div v-if="props.row.profile_hint" class="hint cut">{{ props.row.profile_hint }}</div>
+    <div class="first-line"><span class="cut name">{{{{ props.row.profile }}}}</span></div>
   </q-td>
-  <q-td v-if="props.row.value_count && !props.row.found" :colspan="props.row.value_count">
-    <div class="muted cut">{{ props.row.reason }}</div>
+  <q-td v-for="col in props.cols.filter(col => col.name.startsWith('given_'))" :key="col.name"
+        :props="props">
+    <div class="first-line"><span class="cut">{{{{ props.row[col.name] }}}}</span></div>
+  </q-td>
+  <q-td key="task" :props="props">
+    <div class="first-line">
+      <span class="cut" :data-full="props.row.task_text">{{{{ props.row.task }}}}</span>
+    </div>
+  </q-td>
+  <q-td v-if="!props.row.has_found
+              && props.cols.some(col => col.name.startsWith('found_'))"
+        :colspan="props.cols.filter(col => (col.name.startsWith('found_') || col.name === 'remark')
+                                           && !col.classes?.includes('unseen')).length">
+    <div class="cut clamped" :class="props.row.found_look">{{{{ props.row.remark }}}}</div>
   </q-td>
   <template v-else>
-    <q-td v-for="col in props.cols.filter(col => col.name.startsWith('value_'))" :key="col.name"
+    <q-td v-for="col in props.cols.filter(col => col.name.startsWith('found_'))" :key="col.name"
           :props="props">
-      <div class="cut">{{ props.row[col.name] }}</div>
+      <div class="first-line"><span class="cut">{{{{ props.row[col.name] }}}}</span></div>
+    </q-td>
+    <q-td key="remark" :props="props">
+      <div class="cut clamped muted">{{{{ props.row.remark }}}}</div>
     </q-td>
   </template>
   <q-td key="found" :props="props">
-    <div class="cut" :data-full="props.row.found_lines">{{ props.row.found }}</div>
-    <div v-if="props.row.used" class="hint cut">{{ props.row.used }}</div>
+    <div v-if="props.row.has_found" class="first-line">
+      <span class="cut" :data-full="props.row.found_full">{{{{ props.row.found }}}}</span>
+    </div>
+    <div v-else class="cut clamped" :class="props.row.found_look">{{{{ props.row.remark }}}}</div>
   </q-td>
-  <q-td key="cost" :props="props"><div class="cut">{{ props.row.cost_text }}</div></q-td>
-  <q-td key="duration" :props="props"><div class="cut">{{ props.row.duration_text }}</div></q-td>
-  <q-td key="started" :props="props"><div class="cut">{{ props.row.started_text }}</div></q-td>
+  <q-td key="used" :props="props">
+    <div class="first-line"><span class="cut muted">{{{{ props.row.used }}}}</span></div>
+  </q-td>
+  <q-td key="cost" :props="props">
+    <div class="first-line"><span class="cut muted">{{{{ props.row.cost_text }}}}</span></div>
+  </q-td>
+  <q-td key="duration" :props="props">
+    <div class="first-line"><span class="cut muted">{{{{ props.row.duration_text }}}}</span></div>
+  </q-td>
+  <q-td key="started" :props="props">
+    <div class="first-line"><span class="cut muted">{{{{ props.row.started_text }}}}</span></div>
+  </q-td>
+  <q-td key="actions" :props="props" @click.stop>
+    <q-btn flat icon="sym_o_more_vert" class="btn-icon"
+           :aria-label="'[[More actions for {{name}}]]'
+             .replace('{{name}}', () => props.row.profile)">
+      <q-menu auto-close anchor="bottom right" self="top right">
+        <q-list style="min-width: 192px">
+          <q-item clickable @click="() => $parent.$emit('open', props.row)">
+            <q-item-section>[[Open the run]]</q-item-section>
+          </q-item>
+          <q-item v-if="props.row.can_retry" clickable
+                  @click="() => $parent.$emit('act', {{run_id: props.row.run_id, name: 'retry'}})">
+            <q-item-section>[[Try again]]</q-item-section>
+          </q-item>
+          <q-separator></q-separator>
+          <q-item clickable class="bad"
+                  @click="() => $parent.$emit('act', {{run_id: props.row.run_id, name: 'delete'}})">
+            <q-item-section>[[Delete…]]</q-item-section>
+          </q-item>
+        </q-list>
+      </q-menu>
+    </q-btn>
+  </q-td>
 </q-tr>
 """
 
@@ -1119,16 +1219,12 @@ RUN_BODY_SLOT = """
     </div>
   </q-td>
   <q-td key="words" :props="props">
-    <div class="first-line">
-      <span class="cut" :class="props.row.words_look">{{ props.row.words }}</span>
-    </div>
+    <div class="cut clamped" :class="props.row.words_look">{{ props.row.words }}</div>
   </q-td>
   <q-td v-if="props.row.found_count && !props.row.has_found"
         :colspan="props.cols.filter(col => col.name.startsWith('found_')
                                            && !col.classes?.includes('unseen')).length">
-    <div class="first-line">
-      <span class="cut" :class="props.row.words_look">{{ props.row.words }}</span>
-    </div>
+    <div class="cut clamped" :class="props.row.words_look">{{ props.row.words }}</div>
   </q-td>
   <template v-else>
     <q-td v-for="col in props.cols.filter(col => col.name.startsWith('found_'))" :key="col.name"

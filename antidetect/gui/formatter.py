@@ -8,6 +8,7 @@ from pathlib import Path
 from antidetect.ai.structures import StartPlan
 from antidetect.constants import OWN_IP_THROWAWAY_TEXT, SESSION_LOGIN_REFUSED
 from antidetect.gui.constants import (
+    AMOUNT_PATTERN,
     BROWSER_ENDED_ERROR,
     BROWSER_ENDED_TEXT,
     BROWSER_ENDED_WORDS_TEXT,
@@ -32,6 +33,7 @@ from antidetect.gui.constants import (
     WHOLE_DAY_TEXT,
 )
 from antidetect.gui.language import LANGUAGE, say, say_decimal, say_finished
+from antidetect.gui.structures import Amount
 from antidetect.network import NetworkCatalog
 from antidetect.structures import (
     GeoInfo,
@@ -398,6 +400,24 @@ class Formatter:
         Return a name whose numbers sort by their size: 'Shop 10' -> 'shop 00000010'.
         """
         return re.sub(r'\d+', lambda number: number[0].zfill(8), name.casefold())
+
+    @staticmethod
+    def find_amount(text: str) -> Amount | None:
+        """
+        Find the number that a text is: '1 104 €' -> 1104.0, '7 January' -> None.
+        """
+        found: re.Match[str] | None = re.fullmatch(AMOUNT_PATTERN, text.strip())
+        if not found:
+            return None
+
+        whole: str = re.sub(r'\D', '', found['whole'])
+        number: float = float(f'{whole}.{found["part"] or 0}')
+        before: str = found['before'].strip()
+
+        return Amount(
+            number=-number if before[:1] in ('-', '−') else number,
+            unit=f'{before.lstrip("-−")}{found["after"].strip()}',
+        )
 
     @staticmethod
     def device_names(title: str) -> list[str]:

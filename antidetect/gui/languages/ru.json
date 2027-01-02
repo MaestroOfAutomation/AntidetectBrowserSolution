@@ -761,17 +761,9 @@
   "The last page": "Последняя страница",
   "Outcome": "Итог",
   "{seconds} s": "{seconds} с",
-  "{count} fields by AI": {
-    "one": "{count} поле заполнил ИИ",
-    "few": "{count} поля заполнил ИИ",
-    "many": "{count} полей заполнил ИИ",
-    "other": "{count} поля заполнил ИИ"
-  },
-  "{cost} for the AI": "{cost} за ИИ",
   "All tasks": "Все задачи",
   "Export {count}…": "Экспорт {count}…",
   "Export…": "Экспорт…",
-  "Delete {count}…": "Удалить {count}…",
   "Delete this run?": "Удалить этот запуск?",
   "Delete these {count} runs?": {
     "one": "Удалить {count} запуск?",
@@ -783,7 +775,6 @@
   "Task": "Задача",
   "Search": "Поиск",
   "Search the results": "Искать в результатах",
-  "No runs here yet.": "Запусков пока нет.",
   "Waits for {name}": "Ждёт {name}",
   "Waits until you answer other runs": "Ждёт, пока вы ответите другим запускам",
   "Waits for its turn": "Ждёт своей очереди",
@@ -3868,5 +3859,24 @@
   "Open shop.example and look if this profile is still logged in. If it is, write down the name of the account. If the site asks for a login, do not log in: the task has failed.": "Открой shop.example и посмотри, вошёл ли ещё этот профиль в аккаунт. Если да, запиши имя аккаунта. Если сайт просит войти, не входи: задача не удалась.",
   "Without a window.": "Без окна.",
   "Not started": "Не запускалась",
-  "Starts {moment}": "Запуск {moment}"
+  "Starts {moment}": "Запуск {moment}",
+  "Remark": "Примечание",
+  "Mark as unclear": "Отметить: неясно",
+  "No result matches \"{search}\".": "Нет результатов по запросу «{search}».",
+  "No result matches these filters.": "Под эти фильтры не подходит ни один результат.",
+  "{count} starts": {
+    "one": "Запускали {count} раз",
+    "few": "Запускали {count} раза",
+    "many": "Запускали {count} раз",
+    "other": "Запускали {count} раза"
+  },
+  "{count} starts, {cost} for the AI": {
+    "one": "Запускали {count} раз, {cost} на ИИ",
+    "few": "Запускали {count} раза, {cost} на ИИ",
+    "many": "Запускали {count} раз, {cost} на ИИ",
+    "other": "Запускали {count} раза, {cost} на ИИ"
+  },
+  "No results yet": "Результатов пока нет",
+  "What the AI finds comes here as soon as a run ends.": "Что ИИ нашёл, появится здесь, как только запуск закончится.",
+  "The AI at {host} does not answer: check its address or pick another AI": "ИИ по адресу {host} не отвечает: проверьте адрес или выберите другой ИИ"
 }

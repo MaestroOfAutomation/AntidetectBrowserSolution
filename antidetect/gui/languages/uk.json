@@ -771,17 +771,9 @@
   "The last page": "Остання сторінка",
   "Outcome": "Підсумок",
   "{seconds} s": "{seconds} с",
-  "{count} fields by AI": {
-    "one": "{count} поле заповнив ШІ",
-    "few": "{count} поля заповнив ШІ",
-    "many": "{count} полів заповнив ШІ",
-    "other": "{count} полів заповнив ШІ"
-  },
-  "{cost} for the AI": "{cost} за ШІ",
   "All tasks": "Усі завдання",
   "Export {count}…": "Експорт {count}…",
   "Export…": "Експорт…",
-  "Delete {count}…": "Видалити {count}…",
   "Delete this run?": "Видалити цей запуск?",
   "Delete these {count} runs?": {
     "one": "Видалити {count} запуск?",
@@ -793,7 +785,6 @@
   "Task": "Завдання",
   "Search": "Пошук",
   "Search the results": "Шукати в результатах",
-  "No runs here yet.": "Запусків тут ще немає.",
   "Waits for {name}": "Чекає на {name}",
   "Waits until you answer other runs": "Чекає, поки ви відповісте іншим запускам",
   "Waits for its turn": "Чекає своєї черги",
@@ -3883,5 +3874,24 @@
   "Open shop.example and look if this profile is still logged in. If it is, write down the name of the account. If the site asks for a login, do not log in: the task has failed.": "Відкрий shop.example і подивися, чи цей профіль ще ввійшов в акаунт. Якщо так, запиши ім’я акаунта. Якщо сайт просить увійти, не входь: завдання не вдалося.",
   "Without a window.": "Без вікна.",
   "Not started": "Не запускалося",
-  "Starts {moment}": "Запуск {moment}"
+  "Starts {moment}": "Запуск {moment}",
+  "Remark": "Примітка",
+  "Mark as unclear": "Позначити: неясно",
+  "No result matches \"{search}\".": "Немає результатів за запитом «{search}».",
+  "No result matches these filters.": "Під ці фільтри не підходить жоден результат.",
+  "{count} starts": {
+    "one": "Запускали {count} раз",
+    "few": "Запускали {count} рази",
+    "many": "Запускали {count} разів",
+    "other": "Запускали {count} раза"
+  },
+  "{count} starts, {cost} for the AI": {
+    "one": "Запускали {count} раз, {cost} на ШІ",
+    "few": "Запускали {count} рази, {cost} на ШІ",
+    "many": "Запускали {count} разів, {cost} на ШІ",
+    "other": "Запускали {count} раза, {cost} на ШІ"
+  },
+  "No results yet": "Результатів поки немає",
+  "What the AI finds comes here as soon as a run ends.": "Що ШІ знайшов, з’явиться тут, щойно запуск завершиться.",
+  "The AI at {host} does not answer: check its address or pick another AI": "ШІ за адресою {host} не відповідає: перевірте адресу або виберіть інший ШІ"
 }

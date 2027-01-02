@@ -749,6 +749,14 @@ class NumberRow(NamedTuple):
     suffix: str
 
 
+class Amount(NamedTuple):
+    """
+    Number of a short text with its unit: '1 104 €' -> 1104.0, '€'.
+    """
+    number: float
+    unit: str
+
+
 class RunActions(NamedTuple):
     """
     What the page of a run leaves to the page with the tasks.

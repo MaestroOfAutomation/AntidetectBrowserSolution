@@ -104,10 +104,12 @@ CHROME_DOWNLOAD_URL = 'https://www.google.com/chrome/'
 NO_ROW_FOUND_TEXT_BY_NOUN: dict[str, str] = {
     'profile': 'No profile matches "{search}".',
     'proxy': 'No proxy matches "{search}".',
+    'results': 'No result matches "{search}".',
 }
 NO_ROW_FILTERED_TEXT_BY_NOUN: dict[str, str] = {
     'profile': 'No profile matches these filters.',
     'proxy': 'No proxy matches these filters.',
+    'results': 'No result matches these filters.',
 }
 REFRESH_INTERVAL_S = 0.5
 AI_PROVIDER_TITLES: dict[str, str] = {
@@ -355,10 +357,22 @@ TALK_TITLE_BY_KIND: dict[TalkKind, str] = {
     TalkKind.VERDICT: 'Check the result',
     TalkKind.NOTES: 'Write down the experience',
 }
+# '1 104 €', '$1,099.50', '4.90 kg': a phone, a date or a version is no amount.
+AMOUNT_PATTERN = (
+    r'(?P<before>[^\d.,]{0,4})'
+    r'(?P<whole>[1-9]\d{0,2}(?:[\s.,’\']\d{3})+|\d+)'
+    r'(?:[.,](?P<part>\d+))?'
+    r'(?P<after>[^\d]{0,5})'
+)
 VERDICT_TITLES: dict[str, str] = {
     Verdict.SUCCESS.value: 'Success',
     Verdict.FAILED.value: 'Failed',
     Verdict.UNCLEAR.value: 'Unclear',
+}
+VERDICT_MARK_TITLES: dict[str, str] = {
+    Verdict.SUCCESS.value: 'Mark as success',
+    Verdict.FAILED.value: 'Mark as failed',
+    Verdict.UNCLEAR.value: 'Mark as unclear',
 }
 VERDICT_LOOK_BY_VALUE: dict[str, str] = {
     Verdict.SUCCESS.value: 'ok',
@@ -2486,6 +2500,7 @@ RESULT_SEPARATOR_TITLES: dict[str, str] = {
     '\t': 'Tab',
 }
 RESULT_FIELDS_HINT = 'They go into the file in the order in which you press them.'
+RARE_RESULT_FIELDS = frozenset({'used', 'cost', 'duration'})
 RESULT_ROWS_HINT = 'Select runs in the table to export only these.'
 RESULT_SECRET_TEXT = 'The file has the passwords in plain text.'
 EXTENSION_FILE_SIZE_LIMIT = 100_000_000

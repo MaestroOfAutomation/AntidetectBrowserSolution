@@ -127,7 +127,9 @@ class TablePage:
             for row in self.table.selected
             if row[self.row_key] in shown_ids
         ]
-        self.table.rows = rows
+        # Chrome takes the focus of the keyboard away from a row that is drawn again.
+        if rows != self.table.rows:
+            self.table.rows = rows
         self.show_page_buttons(self.table)
         search: str = self.search.strip()
         text: str = NO_ROW_FOUND_TEXT_BY_NOUN[self.noun]
@@ -278,26 +280,40 @@ class TablePage:
         """
         self.table.columns = self.columns.arrange(self.all_columns)
 
+    def add_no_match(self):
+        """
+        Add what the table says when the search or the filters hide every row.
+        """
+        with self.table.add_slot('no-data'), ui.element('div').classes('empty'):
+            self.no_match_label = ui.label()
+            Buttons.default(
+                say('Clear search and filters'),
+                on_click=self.clear_filters,
+            )
+
     def add_table(self, columns: list[dict], slot_by_column: dict[str, str]):
         """
         Add the table with the templates of its cells.
         """
         self.all_columns = say_columns(columns)
+        usual_sort: str = self.usual_sort or ''
         self.table = ui.table(
             columns=self.columns.arrange(self.all_columns),
             rows=[],
             row_key=self.row_key,
             selection='multiple',
-            pagination={'rowsPerPage': TABLE_PAGE_SIZE, 'sortBy': self.usual_sort},
+            pagination={
+                'rowsPerPage': TABLE_PAGE_SIZE,
+                'sortBy': usual_sort.removeprefix('-') or None,
+                'descending': usual_sort.startswith('-'),
+            },
             on_select=self.show_bulk_bar,
         )
         self.table.props(TABLE_PROPS).classes('ledger')
         self.table.add_slot('body-selection', say_template(SELECTION_SLOT))
         for column_name, template in slot_by_column.items():
             self.table.add_slot(f'body-cell-{column_name}', say_template(template))
-        with self.table.add_slot('no-data'), ui.element('div').classes('empty'):
-            self.no_match_label = ui.label()
-            Buttons.default(say('Clear search and filters'), on_click=self.clear_filters)
+        self.add_no_match()
         self.columns.attach(table=self.table, columns=self.all_columns)
 
     def start_refresh(self):

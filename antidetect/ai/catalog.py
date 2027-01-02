@@ -131,7 +131,9 @@ class ModelCatalog:
                 payload: Any = await answer.json(content_type=None)
 
         except (aiohttp.ClientError, TimeoutError, ValueError) as error:
-            raise ModelError(f'{host or url} does not answer') from error
+            raise ModelError(
+                f'The AI at {host or url} does not answer: check its address or pick another AI',
+            ) from error
 
         if not isinstance(payload, dict) or 'data' not in payload:
             raise ModelError(f'{host} gives no list of models: check the address and the key')

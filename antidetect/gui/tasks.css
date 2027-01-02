@@ -1,12 +1,14 @@
 /* The list of the tasks and the page of a task with its runs. */
 body { --picture-width: 136px; --now-width: 30%; --next-width: 116px; --cost-width: 92px; --task-actions-width: 140px;
-       --outcome-width: 116px; --given-width: 112px; --found-width: 104px; --run-actions-width: 164px; }
+       --outcome-width: 116px; --given-width: 112px; --found-width: 104px; --run-actions-width: 164px; --started-width: 124px; }
 body:not(:lang(en)) { --next-width: 132px; --cost-width: 120px; --task-actions-width: 156px; --outcome-width: 128px;
                       --run-actions-width: 180px; }
 body:is(:lang(ru), :lang(uk), :lang(tr)) { --task-actions-width: 176px; }
 body:is(:lang(zh), :lang(ja), :lang(ko)) { --outcome-width: 116px; }
 body:is(:lang(zh), :lang(ko)) { --run-actions-width: 164px; }
 @container (max-width: 1000px) {
+  .results .q-table { --found-width: 88px; --started-width: 112px; }
+  .results .q-table:not(:lang(en)) { --outcome-width: 116px; }
   .task-table .q-table { --picture-width: 120px; --now-width: 24%; --next-width: 116px; --cost-width: 72px; --task-actions-width: 124px; }
   .task-table .q-table:not(:lang(en)) { --task-actions-width: 132px; }
   .task-table .q-table:is(:lang(ru), :lang(uk), :lang(tr)) { --task-actions-width: 152px; }
@@ -37,6 +39,24 @@ body:is(:lang(zh), :lang(ko)) { --run-actions-width: 164px; }
 .state-line.warn > .cut { color: var(--warn); }
 .state-line.go > .cut { color: var(--accent); }
 .state-line.muted { font-weight: 400; }
+/* The outcome of a result is a button that looks like the words of the other rows until the mouse comes. */
+.q-btn.btn-state { max-width: calc(100% + 6px); min-height: 28px; margin: 0 0 0 -6px; padding: 0 2px 0 6px; font-weight: 500; }
+.btn-state .q-btn__content { flex-wrap: nowrap; gap: 7px; min-width: 0; justify-content: flex-start; }
+/* The arrow takes no room: 'Success' stays whole in the narrow column. */
+.btn-state .q-icon { margin: 0 -18px 0 -7px; opacity: 0; }
+:is(.result-row:hover, .btn-state:hover, .btn-state:focus-visible) .q-icon { opacity: 1; }
+.btn-state:hover { background: color-mix(in srgb, currentColor 10%, transparent); }
+.q-btn.btn-state.ok { color: var(--ok); }
+.q-btn.btn-state.bad { color: var(--bad); }
+.q-btn.btn-state.warn { color: var(--warn); }
+.q-btn.btn-state.muted { color: var(--text-2); font-weight: 400; }
+.result-tools { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: var(--gap-s); }
+.result-tools .result-task { flex: 0 1 232px; min-width: 96px; }
+.result-total { margin-left: auto; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.page-words:has(> .result-total) { flex-wrap: wrap; height: auto; }
+.tasks.one:has(> .bulk) { position: relative; }
+.bulk-more { display: flex; align-items: center; gap: 2px; }
+.ledger .text-right { font-variant-numeric: tabular-nums; }
 .state-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 .state-line:not(.ok, .bad, .warn, .go) > .state-dot { background: var(--line-control); }
 .state-line.ok { color: var(--ok); } .state-line.bad { color: var(--bad); }
@@ -58,6 +78,9 @@ body:is(:lang(zh), :lang(ko)) { --run-actions-width: 164px; }
 .task-picture:has(> img) { box-shadow: 0 0 0 1px var(--line); }
 .cut.clamped { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal;
                  overflow-wrap: anywhere; }
+/* Two lines of a reason stand in a row of 40px. */
+:is(.run-table, .results) .cut.clamped { line-height: 18px; }
+.ledger .text-right > .first-line { justify-content: flex-end; }
 .row-actions { display: flex; align-items: center; gap: 2px; }
 .row-actions .btn-row .on-left { margin-right: 4px; }
 .row-actions .btn-row .on-right { margin-left: 2px; font-size: 18px; }

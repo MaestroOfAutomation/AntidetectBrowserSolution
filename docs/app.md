@@ -970,23 +970,28 @@ again** there takes the profiles that the runs have made, in place of new ones.
 
 ### Compare the results
 
-**Results** holds all runs with the money that they cost, and says of each what it has found, why it did not succeed or
-what it asks. Pick one task, and its table has a column for each thing that its text asks to write down, the same for
-all runs. The buttons above pick the runs that need you, work or have failed. Passwords are dots in the app, a button
-beside them shows or copies one.
+**Results** holds the runs that have ended and says of each what it has found or why it did not succeed. Runs that still
+work are on the page of their task. Pick one task, and its table has a column for each thing that its text asks to write
+down and for the values that differ from run to run. Prices and other numbers of one unit stand and sort as numbers. The
+words above the table pick the outcomes, and at their right is how often the shown runs were started and what the AI has
+cost. **Values**, **Cost** and **Time** are hidden at first: right-click the titles of the columns to show them.
+Passwords are dots in the app, a button beside them in the run shows or copies one.
 
-A form can ask for what your task does not say, a favourite flavour or a size. **2 fields by AI** under the outcome means
-that the AI has typed its own answers, and the run lists them in **Filled in by the AI itself**. *Maybe your words in
-another form* stands under a text that can be a translation or a date of your task. What the AI picks from a list of the
-page is not there.
+The outcome is a button: press **Unclear** in a line to mark the run as a success or as failed. Select several runs, and
+the bar at the bottom marks, exports, tries again or deletes them together.
 
-**Export…** writes the runs that you see, or only those that you have selected in the table. **⋮** above the runs of a
-start has it too. When a profile has done the task several times, the file has only its last run: switch **Only the last
-run of each profile** off for all of them, it is off by itself for a task with a schedule. Each run has its outcome and
-the reason. Press the fields that you need, the number on a field is its place, **More fields** has the rest, such as the
-IP, the cost and the last page. CSV and Excel are for tables, JSON is for scripts, and **Lines** gives a line
-for each run, such as `ann@mail.example:Kq7-secret`. **Copy** takes the same text without a file. The task remembers
-the fields and the format. Passwords in the file are in plain text.
+A form can ask for what your task does not say, a favourite flavour or a size. **Remark** then names the answers that
+the AI has typed by itself, and the run lists them in **Filled in by the AI itself**. *Maybe your words in another form*
+stands under a text that can be a translation or a date of your task. What the AI picks from a list of the page is not
+there.
+
+**Export 12…** writes the runs that you see, **Export…** in the bar at the bottom only those that you have selected. The
+page of a task has it above its runs. When a profile has done the task several times, the file has only its last run:
+switch **Only the last run of each profile** off for all of them, it is off by itself for a task with a schedule. Each
+run has its outcome and the reason. Press the fields that you need, the number on a field is its place, **More fields**
+has the rest, such as the IP, the cost and the last page. CSV and Excel are for tables, JSON is for scripts, and
+**Lines** gives a line for each run, such as `ann@mail.example:Kq7-secret`. **Copy** takes the same text without a file.
+The task remembers the fields and the format. Passwords in the file are in plain text.
 
 Runs stay with their screenshots until you delete them, most take less than 1 MB, a long one up to 8 MB. Select the ones
 that you do not need and press **Delete…**, the question says how much space they take.

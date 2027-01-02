@@ -49,7 +49,7 @@
 .lines-box { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
 .lines-box > .q-field { width: 100%; }
 .found-names { display: flex; flex-wrap: wrap; gap: var(--gap-xs); margin-left: -8px; }
-.found-names > .q-btn { min-height: 28px; padding: 0 2px 0 8px; font-weight: 400; color: var(--text); }
+.found-names > .q-btn { min-height: 32px; padding: 0 2px 0 8px; font-weight: 400; color: var(--text); }
 .found-names .q-icon.on-right { margin-left: 0; font-size: 18px; color: var(--text-2); }
 @container (max-width: 1000px) {
   .value-row { grid-template-columns: 148px minmax(0, 1fr); }

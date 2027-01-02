@@ -178,9 +178,9 @@ class TasksPage:
             ),
         )
         self.results: RunResults = RunResults(
-            service=self.service,
-            column_book=state.column_book,
+            state=state,
             on_open=self.show_run,
+            on_retry=self._ask_retries,
             on_delete=self._move_runs_to_trash,
         )
         self.lists: ValueListsView = ValueListsView(state)
@@ -290,6 +290,7 @@ class TasksPage:
         Show the header of the section over its lists, a task and a run have headers of their own.
         """
         is_tasks: bool = self.tabs.value == 'tasks'
+        is_results: bool = self.tabs.value == 'results'
         has_tasks: bool = bool(self.service.task_by_id)
         has_header: bool = not is_tasks or self.is_list_open
         title: str = self.tabs.titles[self.tabs.value]
@@ -299,7 +300,8 @@ class TasksPage:
         self.header.set_visibility(has_header)
         self.words_row.set_visibility(has_header)
         self.task_list.search_input.set_visibility(is_tasks and has_tasks)
-        self.new_button.set_visibility(has_tasks or not is_tasks)
+        self.results.tools_box.set_visibility(is_results)
+        self.new_button.set_visibility(has_tasks and not is_results)
         self.list_box.set_visibility(self.is_list_open and has_tasks)
         self.first_box.set_visibility(self.is_list_open and not has_tasks)
         self.view_box.set_visibility(not self.is_list_open)
@@ -882,7 +884,7 @@ class TasksPage:
         """
         Show a new try in place of the shown run or in its place among the runs of the start.
         """
-        if not self.run_id:
+        if not self.run_id or self.tabs.value != 'tasks':
             self._show_next_tries()
             return
 
@@ -1212,6 +1214,7 @@ class TasksPage:
             self.title_label = ui.label().classes('page-title')
             ui.element('div').classes('space')
             self.task_list.render_search()
+            self.results.render_tools()
             self.new_button = PageParts.add_main_button(
                 title=say('New task'),
                 hint=say('New task, shortcut N'),

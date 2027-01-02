@@ -635,9 +635,9 @@ async def test_results_are_filtered_and_opened(state: GuiState):
         with user:
             page.open_tab('results')
             assert [row['outcome'] for row in page.results.table.rows] == ['Success']
-            page.results.filter.segments._pick('failed')
+            page.results.filters._pick('failed')
             assert not page.results.table.rows
-            page.results.filter.segments._pick('all')
+            page.results.filters._pick('all')
             page.results._set_search(SimpleNamespace(value='fb-1'))
             page.results._open(SimpleNamespace(args={'run_id': page.results.table.rows[0]['run_id']}))
         await user.should_see('FB-1')
@@ -649,7 +649,7 @@ async def test_results_are_filtered_and_opened(state: GuiState):
 
 
 async def test_answers_of_ai_are_shown(state: GuiState):
-    """Вкус и цвет ИИ выбрал сам: число полей в таблице, сами ответы в прогоне. Сомнительный ответ в числе не стоит."""
+    """Вкус и цвет ИИ выбрал сам: ответы в столбце Remark и в прогоне. Сомнительный ответ там не стоит."""
     connect(state)
     run = save_run(state, status=RunStatus.DONE, verdict=Verdict.SUCCESS)
     run.made_up_values = [
@@ -663,7 +663,7 @@ async def test_answers_of_ai_are_shown(state: GuiState):
         with user:
             page.open_tab('results')
             [row] = page.results.table.rows
-            assert (row['own_count'], row['own_answers']) == (2, 'Flavour: Strawberry, Colour: Pink')
+            assert row['remark'] == 'Filled in by the AI itself: Flavour: Strawberry, Colour: Pink'
             page.show_run(run)
             page.run_page._show_details()
         for text in ('Filled in by the AI itself', 'Flavour, sweets.example', 'Strawberry', 'Guests, shop.example'):
@@ -686,7 +686,7 @@ async def test_many_results_come_in_pages(state: GuiState):
             page.open_tab('results')
             table = page.results.table
             assert (len(table.rows), table.pagination['rowsPerPage'], 'hide-pagination' in table.props) == (120, 100, False)
-            page.results.filter.segments._pick('asking')
+            page.results.filters._pick('failed')
             assert 'hide-pagination' in table.props
 
 
@@ -735,13 +735,12 @@ async def test_folder_opens_only_on_this_computer(state: GuiState):
 
 
 async def test_results_add_up_money(state: GuiState):
-    """Сумма считается по показанным прогонам, вопрос виден в строке, прогоны запуска стоят по порядку."""
+    """Сумма считается по показанным прогонам, прогоны запуска стоят по порядку."""
     connect(state)
     save_run(state, status=RunStatus.DONE, profile_name='Old', verdict=Verdict.FAILED, cost_usd=0.4)
     for number in range(1, 4):
-        run = save_run(state, status=RunStatus.ASKING, profile_name=f'Shop {number}', cost_usd=0.02)
+        run = save_run(state, status=RunStatus.DONE, profile_name=f'Shop {number}', verdict=Verdict.UNCLEAR, cost_usd=0.02)
         run.batch_id = 'new'
-        run.entries.append(RunEntry(kind=EntryKind.QUESTION, text='What is the code?'))
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await user.open('/')
@@ -749,35 +748,30 @@ async def test_results_add_up_money(state: GuiState):
             page.open_tab('results')
             rows = sorted(page.results.table.rows, key=lambda row: row['started'], reverse=True)
             assert [row['profile'] for row in rows] == ['Shop 1', 'Shop 2', 'Shop 3', 'Old']
-            assert rows[0]['reason'] == 'What is the code?'
-            assert page.results.cost_label.text == '$0.46 for the AI'
-            page.results.filter.segments._pick('asking')
-            assert page.results.cost_label.text == '$0.060 for the AI'
-            page.results.filter.segments._pick('success')
-            assert page.results.cost_label.text == ''
+            assert page.results.total_label.text == '2 starts, $0.46 for the AI'
+            page.results.filters._pick('unclear')
+            assert page.results.total_label.text == '1 start, $0.060 for the AI'
+            page.results.filters._pick('success')
+            assert page.results.total_label.text == ''
 
 
-async def test_result_says_what_run_does_now(state: GuiState):
-    """Прогон без итога: в строке последний шаг, открытие браузера не лезет в соседний столбец."""
+async def test_working_run_comes_after_its_end(state: GuiState):
+    """Прогон ещё идёт: его место на странице задачи, в Results он приходит, когда закончит."""
     connect(state)
     runs = [save_run(state, status=RunStatus.RUNNING, profile_name=name) for name in ('works', 'opens')]
-    for run in runs:
-        run.batch_id, run.task_id = 'new', runs[0].task_id
     runs[1].is_opening = True
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await user.open('/')
         with user:
             page.open_tab('results')
-        cells = [(row['profile'], row['outcome'], row['reason']) for row in page.results.table.rows]
-        assert cells == [('works', 'Working', 'A login form'), ('opens', 'Working', 'Opening the browser')]
-        assert page.results.table.rows[0]['value_count'] == 0
+        await user.should_see('What the AI finds comes here as soon as a run ends.')
         runs[1].status, runs[1].result_by_name = RunStatus.DONE, {'order': 'FB-1', 'price': '9 EUR'}
         runs[1].is_opening = False
         with user:
             page.results.refresh()
-        cells = [(row['found'], row['value_count'], row['reason']) for row in page.results.table.rows]
-        assert cells == [('', 2, 'A login form'), ('order: FB-1, price: 9 EUR', 2, 'A login form')]
+        cells = [(row['profile'], row['found_0'], row['found_1']) for row in page.results.table.rows]
+        assert cells == [('opens', 'FB-1', '9 EUR')]
 
 
 async def test_runs_go_on_after_restart(state: GuiState, monkeypatch: pytest.MonkeyPatch):
@@ -1933,7 +1927,7 @@ async def test_one_run_goes_before_others(state: GuiState, monkeypatch, uses_new
         [trial] = state.ai.run_by_id.values()
         assert trial.row_id == row_ids[0]
         trial.status, trial.duration_s, trial.cost_usd = RunStatus.STOPPED, 90.0, 0.01
-        for verdict, words in ((None, TRIAL_FAILED_TEXT), (Verdict.SUCCESS, 'It works: 90 s, $0.010.')):
+        for verdict, words in ((None, TRIAL_FAILED_TEXT), (Verdict.SUCCESS, 'It works: 0:90, $0.010.')):
             trial.verdict = verdict
             state.ai.mark_changed()
             with user:
@@ -2301,8 +2295,8 @@ async def test_runs_of_one_task_are_compared_by_columns(state: GuiState):
             labels = [column['label'] for column in page.results.table.columns]
             assert labels[2:5] == ['Price', 'Delivery cost', 'Colour']
             assert 'Found' not in labels
-            index = page.results.table.columns[labels.index('Price')]['field']
-            assert {row[index] for row in page.results.table.rows} == {'£679', '749 €'}
+            name = page.results.table.columns[labels.index('Price')]['name']
+            assert {row[name] for row in page.results.table.rows} == {'£679', '749 €'}
             state.ai.task_by_id.pop(first.task_id)
             page.results.refresh()
         assert page.results.task_id == ''
