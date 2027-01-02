@@ -114,7 +114,7 @@ A switch in Settings → Behaviour turns it off, the text about the versions the
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-profiles-dark.png">
-  <img alt="The table of profiles with their tags, location and last start" src="screenshots/gui-profiles-light.png">
+  <img alt="The list of profiles: name with tags and note, location, device, what each one does now or did last" src="screenshots/gui-profiles-light.png">
 </picture>
 </p>
 
@@ -129,11 +129,15 @@ A switch in Settings → Behaviour turns it off, the text about the versions the
 - Every change saves itself. When a running browser has to start again for it, the editor offers
   **Restart**. A profile that runs on an older ABS than the installed one offers **Restart to update**
   in its row.
+- A row says where sites see the profile, on which device and what it does: **Open** and for how long, an **AI task**,
+  **Asks you**, **Warming up**, **Did not open** with the reason, or when it was open last and what for. Those that need
+  you stand first, then the open ones, then the rest by their last start. A click on the title of a column sorts by it,
+  the third click brings this order back. The words above the list show only some: **Open**, **Needs you**, a tag.
 - **⋮** in the row of a profile has what people do every day. **Copy** in it has the clone, the template, the export and
   the addresses of the proxy and of CDP, **More** has the rest. The arrow keys open and close both.
   A right click on the row opens the same menu, also on the **Proxies** page. On selected text the menu of the
   system stays.
-- The bar of selected profiles has **Start**, **AI task…**, **Proxy…** and **Tag…**, and under **More** **Stop**,
+- The bar of selected profiles at the bottom has **Start**, **AI task…**, **Proxy…** and **Tag…**, and under **More** **Stop**,
   **Start without a window**, **Check proxies**, **Browser…**, **Warm up…**, **Export with logins…**,
   **New fingerprint…**, **Reset browser data…** and **Delete…**. A click with `Shift` selects or clears all rows between
   the last one and this one, as they stand on the screen.
@@ -141,8 +145,8 @@ A switch in Settings → Behaviour turns it off, the text about the versions the
   their fingerprint changes from the next start, **Undo** in the notice brings the old one back.
 - **Tag…** lists the tags of the selected profiles. A tick gives a tag to all of them, an empty box takes it away, a dash
   leaves it to the ones that have it.
-- The tags stand above the list with their counts. A click shows the profiles of a tag, a second one shows all
-  again. **+7** at the end lists every tag, there you pick several.
+- The tags stand above the list with their counts, after **All**, **Open** and **Needs you**. A click shows the
+  profiles of a tag, a second one shows all again. **+7** at the end lists every tag, there you pick several.
 - When several profiles start and some fail, **Show** in the message lists only those.
 - **Save memory** is a switch per profile: tabs of one site share a process and a new profile skips the
   payment app of Google, about a fifth less memory with several tabs of a site. Pages see no difference,
@@ -341,7 +345,7 @@ folder of its own. Once it has left, they land in your downloads folder again.
 
 ### Check a profile
 
-**Check…** in the menu of a profile, or **Check profile…** in the editor, opens a copy of the profile without a
+**Check profile…** in the menu of a profile or in the editor opens a copy of the profile without a
 window and reads what a page sees: the device, the time zone, the languages, WebRTC and the exit IP. A problem
 has a link to the setting that fixes it. Below the problems it names what is good to know, such as a missing
 proxy or a second profile with the same device.
@@ -455,8 +459,8 @@ YouTube and plays without sound.
 It signs in nowhere, buys nothing, likes and comments on nothing, clicks no ads, downloads no files and solves no
 captchas. Of the search results it leaves out social networks: they show a guest nothing but their login.
 
-The row of the profile says how far it is, such as `Warming up, 4 of 10 min: chefkoch.de`. **Show** beside it opens the
-journal with every search, site and video:
+The row of the profile says how far it is, such as `4 of 10 min: chefkoch.de` under **Warming up**. A click on it opens
+the journal with every search, site and video:
 
 <p>
 <picture>
@@ -470,10 +474,10 @@ The journal stays until you close the app. **History of starts…** keeps the nu
 
 | The app says | What to do |
 | --- | --- |
-| `Skipped google.com: asks for a captcha` | Nothing. The browser goes on with Bing or DuckDuckGo and leaves Google alone for 6 hours. When it happens each time, see in **Check…** whether the IP is from a data center |
+| `Skipped google.com: asks for a captcha` | Nothing. The browser goes on with Bing or DuckDuckGo and leaves Google alone for 6 hours. When it happens each time, see in **Check profile…** whether the IP is from a data center |
 | `Skipped shop.example: does not answer` or `does not let the browser in` | Nothing, the browser goes on with another site. Four places in a row that do not open end the warm-up |
 | `Skipped shop.example: no time left` | Give it more minutes, or fewer lines of your own |
-| `Not warmed up. The proxy does not answer` | Check the proxy or pick another one, then warm up again |
+| `Not warmed up`, `The proxy does not answer` | Check the proxy or pick another one, then warm up again |
 | `Shop 1 is open` | Press **Stop the browser** there: a warm-up opens the browser itself |
 
 - **You need the profile now?** Press **Stop**, then **Start**. A script or an AI task that opens the profile ends the
@@ -484,9 +488,8 @@ The journal stays until you close the app. **History of starts…** keeps the nu
   together make at most 30 searches an hour, then they go on with sites and videos.
 - **By schedule** in the row **When** starts the warm-up by itself on the days and at the time that you choose, up to 20
   minutes later. Monday, Wednesday and Friday are ticked at first, and the window shows the traffic of a whole week.
-  The row of the profile names the next time, and **Planned warm-ups…** in the menu beside **New profile** has all of
-  them, each with a switch. The app has to be open then. When it was not, a line above the table offers **Start now**
-  and **Skip**.
+  The menu of the profile names the next time beside **Warm up…**, and **⋮ → Planned warm-ups…** has all of them, each
+  with a switch. The app has to be open then. When it was not, a line above the table offers **Start now** and **Skip**.
 - **A profile that is signed in to Google** leaves the searches and videos in the history of that account. The window
   says so before the start.
 - After you make or copy a profile the app offers a warm-up, until you have started the first one. **Quit** names the
@@ -544,7 +547,8 @@ On one IP Fingerprint Pro usually takes macOS or Windows profiles with the same 
 [Links between profiles](abs.md#links-between-profiles). New profiles take a device that no other profile shows,
 on Windows first of all another number of cores than the profiles on the same IP have. Older ones can share one:
 on a Mac, macOS profiles from before 3.0.0 all show your real Mac, and on Windows the profiles with **This PC** all
-show your PC. The filter **Same device** lists the profiles with one device while this computer has other devices to give.
+show your PC. **Same device** above the list shows the profiles with one device, while this computer has other devices to
+give. Under the device of each stands whose device it is, such as `Same as Shop FR`.
 
 <p>
 <picture>
@@ -626,8 +630,8 @@ Playwright, Puppeteer or curl. More in [the local API](api.md).
 ## Logins
 
 The page **Logins** keeps the accounts of all profiles: site, login, password, 2FA key, backup codes and passkeys. One
-press copies any of them, and the 2FA code is there with the seconds that it lives. The key in the row of a profile
-copies its code at once.
+press copies any of them, and the 2FA code is there with the seconds that it lives. The key beside the name of a
+profile, under the pointer, copies its code at once, and so does **Copy the 2FA code** in its menu.
 
 <p>
 <picture>
@@ -1139,7 +1143,7 @@ and location follow its exit IP, **Keep one IP** and the checks work, and each p
 - **Update servers** on the Proxies page loads the subscriptions again. A server that moved takes its profiles along, and
   one that is gone stays while a profile uses it. The app asks the provider with the IP of this computer.
 - A subscription in the format of Clash or sing-box does not work: ask the provider for the link of v2rayN or a plain one.
-- The app shows the server and hides the key. The button at the end of its row copies the whole link.
+- The app shows the server and hides the key. The button beside the address copies the whole link.
 
 ### One proxy for many profiles
 
@@ -1160,8 +1164,8 @@ IP behind it stays, the provider decides.
   proxy, or all. It names the profiles, says whether each gets its own IP, and how many lose another proxy.
 - **Proxy…** on the Profiles page asks the same for the selected profiles.
 - A profile whose proxy does not work has the repair in its row. **New IP** stands there where another IP helps, else
-  **Fix the proxy…** with the address in the field: correct it, press Enter, and the profile starts. **Choose a proxy…**
-  takes another one, under **Problems** there is **Check again** in its place.
+  **Fix the proxy…** with the address in the field: correct it, press Enter, and the profile starts. A click on the
+  location itself takes another proxy. Under **Needs you** there is **Check again** too.
 - **Create profiles…** makes one profile per selected proxy, or as many as you ask for from one proxy.
   It warns when several of the proxies lead to one exit IP. On ABS you choose their system: this
   computer, Windows, macOS, Linux, or Windows and macOS together. A Windows PC offers only Windows,

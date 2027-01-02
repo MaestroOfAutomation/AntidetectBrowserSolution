@@ -110,7 +110,7 @@ async def test_menu_hides_and_returns_column(tmp_path: Path):
 
 
 async def test_same_column_hides_until_choice(tmp_path: Path):
-    """У всех профилей один браузер и нет тегов: столбцы спрятаны сами, выбор человека сильнее и запоминается."""
+    """Теги и заметка уже стоят под именем: их столбцы спрятаны сами, выбор человека сильнее и запоминается."""
     manager = ProfileManager(tmp_path)
     for index in range(3):
         manager.store.save_profile(Profile(profile_id=f'p{index}', name=f'Shop {index}', notes='' if index else 'Ask Anna'))
@@ -127,17 +127,13 @@ async def test_same_column_hides_until_choice(tmp_path: Path):
     async with user_simulation(render) as user:
         await user.open('/')
         page = pages[-1]
-        assert list_hidden() == {'tags', 'browser'}
-        page.columns._choose('browser', FakeEvent([False, True]))
+        assert list_hidden() == {'tags', 'notes'}
+        page.columns._choose('notes', FakeEvent([False, True]))
         assert list_hidden() == {'tags'}
-        manager.store.update_profile(profile_id='p1', changes={'tags': ['work']})
-        page.refresh()
-        assert list_hidden() == set()
-        manager.store.update_profile(profile_id='p1', changes={'tags': []})
         await user.open('/')
         assert list_hidden() == {'tags'}
         pages[-1].columns.show_usual()
-        assert list_hidden() == {'tags', 'browser'}
+        assert list_hidden() == {'tags', 'notes'}
 
 
 async def test_note_is_saved_from_table(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

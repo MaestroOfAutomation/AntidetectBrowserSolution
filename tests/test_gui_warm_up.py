@@ -10,7 +10,7 @@ import pytest
 from nicegui import ui
 from nicegui.testing import User, UserInteraction, user_simulation
 
-from antidetect.ai.structures import AiRun, RunStatus, StartPlan
+from antidetect.ai.structures import AiRun, EntryKind, RunEntry, RunStatus, StartPlan
 from antidetect.browser import ChromeSetup
 from antidetect.constants import AI_WORKS_THERE_TEXT, HEADLESS_TRACE_WARNING
 from antidetect.geo import GeoLocator, GeoLookupError
@@ -139,12 +139,12 @@ def add_deeds(run: WarmUpRun, *deeds: Deed):
 
 
 @pytest.mark.parametrize(('deeds', 'text'), [
-    ([], 'Warming up, 4 of 10 min'),
-    (DEEDS[:1], 'Warming up, 4 of 10 min: “how to cook salmon”'),
-    (DEEDS[:2], 'Warming up, 4 of 10 min: chefkoch.de'),
+    ([], '4 of 10 min'),
+    (DEEDS[:1], '4 of 10 min: “how to cook salmon”'),
+    (DEEDS[:2], '4 of 10 min: chefkoch.de'),
     # Сайт не открылся: профиль ещё там, где был.
-    (DEEDS[:3], 'Warming up, 4 of 10 min: chefkoch.de'),
-    (DEEDS, 'Warming up, 4 of 10 min: YouTube'),
+    (DEEDS[:3], '4 of 10 min: chefkoch.de'),
+    (DEEDS, '4 of 10 min: YouTube'),
 ])
 async def test_row_says_what_profile_does(stand, deeds: list[Deed], text: str):
     """Строка называет минуту и последнее дело, которое вышло. Текст меняется с ними, а не каждую секунду."""
@@ -154,9 +154,10 @@ async def test_row_says_what_profile_does(stand, deeds: list[Deed], text: str):
         await stand.wait_for(run, WarmUpStatus.WORKING)
         add_deeds(run, *deeds)
         row = visitor.find_row(profile)
-        assert (row['reason'], row['reason_class'], row['has_warm_up']) == (text, 'muted', True)
+        assert (row['state_text'], row['state_note'], row['state_event']) == ('Warming up', text, 'warm_up_journal')
+        assert row['action'] == 'stop'
         run.started_at -= timedelta(seconds=20)
-        assert visitor.find_row(profile)['reason'] == text
+        assert visitor.find_row(profile)['state_note'] == text
 
 
 async def test_row_before_work_starts(stand):
@@ -165,21 +166,24 @@ async def test_row_before_work_starts(stand):
     opening, waiting = (stand.start(stand.add_profile(name), parallel=1) for name in ('Shop', 'Mail'))
     await wait_until(lambda: stand.launches, message='The browser does not start')
     async with open_page(stand) as visitor:
-        for run, text, is_busy in ((opening, 'Warm-up starts', True), (waiting, 'Warm-up waits for its turn', False)):
+        for run, text, action in ((opening, 'Warm-up starts', 'cancel'), (waiting, 'Warm-up waits for its turn', 'start')):
             row = visitor.find_row(stand.manager.store.get_profile(run.profile_id))
-            assert (row['reason'], row['is_busy']) == (text, is_busy)
+            assert (row['state_note'], row['action']) == (text, action)
         stand.launching.set()
         await stand.manager.start(waiting.profile_id)
         row = visitor.find_row(stand.manager.store.get_profile(waiting.profile_id))
-        assert (row['reason'], row['reason_class']) == (WARM_UP_BLOCKED_TEXT, 'muted')
+        assert (row['state_text'], row['state_note']) == ('Open', WARM_UP_BLOCKED_TEXT)
 
 
-@pytest.mark.parametrize(('launch_error', 'error', 'text', 'text_class'), [
-    (None, None, 'Warmed up today: 1 search, 1 site, 1 video', 'muted'),
-    (None, WarmUpError('Google asks for a captcha'), 'Warm-up ended after 4 of 10 min. Google asks for a captcha.', 'warn'),
-    (GeoLookupError('Proxy socks5://203.0.113.7:1080 does not work: timeout'), None, 'Not warmed up. The proxy does not answer (timeout). Check it or pick another one.', 'bad'),
+@pytest.mark.parametrize(('launch_error', 'error', 'title', 'text'), [
+    (None, None, '', 'Warmed up today: 1 search, 1 site, 1 video'),
+    (None, WarmUpError('Google asks for a captcha'), 'Warm-up ended early', 'Google asks for a captcha.'),
+    (
+        GeoLookupError('Proxy socks5://203.0.113.7:1080 does not work: timeout'), None, 'Not warmed up',
+        'The proxy does not answer (timeout). Check it or pick another one.',
+    ),
 ])
-async def test_row_keeps_end(stand, launch_error: Exception | None, error: Exception | None, text: str, text_class: str):
+async def test_row_keeps_end(stand, launch_error: Exception | None, error: Exception | None, title: str, text: str):
     """Итог стоит в строке до следующего запуска. Неудача лежит в Problems, пока профиль не поправили."""
     stand.launch_error, stand.error = launch_error, error
     profile = stand.add_profile('Shop')
@@ -190,8 +194,9 @@ async def test_row_keeps_end(stand, launch_error: Exception | None, error: Excep
             add_deeds(run, *DEEDS)
         await stand.finish(run)
         row = visitor.find_row(profile)
-        assert (row['reason'], row['reason_class'], row['has_warm_up']) == (text, text_class, True)
-        is_failed = text_class != 'muted'
+        assert (row['state_note'], row['state_event']) == (text, 'warm_up_journal')
+        is_failed = bool(title)
+        assert (row['state_text'] == title) is is_failed
         assert visitor.page.rows.is_problem(profile) is is_failed
         if is_failed:
             stand.state.forget_problem(profile.profile_id)
@@ -200,7 +205,7 @@ async def test_row_keeps_end(stand, launch_error: Exception | None, error: Excep
             run.ended_at -= timedelta(seconds=1)
             await stand.manager.start(profile.profile_id)
             await stand.manager.stop(profile.profile_id)
-        assert visitor.find_row(profile)['reason'] == ''
+        assert visitor.find_row(profile).get('state_event') is None
         assert not visitor.page.rows.is_problem(profile)
 
 
@@ -213,7 +218,7 @@ async def test_stop_leaves_no_words(stand):
         await visitor.page.starter.stop_many([waiting.profile_id])
         await visitor.press_row('stop', working)
         assert [run.status for run in runs] == [WarmUpStatus.STOPPED] * 2
-        assert [visitor.find_row(profile)['reason'] for profile in (working, waiting)] == ['', '']
+        assert [visitor.find_row(profile).get('state_event') for profile in (working, waiting)] == [None, None]
     assert len(stand.launches) == 1
 
 
@@ -265,7 +270,7 @@ async def test_window_without_known_country(stand, address: str | None, text: st
 
 
 async def test_schedule_is_saved_and_removed(stand, toasts: list[str]):
-    """Дни и время вместо запуска сейчас: ничего не начинается, в строке видно когда, окно помнит расписание и убирает его."""
+    """Дни и время вместо запуска сейчас: ничего не начинается, окно помнит расписание и убирает его."""
     profile = stand.add_profile('Shop')
     planner = stand.state.warm_up_planner
     async with open_page(stand) as visitor:
@@ -287,16 +292,14 @@ async def test_schedule_is_saved_and_removed(stand, toasts: list[str]):
         assert schedule.request.minutes == 25
         assert not stand.service.queue
         assert toasts[-1].startswith('Warms up by itself ')
-        await wait_until(
-            lambda: visitor.page.table.rows[0]['reason'] == f'Warms up {Formatter.at(schedule.next_at)}',
-            message='The row does not tell about the schedule',
-        )
+        # План стоит в меню строки рядом с «Warm up…», а не под именем.
+        assert visitor.find_row(profile)['warm_up_at'] == Formatter.at(schedule.next_at)
         await visitor.press_row('warm_up', profile)
         await visitor.user.should_see('Remove the schedule')
         assert [field.value for field in visitor.user.find(ui.number).elements] == [25, 25]
         visitor.press('Remove the schedule')
         await wait_until(lambda: not planner.schedules, message='The schedule is still there')
-        await wait_until(lambda: not visitor.page.table.rows[0]['reason'], message='The row still has a plan')
+        assert 'warm_up_at' not in visitor.find_row(profile)
 
 
 async def test_schedule_costs_per_week(stand):
@@ -343,7 +346,6 @@ async def test_all_schedules_in_one_window(stand):
         await visitor.user.should_see('Off')
         schedule = planner.find(mail.profile_id)
         assert (schedule.is_on, schedule.next_at, schedule.request.minutes) == (False, None, 20)
-        assert not visitor.page.rows.generate_profile_row(profile=mail, new_profile_id=None)['reason']
         visitor.find_switch('Warm up Mail by itself').set_value(True)
         await wait_until(lambda: planner.find(mail.profile_id).next_at, message='The schedule is still off')
 
@@ -532,7 +534,9 @@ async def test_lost_proxy_is_told(stand):
         visitor.press('Warm up')
         await wait_until(lambda: stand.service.run_by_profile, message='Nothing has happened')
         await stand.service.wait(profile.profile_id)
-        assert visitor.find_row(profile)['reason'].startswith('Not warmed up. This proxy was deleted. Pick another one')
+        row = visitor.find_row(profile)
+        assert (row['state_text'], row['place_text']) == ('Not warmed up', 'Deleted proxy')
+        assert row['state_note'].startswith('This proxy was deleted. Pick another one')
     assert stand.launches == []
 
 
@@ -688,6 +692,7 @@ async def test_task_of_ai_keeps_its_profile(stand, toasts: list[str], status: Ru
     """Задаче AI профиль нужен и пока она ждёт очереди или ответа. Кончилась или идёт в другом профиле: прогрев можно."""
     profile, calm = stand.add_profile('Shop'), stand.add_profile('Mail')
     ai_run = AiRun(task_id='t1', profile_id=profile.profile_id, profile_name='Shop', model='m', status=status)
+    ai_run.entries.append(RunEntry(kind=EntryKind.QUESTION, text='Which size?'))
     stand.state.ai.run_by_id[ai_run.run_id] = ai_run
     async with open_page(stand) as visitor:
         with visitor.user:

@@ -829,7 +829,9 @@ class ProfileStarter:
         if canceled_count:
             sentences.append(say('{count} canceled.', count=canceled_count))
         if failed_ids:
-            sentences.append(say('{count} failed, see Problems.', count=len(failed_ids)))
+            sentences.append(
+                say('{count} profiles did not start.', count=len(failed_ids)),
+            )
         if count > 1 and failed_ids and self.show_failed:
             Toast.show_button(
                 text=Formatter.sentences(sentences),

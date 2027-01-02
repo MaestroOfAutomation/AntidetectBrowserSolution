@@ -1407,6 +1407,15 @@ class HistoryEvent(StoredModel):
         return self
 
 
+class LastOpen(NamedTuple):
+    """
+    Last start from a history file, with the time and the size that the file had then.
+    """
+    changed_at_ns: int
+    size_bytes: int
+    event: HistoryEvent | None
+
+
 class ProfileFinding(BaseModel):
     """
     Problem of a profile with the way to repair it.

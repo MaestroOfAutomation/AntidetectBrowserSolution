@@ -19,6 +19,10 @@ const tableColumns = (() => {
   const listTables = (name) => [...document.querySelectorAll('[data-table]')]
     .filter((table) => !name || table.dataset.table === name);
   const findMiddle = (table) => table.querySelector('.q-table__middle');
+  const readSpace = (middle) => {
+    const {paddingLeft, paddingRight} = getComputedStyle(middle);
+    return middle.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight);
+  };
   const findStyle = (name) => {
     styleByTable[name] ??= document.head.appendChild(document.createElement('style'));
     return styleByTable[name];
@@ -67,7 +71,7 @@ const tableColumns = (() => {
   const show = (table, columns) => {
     const name = table.dataset.table;
     const look = lookByTable[name] ?? {};
-    const space = findMiddle(table).clientWidth;
+    const space = readSpace(findMiddle(table));
     const {widths, total} = countWidths(columns, look, space);
     const scope = `[data-table="${CSS.escape(name)}"]`;
     const rules = total > space || widths ? [`${scope} .q-table { min-width: ${total}px; }`] : [];
@@ -86,7 +90,7 @@ const tableColumns = (() => {
   const fit = (table) => {
     const middle = findMiddle(table);
     if (!middle?.clientWidth || drag?.table === table) return;
-    spaceByTable.set(table, middle.clientWidth);
+    spaceByTable.set(table, readSpace(middle));
     const {columns, left} = readColumns(table);
     show(table, columns);
     middle.scrollLeft = left;
@@ -105,7 +109,7 @@ const tableColumns = (() => {
       const {column} = title.dataset;
       if (column) widths[column] = Math.floor(title.getBoundingClientRect().width);
     }
-    lookByTable[name] = {widths, space: findMiddle(table).clientWidth, overflow: 0};
+    lookByTable[name] = {widths, space: readSpace(findMiddle(table)), overflow: 0};
   };
 
   const resize = (table, columns, widthByColumn) => {
@@ -236,7 +240,7 @@ const tableColumns = (() => {
   const sizes = new ResizeObserver((changes) => {
     for (const {target} of changes) {
       const table = target.closest('[data-table]');
-      if (table && spaceByTable.get(table) !== target.clientWidth) fit(table);
+      if (table && spaceByTable.get(table) !== readSpace(target)) fit(table);
     }
   });
   const watch = () => {

@@ -3,11 +3,12 @@ import re
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 from functools import partial
+from operator import attrgetter, itemgetter
 
 from nicegui import ui
 from nicegui.events import GenericEventArguments
 
-from antidetect.ai.structures import AiRun, AiTask
+from antidetect.ai.structures import AiRun, AiTask, RunStatus
 from antidetect.browser import ChromeSetup
 from antidetect.constants import TRASH_DAYS
 from antidetect.gui.alike import AlikeDialog
@@ -28,6 +29,7 @@ from antidetect.gui.constants import (
     DELETE_QUESTION_COUNT,
     FAILED_STARTS_TEXT,
     ONE_TIME_VANISH_TEXT,
+    PLACE_BY_ACTION,
     SEARCHED_CELLS,
     TRASH_MANY_TEXT,
     TRASH_ONE_TEXT,
@@ -55,13 +57,14 @@ from antidetect.gui.proxy_field import (
 from antidetect.gui.rows import RowGenerator
 from antidetect.gui.shared_bookmarks import SharedBookmarksDialog
 from antidetect.gui.slots import (
-    BROWSER_SLOT,
+    DEVICE_SLOT,
     LAST_STARTED_SLOT,
     NOTES_SLOT,
     PROFILE_ACTIONS_SLOT,
     PROFILE_COLUMNS,
     PROFILE_LOCATION_SLOT,
     PROFILE_NAME_SLOT,
+    RARE_PROFILE_COLUMNS,
     TABLE_PAGE_SIZE,
     TAGS_SLOT,
 )
@@ -79,7 +82,7 @@ from antidetect.gui.templates import SaveTemplateDialog, SeveralProfilesDialog
 from antidetect.gui.trash import TrashDialog
 from antidetect.gui.tunnel_setup import TunnelSetup
 from antidetect.gui.visits import VisitsDialog
-from antidetect.gui.wall import ViewSwitch, WallView
+from antidetect.gui.wall import ViewButton, WallView
 from antidetect.gui.warm_up_bar import WarmUpBar
 from antidetect.gui.warm_up_dialog import WarmUpDialog
 from antidetect.gui.warm_up_hint import WarmUpHint
@@ -296,7 +299,12 @@ class ProfilesPage(TablePage):
         check_proxies: Callable[[list[str]], Awaitable[None]] | None = None,
         open_new_task: Callable[[list[str]], None] | None = None,
     ):
-        super().__init__(state=state, row_key='profile_id', noun='profile')
+        super().__init__(
+            state=state,
+            row_key='profile_id',
+            noun='profile',
+            rare_columns=RARE_PROFILE_COLUMNS,
+        )
         self.check_proxies: Callable[[list[str]], Awaitable[None]] | None = (
             check_proxies
         )
@@ -376,11 +384,12 @@ class ProfilesPage(TablePage):
             show_list=lambda: self.show_view('list'),
         )
         self.view: str = 'list'
-        self.view_switch: ViewSwitch = ViewSwitch(self.show_view)
+        self.view_button: ViewButton = ViewButton(self.show_view)
         self.tag_row: TagRow = TagRow(self.refresh)
         self.failed_ids: list[str] = []
         self.alike_by_id: dict[str, AlikeProfiles] = {}
         self.run_by_profile_id: dict[str, AiRun] = {}
+        self.last_run_by_profile_id: dict[str, AiRun] = {}
         self.code_owner_ids: set[str] = set()
         self.windowless_browsers: frozenset[BrowserKind] = frozenset()
         self.new_profile_id: str | None = None
@@ -388,6 +397,10 @@ class ProfilesPage(TablePage):
         self.seen_stopping_ids: list[str] = []
         self.seen_run_texts: dict[str, str] = {}
         self.header_tools: list[ui.element] = []
+        self.seen_order: dict[str, int] = {}
+        self.seen_filters: tuple[str, ...] = ()
+        self.is_pointed: bool = False
+        self.words_row: ui.element | None = None
         self.filter_box: ui.element | None = None
         self.first_run_box: ui.element | None = None
         self.alike_bar: ui.element | None = None
@@ -406,6 +419,15 @@ class ProfilesPage(TablePage):
 
         return self.is_text_found(self.rows.generate_profile_text(profile))
 
+    def _needs_person(self, profile: Profile) -> bool:
+        """
+        Check if a profile has a problem or the AI in it asks something.
+        """
+        run: AiRun | None = self.run_by_profile_id.get(profile.profile_id)
+        is_asking: bool = bool(run) and run.status is RunStatus.ASKING
+
+        return is_asking or self.rows.is_problem(profile)
+
     def _is_in_filter(self, profile: Profile) -> bool:
         """
         Check a profile against the pressed filter.
@@ -414,7 +436,7 @@ class ProfilesPage(TablePage):
             return self.state.manager.is_running(profile.profile_id)
 
         if self.shown_filter == 'problems':
-            return self.rows.is_problem(profile)
+            return self._needs_person(profile)
 
         if self.shown_filter == 'alike':
             return profile.profile_id in self.alike_by_id
@@ -475,6 +497,15 @@ class ProfilesPage(TablePage):
 
         return {}
 
+    def _find_alike(self, profile_id: str) -> AlikeProfiles | None:
+        """
+        Return who shows the device of a profile too, all profiles of Chrome show this computer.
+        """
+        alike: AlikeProfiles | None = self.alike_by_id.get(profile_id)
+        is_known: bool = bool(alike and alike.is_real) and self.shown_filter != 'alike'
+
+        return None if is_known else alike
+
     def _generate_row(self, profile: Profile) -> dict:
         """
         Generate the row of a profile with the reason why the search found it.
@@ -482,10 +513,9 @@ class ProfilesPage(TablePage):
         row: dict = self.rows.generate_profile_row(
             profile=profile,
             new_profile_id=self.new_profile_id,
-            alike=self.alike_by_id.get(profile.profile_id)
-            if self.shown_filter == 'alike'
-            else None,
+            alike=self._find_alike(profile.profile_id),
             run=self.run_by_profile_id.get(profile.profile_id),
+            last_run=self.last_run_by_profile_id.get(profile.profile_id),
         )
         row['has_code'] = profile.profile_id in self.code_owner_ids
         row['is_check_offered'] = (
@@ -547,6 +577,32 @@ class ProfilesPage(TablePage):
                 say(FAILED_STARTS_TEXT, count=len(self.failed_ids)),
             )
 
+    @staticmethod
+    def _determine_rank(row: dict) -> int:
+        """
+        Return the place of a row among those that ask, the open ones and the closed ones.
+        """
+        return PLACE_BY_ACTION.get(row['action'], len(PLACE_BY_ACTION))
+
+    def _sort_rows(self, rows: list[dict]) -> list[dict]:
+        """
+        Sort the rows, those under the pointer stay where they are until it leaves the table.
+        """
+        rows.sort(key=itemgetter('name_sort'))
+        rows.sort(key=itemgetter('used_sort'), reverse=True)
+        rows.sort(key=self._determine_rank)
+        filters: tuple[str, ...] = (
+            self.search,
+            self.shown_filter,
+            *self.tag_row.picked,
+        )
+        if self.is_pointed and filters == self.seen_filters:
+            rows.sort(key=lambda row: self.seen_order.get(row['profile_id'], -1))
+        self.seen_filters = filters
+        self.seen_order = {row['profile_id']: index for index, row in enumerate(rows)}
+
+        return rows
+
     def _show_wall(self, profiles: list[Profile]):
         """
         Show the running profiles that fit the search and the tags in place of the table.
@@ -575,6 +631,15 @@ class ProfilesPage(TablePage):
             run.profile_id: run
             for run in self.state.ai.list_working_runs()
         }
+        self.last_run_by_profile_id = {
+            run.profile_id: run
+            for run in sorted(
+                self.state.ai.run_by_id.values(),
+                key=attrgetter('created_at'),
+            )
+            if run.verdict and run.entries
+        }
+        self.rows.browser_name_by_kind.clear()
         self.code_owner_ids = self._list_code_owners()
         self._show_alike()
         self._show_failed_bar()
@@ -601,31 +666,31 @@ class ProfilesPage(TablePage):
         self.filters.show_counts({
             'all': len(profiles),
             'running': running_count,
-            'problems': sum(map(self.rows.is_problem, profiles)),
+            'problems': sum(map(self._needs_person, profiles)),
             'alike': len(self.alike_by_id),
         })
-        self.columns.hide_same(
-            values_by_column={
-                'tags': {tuple(profile.tags) for profile in profiles},
-                'notes': {profile.notes for profile in profiles},
-                'browser': set(map(self.rows.generate_browser_title, profiles)),
-            },
-            row_count=len(profiles),
-        )
-        self.show_rows([
+        self.show_rows(self._sort_rows([
             self._generate_row(profile)
             for profile in found
             if self.tag_row.is_fitting(profile)
-        ])
+        ]))
         if not profiles:
             self.first_run.refresh()
+
+    def _take_pointer(self, is_over: bool):
+        """
+        Keep the order of the rows while the pointer is over them.
+        """
+        self.is_pointed = is_over
+        if not is_over:
+            self.refresh()
 
     def show_view(self, view: str):
         """
         Show the profiles as a list or as a wall of live pages.
         """
         self.view = view
-        self.view_switch.press(view)
+        self.view_button.show(view)
         self.clear_selection()
         self.refresh()
 
@@ -716,7 +781,7 @@ class ProfilesPage(TablePage):
             self.open_profiles()
         self.failed_ids = profile_ids
         self.view = 'list'
-        self.view_switch.press('list')
+        self.view_button.show('list')
         self.clear_filters()
         self.shown_filter = 'failed'
         self.filters.press('failed')
@@ -754,16 +819,16 @@ class ProfilesPage(TablePage):
         self.new_profile_id = profile_id
         profile: Profile = self.store.get_profile(profile_id)
         self.view = 'list'
-        self.view_switch.press('list')
+        self.view_button.show('list')
         if not self._is_shown(profile):
             self.clear_filters()
         self.refresh()
-        names: list[str] = sorted(row['name_sort'] for row in self.table.rows)
+        index: int = self.seen_order[profile_id]
         self.table.pagination = {
             **self.table.pagination,
-            'sortBy': 'name',
+            'sortBy': None,
             'descending': False,
-            'page': names.index(Formatter.sort_name(profile.name)) // TABLE_PAGE_SIZE + 1,
+            'page': index // TABLE_PAGE_SIZE + 1,
         }
         # Trap: the closed panel gives the focus back to 'New profile' after its transition.
         ui.run_javascript(
@@ -1145,6 +1210,17 @@ class ProfilesPage(TablePage):
         """
         await self.starter.stop_many(self.list_selected_ids())
 
+    def _show_run(self, profile_id: str):
+        """
+        Show the run of the AI that works in a profile or was the last one there.
+        """
+        run: AiRun | None = (
+            self.run_by_profile_id.get(profile_id)
+            or self.last_run_by_profile_id.get(profile_id)
+        )
+        if run:
+            self.open_run(run)
+
     async def run_action(self, event_name: str, profile_id: str):
         """
         Do what a table row or the palette asks for a profile.
@@ -1161,8 +1237,8 @@ class ProfilesPage(TablePage):
             await self.starter.stop(profile_id)
         elif event_name == 'restart':
             await self.starter.restart(profile_id)
-        elif event_name == 'open_run' and profile_id in self.run_by_profile_id:
-            self.open_run(self.run_by_profile_id[profile_id])
+        elif event_name == 'open_run':
+            self._show_run(profile_id)
         elif event_name == 'edit':
             self.editor.show(profile_id)
         elif event_name == 'check':
@@ -1265,59 +1341,78 @@ class ProfilesPage(TablePage):
             media_type='text/csv',
         )
 
+    def _add_new_menu(self):
+        """
+        Add the menu beside the main button, several profiles at once and those of other browsers.
+        """
+        with ui.menu():
+            ui.menu_item(
+                say('Several new profiles…'),
+                on_click=lambda: self.several_dialog.show(),
+            )
+            ui.menu_item(
+                say('Import profiles…'),
+                on_click=self.import_dialog.show,
+            )
+
     def _add_header(self):
         """
-        Add the title, the filters, the search and the main button.
+        Add the title, the search and the main button.
         """
-        with PageParts.add_header(say('Profiles')) as self.header:
-            with ui.element('div') as self.filter_box:
-                self.add_filters({
-                    'all': say('All'),
-                    'running': say('profiles|Running'),
-                    'problems': say('Problems'),
-                    'alike': say('Same device'),
-                })
-            self.add_search(say('Search name, tag, IP, country'))
+        with PageParts.add_header(say('Profiles')):
             ui.element('div').classes('space')
-            with ui.element('div').classes('view-tools') as view_tools:
-                self.wall.add_arrange_button()
-                self.view_switch.render(self.view)
+            self.add_search(say('Search name, tag, IP, country'))
             self.one_time.render()
-            new_button: ui.button = PageParts.add_main_button(
-                title=say('New profile'),
-                hint=say('New profile, shortcut N'),
-                on_click=lambda: self.editor.show(None),
-            )
-            with Buttons.icon(icon='more_vert', label=say('More')), ui.menu():
-                ui.menu_item(
-                    say('Several new profiles…'),
-                    on_click=lambda: self.several_dialog.show(),
+            with ui.element('div').classes('split-button') as new_box:
+                PageParts.add_main_button(
+                    title=say('New profile'),
+                    hint=say('New profile, shortcut N'),
+                    on_click=lambda: self.editor.show(None),
                 )
+                with Buttons.icon(
+                    icon='expand_more',
+                    label=say('Several or from another browser'),
+                ):
+                    self._add_new_menu()
+            with Buttons.icon(icon='more_vert', label=say('More')), ui.menu():
                 ui.menu_item(
                     say('Shared bookmarks…'),
                     on_click=self.bookmarks_dialog.show,
-                )
-                ui.menu_item(
-                    say('Import profiles…'),
-                    on_click=self.import_dialog.show,
-                )
-                table_item: ui.menu_item = ui.menu_item(
-                    say('Save the list as CSV'),
-                    on_click=self.save_table,
                 )
                 schedules_item: ui.menu_item = ui.menu_item(
                     say('Planned warm-ups…'),
                     on_click=self.warm_up_schedules.show,
                 )
+                table_item: ui.menu_item = ui.menu_item(
+                    say('Save the list as CSV'),
+                    on_click=self.save_table,
+                )
+                ui.separator()
                 ui.menu_item(say('Trash'), on_click=self.trash_dialog.show)
         self.header_tools = [
-            self.filter_box,
             self.search_input,
-            view_tools,
-            new_button,
+            new_box,
             table_item,
             schedules_item,
         ]
+
+    def _add_words(self):
+        """
+        Add the row of words that filter the table, with the button of the other view.
+        """
+        with ui.element('div').classes('page-words') as self.words_row:
+            with ui.element('div') as self.filter_box:
+                self.add_filters({
+                    'all': say('All'),
+                    'running': say('profiles|Open'),
+                    'problems': say('Needs you'),
+                    'alike': say('Same device'),
+                })
+            self.tag_row.render()
+            with ui.element('div').classes('words-end'):
+                self.wall.add_arrange_button()
+                self.view_button.render(self.view)
+        self.header_tools.append(self.words_row)
 
     def _add_alike_bar(self):
         """
@@ -1429,8 +1524,7 @@ class ProfilesPage(TablePage):
         """
         self._add_legacy_notice()
         self._add_header()
-        self._add_bulk_bar()
-        self.tag_row.render()
+        self._add_words()
         self._add_alike_bar()
         self._add_failed_bar()
         self.warm_up_bar.render()
@@ -1444,11 +1538,16 @@ class ProfilesPage(TablePage):
                 'tags': TAGS_SLOT,
                 'location': PROFILE_LOCATION_SLOT,
                 'notes': NOTES_SLOT,
-                'browser': BROWSER_SLOT,
+                'device': DEVICE_SLOT,
                 'last_started': LAST_STARTED_SLOT,
                 'actions': PROFILE_ACTIONS_SLOT,
             },
         )
+        # Workaround: Quasar keeps a title sorted for ever, its third click brings no order back.
+        self.table.props(remove='binary-state-sort')
+        self.table.on('mouseenter', lambda: self._take_pointer(is_over=True), args=[])
+        self.table.on('mouseleave', lambda: self._take_pointer(is_over=False), args=[])
+        self._add_bulk_bar()
         row_events: tuple[str, ...] = (
             'start',
             'start_headless',

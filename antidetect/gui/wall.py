@@ -15,43 +15,51 @@ from antidetect.gui.profile_windows import ProfileWindows
 from antidetect.gui.rows import RowGenerator
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import WindowLayout, Worker
-from antidetect.gui.widgets import Buttons, Segments, Toast
+from antidetect.gui.widgets import Buttons, Toast
 from antidetect.launcher import BrowserSession
 from antidetect.profile_color import ProfileColors
 from antidetect.structures import Profile
 from antidetect.warm_up.structures import WarmUpRun
 
 
-class ViewSwitch(Segments):
+class ViewButton:
     """
-    Two buttons with pictures in place of words, the list of profiles and the wall.
+    Button that turns the list of profiles into the wall of live pages and back.
     """
 
     def __init__(self, on_pick: Callable[[str], object]):
-        super().__init__(
-            titles={'list': say('List'), 'wall': say('Wall')},
-            on_pick=on_pick,
-            label=say('View'),
-        )
-        self.icon_by_value: dict[str, str] = {
+        self.on_pick: Callable[[str], object] = on_pick
+        self.other_view: str = 'wall'
+        self.icon_by_view: dict[str, str] = {
             'list': 'sym_o_format_list_bulleted',
             'wall': 'sym_o_grid_view',
         }
-        self.hint_by_value: dict[str, str] = {
+        self.hint_by_view: dict[str, str] = {
             'list': say('List of all profiles'),
             'wall': say('Wall: live pages of the running profiles'),
         }
+        self.button: ui.button | None = None
 
-    def render(self, value: str):
+    def show(self, view: str):
         """
-        Add the buttons to the current container.
+        Offer the view that the page does not show.
         """
-        super().render(value)
-        for button_value, button in self.button_by_value.items():
-            button.set_text('')
-            button.props(f'icon={self.icon_by_value[button_value]}')
-            button.props['aria-label'] = self.titles[button_value]
-            button.props['title'] = self.hint_by_value[button_value]
+        self.other_view = 'list' if view == 'wall' else 'wall'
+        hint: str = self.hint_by_view[self.other_view]
+        self.button.props(f'icon={self.icon_by_view[self.other_view]}')
+        self.button.props['aria-label'] = hint
+        self.button.props['title'] = hint
+
+    def render(self, view: str):
+        """
+        Add the button to the current container.
+        """
+        self.button = Buttons.icon(
+            icon='grid_view',
+            label='',
+            on_click=lambda: self.on_pick(self.other_view),
+        )
+        self.show(view)
 
 
 class PictureDialog:

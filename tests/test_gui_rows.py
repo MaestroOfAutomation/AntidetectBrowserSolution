@@ -1,12 +1,13 @@
 import asyncio
 import sys
+from datetime import timedelta
 from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
-from antidetect.ai.structures import AiRun, RunStatus
+from antidetect.ai.structures import AiRun, AiTask, EntryKind, RunEntry, RunStatus, Verdict
 from antidetect.browser import ChromeSetup
 from antidetect.gui.constants import THROWAWAY_NOTE
 from antidetect.gui.rows import RowGenerator
@@ -88,21 +89,43 @@ def test_deleted_proxy_makes_problem(state: GuiState):
 
 
 @pytest.mark.parametrize(
-    ('status', 'headless', 'reason', 'title'),
+    ('status', 'lines', 'action'),
     [
-        (RunStatus.RUNNING, False, 'AI works here', 'Show'),
-        (RunStatus.RUNNING, True, 'AI works here, no window', 'Show'),
-        (RunStatus.ASKING, False, 'The AI asks you something', 'Answer'),
+        (RunStatus.RUNNING, ('AI task', 'Compare prices', 'go'), 'watch'),
+        (RunStatus.ASKING, ('Asks you', 'Which size?', 'asks'), 'answer'),
     ],
 )
-def test_row_of_profile_where_ai_works(state: GuiState, status: RunStatus, headless: bool, reason: str, title: str):
-    """Под именем профиля видно, что в нём работает нейросеть, и кнопка к прогону."""
+def test_row_of_profile_where_ai_works(state: GuiState, status: RunStatus, lines: tuple[str, str, str], action: str):
+    """В строке видно задание нейросети или её вопрос, и кнопка ведёт к прогону, а не закрывает браузер."""
+    state.ai.save_task(AiTask(task_id='t1', name='Compare prices', prompt='Find the price'))
     profile = state.manager.store.save_profile(Profile(name='Shop'))
     open_browser(state, profile)
-    state.manager.get_session(profile.profile_id).plan.headless = headless
     run = AiRun(task_id='t1', profile_id=profile.profile_id, profile_name='Shop', model='m', status=status)
+    run.entries.append(RunEntry(kind=EntryKind.QUESTION, text='Which size?'))
     row = RowGenerator(state).generate_profile_row(profile=profile, new_profile_id=None, run=run)
-    assert (row['reason'], row['run_title'], row['row_class']) == (reason, title, 'row-tall')
+    assert (row['state_text'], row['state_note'], row['state_look']) == lines
+    assert (row['action'], row['state_event']) == (action, 'open_run')
+
+
+def test_row_of_last_run(state: GuiState):
+    """У закрытого профиля видно, чем кончилась последняя задача, а без неё сколько он был открыт."""
+    state.ai.save_task(AiTask(task_id='t1', name='Compare prices', prompt='Find the price'))
+    started_at = utc_now() - timedelta(minutes=30)
+    profile = state.manager.store.save_profile(Profile(name='Shop', last_started_at=started_at))
+    run = AiRun(task_id='t1', profile_id=profile.profile_id, profile_name='Shop', model='m', status=RunStatus.DONE, verdict=Verdict.SUCCESS)
+    run.entries.append(RunEntry(kind=EntryKind.RESULT, text='749 €'))
+    rows = RowGenerator(state)
+    row = rows.generate_profile_row(profile=profile, new_profile_id=None, last_run=run)
+    assert (row['state_text'], row['state_note'], row['action']) == ('30 min ago', 'Compare prices: Success', 'start')
+    # Профиль открывали и после задачи: она уже не последнее, что в нём было.
+    run.entries[-1].created_at = started_at - timedelta(minutes=1)
+    assert 'state_note' not in rows.generate_profile_row(profile=profile, new_profile_id=None, last_run=run)
+
+
+def test_row_of_new_profile(state: GuiState):
+    """Профиль, который ещё не открывали, так и говорит, а не показывает пустое место."""
+    row = RowGenerator(state).generate_profile_row(profile=Profile(name='Shop'), new_profile_id=None)
+    assert (row['state_text'], row['state_look'], row['action']) == ('Never started', 'muted', 'start')
 
 
 def test_failed_proxy_keeps_its_place(state: GuiState, entry: ProxyEntry):
@@ -131,8 +154,8 @@ def test_sticky_profile_shows_its_own_ip(state: GuiState, entry: ProxyEntry):
     ('ips', 'location_text', 'ip', 'check_text'),
     [
         ([None], '', None, 'Not checked'),
-        (['198.51.100.7'], '', '198.51.100.7', 'Works · now'),
-        (['198.51.100.7', '198.51.100.8'], '2 IPs', '', 'Works · now'),
+        (['198.51.100.7'], '', '198.51.100.7', 'Works'),
+        (['198.51.100.7', '198.51.100.8'], '2 IPs', '', 'Works'),
     ],
 )
 def test_sticky_proxy_is_not_unchecked(
@@ -150,29 +173,30 @@ def test_sticky_proxy_is_not_unchecked(
 
 
 @pytest.mark.parametrize(
-    ('fields', 'title'),
+    ('fields', 'start', 'note'),
     [
-        ({'browser': BrowserKind.ABS}, 'ABS'),
-        ({'browser': BrowserKind.ABS, 'fingerprint_platform': FingerprintPlatform.MACOS}, 'ABS'),
-        ({'browser': BrowserKind.ABS, 'fingerprint_platform': FingerprintPlatform.WINDOWS}, 'ABS · Windows'),
-        ({'browser': BrowserKind.CHROME, 'fingerprint_platform': FingerprintPlatform.WINDOWS}, 'Chrome'),
+        ({'browser': BrowserKind.ABS, 'fingerprint_platform': FingerprintPlatform.WINDOWS}, 'Windows', 'ABS 160'),
+        ({'browser': BrowserKind.CHROME, 'fingerprint_platform': FingerprintPlatform.WINDOWS}, 'This Mac', 'Chrome 158'),
     ],
 )
-def test_browser_title_names_other_system(monkeypatch: pytest.MonkeyPatch, fields: dict, title: str):
-    """Система названа только у abs и только чужая."""
+def test_device_has_system_and_browser(state: GuiState, monkeypatch: pytest.MonkeyPatch, fields: dict, start: str, note: str):
+    """В столбце устройства видно, какой компьютер видят сайты и каким браузером он открыт, чужую систему Chrome не покажет."""
     monkeypatch.setattr(sys, 'platform', 'darwin')
-    assert RowGenerator.generate_browser_title(Profile(name='Shop', **fields)) == title
+    version_by_browser = {BrowserKind.ABS: '160.0.8201.77-1', BrowserKind.CHROME: '158.0.8127.108'}
+    monkeypatch.setattr(ChromeSetup, 'find_browser_version', lambda self, browser: version_by_browser[browser])
+    row = RowGenerator(state).generate_profile_row(profile=Profile(name='Shop', **fields), new_profile_id=None)
+    assert row['device_text'].startswith(start)
+    assert row['device_note'] == note
 
 
 def test_throwaway_row_says_that_it_vanishes(state: GuiState):
     """Одноразовый профиль предупреждает под именем, что исчезнет, а заметка остаётся заметкой."""
     profile = Profile(name='Throwaway 3f9a1c2e', throwaway=True, notes='VIP account')
     row = RowGenerator(state).generate_profile_row(profile=profile, new_profile_id=None)
-    assert (row['reason'], row['notes'], row['vanish_text']) == ('', 'VIP account', THROWAWAY_NOTE)
-    assert 'row-tall' in row['row_class']
+    assert (row['state_text'], row['notes'], row['vanish_text']) == ('Never started', 'VIP account', THROWAWAY_NOTE)
     state.problem_by_profile[profile.profile_id] = 'The proxy does not answer'
     row = RowGenerator(state).generate_profile_row(profile=profile, new_profile_id=None)
-    assert (row['reason'], row['vanish_text']) == ('The proxy does not answer', THROWAWAY_NOTE)
+    assert (row['state_note'], row['vanish_text']) == ('The proxy does not answer', THROWAWAY_NOTE)
 
 
 def test_crashed_throwaway_row(state: GuiState):
@@ -181,17 +205,18 @@ def test_crashed_throwaway_row(state: GuiState):
     rows = RowGenerator(state)
     state.on_profile_event(ProfileEvent(profile.profile_id, ProfileStatus.STOPPED, 'The browser has crashed'))
     row = rows.generate_profile_row(profile=profile, new_profile_id=None)
-    assert (row['reason'], row['vanish_text']) == ('The browser has crashed', 'Vanishes within 10 minutes')
+    assert (row['state_text'], row['state_note']) == ('The browser has crashed', 'Just now')
+    assert row['vanish_text'] == 'Vanishes within 10 minutes'
     state.on_profile_event(ProfileEvent(profile.profile_id, ProfileStatus.STARTING, ''))
     row = rows.generate_profile_row(profile=profile, new_profile_id=None)
-    assert (row['reason'], row['vanish_text']) == ('', THROWAWAY_NOTE)
+    assert (row['state_text'], row['vanish_text']) == ('Never started', THROWAWAY_NOTE)
 
 
 def test_long_tags_are_counted(state: GuiState):
-    """Восемь тегов не растягивают строку: видны два и число остальных."""
+    """Восемь тегов не растягивают строку: видны три и число остальных."""
     profile = Profile(name='Shop', tags=[f'tag{number}' for number in range(8)])
     row = RowGenerator(state).generate_profile_row(profile=profile, new_profile_id=None)
-    assert (row['shown_tags'], row['more_tags']) == (['tag0', 'tag1'], 6)
+    assert (row['shown_tags'], row['more_tags']) == (['tag0', 'tag1', 'tag2'], 5)
 
 
 @pytest.mark.parametrize(
@@ -293,12 +318,11 @@ def test_old_abs_offers_restart(
     monkeypatch.setattr(ChromeSetup, 'find_browser_version', lambda self, browser: installed)
     profile = state.manager.store.save_profile(Profile(name='Shop'))
     rows = RowGenerator(state)
-    assert not rows.generate_profile_row(profile=profile, new_profile_id=None)['reason']
     open_browser(state, profile, abs_build=running)
     row = rows.generate_profile_row(profile=profile, new_profile_id=None)
-    assert row['reason_title'] == title
-    assert row.get('is_restart_offered', False) is bool(title)
-    assert row['row_class'] == ('row-tall' if title else '')
+    assert row.get('state_title', '') == title
+    assert row.get('state_event') == ('restart' if title else None)
+    assert (row['state_note'] == 'Restart to update') is bool(title)
     assert not rows.is_problem(profile)
 
 
@@ -332,7 +356,7 @@ def test_exit_news_offers_way_out(
     rows = RowGenerator(state)
     row = rows.generate_profile_row(profile=profile, new_profile_id=None)
     offers = ('is_restart_offered', 'is_renew_offered')
-    assert next((name for name in offers if row[name]), None) == offer
+    assert next((name for name in offers if row.get(name)), None) == offer
     assert (row['reason'], row['reason_class'], rows.is_problem(profile)) == ('News about the IP.', row_class, is_problem)
 
 
@@ -436,4 +460,4 @@ def test_deleted_proxy_is_not_checked(state: GuiState, entry: ProxyEntry):
     profile = store.save_profile(Profile(name='Shop', proxy_id=entry.proxy_id))
     store.delete_proxies([entry.proxy_id])
     row = RowGenerator(state).generate_profile_row(profile=store.get_profile(profile.profile_id), new_profile_id=None)
-    assert (row['is_repair_offered'], row['can_check_proxy']) == (True, False)
+    assert (row['is_repair_offered'], row.get('can_check_proxy', False)) == (True, False)

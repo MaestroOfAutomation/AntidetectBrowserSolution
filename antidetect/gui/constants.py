@@ -39,7 +39,6 @@ from antidetect.structures import (
     GuiTheme,
     HistoryChangeCode,
     HistoryEventKind,
-    ProfileStatus,
     StartPageKind,
     WebRtcPolicy,
 )
@@ -555,13 +554,6 @@ BROWSER_CHANGES_TEXT = (
     'confirm the login.'
 )
 DEAD_PROXY_TEXT = 'The proxy did not answer: pages will not load until it does.'
-RUNNING_HEADLESS_TEXT = 'Running, no window'
-STATUS_TITLE_BY_NAME: dict[ProfileStatus, str] = {
-    ProfileStatus.STOPPED: '',
-    ProfileStatus.STARTING: 'Starting',
-    ProfileStatus.RUNNING: 'Running',
-    ProfileStatus.FAILED: 'Failed',
-}
 AI_WORKS_TEXT = 'AI works here'
 AI_ASKS_TEXT = 'The AI asks you something'
 STOP_RUN_TEXT = (
@@ -570,7 +562,6 @@ STOP_RUN_TEXT = (
 STOP_RUNS_TEXT = (
     'Their runs stop with the browsers. You can go on with them later on the AI automation page.'
 )
-OLD_ABS_TEXT = 'Old ABS build'
 OLD_ABS_TITLE = 'Runs on ABS {old_version}, {new_version} is installed.'
 RISK_TITLE_BY_NAME: dict[StartRisk, str] = {
     StartRisk.OWN_IP: '{verb} {subject} without a proxy?',
@@ -793,11 +784,16 @@ AUTO_MAC_HINT = f'Picked for this profile: a Mac close to yours. {SAME_MAC_HINT}
 SEARCHED_CELLS: tuple[str, ...] = (
     'name',
     'all_tags',
-    'location_text',
-    'country_code',
-    'city',
-    'ip',
+    'place_text',
+    'place_note',
 )
+PLACE_BY_ACTION: dict[str, int] = {
+    'answer': 0,
+    'watch': 1,
+    'stop': 1,
+    'cancel': 1,
+    'stopping': 1,
+}
 MEMORY_LIMIT_NOTE = ', Chrome never shows more'
 HOST_MAC_HINT = 'Every profile with this choice shows the same computer, sites can link them.'
 OTHER_PC_HINT = (

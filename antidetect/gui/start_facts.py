@@ -375,23 +375,6 @@ class StartFactsGenerator:
 
         return place
 
-    @staticmethod
-    def _generate_device_name(title: str) -> str:
-        """
-        Generate a short name: 'Windows · Laptop · Core i7-13650HX' -> 'Windows laptop'.
-        """
-        parts: list[str] = title.split(' · ')
-        if parts[1:2] == ['Desktop']:
-            return say('{system} desktop', system=parts[0])
-
-        if parts[1:2] == ['Laptop']:
-            return say('{system} laptop', system=parts[0])
-
-        # 'macOS · Mac mini · M4 · 16 GB · 2560 × 1440 display' on Windows.
-        models: list[str] = [part for part in parts if part != 'macOS']
-
-        return Formatter.join(map(say_finished, models[:2]))
-
     def _generate_device(self) -> StartGroup:
         """
         Generate the device that sites see with its graphics, processor and screen.
@@ -410,11 +393,11 @@ class StartFactsGenerator:
         }
         cores, memory_gb = self.summarizer.determine_hardware(fingerprint)
 
+        device_title: str = setup.generate_device_title(self.profile)
+
         return StartGroup(
             title=say('Device'),
-            value=self._generate_device_name(
-                setup.generate_device_title(self.profile),
-            ),
+            value=Formatter.join(Formatter.device_names(device_title)),
             lines=[
                 StartLine(
                     title=say('Graphics'),

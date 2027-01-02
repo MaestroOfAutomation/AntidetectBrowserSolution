@@ -1087,23 +1087,11 @@ class ProxiesPage(TablePage):
 
     def _add_header(self):
         """
-        Add the title, the filters, the search and the main buttons.
+        Add the title, the search and the main buttons.
         """
-        with PageParts.add_header(say('Proxies')) as self.header:
-            with ui.element('div') as filter_box:
-                self.add_filters({
-                    'all': say('All'),
-                    'working': say('proxies|Working'),
-                    'failed': say('proxies|Failed'),
-                    'unused': say('Unused'),
-                })
-            self.add_search(say('Search IP, country, label, profile'))
+        with PageParts.add_header(say('Proxies')):
             ui.element('div').classes('space')
-            self.delete_failed_button = Buttons.quiet(
-                say('Delete failed…'),
-                on_click=lambda: self._confirm_delete(self._list_dead_ids()),
-            )
-            self.delete_failed_button.classes('bad')
+            self.add_search(say('Search IP, country, label, profile'))
             self.update_button = Buttons.quiet(
                 say('Update servers'),
                 on_click=self._update_servers,
@@ -1115,7 +1103,32 @@ class ProxiesPage(TablePage):
                 hint=say('Add proxies, shortcut N'),
                 on_click=self.open_add_dialog,
             )
-        self.header_tools = [filter_box, self.search_input, add_button]
+        self.header_tools = [self.search_input, add_button]
+
+    def _ask_delete_failed(self):
+        """
+        Ask before the proxies that do not work go.
+        """
+        self._confirm_delete(self._list_dead_ids())
+
+    def _add_words(self):
+        """
+        Add the row of words that filter the table.
+        """
+        with ui.element('div').classes('page-words') as words_row:
+            self.add_filters({
+                'all': say('All'),
+                'working': say('proxies|Working'),
+                'failed': say('proxies|Failed'),
+                'unused': say('Unused'),
+            })
+            with ui.element('div').classes('words-end'):
+                self.delete_failed_button = Buttons.quiet(
+                    say('Delete failed…'),
+                    on_click=self._ask_delete_failed,
+                )
+                self.delete_failed_button.classes('bad')
+        self.header_tools.append(words_row)
 
     def _add_empty_state(self):
         """
@@ -1136,20 +1149,7 @@ class ProxiesPage(TablePage):
         Add the page to the current container.
         """
         self._add_header()
-        self.add_bulk_bar(
-            [
-                (say('verb|Check'), lambda: self.check_proxies(self.list_selected_ids())),
-                (say('Create profiles…'), self._open_create_dialog),
-                (
-                    say('Use for profiles…'),
-                    lambda: self._open_use_dialog(self.list_selected_ids()),
-                ),
-                (
-                    say('Delete…'),
-                    lambda: self._confirm_delete(self.list_selected_ids()),
-                ),
-            ],
-        )
+        self._add_words()
         self.tunnel_notice.render()
         self._add_empty_state()
         self.add_table(columns=PROXY_COLUMNS, slot_by_column={})
@@ -1166,4 +1166,18 @@ class ProxiesPage(TablePage):
                 partial(self._handle_child_event, event_name),
                 args=['profile_id'],
             )
+        self.add_bulk_bar(
+            [
+                (say('verb|Check'), lambda: self.check_proxies(self.list_selected_ids())),
+                (say('Create profiles…'), self._open_create_dialog),
+                (
+                    say('Use for profiles…'),
+                    lambda: self._open_use_dialog(self.list_selected_ids()),
+                ),
+                (
+                    say('Delete…'),
+                    lambda: self._confirm_delete(self.list_selected_ids()),
+                ),
+            ],
+        )
         self.start_refresh()

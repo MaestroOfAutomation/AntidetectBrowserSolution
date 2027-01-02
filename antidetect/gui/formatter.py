@@ -347,6 +347,24 @@ class Formatter:
         return re.sub(r'\d+', lambda number: number[0].zfill(8), name.casefold())
 
     @staticmethod
+    def device_names(title: str) -> list[str]:
+        """
+        Return short names of a device: 'Windows · Laptop · Core i7-13650HX' -> ['Windows laptop'],
+        'MacBook Pro 16″ · M3 Pro' -> ['MacBook Pro 16″', 'M3 Pro'].
+        """
+        parts: list[str] = title.split(' · ')
+        if parts[1:2] == ['Desktop']:
+            return [say('{system} desktop', system=parts[0])]
+
+        if parts[1:2] == ['Laptop']:
+            return [say('{system} laptop', system=parts[0])]
+
+        # 'macOS · Mac mini · M4 · 16 GB · 2560 × 1440 display' on Windows.
+        names: list[str] = [say_finished(part) for part in parts if part != 'macOS']
+
+        return names[:2]
+
+    @staticmethod
     def host_port(proxy: Proxy) -> str:
         """
         Return the host and port of a proxy: 'socks5://user:pass@1.2.3.4:1080' -> '1.2.3.4:1080'.
