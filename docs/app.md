@@ -133,6 +133,7 @@ A switch in Settings → Behaviour turns it off, the text about the versions the
   **Needs you**, **Warming up**, **Did not open** with the reason, or when it was open last and what for. Those that need
   you stand first, then the open ones, then the rest by their last start. A click on the title of a column sorts by it,
   the third click brings this order back. The words above the list show only some: **Open**, **Needs you**, a tag.
+  A click anywhere in the row opens the page of the profile.
 - **⋮** in the row of a profile has what people do every day. **Copy** in it has the clone, the template, the export and
   the addresses of the proxy and of CDP, **More** has the rest. The arrow keys open and close both.
   A right click on the row opens the same menu, also on the **Proxies** page. On selected text the menu of the
@@ -511,7 +512,8 @@ A script does the same over [the local API](api.md#warm-up-a-profile), with [Pyt
 The page **Extensions** has each extension once, and every profile keeps its own data in it, such as a wallet or a
 login. **Add extension** opens the Chrome Web Store in a window of its own: press **Add to Chrome** there, and the
 app takes the extension. It takes a link of the store, a `.zip`, a `.crx` or a folder with a `manifest.json` too, and
-a file can be dropped on the page. Before it adds one, it shows what the extension can do and asks where to load it.
+a file can be dropped on the page. The same dialog has known ones, such as uBlock Origin Lite or MetaMask, each with
+**Add** beside it. Before it adds one, it shows what the extension can do and asks where to load it.
 
 <p>
 <picture>
