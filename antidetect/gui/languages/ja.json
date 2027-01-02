@@ -990,6 +990,7 @@
   "Under 1 min": "1分未満",
   "{hours} h {minutes} min": "{hours}時間{minutes}分",
   "{days} d {hours} h": "{days}日{hours}時間",
+  "{days} d": "{days}日",
   "under 1 min": "1分未満",
   "about {duration}": "約{duration}",
   "{names} and {count} more": "{names}、ほか{count}個",

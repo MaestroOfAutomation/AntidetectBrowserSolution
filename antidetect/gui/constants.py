@@ -857,6 +857,11 @@ RUN_BUTTON_TITLE_BY_ACTION: dict[str, str] = {
     'answer': 'Answer',
     'give_back': 'Give back',
 }
+RUN_BUTTON_ICON_BY_ACTION: dict[str, str] = {
+    'watch': 'sym_o_visibility',
+    'answer': 'sym_o_reply',
+    'give_back': 'sym_o_undo',
+}
 SEED_HINT = 'The device and the noise of canvas and WebGL come from this number.'
 SEED_DEVICE_HINT = 'The device comes from this number.'
 CANVAS_NOISE_TEXT = 'Noise of this profile'
@@ -1222,7 +1227,7 @@ TRASH_COLUMNS: tuple[dict[str, str], ...] = (
         'label': 'Size',
         'field': 'size',
         'align': 'left',
-        'headerStyle': 'width: 104px',
+        'headerStyle': 'width: 128px',
     },
     {
         'name': 'actions',
@@ -1398,7 +1403,7 @@ IMPORT_COLUMNS: tuple[dict[str, str], ...] = (
         'label': 'Name',
         'field': 'name',
         'align': 'left',
-        'headerStyle': 'width: 200px',
+        'headerStyle': 'width: 180px',
     },
     {
         'name': 'proxy',
@@ -1407,7 +1412,7 @@ IMPORT_COLUMNS: tuple[dict[str, str], ...] = (
         'label': 'Proxy',
         'field': 'proxy',
         'align': 'left',
-        'headerStyle': 'width: 264px',
+        'headerStyle': 'width: 304px',
     },
     {
         'name': 'cookies',
@@ -1836,7 +1841,7 @@ SHORTCUTS_SCRIPT = """
 <script>
 document.addEventListener('keydown', (event) => {
   const step = {ArrowDown: 1, ArrowUp: -1}[event.code];
-  const menu = event.target.closest('.q-menu');
+  const menu = event.target.closest('.q-menu:not(.form-menu)');
   if (!step || !menu) return;
   event.preventDefault();
   const items = [...menu.querySelectorAll('.q-item[tabindex="0"]')];

@@ -297,7 +297,7 @@ def test_rows_of_new_profile(state: GuiState):
         'window': 'Any size',
         'developers': f'Fingerprint number: {profile.seed}',
     }
-    assert text_by_name['window'].note == 'Save memory: Off'
+    assert text_by_name['window'].note == 'Save memory: off'
 
 
 @pytest.mark.parametrize(

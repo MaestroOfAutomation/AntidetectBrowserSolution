@@ -990,6 +990,7 @@
   "Under 1 min": "1분 미만",
   "{hours} h {minutes} min": "{hours}시간 {minutes}분",
   "{days} d {hours} h": "{days}일 {hours}시간",
+  "{days} d": "{days}일",
   "under 1 min": "1분 미만",
   "about {duration}": "약 {duration}",
   "{names} and {count} more": "{names} 외 {count}개",

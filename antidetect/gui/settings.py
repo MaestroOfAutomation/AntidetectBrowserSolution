@@ -671,7 +671,10 @@ class SettingsPage:
         ]
         with PropertySheet.add_section(title=say('Folders'), part='folders'):
             for title, path in folders:
-                with PropertySheet.add_row(title), ui.element('div').classes('sheet-line'):
+                with (
+                    PropertySheet.add_row(title),
+                    ui.element('div').classes('sheet-line value-line'),
+                ):
                     ui.label(str(path)).classes('mono path')
                     if self.state.is_local:
                         Buttons.link(

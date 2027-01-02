@@ -40,10 +40,11 @@
 .card-value { display: flex; min-width: 0; margin: 2px 0; font-size: 16px; line-height: 24px; font-weight: 600; }
 .card-value > * { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
                   overflow-wrap: anywhere; }
-.card-value > span { display: block; -webkit-line-clamp: none; white-space: nowrap; text-overflow: ellipsis; }
-.card-value > span::first-letter { text-transform: uppercase; }
-.card-value > span + * { flex: none; }
-.card-value > span + *::before { content: ',\00a0'; }
+.card-value:has(> span) { display: block; }
+.card-value > :is(span, span + *) { display: inline; }
+.card-value:has(> span)::first-letter { text-transform: uppercase; }
+.card-value > span + * { white-space: nowrap; }
+.card-value > span + *::before { content: ', '; }
 .card-lines { display: flex; flex-direction: column; color: var(--text-2); }
 .card-line { overflow-wrap: anywhere; }
 .card-tools { padding-top: var(--gap-s); }
@@ -79,18 +80,22 @@
   .now-screen .screen:not(.large, [data-mode=driven]) .screen-take .btn-primary { background: transparent !important; color: var(--accent) !important; }
 }
 .event-title { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-m); margin-bottom: -12px; }
-.event-lines { list-style: none; margin: 0; padding: 0; overflow: hidden;
-               max-height: round(down, max(112px, 100vh - 376px), 28px); }
-.now-screen:not(.hidden) ~ .event-lines { max-height: round(down, max(112px, 100vh - 656px), 28px); }
-.event-line { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: var(--gap-m); padding: 4px 0; }
-.event-time { color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.event-line > .text-button { min-width: 0; }
+/* A line that has no room goes into a second column behind the edge, so the last one is never cut in half. */
+.event-list { columns: 1; column-fill: auto; overflow: hidden; max-height: max(112px, 100vh - 376px); }
+.now-screen:not(.hidden) ~ .event-list { max-height: max(112px, 100vh - 656px); }
+.event-lines { display: table; width: 100%; margin: 0; padding: 0; list-style: none; }
+.event-line { display: table-row; break-inside: avoid; }
+.event-line > * { display: table-cell; padding: 4px 0; vertical-align: top; }
+.event-time { width: 1px; padding-right: var(--gap-m); color: var(--text-2); white-space: nowrap; }
+.event-text { overflow-wrap: anywhere; }
+.event-text > .text-button { white-space: normal; text-align: left; }
 
 @media (max-width: 1239px) {
   .profile-columns { grid-template-columns: minmax(0, 1fr) 292px; gap: 20px; }
   .setting-head { grid-template-columns: 104px minmax(0, 1fr) 20px; }
   .setting-body { padding-left: 116px; }
-  .event-line { grid-template-columns: 88px minmax(0, 1fr); gap: var(--gap-s); }
+  /* 'Live' gives its room to the tab, the dot says the same. */
+  .now-screen .screen:not(.large) .screen-dot + * { display: none; }
 }
 @media (min-width: 1400px) {
   .profile-columns { grid-template-columns: minmax(0, 1fr) 420px; gap: 32px; }
@@ -99,7 +104,7 @@
 }
 @media (max-width: 859px) {
   .fact-cards, .profile-columns { grid-template-columns: minmax(0, 1fr); }
-  .event-lines { max-height: none !important; }
+  .event-list { max-height: none !important; }
 }
 @media (max-width: 639px) {
   .profile-header { flex-wrap: nowrap; height: 52px; padding-block: var(--gap-l) 0; }

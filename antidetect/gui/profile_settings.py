@@ -260,38 +260,42 @@ class SettingWords:
         )
 
     @staticmethod
-    def _describe_window(profile: Profile) -> SettingText:
+    def _describe_switch(title: str, is_on: bool) -> str:
+        """
+        Describe a switch: 'CDP port: off'.
+        """
+        state: str = say('state|On') if is_on else say('state|Off')
+
+        return say(
+            '{title}: {details}',
+            title=title,
+            details=Formatter.lower_start(state),
+        )
+
+    def _describe_window(self, profile: Profile) -> SettingText:
         """
         Describe the window: '1280 × 800', 'Save memory: off'.
         """
         size: str = say('Any size')
         if profile.window_width and profile.window_height:
             size = f'{profile.window_width} × {profile.window_height}'
-        memory: str = say('state|On') if profile.lean else say('state|Off')
 
         return SettingText(
             text=size,
-            note=say(
-                '{title}: {details}',
-                title=say('Save memory'),
-                details=memory,
-            ),
+            note=self._describe_switch(title=say('Save memory'), is_on=profile.lean),
         )
 
-    @staticmethod
-    def _describe_keys(profile: Profile) -> SettingText:
+    def _describe_keys(self, profile: Profile) -> SettingText:
         """
         Describe what scripts use: 'CDP port: off', 'Fingerprint number: 759954484'.
         """
-        port: str = say('state|On') if profile.cdp else say('state|Off')
-
         return SettingText(
             text=say(
                 '{title}: {details}',
                 title=say('Fingerprint number'),
                 details=profile.seed,
             ),
-            note=say('{title}: {details}', title=say('CDP port'), details=port),
+            note=self._describe_switch(title=say('CDP port'), is_on=profile.cdp),
         )
 
     def describe(

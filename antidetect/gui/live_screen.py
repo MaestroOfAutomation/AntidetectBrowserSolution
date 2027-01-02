@@ -426,6 +426,7 @@ class LiveScreen:
         Show who works on the page, or from when its picture is.
         """
         self.mark_box.clear()
+        self.mark_box.props['title'] = say('Live') if mode is ScreenMode.LIVE else ''
         with self.mark_box:
             if mode is ScreenMode.LIVE:
                 ui.element('span').classes('screen-dot')

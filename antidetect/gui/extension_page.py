@@ -244,7 +244,7 @@ class ExtensionsPage:
                         version=version,
                         permissions=tuple(record.new_rights),
                     ),
-                ).classes('warn')
+                ).classes('hint warn')
                 Buttons.link(
                     say('Allow and update'),
                     on_click=partial(
@@ -267,7 +267,9 @@ class ExtensionsPage:
             ).classes('hint')
         elif version:
             with ui.element('div').classes('extension-news'):
-                ui.label(say('Version {version} is out.', version=version))
+                ui.label(
+                    say('Version {version} is out.', version=version),
+                ).classes('hint')
                 Buttons.link(
                     say('Update'),
                     on_click=partial(self._update, extension),
@@ -335,19 +337,19 @@ class ExtensionsPage:
         with ui.element('div').classes('library-row'):
             ExtensionFace.add_icon(extension)
             with ui.element('div').classes('library-text'):
-                with ui.element('div').classes('sheet-line'):
-                    ui.label(extension.title).classes('library-title path')
-                    ui.label(extension.version).classes('hint')
+                ui.label(extension.title).classes('library-title cut')
                 if extension.problem:
                     ui.label(say_finished(extension.problem)).classes('bad path')
                 else:
-                    ui.label(' · '.join(rights)).classes('hint path')
+                    facts: str = ' · '.join([extension.version, *rights])
+                    ui.label(facts).classes('hint cut')
                 self._add_news(row)
-            place_button: ui.button = Buttons.default(
+            place_button: ui.button = Buttons.quiet(
                 row.place_text,
                 on_click=partial(self.show_place, extension),
             )
             place_button.classes('library-place')
+            place_button.props('icon-right=sym_o_chevron_right')
             place_button.props['title'] = Formatter.names(list(row.user_names))
             self._add_menu(row)
 

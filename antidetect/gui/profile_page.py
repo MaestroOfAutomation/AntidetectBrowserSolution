@@ -20,6 +20,7 @@ from antidetect.gui.constants import (
     LOCATION_PROBLEM_FIELDS,
     MORE_PROBLEM_FIELDS,
     PROXY_PASTE_PLACEHOLDER,
+    RUN_BUTTON_ICON_BY_ACTION,
     RUN_BUTTON_TITLE_BY_ACTION,
     SETTING_TITLE_BY_NAME,
 )
@@ -228,6 +229,7 @@ class ProfilePage(ProfileFields):
         )
         self.run_button.set_visibility(bool(run_title))
         self.run_button.set_text(run_title)
+        self.run_button.set_icon(RUN_BUTTON_ICON_BY_ACTION.get(row['action']))
 
     def _show_state_words(self, row: dict):
         """
@@ -681,13 +683,13 @@ class ProfilePage(ProfileFields):
         Add the id, the folder and the date of a saved profile.
         """
         data_path: Path = self.store.determine_browser_path(self.profile)
-        with PropertySheet.add_row('Id'), ui.element('div').classes('sheet-line'):
+        with PropertySheet.add_row('Id'), ui.element('div').classes('sheet-line value-line'):
             ui.label(self.profile.profile_id).classes('mono')
             copy_button: ui.button = Buttons.link(say('Copy'))
             copy_button.props['data-copy'] = self.profile.profile_id
         with (
             PropertySheet.add_row(say('Data folder')),
-            ui.element('div').classes('sheet-line'),
+            ui.element('div').classes('sheet-line value-line'),
         ):
             ui.label(str(data_path)).classes('mono path')
             if self.state.is_local:

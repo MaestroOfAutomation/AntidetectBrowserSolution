@@ -7,9 +7,10 @@
                font-size: 12px; line-height: 16px; }
 .screen-tab-list { flex: 1 1 0; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 4px;
                    overflow: hidden; }
-.screen-tab { flex: 0 1 auto; display: flex; align-items: center; gap: 4px; min-width: 32px; max-width: 220px; height: 30px;
+.screen-tab { flex: 0 5 auto; display: flex; align-items: center; gap: 4px; min-width: 32px; max-width: 220px; height: 30px;
               padding: 0 10px; border-radius: 8px 8px 0 0; color: var(--text-2); }
-.screen-tab.shown { flex-shrink: 0.2; background: var(--bg); color: var(--text); }
+/* Trap: shrinks that sum up to less than 1 take only that part of the missing room. */
+.screen-tab.shown { flex-shrink: 1; background: var(--bg); color: var(--text); }
 .screen-tabs .q-btn.btn-icon { flex: none; width: 22px; min-width: 22px; height: 22px; min-height: 22px; font-size: 8px; }
 .screen-tab .q-btn.btn-icon { margin-right: -6px; }
 [data-mode=driven] .screen-tab:not(.shown) { color: var(--on-accent); cursor: pointer; }
@@ -17,6 +18,7 @@
 [data-mode=driven] :is(.screen-tab:not(.shown), .screen-tab-list) > .q-btn.btn-icon .q-icon { color: var(--on-accent); }
 .screen-mark, .screen-take { flex: none; display: flex; align-items: center; gap: 6px; padding: 0 4px; font-weight: 600;
                              white-space: nowrap; }
+.screen-mark { margin-bottom: 4px; }
 .screen-mark .muted { font-weight: 400; }
 .screen-mark .q-icon { font-size: 16px; }
 .screen-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--bad); }

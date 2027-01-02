@@ -990,6 +990,7 @@
   "Under 1 min": "不到 1 分鐘",
   "{hours} h {minutes} min": "{hours} 小時 {minutes} 分",
   "{days} d {hours} h": "{days} 天 {hours} 小時",
+  "{days} d": "{days} 天",
   "under 1 min": "不到 1 分鐘",
   "about {duration}": "約 {duration}",
   "{names} and {count} more": "{names}，另有 {count} 個",

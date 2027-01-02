@@ -235,14 +235,15 @@ class EventList:
         with ui.element('li').classes('event-line'):
             ui.label(moment).classes('event-time')
             if not event.run_id:
-                ui.label(event.text).classes(f'cut {event.tone}'.strip())
+                ui.label(event.text).classes(f'event-text {event.tone}'.strip())
                 return
 
-            button: ui.element = ui.element('button').props('type=button')
-            button.classes(f'text-button cut {event.tone}'.strip())
-            button.on('click', partial(self.open_run, event.run_id))
-            with button:
-                ui.label(event.text).classes('cut')
+            with ui.element('div').classes('event-text'):
+                button: ui.element = ui.element('button').props('type=button')
+                button.classes(f'text-button {event.tone}'.strip())
+                button.on('click', partial(self.open_run, event.run_id))
+                with button:
+                    ui.label(event.text)
 
     def show(self, profile: Profile, events: list[HistoryEvent]):
         """
@@ -275,4 +276,5 @@ class EventList:
         with ui.element('div').classes('event-title'):
             ui.label(say('What happened')).classes('group-title')
             self.all_button = Buttons.link('', on_click=self.open_history)
-        self.box = ui.element('ul').classes('event-lines')
+        with ui.element('div').classes('event-list'):
+            self.box = ui.element('ul').classes('event-lines')

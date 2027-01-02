@@ -1269,6 +1269,7 @@
   "Under 1 min": "Menos de 1 min",
   "{hours} h {minutes} min": "{hours} h {minutes} min",
   "{days} d {hours} h": "{days} d {hours} h",
+  "{days} d": "{days} d",
   "under 1 min": "menos de 1 min",
   "about {duration}": "unos {duration}",
   "{names} and {count} more": "{names} y {count} más",

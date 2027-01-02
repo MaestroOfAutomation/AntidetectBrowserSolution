@@ -990,6 +990,7 @@
   "Under 1 min": "Dưới 1 phút",
   "{hours} h {minutes} min": "{hours} giờ {minutes} phút",
   "{days} d {hours} h": "{days} ngày {hours} giờ",
+  "{days} d": "{days} ngày",
   "under 1 min": "dưới 1 phút",
   "about {duration}": "khoảng {duration}",
   "{names} and {count} more": "{names} và {count} nữa",

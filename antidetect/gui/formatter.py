@@ -259,7 +259,7 @@ class Formatter:
     @staticmethod
     def duration(length: timedelta) -> str:
         """
-        Return a length of time: 'Under 1 min', '5 min', '2 h 10 min', '3 d 4 h'.
+        Return a length of time: 'Under 1 min', '5 min', '2 h', '2 h 10 min', '3 d 4 h'.
         """
         minutes: int = int(length.total_seconds() // 60)
         if minutes < 1:
@@ -269,10 +269,15 @@ class Formatter:
             return say('{count} min', count=minutes)
 
         hours, minutes = divmod(minutes, 60)
+        if hours < 24 and not minutes:
+            return say('{hours} h', hours=hours)
+
         if hours < 24:
             return say('{hours} h {minutes} min', hours=hours, minutes=minutes)
 
         days, hours = divmod(hours, 24)
+        if not hours:
+            return say('{days} d', days=days)
 
         return say('{days} d {hours} h', days=days, hours=hours)
 
@@ -311,6 +316,15 @@ class Formatter:
             return say('Just now')
 
         return self.duration(length)
+
+    @staticmethod
+    def city(place: str) -> str:
+        """
+        Return a place with its city first: 'DE Berlin' -> 'Berlin, DE'.
+        """
+        country_code, _, city = place.partition(' ')
+
+        return ', '.join(filter(None, (city, country_code)))
 
     @staticmethod
     def place(geo: GeoInfo) -> str:

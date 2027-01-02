@@ -1380,6 +1380,7 @@
   "Under 1 min": "Меньше минуты",
   "{hours} h {minutes} min": "{hours} ч {minutes} мин",
   "{days} d {hours} h": "{days} д {hours} ч",
+  "{days} d": "{days} д",
   "under 1 min": "меньше минуты",
   "about {duration}": "около {duration}",
   "{names} and {count} more": "{names} и ещё {count}",
