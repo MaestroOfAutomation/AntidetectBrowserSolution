@@ -308,10 +308,14 @@ async def test_steps_say_how_long_person_drove(state: GuiState):
         RunEntry(kind=EntryKind.NOTE, text=DRIVEN_LOG_TEXT, at_s=9.0, driven_s=4.0),
         RunEntry(kind=EntryKind.QUESTION, text=DRIVEN_TEXT, answers=DRIVEN_ANSWERS, at_s=10.0),
         RunEntry(kind=EntryKind.PERSON, text=DRIVEN_ANSWERS[0], at_s=10.0, driven_s=61.0),
+        RunEntry(kind=EntryKind.QUESTION, text='The shop wants a login', at_s=12.0),
+        RunEntry(kind=EntryKind.PERSON, text=DRIVEN_ANSWERS[0], at_s=12.0, driven_s=9.0),
     ]
     start(state, run)
     async with open_run(state, run) as (_, page):
-        assert list_steps(page)[1:6] == [
+        assert list_steps(page)[1:8] == [
+            ['0:12', 'You gave the browser back', 'You drove for 0:09'],
+            ['0:12', 'The shop wants a login'],
             ['0:10', 'You gave the browser back', 'You drove for 1:01'],
             ['0:10', 'You took control'],
             ['0:09', DRIVEN_LOG_TEXT, 'You drove for 0:04'],

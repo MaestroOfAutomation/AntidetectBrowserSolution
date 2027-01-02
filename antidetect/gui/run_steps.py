@@ -5,7 +5,7 @@ from typing import NamedTuple
 
 from nicegui import ui
 
-from antidetect.ai.constants import DRIVEN_LOG_TEXT, DRIVEN_TEXT
+from antidetect.ai.constants import DRIVEN_ANSWERS, DRIVEN_LOG_TEXT, DRIVEN_TEXT
 from antidetect.ai.structures import (
     AiRun,
     EntryKind,
@@ -98,11 +98,12 @@ class StepList:
         """
         entry: RunEntry = self.run.entries[index]
         question: RunEntry = self.run.entries[index - 1]
-        if entry.text not in question.answers:
-            return say('You: {text}', text=entry.text)
-
-        if question.text == DRIVEN_TEXT:
+        is_go_on: bool = entry.text in DRIVEN_ANSWERS
+        if is_go_on and (question.text == DRIVEN_TEXT or entry.driven_s):
             return say('You gave the browser back')
+
+        if not is_go_on and entry.text not in question.answers:
+            return say('You: {text}', text=entry.text)
 
         return say('You: {text}', text=say_finished(entry.text))
 
