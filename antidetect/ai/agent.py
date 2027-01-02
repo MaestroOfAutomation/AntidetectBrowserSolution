@@ -24,6 +24,7 @@ from antidetect.ai.constants import (
     AGENT_PROMPT,
     ASK_NUMBER_PROMPT,
     ASKED_NAMES_TEXT,
+    CLOSED_ADDRESS_TEXT,
     DRIVEN_ANSWERS,
     DRIVEN_LOG_TEXT,
     DRIVEN_TEXT,
@@ -1194,7 +1195,8 @@ class Agent:
                     ),
                 )
             if not self.actions.is_open_address(view.url):
-                raise ActionError(f'{self.book.hide(view.url)} is not open to tasks')
+                address: str = self.book.hide(view.url)
+                raise ActionError(CLOSED_ADDRESS_TEXT.format(address=address))
 
             if view.url == ERROR_PAGE_URL:
                 await self.wait_proxy()
@@ -1237,7 +1239,7 @@ class Agent:
                 same_count = self._count_same(turn=turn, view=view)
             if same_count >= self.max_same_turns:
                 raise ActionError(
-                    f'The AI did the same {same_count} times and nothing on the page changed',
+                    f'The AI did the same {same_count} times and nothing changed',
                 )
 
             good_actions: list[AgentAction] = await self._run_actions(

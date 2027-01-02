@@ -507,6 +507,7 @@ ASK_WINDOW_SECRET_TEXT = (
     'there?'
 )
 ASK_ADDRESS_TEXT = '{place} is on this computer or in its network. Open it?'
+CLOSED_ADDRESS_TEXT = 'The AI may not open {address}: name it in the task if it is yours'
 ASK_FILE_TEXT = '{host} asks for the file {path}. Give it?'
 ASK_FRAME_FILE_TEXT = (
     'A frame in {host} wants the file {path} and does not say which site it is from. Give it?'

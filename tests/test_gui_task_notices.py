@@ -314,6 +314,13 @@ async def test_words_say_what_run_waits_for(state: GuiState, changes: dict, word
         assert run_words.describe(waiting)[0] == 'Waiting'
 
 
+async def test_step_speaks_language_of_window(state: GuiState):
+    """Шаг в плитке и в таблице сказан словами окна, а не строкой для модели."""
+    entries = [RunEntry(kind=EntryKind.PERSON, text='Buy bread'), RunEntry(kind=EntryKind.STEP, text='click button "Find"')]
+    run = make_run(state, 1, status=RunStatus.RUNNING, entries=entries)
+    assert RunWords(state.ai).generate_text(run) == 'Clicked “Find”'
+
+
 async def test_run_waits_for_answers_of_others(state: GuiState):
     """Мест хватает, но слишком много браузеров уже ждут человека: новый прогон говорит, что дело за ответами."""
     asking = make_run(state, 1, status=RunStatus.ASKING, browser='abs 160')

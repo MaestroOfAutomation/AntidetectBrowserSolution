@@ -31,6 +31,7 @@ from antidetect.gui.constants import (
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_finished
+from antidetect.gui.step_words import StepWords
 
 
 class RunWords:
@@ -218,7 +219,14 @@ class RunWords:
         if is_by_person:
             return say('Looks at the page')
 
-        return last_entry.seen or self.generate_line(last_entry)
+        if last_entry.seen:
+            return last_entry.seen
+
+        line: str = self.generate_line(last_entry)
+        if last_entry.kind is EntryKind.STEP:
+            return StepWords.describe(line)
+
+        return line
 
     def determine_group(self, run: AiRun) -> str:
         """
