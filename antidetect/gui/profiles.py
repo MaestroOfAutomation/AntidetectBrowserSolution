@@ -30,6 +30,7 @@ from antidetect.gui.constants import (
     FAILED_STARTS_TEXT,
     ONE_TIME_VANISH_TEXT,
     PLACE_BY_ACTION,
+    ROW_CLICK_HANDLER,
     SEARCHED_CELLS,
     TRASH_MANY_TEXT,
     TRASH_ONE_TEXT,
@@ -1609,6 +1610,7 @@ class ProfilesPage(TablePage):
                 'actions': PROFILE_ACTIONS_SLOT,
             },
         )
+        self.table.classes('opens-rows')
         # Workaround: Quasar keeps a title sorted for ever, its third click brings no order back.
         self.table.props(remove='binary-state-sort')
         self.table.on('mouseenter', lambda: self._take_pointer(is_over=True), args=[])
@@ -1648,6 +1650,11 @@ class ProfilesPage(TablePage):
                 event_name,
                 partial(self._handle_row_event, event_name),
             )
+        self.table.on(
+            'rowClick',
+            partial(self._handle_row_event, 'edit'),
+            js_handler=ROW_CLICK_HANDLER,
+        )
         self.table.on('tag', lambda event: self.tag_row.pick(event.args))
         ui.on('profile_note', self._take_note)
         self.wall.render()

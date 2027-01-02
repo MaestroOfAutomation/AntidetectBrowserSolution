@@ -738,7 +738,8 @@ tr:hover .line-tool, .line-tool:focus-visible { opacity: 1; }
 .ledger.values input::placeholder { color: var(--warn); opacity: 0.8; }
 .ledger.values input:focus-visible { box-shadow: inset 0 0 0 2px var(--accent); }
 .ledger.values:not(.shows-secrets) input.secret:not(:placeholder-shown) { -webkit-text-security: disc; }
-.result-row { cursor: pointer; }
+.result-row, .opens-rows tbody tr { cursor: pointer; }
+.opens-rows tbody tr > :is(:first-child, .col-actions) { cursor: default; }
 .result-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .run-question { white-space: pre-wrap; overflow-wrap: anywhere; }
 .picture-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: var(--gap-l); }

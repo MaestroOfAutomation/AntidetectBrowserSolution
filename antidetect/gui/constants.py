@@ -1957,6 +1957,18 @@ document.addEventListener('keydown', (event) => {
 });
 </script>
 """
+# Trap: a word that is picked with two clicks gives a 'click' first, text that the mouse drags over
+# gives one at its end. On text the row waits for the second click.
+ROW_CLICK_HANDLER = """(event, row) => {
+  const cell = event.target.closest('td');
+  const isTool = event.target.closest('a, button, input, [role=button], .tag');
+  if (isTool || cell.matches('.col-actions') || cell.querySelector('.q-checkbox')) return;
+  clearTimeout(window.rowClickTimer);
+  const isWord = (node) => node.nodeType === 3 && node.data.trim();
+  const isText = [...event.target.childNodes].some(isWord);
+  const open = () => { if (getSelection().isCollapsed) emit(row); };
+  if (event.detail === 1) window.rowClickTimer = setTimeout(open, isText ? 250 : 0);
+}"""
 # Trap: Chrome on macOS selects the word under a right click before 'contextmenu'.
 # Shift+F10 and the menu key send 'contextmenu' too, to the focused element.
 ROW_MENU_SCRIPT = """
