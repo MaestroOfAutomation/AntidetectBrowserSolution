@@ -93,9 +93,11 @@ class HandoverBar:
         """
         Show the requests as they are now.
         """
-        handovers: dict[str, Handover] = dict(
-            self.handovers.handover_by_profile,
-        )
+        handovers: dict[str, Handover] = {
+            profile_id: handover
+            for profile_id, handover in self.handovers.handover_by_profile.items()
+            if handover.text
+        }
         if handovers == self.shown_handovers:
             return
 

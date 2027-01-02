@@ -3,6 +3,7 @@ import re
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 from functools import partial
+from operator import attrgetter, itemgetter
 
 from nicegui import ui
 from nicegui.events import GenericEventArguments
@@ -28,6 +29,8 @@ from antidetect.gui.constants import (
     DELETE_QUESTION_COUNT,
     FAILED_STARTS_TEXT,
     ONE_TIME_VANISH_TEXT,
+    PLACE_BY_ACTION,
+    ROW_CLICK_HANDLER,
     SEARCHED_CELLS,
     TRASH_MANY_TEXT,
     TRASH_ONE_TEXT,
@@ -36,7 +39,10 @@ from antidetect.gui.constants import (
 )
 from antidetect.gui.cookies import CookiesDialog
 from antidetect.gui.editor import ProfileEditor
-from antidetect.gui.fingerprint import FingerprintActions
+from antidetect.gui.fingerprint import (
+    FingerprintActions,
+    FingerprintSummarizer,
+)
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.history import HistoryDialog
 from antidetect.gui.language import say, say_finished
@@ -44,6 +50,7 @@ from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.missed_warm_ups import MissedWarmUps
 from antidetect.gui.moved_profiles import ExportDialog
 from antidetect.gui.one_time import OneTimeProfile
+from antidetect.gui.profile_cards import CardView, ProfileCards
 from antidetect.gui.profile_import import ProfileImportDialog
 from antidetect.gui.proxy_children import ChildActions
 from antidetect.gui.proxy_dialog import ProxyDialog
@@ -55,13 +62,14 @@ from antidetect.gui.proxy_field import (
 from antidetect.gui.rows import RowGenerator
 from antidetect.gui.shared_bookmarks import SharedBookmarksDialog
 from antidetect.gui.slots import (
-    BROWSER_SLOT,
+    DEVICE_SLOT,
     LAST_STARTED_SLOT,
     NOTES_SLOT,
     PROFILE_ACTIONS_SLOT,
     PROFILE_COLUMNS,
     PROFILE_LOCATION_SLOT,
     PROFILE_NAME_SLOT,
+    RARE_PROFILE_COLUMNS,
     TABLE_PAGE_SIZE,
     TAGS_SLOT,
 )
@@ -71,7 +79,16 @@ from antidetect.gui.sticky_field import (
     SessionStateLine,
     StickyActions,
 )
-from antidetect.gui.structures import Deletion, FirstWay, PagePlace, ProfileForm
+from antidetect.gui.structures import (
+    ChildCounts,
+    Deletion,
+    FirstWay,
+    PagePlace,
+    PlannedLaunch,
+    ProfileCard,
+    ProfileForm,
+    SummaryNote,
+)
 from antidetect.gui.table_page import TablePage
 from antidetect.gui.tag_dialog import TagDialog
 from antidetect.gui.tag_row import TagRow
@@ -79,7 +96,7 @@ from antidetect.gui.templates import SaveTemplateDialog, SeveralProfilesDialog
 from antidetect.gui.trash import TrashDialog
 from antidetect.gui.tunnel_setup import TunnelSetup
 from antidetect.gui.visits import VisitsDialog
-from antidetect.gui.wall import ViewSwitch, WallView
+from antidetect.gui.wall import ViewButton, WallView
 from antidetect.gui.warm_up_bar import WarmUpBar
 from antidetect.gui.warm_up_dialog import WarmUpDialog
 from antidetect.gui.warm_up_hint import WarmUpHint
@@ -148,7 +165,12 @@ class FirstRun:
         self.form: ProfileForm = ProfileForm(
             browser=state.determine_default_browser(),
         )
-        self.profile: Profile = Profile(name='')
+        self.cards: ProfileCards = ProfileCards(
+            state=state,
+            rows=RowGenerator(state),
+            summarizer=FingerprintSummarizer(state.manager),
+        )
+        self.profile: Profile = self._draw_profile()
         self.proxy_field: ProxyField = ProxyField(state=state, form=self.form)
         self.proxy_field.state_line = SessionStateLine(
             state=state,
@@ -165,6 +187,14 @@ class FirstRun:
             form=self.form,
         )
         self.create_button: ui.button | None = None
+
+    def _draw_profile(self) -> Profile:
+        """
+        Draw the seed of the first profile, its device stands in a card before the profile is there.
+        """
+        profile: Profile = Profile(name='')
+
+        return profile.model_copy(update={'seed': self.store.draw_seed(profile)})
 
     def _generate_profile(self) -> Profile:
         """
@@ -192,9 +222,38 @@ class FirstRun:
                 setattr(self.form, name, changes[name])
         self.session_line.show()
 
+    def _show_cards(self):
+        """
+        Show what sites will see of the profile.
+        """
+        profile: Profile = self.store.complete_fingerprint(
+            self._generate_profile(),
+        )
+        row: dict = self.cards.rows.generate_profile_row(
+            profile=profile,
+            new_profile_id=None,
+        )
+        launch: PlannedLaunch = self.cards.summarizer.plan_launch(profile)
+        self.place_card.show(self.cards.generate_place(
+            row=row,
+            state_line=self.proxy_field.state_line,
+        ))
+        self.device_card.show(
+            self.cards.generate_device(row=row, launch=launch),
+        )
+        self.clock_card.show(self.cards.generate_clock(launch))
+        if self.proxy_field.typed_text:
+            self.place_card.show(self.cards.generate_typed_place())
+            self.clock_card.show(
+                ProfileCard(
+                    value=say('Not known yet'),
+                    lines=[SummaryNote(say('Both follow the IP of the proxy'))],
+                ),
+            )
+
     def refresh(self):
         """
-        Show the saved proxies and the browser again after a change of them.
+        Show the saved proxies, the browser and what sites will see after a change of them.
         """
         self.proxy_field.refresh()
         self.proxy_field.picker_line.set_visibility(
@@ -209,6 +268,7 @@ class FirstRun:
                 browser=BROWSER_TITLE_BY_KIND[self.form.browser],
             )
         self.create_button.set_text(title)
+        self._show_cards()
 
     async def _create(self):
         """
@@ -223,7 +283,7 @@ class FirstRun:
                 update={'name': self.store.generate_name('Profile')},
             ),
         )
-        self.profile = Profile(name='')
+        self.profile = self._draw_profile()
         if profile.browser is not self.state.determine_default_browser():
             self.store.update_settings({
                 'default_browser': profile.browser,
@@ -249,33 +309,49 @@ class FirstRun:
                     ui.label(way.title).classes('name')
                     ui.label(way.text).classes('hint')
 
+    def _add_form(self):
+        """
+        Add the browser, the proxy and the button that creates the profile.
+        """
+        with ui.element('div').classes('sheet'):
+            with PropertySheet.add_row(say('Browser')):
+                self.browser_field.on_pick = self.refresh
+                self.browser_field.render()
+                self.browser_field.add_unsupported_hint()
+            with PropertySheet.add_row(say('Proxy')):
+                self.proxy_field.empty_text = (
+                    say('Optional. Without a proxy sites see your own IP.')
+                )
+                self.proxy_field.render()
+                self.session_line.render()
+        self.create_button = Buttons.primary(
+            say('Create and start'),
+            on_click=self._create,
+        )
+        self.create_button.classes('self-start')
+
     def render(self):
         """
         Add the form to the current container.
         """
-        with PageParts.add_empty(
+        box: ui.element = PageParts.add_empty(
             title=say('Create your first profile'),
             text=say(
                 'Each profile is a separate browser: its own cookies, proxy and device.',
             ),
-        ):
-            with ui.element('div').classes('sheet'):
-                with PropertySheet.add_row(say('Browser')):
-                    self.browser_field.on_pick = self.refresh
-                    self.browser_field.render()
-                    self.browser_field.add_unsupported_hint()
-                with PropertySheet.add_row(say('Proxy')):
-                    self.proxy_field.empty_text = (
-                        say('Optional. Without a proxy sites see your own IP.')
-                    )
-                    self.proxy_field.render()
-                    self.session_line.render()
-            self.create_button = Buttons.primary(
-                say('Create and start'),
-                on_click=self._create,
-            )
-            self.create_button.classes('self-start')
-            self._add_ways()
+        )
+        with box.classes('first-profile'):
+            with ui.element('div').classes('first-columns'):
+                with ui.element('div').classes('first-form'):
+                    self._add_form()
+                with ui.element('div'):
+                    self._add_ways()
+            ui.label(say('What sites see')).classes('section-title')
+            with ui.element('div').classes('fact-cards'):
+                self.place_card = CardView(say('Location'))
+                self.device_card = CardView(say('Device and browser'))
+                self.clock_card = CardView(say('Language and time'))
+        self.proxy_field.paste_input.on_value_change(self._show_cards)
         self.refresh()
 
 
@@ -294,11 +370,17 @@ class ProfilesPage(TablePage):
         open_agent_connection: Callable[[], None] | None = None,
         open_profiles: Callable[[], None] | None = None,
         check_proxies: Callable[[list[str]], Awaitable[None]] | None = None,
+        check_quietly: Callable[[list[str]], Awaitable[object]] | None = None,
         open_new_task: Callable[[list[str]], None] | None = None,
     ):
-        super().__init__(state=state, row_key='profile_id', noun='profile')
-        self.check_proxies: Callable[[list[str]], Awaitable[None]] | None = (
-            check_proxies
+        super().__init__(
+            state=state,
+            row_key='profile_id',
+            noun='profile',
+            rare_columns=RARE_PROFILE_COLUMNS,
+        )
+        self.check_quietly: Callable[[list[str]], Awaitable[object]] | None = (
+            check_quietly
         )
         self.open_new_task: Callable[[list[str]], None] | None = open_new_task
         self.open_profiles: Callable[[], None] | None = open_profiles
@@ -318,6 +400,8 @@ class ProfilesPage(TablePage):
             state=state,
             starter=self.starter,
             on_created=self._show_created,
+            run_action=self.run_action,
+            open_run=open_run,
         )
         self.check_dialog: CheckDialog = CheckDialog(
             state=state,
@@ -376,11 +460,12 @@ class ProfilesPage(TablePage):
             show_list=lambda: self.show_view('list'),
         )
         self.view: str = 'list'
-        self.view_switch: ViewSwitch = ViewSwitch(self.show_view)
+        self.view_button: ViewButton = ViewButton(self.show_view)
         self.tag_row: TagRow = TagRow(self.refresh)
         self.failed_ids: list[str] = []
         self.alike_by_id: dict[str, AlikeProfiles] = {}
         self.run_by_profile_id: dict[str, AiRun] = {}
+        self.last_run_by_profile_id: dict[str, AiRun] = {}
         self.code_owner_ids: set[str] = set()
         self.windowless_browsers: frozenset[BrowserKind] = frozenset()
         self.new_profile_id: str | None = None
@@ -388,6 +473,10 @@ class ProfilesPage(TablePage):
         self.seen_stopping_ids: list[str] = []
         self.seen_run_texts: dict[str, str] = {}
         self.header_tools: list[ui.element] = []
+        self.seen_order: dict[str, int] = {}
+        self.seen_filters: tuple[str, ...] = ()
+        self.is_pointed: bool = False
+        self.words_row: ui.element | None = None
         self.filter_box: ui.element | None = None
         self.first_run_box: ui.element | None = None
         self.alike_bar: ui.element | None = None
@@ -406,6 +495,15 @@ class ProfilesPage(TablePage):
 
         return self.is_text_found(self.rows.generate_profile_text(profile))
 
+    def _needs_person(self, profile: Profile) -> bool:
+        """
+        Check if a profile has a problem or the AI in it asks something.
+        """
+        run: AiRun | None = self.run_by_profile_id.get(profile.profile_id)
+        is_waiting: bool = bool(run) and run.needs_person
+
+        return is_waiting or self.rows.is_problem(profile)
+
     def _is_in_filter(self, profile: Profile) -> bool:
         """
         Check a profile against the pressed filter.
@@ -414,7 +512,7 @@ class ProfilesPage(TablePage):
             return self.state.manager.is_running(profile.profile_id)
 
         if self.shown_filter == 'problems':
-            return self.rows.is_problem(profile)
+            return self._needs_person(profile)
 
         if self.shown_filter == 'alike':
             return profile.profile_id in self.alike_by_id
@@ -475,6 +573,15 @@ class ProfilesPage(TablePage):
 
         return {}
 
+    def _find_alike(self, profile_id: str) -> AlikeProfiles | None:
+        """
+        Return who shows the device of a profile too, all profiles of Chrome show this computer.
+        """
+        alike: AlikeProfiles | None = self.alike_by_id.get(profile_id)
+        is_known: bool = bool(alike and alike.is_real) and self.shown_filter != 'alike'
+
+        return None if is_known else alike
+
     def _generate_row(self, profile: Profile) -> dict:
         """
         Generate the row of a profile with the reason why the search found it.
@@ -482,10 +589,9 @@ class ProfilesPage(TablePage):
         row: dict = self.rows.generate_profile_row(
             profile=profile,
             new_profile_id=self.new_profile_id,
-            alike=self.alike_by_id.get(profile.profile_id)
-            if self.shown_filter == 'alike'
-            else None,
+            alike=self._find_alike(profile.profile_id),
             run=self.run_by_profile_id.get(profile.profile_id),
+            last_run=self.last_run_by_profile_id.get(profile.profile_id),
         )
         row['has_code'] = profile.profile_id in self.code_owner_ids
         row['is_check_offered'] = (
@@ -547,6 +653,32 @@ class ProfilesPage(TablePage):
                 say(FAILED_STARTS_TEXT, count=len(self.failed_ids)),
             )
 
+    @staticmethod
+    def _determine_rank(row: dict) -> int:
+        """
+        Return the place of a row among those that ask, the open ones and the closed ones.
+        """
+        return PLACE_BY_ACTION.get(row['action'], len(PLACE_BY_ACTION))
+
+    def _sort_rows(self, rows: list[dict]) -> list[dict]:
+        """
+        Sort the rows, those under the pointer stay where they are until it leaves the table.
+        """
+        rows.sort(key=itemgetter('name_sort'))
+        rows.sort(key=itemgetter('used_sort'), reverse=True)
+        rows.sort(key=self._determine_rank)
+        filters: tuple[str, ...] = (
+            self.search,
+            self.shown_filter,
+            *self.tag_row.picked,
+        )
+        if self.is_pointed and filters == self.seen_filters:
+            rows.sort(key=lambda row: self.seen_order.get(row['profile_id'], -1))
+        self.seen_filters = filters
+        self.seen_order = {row['profile_id']: index for index, row in enumerate(rows)}
+
+        return rows
+
     def _show_wall(self, profiles: list[Profile]):
         """
         Show the running profiles that fit the search and the tags in place of the table.
@@ -575,6 +707,15 @@ class ProfilesPage(TablePage):
             run.profile_id: run
             for run in self.state.ai.list_working_runs()
         }
+        self.last_run_by_profile_id = {
+            run.profile_id: run
+            for run in sorted(
+                self.state.ai.run_by_id.values(),
+                key=attrgetter('created_at'),
+            )
+            if run.verdict and run.entries
+        }
+        self.rows.browser_name_by_kind.clear()
         self.code_owner_ids = self._list_code_owners()
         self._show_alike()
         self._show_failed_bar()
@@ -601,31 +742,31 @@ class ProfilesPage(TablePage):
         self.filters.show_counts({
             'all': len(profiles),
             'running': running_count,
-            'problems': sum(map(self.rows.is_problem, profiles)),
+            'problems': sum(map(self._needs_person, profiles)),
             'alike': len(self.alike_by_id),
         })
-        self.columns.hide_same(
-            values_by_column={
-                'tags': {tuple(profile.tags) for profile in profiles},
-                'notes': {profile.notes for profile in profiles},
-                'browser': set(map(self.rows.generate_browser_title, profiles)),
-            },
-            row_count=len(profiles),
-        )
-        self.show_rows([
+        self.show_rows(self._sort_rows([
             self._generate_row(profile)
             for profile in found
             if self.tag_row.is_fitting(profile)
-        ])
+        ]))
         if not profiles:
             self.first_run.refresh()
+
+    def _take_pointer(self, is_over: bool):
+        """
+        Keep the order of the rows while the pointer is over them.
+        """
+        self.is_pointed = is_over
+        if not is_over:
+            self.refresh()
 
     def show_view(self, view: str):
         """
         Show the profiles as a list or as a wall of live pages.
         """
         self.view = view
-        self.view_switch.press(view)
+        self.view_button.show(view)
         self.clear_selection()
         self.refresh()
 
@@ -714,9 +855,10 @@ class ProfilesPage(TablePage):
         """
         if self.open_profiles:
             self.open_profiles()
+        self.editor.show_list()
         self.failed_ids = profile_ids
         self.view = 'list'
-        self.view_switch.press('list')
+        self.view_button.show('list')
         self.clear_filters()
         self.shown_filter = 'failed'
         self.filters.press('failed')
@@ -754,16 +896,16 @@ class ProfilesPage(TablePage):
         self.new_profile_id = profile_id
         profile: Profile = self.store.get_profile(profile_id)
         self.view = 'list'
-        self.view_switch.press('list')
+        self.view_button.show('list')
         if not self._is_shown(profile):
             self.clear_filters()
         self.refresh()
-        names: list[str] = sorted(row['name_sort'] for row in self.table.rows)
+        index: int = self.seen_order[profile_id]
         self.table.pagination = {
             **self.table.pagination,
-            'sortBy': 'name',
+            'sortBy': None,
             'descending': False,
-            'page': names.index(Formatter.sort_name(profile.name)) // TABLE_PAGE_SIZE + 1,
+            'page': index // TABLE_PAGE_SIZE + 1,
         }
         # Trap: the closed panel gives the focus back to 'New profile' after its transition.
         ui.run_javascript(
@@ -1048,7 +1190,7 @@ class ProfilesPage(TablePage):
 
     async def _check_proxies(self, profile_ids: list[str]):
         """
-        Check the exit IP of every profile once, those of one shared proxy together.
+        Check the exit IP of every profile once and report them together.
         """
         profiles: list[Profile] = [
             profile
@@ -1059,6 +1201,12 @@ class ProfilesPage(TablePage):
             Toast.show(say('These profiles have no proxy.'))
             return
 
+        profiles = [
+            profile
+            for profile in profiles
+            if profile.profile_id not in self.state.checking_profile_ids
+            and profile.proxy_id not in self.state.checking_proxy_ids
+        ]
         own_ids: list[str] = [
             profile.profile_id
             for profile in profiles
@@ -1070,10 +1218,27 @@ class ProfilesPage(TablePage):
             if profile.profile_id not in own_ids
         ))
         await asyncio.gather(
-            self.check_proxies(shared_ids),
+            self.check_quietly(shared_ids),
             *map(self.child_actions.check, own_ids),
         )
         self._forget_answered(profiles)
+        checked: list[Profile] = [
+            profile
+            for profile in profiles
+            if profile.profile_id in self.store.profile_by_id
+            and profile.proxy_id in self.store.proxy_by_id
+        ]
+        if not checked:
+            return
+
+        counts: ChildCounts = self.rows.count_checked(checked)
+        Toast.show(
+            say(
+                'Checked {count} profiles: {states}.',
+                count=len(checked),
+                states=self.rows.describe_counts(counts),
+            ),
+        )
 
     def _fix_proxy(self, profile: Profile):
         """
@@ -1145,6 +1310,17 @@ class ProfilesPage(TablePage):
         """
         await self.starter.stop_many(self.list_selected_ids())
 
+    def _show_run(self, profile_id: str):
+        """
+        Show the run of the AI that works in a profile or was the last one there.
+        """
+        run: AiRun | None = (
+            self.run_by_profile_id.get(profile_id)
+            or self.last_run_by_profile_id.get(profile_id)
+        )
+        if run:
+            self.open_run(run)
+
     async def run_action(self, event_name: str, profile_id: str):
         """
         Do what a table row or the palette asks for a profile.
@@ -1161,8 +1337,10 @@ class ProfilesPage(TablePage):
             await self.starter.stop(profile_id)
         elif event_name == 'restart':
             await self.starter.restart(profile_id)
-        elif event_name == 'open_run' and profile_id in self.run_by_profile_id:
-            self.open_run(self.run_by_profile_id[profile_id])
+        elif event_name == 'open_run':
+            self._show_run(profile_id)
+        elif event_name == 'give_back':
+            await self.state.give_page_back(profile_id)
         elif event_name == 'edit':
             self.editor.show(profile_id)
         elif event_name == 'check':
@@ -1265,59 +1443,78 @@ class ProfilesPage(TablePage):
             media_type='text/csv',
         )
 
+    def _add_new_menu(self):
+        """
+        Add the menu beside the main button, several profiles at once and those of other browsers.
+        """
+        with ui.menu():
+            ui.menu_item(
+                say('Several new profiles…'),
+                on_click=lambda: self.several_dialog.show(),
+            )
+            ui.menu_item(
+                say('Import profiles…'),
+                on_click=self.import_dialog.show,
+            )
+
     def _add_header(self):
         """
-        Add the title, the filters, the search and the main button.
+        Add the title, the search and the main button.
         """
-        with PageParts.add_header(say('Profiles')) as self.header:
-            with ui.element('div') as self.filter_box:
-                self.add_filters({
-                    'all': say('All'),
-                    'running': say('profiles|Running'),
-                    'problems': say('Problems'),
-                    'alike': say('Same device'),
-                })
-            self.add_search(say('Search name, tag, IP, country'))
+        with PageParts.add_header(say('Profiles')):
             ui.element('div').classes('space')
-            with ui.element('div').classes('view-tools') as view_tools:
-                self.wall.add_arrange_button()
-                self.view_switch.render(self.view)
+            self.add_search(say('Search name, tag, IP, country'))
             self.one_time.render()
-            new_button: ui.button = PageParts.add_main_button(
-                title=say('New profile'),
-                hint=say('New profile, shortcut N'),
-                on_click=lambda: self.editor.show(None),
-            )
-            with Buttons.icon(icon='more_vert', label=say('More')), ui.menu():
-                ui.menu_item(
-                    say('Several new profiles…'),
-                    on_click=lambda: self.several_dialog.show(),
+            with ui.element('div').classes('split-button') as new_box:
+                PageParts.add_main_button(
+                    title=say('New profile'),
+                    hint=say('New profile, shortcut N'),
+                    on_click=lambda: self.editor.show(None),
                 )
+                with Buttons.icon(
+                    icon='expand_more',
+                    label=say('Several or from another browser'),
+                ):
+                    self._add_new_menu()
+            with Buttons.icon(icon='more_vert', label=say('More')), ui.menu():
                 ui.menu_item(
                     say('Shared bookmarks…'),
                     on_click=self.bookmarks_dialog.show,
-                )
-                ui.menu_item(
-                    say('Import profiles…'),
-                    on_click=self.import_dialog.show,
-                )
-                table_item: ui.menu_item = ui.menu_item(
-                    say('Save the list as CSV'),
-                    on_click=self.save_table,
                 )
                 schedules_item: ui.menu_item = ui.menu_item(
                     say('Planned warm-ups…'),
                     on_click=self.warm_up_schedules.show,
                 )
+                table_item: ui.menu_item = ui.menu_item(
+                    say('Save the list as CSV'),
+                    on_click=self.save_table,
+                )
+                ui.separator()
                 ui.menu_item(say('Trash'), on_click=self.trash_dialog.show)
         self.header_tools = [
-            self.filter_box,
             self.search_input,
-            view_tools,
-            new_button,
+            new_box,
             table_item,
             schedules_item,
         ]
+
+    def _add_words(self):
+        """
+        Add the row of words that filter the table, with the button of the other view.
+        """
+        with ui.element('div').classes('page-words') as self.words_row:
+            with ui.element('div') as self.filter_box:
+                self.add_filters({
+                    'all': say('All'),
+                    'running': say('profiles|Open'),
+                    'problems': say('Needs you'),
+                    'alike': say('Same device'),
+                })
+            self.tag_row.render()
+            with ui.element('div').classes('words-end'):
+                self.wall.add_arrange_button()
+                self.view_button.render(self.view)
+        self.header_tools.append(self.words_row)
 
     def _add_alike_bar(self):
         """
@@ -1427,10 +1624,10 @@ class ProfilesPage(TablePage):
         """
         Add the page to the current container.
         """
+        self.editor.render()
         self._add_legacy_notice()
         self._add_header()
-        self._add_bulk_bar()
-        self.tag_row.render()
+        self._add_words()
         self._add_alike_bar()
         self._add_failed_bar()
         self.warm_up_bar.render()
@@ -1444,17 +1641,24 @@ class ProfilesPage(TablePage):
                 'tags': TAGS_SLOT,
                 'location': PROFILE_LOCATION_SLOT,
                 'notes': NOTES_SLOT,
-                'browser': BROWSER_SLOT,
+                'device': DEVICE_SLOT,
                 'last_started': LAST_STARTED_SLOT,
                 'actions': PROFILE_ACTIONS_SLOT,
             },
         )
+        self.table.classes('opens-rows')
+        # Workaround: Quasar keeps a title sorted for ever, its third click brings no order back.
+        self.table.props(remove='binary-state-sort')
+        self.table.on('mouseenter', lambda: self._take_pointer(is_over=True), args=[])
+        self.table.on('mouseleave', lambda: self._take_pointer(is_over=False), args=[])
+        self._add_bulk_bar()
         row_events: tuple[str, ...] = (
             'start',
             'start_headless',
             'stop',
             'restart',
             'open_run',
+            'give_back',
             'edit',
             'check',
             'history',
@@ -1482,6 +1686,11 @@ class ProfilesPage(TablePage):
                 event_name,
                 partial(self._handle_row_event, event_name),
             )
+        self.table.on(
+            'rowClick',
+            partial(self._handle_row_event, 'edit'),
+            js_handler=ROW_CLICK_HANDLER,
+        )
         self.table.on('tag', lambda event: self.tag_row.pick(event.args))
         ui.on('profile_note', self._take_note)
         self.wall.render()

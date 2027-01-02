@@ -52,6 +52,7 @@ class ProfileMaker:
             for name in ValueBook.list_names(task.prompt)
             if not ValueBook.is_secret_name(name)
             and not task.source_by_name.get(name, ValueSource()).is_hidden
+            and f'{{{name}}}' in task.run_prompt
         ]
 
     def find_name_problem(self, task: AiTask) -> str | None:
@@ -59,14 +60,21 @@ class ProfileMaker:
         Find a value that the name of the new profiles cannot show.
         """
         shown_names: list[str] = self.list_name_values(task)
+        asked_names: list[str] = ValueBook.list_names(task.run_prompt)
         for name in ValueBook.list_names(task.new_profiles.name):
             if name in shown_names:
                 continue
 
-            if name in ValueBook.list_names(task.prompt):
+            if name in asked_names:
                 return (
                     f'{{{name}}} cannot be in the name of a profile: '
                     'passwords and codes stay out of it'
+                )
+
+            if name in ValueBook.list_names(task.prompt):
+                return (
+                    f'{{{name}}} cannot be in the name of a profile: '
+                    'the AI finds it only in the run'
                 )
 
             return (

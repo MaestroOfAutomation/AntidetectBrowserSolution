@@ -8,7 +8,15 @@ from nicegui.testing import user_simulation
 
 from antidetect.ai.catalog import ModelCatalog
 from antidetect.ai.service import AiService, AiUnavailableError
-from antidetect.ai.structures import AiTask, ModelInfo, PlannedStart, StartPlan
+from antidetect.ai.structures import (
+    AiRun,
+    AiTask,
+    ModelInfo,
+    PlannedStart,
+    RunStatus,
+    StartPlan,
+    Verdict,
+)
 from antidetect.gui.constants import PLAN_HOURS_PROBLEM, PLAN_TIMES_PROBLEM
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.state import GuiState
@@ -44,6 +52,19 @@ def save_task(state: GuiState, **changes) -> AiTask:
     return task
 
 
+def save_run(state: GuiState, task: AiTask):
+    """Удачный прогон задачи."""
+    state.ai._save_run(AiRun(
+        task_id=task.task_id,
+        batch_id=task.task_id,
+        profile_id='p1',
+        profile_name='ann',
+        model='cheap',
+        status=RunStatus.DONE,
+        verdict=Verdict.SUCCESS,
+    ))
+
+
 @pytest.mark.parametrize(('shift', 'text'), [
     (timedelta(hours=6, minutes=30), 'today at 18:30'),
     (timedelta(hours=21), 'tomorrow at 09:00'),
@@ -66,9 +87,8 @@ async def test_schedule_in_form(state: GuiState):
         with user:
             page.open_form(task)
         plan = page.form.plan
-        assert (plan.time_input.visible, plan.next_label.text) == (False, '')
-        user.find(kind=ui.select, content='Only when I press Start').click()
-        user.find('Every day').click()
+        assert (plan.fields_box.visible, plan.next_label.text) == (False, '')
+        plan.plan_switch.set_value(True)
         assert plan.next_label.text == 'Next start: tomorrow at 09:00. ABS has to be open then.'
         plan.time_input.set_value('18.30, 9:00')
         plan.delay_input.set_value(20)
@@ -80,8 +100,10 @@ async def test_schedule_in_form(state: GuiState):
             page._refresh()
         saved = state.ai.task_by_id[task.task_id]
         assert saved.plan == StartPlan(week_days=list(range(7)), clock_times=[time(9), time(18, 30)], max_delay_min=20)
-        assert page.task_list.lines[0].plan_text.startswith('Starts today at 18:')
-        await user.should_see('Starts today at 18:')
+        with user:
+            page.open_list()
+        [row] = page.task_list.table.rows
+        assert (row['next'][:12], row['plan']) == ('Today at 18:', 'Every day at 09:00, 18:30')
 
 
 async def test_chosen_days(state: GuiState):
@@ -91,14 +113,15 @@ async def test_chosen_days(state: GuiState):
         await user.open('/')
         with user:
             page.open_form(save_task(state, plan=StartPlan(week_days=[2])))
+            page.form.plan._toggle()
         plan = page.form.plan
         assert plan.days_box.visible
         assert [day.value for day in plan.days_box.default_slot.children] == [index == 2 for index in range(7)]
-        user.find('Wed').click()
+        user.find(kind=ui.checkbox, content='Wed').click()
         assert (plan.task.plan.week_days, plan.next_label.text) == ([], 'Choose a day.')
         assert plan.time_input.visible
-        user.find('Mon').click()
-        user.find('Sat').click()
+        user.find(kind=ui.checkbox, content='Mon').click()
+        user.find(kind=ui.checkbox, content='Sat').click()
         assert (plan.task.plan.week_days, plan.next_label.text[:27]) == ([0, 5], 'Next start: Sat at 09:00. A')
 
 
@@ -111,8 +134,9 @@ async def test_interval_in_form(state: GuiState):
         with user:
             page.open_form(task)
         plan = page.form.plan
-        assert not any(field.visible for field in (plan.interval_input, plan.hours_input, plan.days_box, plan.delay_input))
-        user.find(kind=ui.select, content='Only when I press Start').click()
+        assert not plan.fields_box.visible
+        plan.plan_switch.set_value(True)
+        user.find(kind=ui.select, content='Every day').click()
         user.find('Every N minutes').click()
         assert (plan.interval_input.value, plan.interval_input.props['suffix'], plan.time_input.visible) == (30, 'min', False)
         assert all(day.value for day in plan.days_box.default_slot.children)
@@ -124,7 +148,7 @@ async def test_interval_in_form(state: GuiState):
             plan._show_hours()
         assert plan.hours_input.value == '09:00–23:59'
         assert plan.next_label.text == 'Next start: today at 12:45 or up to 10 min later. ABS has to be open then.'
-        user.find('Sun').click()
+        user.find(kind=ui.checkbox, content='Sun').click()
         with user:
             page._refresh()
         saved = state.ai.task_by_id[task.task_id]
@@ -132,7 +156,9 @@ async def test_interval_in_form(state: GuiState):
         assert saved.plan == StartPlan(week_days=list(range(6)), interval_min=45, max_delay_min=10, **hours)
         moment = Formatter.at(saved.planned.next_at)
         assert plan.next_label.text == f'Next start: {moment}. ABS has to be open then.'
-        assert page.task_list.lines[0].plan_text == f'Starts {moment}'
+        with user:
+            page.open_list()
+        assert page.task_list.table.rows[0]['next'] == Formatter.upper_start(moment)
 
 
 async def test_interval_becomes_hours_and_ends(state: GuiState):
@@ -145,6 +171,8 @@ async def test_interval_becomes_hours_and_ends(state: GuiState):
             page.open_form(task)
         plan = page.form.plan
         assert (plan.choice, plan.interval_input.value) == ('minutes', 90)
+        with user:
+            plan._toggle()
         user.find(kind=ui.select, content='Every N minutes').click()
         user.find('Every N hours').click()
         assert (plan.interval_input.value, plan.interval_input.props['suffix']) == (2, 'h')
@@ -159,7 +187,8 @@ async def test_interval_becomes_hours_and_ends(state: GuiState):
 @pytest.mark.parametrize(('plan', 'choice', 'number'), [
     (StartPlan(week_days=[0], interval_min=120), 'hours', 2),
     (StartPlan(week_days=[0, 1], interval_min=45), 'minutes', 45),
-    (StartPlan(interval_min=45), 'never', 45),
+    (StartPlan(interval_min=45), 'minutes', 45),
+    (StartPlan(off_days=[1]), 'days', 0),
     (StartPlan(week_days=[0]), 'days', 0),
 ])
 async def test_saved_plan_opens_again(state: GuiState, plan: StartPlan, choice: str, number: int):
@@ -363,7 +392,7 @@ async def test_missed_start_is_offered(state: GuiState, monkeypatch: pytest.Monk
     async with user_simulation(page.render) as user:
         await user.open('/')
         await user.should_see('2 tasks did not start by their schedule:')
-        assert page.task_list.lines[0].plan_text == 'Did not start today at 09:00'
+        assert [(row['next'], row['plan']) for row in page.task_list.table.rows] == [('Missed', 'Today at 09:00')] * 2
         user.find('Start now').click()
         await user.should_see('Broken: Choose a model first')
         assert started == ['Check prices']
@@ -371,3 +400,59 @@ async def test_missed_start_is_offered(state: GuiState, monkeypatch: pytest.Monk
         user.find('Skip').click()
         assert not page.notices.missed_starts.bar.visible
         assert state.planner.list_missed() == []
+
+
+async def test_switch_remembers_days_and_times(state: GuiState):
+    """Расписание выключили и включили: дни и время прежние, выключенная задача сама не идёт."""
+    plan = StartPlan(week_days=[0, 2], clock_times=[time(18, 30)])
+    task = save_task(state, plan=plan)
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_form(task)
+        page.form.plan.plan_switch.set_value(False)
+        with user:
+            page._refresh()
+        saved = state.ai.task_by_id[task.task_id]
+        assert (saved.plan.week_days, saved.planned.next_at) == ([], None)
+        assert (page.form.plan.words_label.text, page.form.plan.next_label.text) == ('By hand', '')
+        page.form.plan.plan_switch.set_value(True)
+        with user:
+            page._refresh()
+        assert state.ai.task_by_id[task.task_id].plan == plan
+        assert page.form.plan.next_label.text == 'Next start: tomorrow at 18:30. ABS has to be open then.'
+
+
+async def test_switch_on_page_of_task(state: GuiState):
+    """На странице задачи видно расписание, одно нажатие выключает его, задача без расписания о нём молчит."""
+    save_run(state, save_task(state, task_id='t1', plan=StartPlan(week_days=list(range(7)))))
+    save_run(state, save_task(state, task_id='t2'))
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page._open_task_page('t1')
+        facts = page.batch_view.facts
+        plan_fact = facts.plan_fact
+        assert (plan_fact.box.visible, plan_fact.title_label.text) == (True, 'Every day at 09:00')
+        with user:
+            facts.plan_switch.set_value(False)
+            page._refresh()
+        saved = state.ai.task_by_id['t1']
+        assert (saved.plan.is_on, saved.plan.is_set, saved.planned.next_at) == (False, True, None)
+        assert (plan_fact.title_label.text, plan_fact.text_label.text) == ('Schedule off', 'Every day at 09:00')
+        with user:
+            page._open_task_page('t2')
+        assert (plan_fact.box.visible, facts.plan_switch.visible) == (False, False)
+
+
+@pytest.mark.parametrize(('plan', 'text'), [
+    (StartPlan(week_days=list(range(7))), 'Every day at 09:00'),
+    (StartPlan(off_days=[0, 2], clock_times=[time(9), time(18, 30)]), 'Mon, Wed at 09:00, 18:30'),
+    (StartPlan(week_days=list(range(7)), interval_min=45), 'Every 45 min'),
+    (StartPlan(week_days=[5, 6], interval_min=120, first_time=time(9), last_time=time(21)), 'Every 2 h, Sat, Sun, 09:00–21:00'),
+])
+def test_schedule_in_words(plan: StartPlan, text: str):
+    """Расписание одной строкой: каждый день, по дням, через промежуток."""
+    assert Formatter().plan(plan) == text

@@ -288,9 +288,6 @@ class ProfileStarter:
         except GeoLookupError as error:
             self._save_dead_proxy(profile=profile, error=error)
 
-        except ProfileNotFoundError:
-            Toast.show(say('{name} was deleted before it opened.', name=profile.name))
-
         except LAUNCH_ERRORS:
             return None
 
@@ -638,11 +635,18 @@ class ProfileStarter:
         if not is_ready:
             return False
 
-        session: BrowserSession | None = await self._launch(
-            profile_id=profile_id,
-            headless=headless,
-            agreed_risks=agreed_risks,
-        )
+        name: str = self.store.get_profile(profile_id).name
+        try:
+            session: BrowserSession | None = await self._launch(
+                profile_id=profile_id,
+                headless=headless,
+                agreed_risks=agreed_risks,
+            )
+
+        except ProfileNotFoundError:
+            Toast.show(say('{name} was deleted before it opened.', name=name))
+            return False
+
         if not session:
             self.ask(
                 change_by_profile=self._take_changes([profile_id]),
@@ -768,11 +772,15 @@ class ProfileStarter:
                 return False
 
             self.state.queued_profile_ids.discard(profile_id)
-            session: BrowserSession | None = await self._launch(
-                profile_id=profile_id,
-                headless=headless,
-                agreed_risks=agreed_risks,
-            )
+            try:
+                session: BrowserSession | None = await self._launch(
+                    profile_id=profile_id,
+                    headless=headless,
+                    agreed_risks=agreed_risks,
+                )
+
+            except ProfileNotFoundError:
+                return False
 
             return bool(session)
 
@@ -829,7 +837,9 @@ class ProfileStarter:
         if canceled_count:
             sentences.append(say('{count} canceled.', count=canceled_count))
         if failed_ids:
-            sentences.append(say('{count} failed, see Problems.', count=len(failed_ids)))
+            sentences.append(
+                say('{count} profiles did not start.', count=len(failed_ids)),
+            )
         if count > 1 and failed_ids and self.show_failed:
             Toast.show_button(
                 text=Formatter.sentences(sentences),

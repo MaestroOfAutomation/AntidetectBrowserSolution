@@ -1,6 +1,11 @@
 from collections import Counter
+from datetime import datetime, timedelta
 
-from antidetect.ai.constants import ACTIVE_STATUSES
+from antidetect.ai.constants import (
+    ACTIVE_STATUSES,
+    DRIVEN_LOG_TEXT,
+    SILENT_PROXY_TEXT,
+)
 from antidetect.ai.pause_book import SourcePause
 from antidetect.ai.service import AiService
 from antidetect.ai.structures import (
@@ -9,14 +14,18 @@ from antidetect.ai.structures import (
     EntryKind,
     RunEntry,
     RunStatus,
+    Verdict,
 )
+from antidetect.gui.ai_settings import ModelField
 from antidetect.gui.constants import (
     OPENING_RUN_TITLE,
     RUN_COUNT_TEXT_BY_GROUP,
     RUN_GROUP_BY_STATUS,
     RUN_GROUP_TITLES,
     RUN_LOOK_BY_STATUS,
+    RUN_RANK_BY_GROUP,
     RUN_TITLE_BY_STATUS,
+    RUN_WORK_TEXT_BY_GROUP,
     VERDICT_LOOK_BY_VALUE,
     VERDICT_TITLES,
 )
@@ -41,6 +50,35 @@ class RunWords:
 
         return run.status in ACTIVE_STATUSES or is_in_check
 
+    def generate_start_text(self, run: AiRun) -> str:
+        """
+        Generate when a run gets its turn: 'Starts after one of the 3 that work'.
+        """
+        working_count: int = sum(
+            agent.run.status is RunStatus.RUNNING
+            for agent in self.service.agent_by_run_id.values()
+            if agent.run.task_id == run.task_id
+        )
+        if not working_count:
+            return say('Waits for its turn')
+
+        return say('Starts after one of the {count} that work', count=working_count)
+
+    def generate_limit(self, run: AiRun) -> str:
+        """
+        Generate why no more runs of a start begin: '$2.01 is spent, as much as you allow.'.
+        """
+        return say(
+            '{cost} is spent, as much as you allow one start.',
+            cost=ModelField.format_cost(self.service.calculate_start_cost(run)),
+        )
+
+    def is_driven(self, run: AiRun) -> bool:
+        """
+        Check if a window of the app drives the page of a run now.
+        """
+        return self.service.drivers.find_driver(run.profile_id) is not None
+
     def generate_wait(self, run: AiRun) -> str:
         """
         Generate what a run waits for: 'Waits for OpenRouter', empty for one that works.
@@ -55,12 +93,18 @@ class RunWords:
         if run.status is not RunStatus.WAITING or run.is_opening:
             return ''
 
+        if run.run_id in self.service.agent_by_run_id:
+            return say('Waits for its turn')
+
+        if self.service.is_start_stopped(run):
+            return say('Waits for your word')
+
         blocking_run: AiRun | None = self.service.find_blocking_run(run)
         if not blocking_run and self.service.queue.needs_answers():
             return say('Waits until you answer other runs')
 
         if not blocking_run:
-            return say('Waits for its turn')
+            return self.generate_start_text(run)
 
         if blocking_run.task_id == run.task_id:
             return say('Waits for an earlier run in the same profile')
@@ -74,6 +118,12 @@ class RunWords:
         """
         Return the outcome of a run, or its state while it works, and the colour of it.
         """
+        if run.is_page_taken:
+            return say('You drive') if self.is_driven(run) else say('Needs you'), 'warn'
+
+        if run.is_cut_short:
+            return say(RUN_TITLE_BY_STATUS[RunStatus.STOPPED]), 'muted'
+
         if run.verdict:
             return (
                 say(VERDICT_TITLES[run.verdict]),
@@ -84,6 +134,9 @@ class RunWords:
         if pause:
             look: str = 'warn' if pause.needs_person else 'muted'
             return say(RUN_TITLE_BY_STATUS[RunStatus.WAITING]), look
+
+        if self.service.is_start_stopped(run):
+            return say(RUN_TITLE_BY_STATUS[RunStatus.WAITING]), 'warn'
 
         if run.is_opening:
             return say(OPENING_RUN_TITLE), 'muted'
@@ -105,16 +158,41 @@ class RunWords:
         return entry.text
 
     @staticmethod
-    def generate_reason(run: AiRun) -> str:
+    def find_proxy_reason(run: AiRun) -> str:
+        """
+        Find why a proxy has failed: 'Proxy http://… does not work: timeout' -> 'timeout'.
+        """
+        advice: str = SILENT_PROXY_TEXT.rpartition('{reason}')[2]
+        start, mark, reason = run.verdict_reason.partition(' does not work: ')
+        if not mark or run.is_reason_by_ai or 'proxy' not in start.casefold():
+            return ''
+
+        return reason.removesuffix(advice)
+
+    @classmethod
+    def generate_reason(cls, run: AiRun) -> str:
         """
         Generate why a run has its outcome, in the words of the model or in those of the program.
         """
-        return run.verdict_reason if run.is_reason_by_ai else say_finished(run.verdict_reason)
+        if run.is_reason_by_ai:
+            return run.verdict_reason
+
+        proxy_reason: str = cls.find_proxy_reason(run)
+        if proxy_reason:
+            return say(
+                'The proxy does not work: {reason}',
+                reason=Formatter.proxy_error(proxy_reason),
+            )
+
+        return say_finished(run.verdict_reason)
 
     def generate_text(self, run: AiRun) -> str:
         """
         Generate the last words of a run: 'price: 749 €', 'The site has sent a code. What is it?'.
         """
+        if run.is_page_taken:
+            return say('You took control')
+
         if run.status is RunStatus.ASKING:
             return self.generate_line(run.entries[-1])
 
@@ -126,16 +204,32 @@ class RunWords:
         if wait:
             return wait
 
-        for entry in reversed(run.entries):
-            if entry.kind is not EntryKind.PERSON:
-                return entry.seen or self.generate_line(entry)
+        if run.is_opening:
+            return say(OPENING_RUN_TITLE)
 
-        return ''
+        if len(run.entries) < 2:
+            return ''
+
+        last_entry: RunEntry = run.entries[-1]
+        is_by_person: bool = (
+            last_entry.kind in (EntryKind.PERSON, EntryKind.QUESTION)
+            or last_entry.text == DRIVEN_LOG_TEXT
+        )
+        if is_by_person:
+            return say('Looks at the page')
+
+        return last_entry.seen or self.generate_line(last_entry)
 
     def determine_group(self, run: AiRun) -> str:
         """
         Return the state of a run among the buttons that pick the shown ones.
         """
+        if run.is_page_taken:
+            return RUN_GROUP_BY_STATUS[RunStatus.ASKING]
+
+        if run.is_cut_short:
+            return RUN_GROUP_BY_STATUS[RunStatus.STOPPED]
+
         if run.verdict:
             return run.verdict
 
@@ -151,6 +245,100 @@ class RunWords:
         counts: Counter[str] = Counter(map(self.determine_group, runs))
 
         return {group: counts[group] for group in RUN_GROUP_TITLES} | {'all': len(runs)}
+
+    def list_retries(self, runs: list[AiRun]) -> list[AiRun]:
+        """
+        Return the failed and the stopped runs that the main button of an ended start tries again.
+        """
+        is_working: bool = any(map(self.is_working, runs))
+        if not runs or is_working or self.service.list_waiting_rows(runs[0]):
+            return []
+
+        return [
+            run
+            for run in filter(self.service.can_try_again, runs)
+            if run.verdict is not Verdict.UNCLEAR or run.is_cut_short
+        ]
+
+    def generate_progress(self, runs: list[AiRun]) -> str:
+        """
+        Generate how many runs of a start have ended: '5 of 12 done'.
+        """
+        return say(
+            '{done_count} of {count} done',
+            done_count=sum(not self.is_working(run) for run in runs),
+            count=len(runs),
+        )
+
+    def generate_work(self, runs: list[AiRun]) -> str:
+        """
+        Generate what the others do: '3 work, 3 wait'.
+        """
+        count_by_group: dict[str, int] = self.count(runs)
+
+        return Formatter.join(
+            Formatter.glue(say(text, count=count_by_group[group]))
+            for group, text in RUN_WORK_TEXT_BY_GROUP.items()
+            if count_by_group[group]
+        )
+
+    def generate_outcomes(self, runs: list[AiRun]) -> str:
+        """
+        Generate how the ended runs went, the failed ones first: '1 failed, 1 unclear, 8 success'.
+        """
+        count_by_group: dict[str, int] = self.count(runs)
+
+        return Formatter.join(
+            Formatter.glue(say(
+                RUN_COUNT_TEXT_BY_GROUP[group],
+                count=count_by_group[group],
+            ))
+            for group in sorted(
+                RUN_COUNT_TEXT_BY_GROUP,
+                key=RUN_RANK_BY_GROUP.get,
+            )
+            if count_by_group[group]
+        )
+
+    def determine_look(self, runs: list[AiRun]) -> str:
+        """
+        Return the colour of an ended start, a failure shows before anything else.
+        """
+        looks: set[str] = {self.describe(run)[1] for run in runs}
+
+        return next(
+            (look for look in ('bad', 'warn', 'ok') if look in looks),
+            'muted',
+        )
+
+    @staticmethod
+    def _find_last_moment(run: AiRun) -> datetime:
+        """
+        Return when something has happened in a run for the last time.
+        """
+        return run.entries[-1].created_at if run.entries else run.created_at
+
+    def find_end(self, runs: list[AiRun]) -> datetime:
+        """
+        Return when the last run of a start has ended.
+        """
+        return max(map(self._find_last_moment, runs))
+
+    def measure_work(self, runs: list[AiRun]) -> timedelta:
+        """
+        Return how long the runs of a start took, the pause before another try does not count.
+        """
+        length: timedelta = timedelta()
+        busy_until: datetime | None = None
+        for run in sorted(runs, key=lambda run: run.created_at):
+            ended_at: datetime = self._find_last_moment(run)
+            begun_at: datetime = run.created_at
+            if busy_until:
+                begun_at = max(begun_at, busy_until)
+            length += max(ended_at - begun_at, timedelta())
+            busy_until = max(ended_at, busy_until or ended_at)
+
+        return length
 
     def generate_counts(self, runs: list[AiRun]) -> str:
         """

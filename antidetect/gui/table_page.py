@@ -21,10 +21,16 @@ from antidetect.store import Store
 
 class TablePage:
     """
-    Page with a table, a header of filters and a bar of bulk actions in place of the header.
+    Page with a table, words that filter it and a plate of actions on the picked rows.
     """
 
-    def __init__(self, state: GuiState, row_key: str, noun: str):
+    def __init__(
+        self,
+        state: GuiState,
+        row_key: str,
+        noun: str,
+        rare_columns: frozenset[str] = frozenset(),
+    ):
         self.state: GuiState = state
         self.store: Store = state.manager.store
         self.row_key: str = row_key
@@ -37,11 +43,12 @@ class TablePage:
             name=noun,
             book=state.column_book,
             on_choose=self._show_columns,
+            rare_columns=rare_columns,
         )
+        self.usual_sort: str | None = None
         self.table: ui.table | None = None
         self.filters: Segments | None = None
         self.search_input: ui.input | None = None
-        self.header: ui.element | None = None
         self.bulk_bar: ui.element | None = None
         self.count_label: ui.label | None = None
         self.all_button: ui.button | None = None
@@ -71,7 +78,7 @@ class TablePage:
 
     def show_bulk_bar(self):
         """
-        Show the bulk actions in place of the header while rows are selected.
+        Show the plate of bulk actions while rows are selected.
         """
         selected_count: int = len(self.table.selected)
         self.count_label.set_text(say('{count} selected', count=selected_count))
@@ -81,7 +88,6 @@ class TablePage:
             TABLE_PAGE_SIZE < row_count > selected_count,
         )
         self.bulk_bar.set_visibility(bool(selected_count))
-        self.header.set_visibility(not selected_count)
 
     def select_all(self):
         """
@@ -121,7 +127,9 @@ class TablePage:
             for row in self.table.selected
             if row[self.row_key] in shown_ids
         ]
-        self.table.rows = rows
+        # Chrome takes the focus of the keyboard away from a row that is drawn again.
+        if rows != self.table.rows:
+            self.table.rows = rows
         self.show_page_buttons(self.table)
         search: str = self.search.strip()
         text: str = NO_ROW_FOUND_TEXT_BY_NOUN[self.noun]
@@ -170,12 +178,13 @@ class TablePage:
         self.refresh()
 
     @staticmethod
-    def read_order(table: ui.table, usual_sort: str) -> PagePlace:
+    def read_order(table: ui.table, usual_sort: str | None) -> PagePlace:
         """
         Return the page of a table and its order when it is not the usual one: '-last_started'.
         """
         sign: str = '-' if table.pagination.get('descending') else ''
-        sort_by: str = f'{sign}{table.pagination["sortBy"]}'
+        column_name: str | None = table.pagination['sortBy']
+        sort_by: str = f'{sign}{column_name}' if column_name else ''
 
         return PagePlace(
             sort_by=sort_by if sort_by != usual_sort else '',
@@ -207,7 +216,7 @@ class TablePage:
             shown_filter=self.shown_filter,
             **self.read_order(
                 table=self.table,
-                usual_sort=self.table.columns[0]['name'],
+                usual_sort=self.usual_sort,
             ),
         )
 
@@ -250,14 +259,18 @@ class TablePage:
         """
         Add the bar of bulk actions and return its place for more of them.
         """
-        with ui.element('div').classes('page-header bulk') as self.bulk_bar:
-            self.count_label = ui.label().classes('section-title')
+        with ui.element('div').classes('bulk') as self.bulk_bar:
+            self.count_label = ui.label().classes('bulk-count')
             self.all_button = Buttons.link(say('Select all'), on_click=self.select_all)
             for title, handler in actions:
                 Buttons.quiet(title, on_click=handler)
             more_place: ui.element = ui.element('div')
-            ui.element('div').classes('space')
-            Buttons.quiet(say('Clear'), on_click=self.clear_selection).classes('bulk-clear')
+            clear_button: ui.button = Buttons.icon(
+                icon='close',
+                label=say('Clear'),
+                on_click=self.clear_selection,
+            )
+            clear_button.classes('bulk-clear')
 
         return more_place
 
@@ -267,26 +280,40 @@ class TablePage:
         """
         self.table.columns = self.columns.arrange(self.all_columns)
 
+    def add_no_match(self):
+        """
+        Add what the table says when the search or the filters hide every row.
+        """
+        with self.table.add_slot('no-data'), ui.element('div').classes('empty'):
+            self.no_match_label = ui.label()
+            Buttons.default(
+                say('Clear search and filters'),
+                on_click=self.clear_filters,
+            )
+
     def add_table(self, columns: list[dict], slot_by_column: dict[str, str]):
         """
         Add the table with the templates of its cells.
         """
         self.all_columns = say_columns(columns)
+        usual_sort: str = self.usual_sort or ''
         self.table = ui.table(
             columns=self.columns.arrange(self.all_columns),
             rows=[],
             row_key=self.row_key,
             selection='multiple',
-            pagination={'rowsPerPage': TABLE_PAGE_SIZE, 'sortBy': columns[0]['name']},
+            pagination={
+                'rowsPerPage': TABLE_PAGE_SIZE,
+                'sortBy': usual_sort.removeprefix('-') or None,
+                'descending': usual_sort.startswith('-'),
+            },
             on_select=self.show_bulk_bar,
         )
         self.table.props(TABLE_PROPS).classes('ledger')
         self.table.add_slot('body-selection', say_template(SELECTION_SLOT))
         for column_name, template in slot_by_column.items():
             self.table.add_slot(f'body-cell-{column_name}', say_template(template))
-        with self.table.add_slot('no-data'), ui.element('div').classes('empty'):
-            self.no_match_label = ui.label()
-            Buttons.default(say('Clear search and filters'), on_click=self.clear_filters)
+        self.add_no_match()
         self.columns.attach(table=self.table, columns=self.all_columns)
 
     def start_refresh(self):

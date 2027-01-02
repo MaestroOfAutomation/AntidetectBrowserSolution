@@ -18,11 +18,15 @@ from antidetect.gui.constants import (
     AI_OTHER_TEXT,
     AI_PROVIDER_TITLES,
     AI_SOURCES_HINT,
+    FIVE_SIM_NOTE,
     FIVE_SIM_TEXT,
 )
+from antidetect.gui.folded_row import FoldedRow
+from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_decimal, say_finished, say_titles
 from antidetect.gui.number_panel import SimAccount
 from antidetect.gui.state import GuiState
+from antidetect.gui.structures import SettingText
 from antidetect.gui.widgets import Buttons, ConfirmDialog, PropertySheet, Segments
 from antidetect.network import NetworkCatalog
 from antidetect.store import Store
@@ -618,15 +622,47 @@ class AiSettings:
             service=state.ai,
             on_save=self._show_saved,
         )
-        self.sim_account: SimAccount = SimAccount(state)
+        self.sim_account: SimAccount = SimAccount(
+            state=state,
+            on_load=self._show_sim_words,
+        )
+        self.ai_row: FoldedRow = FoldedRow()
+        self.sim_row: FoldedRow = FoldedRow()
         self.sources_box: ui.element | None = None
         self.limit_input: ui.number | None = None
 
-    def _change(self, changes: dict[str, object]):
+    def _show_ai_words(self):
         """
-        Save changed settings.
+        Show the connected AIs with the money after which a run asks.
         """
-        self.store.update_settings(changes)
+        settings: Settings = self.store.settings
+        sources: list[AiSource] = settings.ai_sources
+        notes: list[str] = [
+            say(
+                'Asks after {cost}',
+                cost=ModelField.format_cost(settings.ai_max_cost_usd),
+            ),
+        ]
+        if len(sources) == 1:
+            notes.insert(0, sources[0].model)
+        names: str = Formatter.names([source.name for source in sources])
+        self.ai_row.show(
+            SettingText(text=names, note=' · '.join(notes))
+            if sources
+            else SettingText(text=say('No AI yet'), tone='muted'),
+        )
+
+    def _show_sim_words(self):
+        """
+        Show the money on the account of 5sim or why nobody knows it.
+        """
+        self.sim_row.show(
+            SettingText(
+                text=self.sim_account.label.text or '5sim',
+                note=say(FIVE_SIM_NOTE),
+                tone=self.sim_account.look,
+            ),
+        )
 
     def _delete_source(self, source: AiSource):
         """
@@ -665,8 +701,7 @@ class AiSettings:
                         label=say('Delete {name}', name=source.name),
                         on_click=partial(self._ask_delete, source),
                     )
-            if not self.store.settings.ai_sources:
-                ui.label(say('No AI yet.')).classes('muted')
+        self._show_ai_words()
 
     async def _show_saved(self, source: AiSource):
         """
@@ -679,7 +714,9 @@ class AiSettings:
         Save the money after which a run asks, an empty or a wrong field changes nothing.
         """
         if cost_usd and cost_usd > 0:
-            self._change({'ai_max_cost_usd': cost_usd})
+            self.store.update_settings({'ai_max_cost_usd': cost_usd})
+            if not self.limit_input.is_deleted:
+                self._show_ai_words()
 
     def _show_limit(self):
         """
@@ -710,20 +747,11 @@ class AiSettings:
                 say('A run that costs more stops and asks whether to go on.'),
             ).classes('hint')
 
-    def _add_sms_section(self):
-        """
-        Add the account of 5sim that rents phone numbers.
-        """
-        with PropertySheet.add_section(title=say('Phone numbers'), part='phone-numbers'):
-            ui.label(say(FIVE_SIM_TEXT))
-            self.sim_account.render()
-            ui.timer(0.1, self.sim_account.load, once=True)
-
     def render(self):
         """
-        Add the sections to the current container.
+        Add the rows to the current container.
         """
-        with PropertySheet.add_section(title=say('AI'), part='ai'):
+        with self.ai_row.add(title=say('AI'), part='ai'):
             ui.label(say(AI_SOURCES_HINT))
             self.sources_box = ui.element('div').classes('source-list')
             with ui.element('div').classes('sheet-line'):
@@ -734,4 +762,10 @@ class AiSettings:
                 )
             self._add_limit_row()
         self.show_sources()
-        self._add_sms_section()
+        if not self.store.settings.ai_sources:
+            self.ai_row.open_fields()
+        with self.sim_row.add(title=say('Phone numbers'), part='phone-numbers'):
+            ui.label(say(FIVE_SIM_TEXT))
+            self.sim_account.render()
+            ui.timer(0.1, self.sim_account.load, once=True)
+        self._show_sim_words()

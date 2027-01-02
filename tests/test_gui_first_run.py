@@ -5,10 +5,12 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from nicegui.testing import UserInteraction, user_simulation
 
+from antidetect.gui.constants import SAME_COMPUTER_TEXT
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.profiles import FirstRun
 from antidetect.gui.state import GuiState
 from antidetect.manager import ProfileManager
+from antidetect.proxy import ProxyParser
 from antidetect.structures import BrowserKind
 from tests.conftest import wait_until
 
@@ -61,3 +63,27 @@ async def test_picked_browser_is_remembered(state: GuiState, monkeypatch: pytest
         await wait_until(lambda: starter.start.called, 'Профиль не запущен')
     assert [profile.browser for profile in store.list_profiles()] == [BrowserKind.CHROMIUM]
     assert (store.settings.default_browser, store.settings.is_browser_chosen) == (BrowserKind.CHROMIUM, True)
+
+
+async def test_cards_say_what_sites_will_see(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Карточки первого экрана идут за прокси и браузером, а созданный профиль получает показанное устройство."""
+    starter = ProfileStarter(state)
+    monkeypatch.setattr(starter, 'start', AsyncMock())
+    store = state.manager.store
+    store.update_settings({'default_browser': BrowserKind.CHROMIUM})
+    first_run = FirstRun(state=state, starter=starter, open_proxies=Mock(), open_import=Mock())
+    async with user_simulation(first_run.render) as user:
+        await user.open('/')
+        assert first_run.place_card.card.value == 'This computer'
+        assert any(line.text == SAME_COMPUTER_TEXT for line in first_run.device_card.card.lines)
+        seed = first_run.profile.seed
+        [entry] = store.add_proxies(proxies=[ProxyParser().parse('socks5://203.0.113.20:1080')], tags=[])
+        first_run.form.proxy_id = entry.proxy_id
+        first_run.form.browser = BrowserKind.ABS
+        first_run.refresh()
+        assert first_run.place_card.card.value == 'Not checked'
+        assert not any(line.text == SAME_COMPUTER_TEXT for line in first_run.device_card.card.lines)
+        with user:
+            await first_run._create()
+    [profile] = store.list_profiles()
+    assert (profile.browser, profile.proxy_id, profile.seed) == (BrowserKind.ABS, entry.proxy_id, seed)

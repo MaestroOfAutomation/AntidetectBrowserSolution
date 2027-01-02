@@ -16,18 +16,18 @@ from antidetect.gui.constants import (
     EXTENSION_FILE_SIZE_ERROR,
     EXTENSION_FILE_SIZE_LIMIT,
     EXTENSION_FOLDER_ERROR,
-    EXTENSION_SHELF,
     EXTENSIONS_PAGE_HINT,
     REFRESH_INTERVAL_S,
     REMOTE_EXTENSION_FOLDER_ERROR,
 )
 from antidetect.gui.extension_face import ExtensionFace
 from antidetect.gui.extension_place import PlaceDialog
+from antidetect.gui.extension_shelf import ExtensionShelf
 from antidetect.gui.extensions import AddExtensionDialog
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_finished
 from antidetect.gui.state import GuiState
-from antidetect.gui.structures import ExtensionRow, ShelfEntry
+from antidetect.gui.structures import ExtensionRow
 from antidetect.gui.widgets import (
     Buttons,
     ConfirmDialog,
@@ -53,10 +53,13 @@ class ExtensionsPage:
         self.state: GuiState = state
         self.updater: ExtensionUpdater = state.manager.extension_updater
         self.catalog: ExtensionCatalog = self.updater.catalog
+        self.shelf: ExtensionShelf = ExtensionShelf(
+            catalog=self.catalog,
+            on_pick=self._add_known,
+        )
         self.client: Client | None = None
         self.box: ui.element | None = None
         self.shelf_box: ui.element | None = None
-        self.shelf_title: ui.label | None = None
         self.check_button: ui.button | None = None
         self.shown_rows: list[ExtensionRow] | None = None
         self.seen_version: int = 0
@@ -244,7 +247,7 @@ class ExtensionsPage:
                         version=version,
                         permissions=tuple(record.new_rights),
                     ),
-                ).classes('warn')
+                ).classes('hint warn')
                 Buttons.link(
                     say('Allow and update'),
                     on_click=partial(
@@ -267,7 +270,9 @@ class ExtensionsPage:
             ).classes('hint')
         elif version:
             with ui.element('div').classes('extension-news'):
-                ui.label(say('Version {version} is out.', version=version))
+                ui.label(
+                    say('Version {version} is out.', version=version),
+                ).classes('hint')
                 Buttons.link(
                     say('Update'),
                     on_click=partial(self._update, extension),
@@ -335,19 +340,19 @@ class ExtensionsPage:
         with ui.element('div').classes('library-row'):
             ExtensionFace.add_icon(extension)
             with ui.element('div').classes('library-text'):
-                with ui.element('div').classes('sheet-line'):
-                    ui.label(extension.title).classes('library-title path')
-                    ui.label(extension.version).classes('hint')
+                ui.label(extension.title).classes('library-title cut')
                 if extension.problem:
                     ui.label(say_finished(extension.problem)).classes('bad path')
                 else:
-                    ui.label(' · '.join(rights)).classes('hint path')
+                    facts: str = ' · '.join([extension.version, *rights])
+                    ui.label(facts).classes('hint cut')
                 self._add_news(row)
-            place_button: ui.button = Buttons.default(
+            place_button: ui.button = Buttons.quiet(
                 row.place_text,
                 on_click=partial(self.show_place, extension),
             )
             place_button.classes('library-place')
+            place_button.props('icon-right=sym_o_chevron_right')
             place_button.props['title'] = Formatter.names(list(row.user_names))
             self._add_menu(row)
 
@@ -369,31 +374,16 @@ class ExtensionsPage:
             is_library=True,
         )
 
-    async def _add_known(self, entry: ShelfEntry):
+    async def _add_known(self, extension_id: str):
         """
         Ask for an extension of the shelf.
         """
         with self.client:
-            await self._create_dialog().show_known(entry.extension_id)
-
-    def _add_shelf_card(self, entry: ShelfEntry):
-        """
-        Add a known extension of the store that the app does not have.
-        """
-        with ui.element('div').classes('shelf-card'):
-            ui.icon(entry.icon).classes('extension-icon')
-            with ui.element('div').classes('library-text'):
-                ui.label(entry.title).classes('library-title cut')
-                ui.label(say(entry.text)).classes('hint')
-            add_button: ui.button = Buttons.default(
-                say('Add'),
-                on_click=partial(self._add_known, entry),
-            )
-            add_button.props['aria-label'] = say('Add {name}', name=entry.title)
+            await self._create_dialog().show_known(extension_id)
 
     def show_rows(self):
         """
-        Show the extensions that the app has now and those of the shelf that it has not.
+        Show the extensions that the app has now, or the shelf while it has none.
         """
         self.seen_version = self.state.version
         rows: list[ExtensionRow] = [
@@ -408,17 +398,10 @@ class ExtensionsPage:
         with self.box:
             for row in rows:
                 self._add_row(row)
-        known_ids: set[str] = {row.extension.extension_id for row in rows}
-        entries: list[ShelfEntry] = [
-            entry
-            for entry in EXTENSION_SHELF
-            if entry.extension_id not in known_ids
-        ]
-        self.shelf_title.set_visibility(bool(entries))
         self.shelf_box.clear()
-        with self.shelf_box:
-            for entry in entries:
-                self._add_shelf_card(entry)
+        if not rows:
+            with self.shelf_box:
+                self.shelf.render()
 
     def _refresh(self):
         """
@@ -512,9 +495,7 @@ class ExtensionsPage:
         with ui.element('div').classes('page-body') as page:
             ui.label(say(EXTENSIONS_PAGE_HINT)).classes('hint library-hint')
             self.box = ui.element('div').classes('library')
-            self.shelf_title = ui.label(say('From the Chrome Web Store'))
-            self.shelf_title.classes('section-title library-shelf-title')
-            self.shelf_box = ui.element('div').classes('shelf')
+            self.shelf_box = ui.element('div')
             ui.label(say(EXTENSION_DROP_HINT)).classes('hint library-hint')
             self._add_drop(page)
         self.show_rows()

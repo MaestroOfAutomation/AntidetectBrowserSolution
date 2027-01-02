@@ -13916,6 +13916,21 @@
               "5b0d2c44"
             ]
           },
+          "first_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Run Id",
+            "description": "For a run that the person has started with “Try again”: the run whose place it takes.",
+            "examples": [
+              "9e0b77d1"
+            ]
+          },
           "task_id": {
             "type": "string",
             "title": "Task Id",

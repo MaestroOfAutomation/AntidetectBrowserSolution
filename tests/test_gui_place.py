@@ -182,7 +182,7 @@ async def test_language_is_picked_in_settings(state: GuiState, shells: list[GuiS
     '/?page=proxies&profile_id=p3',
     '/?page=tasks',
     '/?page=tasks&task_id=t1&batch_id=b1&shown_filter=failed',
-    '/?page=tasks&task_id=t1&batch_id=b1&run_id=r1&view=pictures',
+    '/?page=tasks&task_id=t1&batch_id=b1&run_id=r1&view=details',
     '/?page=tasks&task_id=t1&batch_id=b1&view=form',
     '/?page=tasks&task_id=t1&batch_id=b1&view=repeat',
     '/?page=tasks&task_id=t2&view=form',
@@ -351,7 +351,7 @@ async def test_page_of_short_break_goes_on(state: GuiState):
 async def test_closed_tab_is_forgotten(state: GuiState, shells: list[GuiShell]):
     """Вкладку закрыли: её страница уходит с сервера сразу, а набранное в форме задачи сохранено."""
     async with user_simulation(lambda: render_shell(state, shells)) as user:
-        client = await user.open('/?page=tasks')
+        client = await user.open('/?page=tasks&view=new')
         shells[0].tasks_page.form.task.prompt = 'Buy a cup'
         [listener] = [
             listener
@@ -476,3 +476,17 @@ async def test_page_is_dark_from_first_frame(state: GuiState, shells: list[GuiSh
     has_dark_css = START_CSS_BY_THEME[GuiTheme.DARK] in response.text
     assert has_dark_css is (theme is not GuiTheme.LIGHT)
     assert ('@media (prefers-color-scheme: dark) { body' in response.text) is (theme is GuiTheme.SYSTEM)
+
+
+async def test_menu_goes_back_to_list(state: GuiState, shells: list[GuiShell]):
+    """Профиль открыт поверх списка: «Profiles» в меню возвращает список, из него и из адреса страница профиля ушла."""
+    async with user_simulation(lambda: render_shell(state, shells)) as user:
+        await user.open('/?profile_id=p2')
+        [shell] = shells
+        editor = shell.view_by_page['profiles'].editor
+        assert editor.opened_id == 'p2'
+        with user:
+            assert read_address(shell._read_address())['profile_id'] == 'p2'
+            shell._press_page('profiles')
+            assert editor.opened_id == ''
+            assert 'profile_id' not in read_address(shell._read_address())

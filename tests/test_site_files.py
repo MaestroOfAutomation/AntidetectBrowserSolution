@@ -88,7 +88,7 @@ def test_site_gets_only_open_files(files: SiteFiles, home: Path, place: str, is_
     assert caught.value.code == 'file_closed'
     # Отказ не выдаёт, есть ли такой файл, и говорит, что может сделать человек.
     assert 'is not there or not open to sites' in str(caught.value)
-    assert 'Settings, AI agents' in str(caught.value)
+    assert 'Settings, For developers' in str(caught.value)
 
 
 def test_name_is_looked_up_beside_agent(files: SiteFiles, home: Path):

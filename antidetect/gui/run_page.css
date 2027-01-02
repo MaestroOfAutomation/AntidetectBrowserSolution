@@ -1,0 +1,112 @@
+/* Trap: an element with 'container-type' holds 'position: fixed' inside of itself, the large screen is fixed. */
+.tasks.run-open > .task-view { container-type: normal; }
+.run-sheet { height: 100%; display: flex; flex-direction: column; min-width: 0; }
+.run-head { gap: var(--gap-s); }
+.run-head > .btn-icon { margin-left: -8px; }
+.run-head > .page-title { flex: 0 1 auto; }
+.run-state { flex: none; max-width: 50%; display: flex; align-items: center; gap: 7px; font-weight: 500; }
+.run-state.go { color: var(--accent); }
+.run-state.muted { color: var(--text-2); }
+.run-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+.run-buttons { flex: none; display: flex; align-items: center; gap: var(--gap-s); }
+.run-about { flex: none; display: flex; align-items: center; gap: 0 20px; height: 28px; padding: var(--gap-xs) var(--page-pad) 0;
+             color: var(--text-2); white-space: nowrap; overflow: hidden; }
+.run-about > * { flex: none; }
+.run-about > :first-child { flex: 0 1 auto; min-width: 40px; max-width: 50%; }
+.run-sheet > .run-offer { min-height: 40px; margin: var(--gap-s) var(--page-pad) 0; padding: 4px var(--gap-m); border: 0;
+                          border-radius: 10px; background: var(--chip); }
+
+.run-columns { flex: 1 1 0; min-height: 0; display: grid; gap: 24px; padding: 12px var(--page-pad) 20px;
+               grid-template-columns: minmax(320px, min(64%, (100vh - 388px) * 1.6)) minmax(0, 1fr); }
+.run-left, .run-right { min-width: 0; min-height: 0; display: flex; flex-direction: column; }
+/* The frame of the screen that the person drives lies outside of its box. */
+.run-left { overflow: hidden auto; margin: -4px; padding: 4px; }
+.run-left > .screen { flex: none; }
+.run-right { gap: var(--gap-l); }
+
+.run-reason { flex: none; display: flex; flex-direction: column; gap: var(--gap-s); margin-bottom: var(--gap-l); padding: 14px 16px;
+              border-radius: 10px; background: var(--chip); }
+.run-reason[data-look=failed] { background: color-mix(in srgb, var(--bad) 8%, transparent); }
+.run-reason[data-look=unclear] { background: color-mix(in srgb, var(--warn) 10%, transparent); }
+.reason-title { max-height: 96px; overflow-y: auto; font-size: 16px; line-height: 24px; font-weight: 600;
+                overflow-wrap: anywhere; }
+[data-look=failed] > .reason-title { color: var(--bad); }
+[data-look=unclear] > .reason-title { color: var(--warn); }
+.reason-line { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--gap-s) var(--gap-m); }
+.reason-field { flex: 1 1 160px; min-width: 0; max-width: 280px; }
+
+.run-found { flex: none; display: flex; flex-wrap: wrap; gap: var(--gap-m) var(--gap-xl); padding-top: 14px; }
+.found-cell { flex: 1 1 110px; min-width: 0; max-width: 280px; }
+.found-cell:only-child { max-width: none; }
+.found-value.clamped { -webkit-line-clamp: 1; font-size: 16px; line-height: 24px; font-weight: 600; white-space: pre-line; }
+.found-cell:only-child > .found-value { -webkit-line-clamp: 4; }
+.found-value.none { font-weight: 400; font-size: 14px; color: var(--text-2); }
+.run-more { flex: none; display: flex; flex-wrap: wrap; gap: 0 var(--gap-l); padding-top: var(--gap-s); }
+.run-others { flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--gap-l); padding-top: 18px; }
+.other-run { min-width: 0; display: flex; align-items: center; gap: 10px; padding: 0; border: 0; background: none;
+             color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.other-run > img { flex: none; width: 76px; height: 48px; object-fit: cover; object-position: top; border-radius: 6px;
+                   background: var(--bg-side); box-shadow: 0 0 0 1px var(--line); }
+.other-run > img:not([src]) { visibility: hidden; }
+.other-run > span { min-width: 0; }
+.other-run .hint { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.other-run:hover .cut { text-decoration: underline; }
+
+.run-talk { flex: none; display: flex; flex-direction: column; gap: var(--gap-m); }
+.say-line { display: flex; align-items: flex-end; gap: 6px; }
+.say-line .q-field { flex: 1 1 0; min-width: 0; }
+.say-line textarea, .say-note textarea { max-height: 160px; }
+.say-line.quiet:has(textarea:placeholder-shown) > .q-btn { display: none; }
+.say-with { display: flex; align-items: center; gap: var(--gap-xs); margin-top: -8px; }
+.say-with .q-field__control, .say-with .q-field__native, .say-with .q-field__marginal { min-height: 24px; height: 24px;
+  padding: 0; font-size: 12px; }
+.say-note.q-textarea .q-field__native { min-height: 72px; }
+.question, .driving { display: flex; flex-direction: column; gap: var(--gap-s); padding: 12px 16px; border-radius: 10px; }
+.question { background: color-mix(in srgb, var(--warn) 10%, transparent); }
+.question-title { font-weight: 600; color: var(--warn); }
+.question-text { max-height: 200px; margin-top: -6px; overflow-y: auto; overflow-wrap: anywhere; white-space: pre-line; }
+.answer-line { display: flex; flex-wrap: wrap; gap: var(--gap-s); }
+.answer-line > .q-btn { max-width: 100%; }
+.question .q-btn.btn-default { background: var(--bg); }
+.driving { background: var(--selected); }
+.driving-title, .know-title { font-weight: 600; }
+.driving-line { display: flex; gap: var(--gap-s); }
+.driving-line > .q-icon { flex: none; width: 18px; font-size: 18px; line-height: 20px; color: var(--accent); }
+.know { display: flex; flex-direction: column; gap: 6px; }
+
+.run-heading { flex: none; display: flex; align-items: baseline; justify-content: space-between; gap: var(--gap-s); }
+.group-title { font-size: 16px; line-height: 24px; font-weight: 600; }
+.steps, .run-details { flex: 1 1 0; min-height: 0; margin: -10px -10px 0; overflow-y: auto; }
+.run-details { padding: 0 10px 20px; }
+/* One column of times for all steps: '1:02:03' is wider than '0:08'. */
+.steps { display: grid; grid-template-columns: minmax(46px, max-content) minmax(0, 1fr); column-gap: var(--gap-s);
+         align-content: start; }
+.run-details > .section-title:not(:first-child) { padding-top: var(--gap-m); }
+/* Trap: a text with 'overflow: hidden' counts as 0 in an automatic row, the time beside it then adds an empty line. */
+.step-row { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; grid-auto-rows: max-content;
+            padding: 5px 10px 7px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit;
+            text-align: left; cursor: pointer; }
+.step-row:hover { background: var(--hover); }
+.step-row.picked { background: var(--selected); }
+.step-time { grid-row: 1 / span 2; font-size: 12px; line-height: 20px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+.step-done { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; line-height: 20px;
+             overflow-wrap: anywhere; }
+.step-seen { grid-column: 2; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical;
+             font-size: 12px; line-height: 16px; color: var(--text-2); overflow-wrap: anywhere; }
+.picked > :is(.step-done, .step-seen) { display: block; white-space: pre-line; }
+.step-row.now > .step-done { color: var(--accent); }
+.step-row.ok > .step-done { color: var(--ok); }
+.step-row.note > .step-done { color: var(--text-2); }
+.step-close-up { grid-column: 2; max-width: 240px; max-height: 120px; margin-top: 6px; border-radius: 6px;
+                 box-shadow: 0 0 0 1px var(--line); }
+
+@media (max-width: 1239px) {
+  .run-columns { gap: 20px; }
+}
+/* A narrow window has the steps below the page. */
+@media (max-width: 899px) {
+  .run-columns { display: flex; flex-direction: column; overflow-y: auto; }
+  .run-left, .run-right { flex: none; overflow: visible; }
+  .run-left { margin: 0; padding: 0; }
+  .steps, .run-details { flex: none; overflow: visible; }
+}

@@ -11,6 +11,7 @@ class Places:
 
     def __init__(self):
         self.paused_models: set[str] = set()
+        self.full_batches: set[str] = set()
         self.queue = RunQueue(is_paused=lambda run: run.model in self.paused_models, on_work=self.take_work)
         self.is_working = False
         self.begun: list[str] = []
@@ -185,3 +186,20 @@ async def test_waiting_runs_let_computer_sleep(places: Places):
     for slot in list(places.queue.slots):
         slot.leave()
     assert not places.is_working
+
+
+async def test_full_start_begins_no_runs(places: Places):
+    """Запуск истратил разрешённое: начатый прогон доделывает и после вопроса получает место, новые ждут слова."""
+    places.queue.is_start_full = lambda run: run.batch_id in places.full_batches
+    slots = [places.add(name=f'a{number}', batch='a', limit=2) for number in range(4)]
+    assert await places.find_begun() == ['a0', 'a1']
+    places.full_batches = {'a'}
+    slots[0].release()
+    places.jobs.append(asyncio.create_task(places.work(slots[0])))
+    slots[1].leave()
+    places.add(name='b0', batch='b', limit=2)
+    assert await places.find_begun() == ['a0', 'b0']
+    assert [run.profile_name for run in places.queue.list_stopped()] == ['a2', 'a3']
+    places.full_batches = set()
+    slots[0].leave()
+    assert await places.find_begun() == ['a2']

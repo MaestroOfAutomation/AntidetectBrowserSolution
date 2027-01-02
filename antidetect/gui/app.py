@@ -76,6 +76,7 @@ from antidetect.gui.constants import (
     REFRESH_INTERVAL_S,
     REPORT_BUTTON_TITLE,
     ROW_MENU_SCRIPT,
+    SCROLLBAR_SCRIPT,
     SHORTCUTS_SCRIPT,
     START_CSS_BY_THEME,
     TAG_ROW_SCRIPT,
@@ -90,6 +91,7 @@ from antidetect.gui.handover_bar import HandoverBar
 from antidetect.gui.language import LANGUAGE, say, say_template, say_titles
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.live_pictures import LivePictures
+from antidetect.gui.live_screen import LiveScreen
 from antidetect.gui.login_codes import CodeDesk
 from antidetect.gui.login_texts import CODE_SCRIPT
 from antidetect.gui.logins import LoginsPage
@@ -728,6 +730,17 @@ class GuiShell:
             item.set_visibility(page == 'tasks')
         self._mark(item_by_name=self.item_by_page, open_name=page)
 
+    def _press_page(self, page: str):
+        """
+        Show a page from the navigation, its list and not the profile that was open over it.
+        """
+        self._open_page(page)
+        view: LoginsPage | TablePage | TasksPage | None = (
+            self.view_by_page.get(page)
+        )
+        if isinstance(view, ProfilesPage | ProxiesPage):
+            view.editor.show_list()
+
     def _open_proxy_list(self):
         """
         Open the Proxies page with the field for a list of proxies.
@@ -782,7 +795,7 @@ class GuiShell:
             self.item_by_page[name] = SideItem(
                 title=title,
                 icon=icon,
-                on_click=partial(self._open_page, name),
+                on_click=partial(self._press_page, name),
             )
         for tab, title in say_titles(AUTOMATION_TAB_TITLES).items():
             self.item_by_tab[tab] = SideItem(
@@ -871,11 +884,14 @@ class GuiShell:
             open_agent_connection=self.agents_dialog.show,
             open_profiles=partial(self._open_page, 'profiles'),
             check_proxies=lambda ids: self.proxies_page.check_proxies(ids),
+            check_quietly=lambda ids: self.proxies_page.check_quietly(ids),
         )
         self.show_failed = profiles_page.show_failed
         self.proxies_page = ProxiesPage(
             state=self.state,
             open_profiles=partial(self._open_page, 'profiles'),
+            run_action=profiles_page.run_action,
+            open_run=self._open_run,
         )
         self.view_by_page = {
             'profiles': profiles_page,
@@ -1336,6 +1352,7 @@ class GuiServer:
         app.add_middleware(ChangeMarker, on_change=self.state.mark_changed)
         RunPictures(self.state.ai).register(app)
         LivePictures(self.state).register(app)
+        self.state.screens.register(app)
         app.on_shutdown(self.state.save_forms)
         app.on_shutdown(
             lambda: self.state.cancel_starts(self.manager.store.profile_by_id),
@@ -1363,8 +1380,14 @@ class GuiServer:
         self._set_default_props()
         ui.add_css(Path(__file__).with_name('theme.css'), shared=True)
         ui.add_css(Path(__file__).with_name('tables.css'), shared=True)
+        ui.add_css(Path(__file__).with_name('tasks.css'), shared=True)
+        ui.add_css(Path(__file__).with_name('task_form.css'), shared=True)
+        ui.add_css(Path(__file__).with_name('live_screen.css'), shared=True)
+        ui.add_css(Path(__file__).with_name('run_page.css'), shared=True)
+        ui.add_css(Path(__file__).with_name('profile_page.css'), shared=True)
         ui.add_body_html(SHORTCUTS_SCRIPT, shared=True)
         ui.add_body_html(LIVE_PICTURES_SCRIPT, shared=True)
+        LiveScreen.add_script()
         ui.add_body_html(PALETTE_SCRIPT, shared=True)
         ui.add_body_html(DOUBLE_CLICK_SCRIPT, shared=True)
         ui.add_body_html(CODE_SCRIPT, shared=True)
@@ -1372,6 +1395,7 @@ class GuiServer:
         ui.add_body_html(PAGE_CLOSED_SCRIPT, shared=True)
         ui.add_body_html(CONNECTION_LOST_SCRIPT, shared=True)
         ui.add_body_html(HEADER_FIT_SCRIPT, shared=True)
+        ui.add_body_html(SCROLLBAR_SCRIPT, shared=True)
         ui.add_body_html(TAG_ROW_SCRIPT, shared=True)
         ui.add_body_html(ROW_MENU_SCRIPT, shared=True)
         # A window that is minimized for 5 minutes sleeps on macOS, a tab in the background in

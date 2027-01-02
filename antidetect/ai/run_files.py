@@ -27,8 +27,10 @@ class RunFiles:
         downloads: SiteDownloads,
         folder: Path,
         on_change: Callable[[], None],
+        is_page_taken: Callable[[], bool] = lambda: False,
     ):
         self.run: AiRun = run
+        self.is_page_taken: Callable[[], bool] = is_page_taken
         self.reader: PageReader = reader
         self.downloads: SiteDownloads = downloads
         self.folder: Path = folder
@@ -124,7 +126,8 @@ class RunFiles:
         """
         Begin to work on a file that a site gives before the end of the run.
         """
-        if self.run.status not in ACTIVE_STATUSES:
+        # What the person downloads while they drive the page is not for the AI.
+        if self.run.status not in ACTIVE_STATUSES or self.is_page_taken():
             return
 
         taking: asyncio.Task[None] = asyncio.create_task(self._take(download))

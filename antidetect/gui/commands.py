@@ -3,6 +3,7 @@ from functools import partial
 
 from nicegui import ui
 
+from antidetect.ai.structures import AiTask
 from antidetect.gui.constants import (
     ARRANGE_WINDOWS_NOTE,
     ASKED_EVENTS,
@@ -86,6 +87,14 @@ class CommandBook:
         self.open_page('profiles')
 
         return action()
+
+    def _run_on_tasks(self, action: Callable[[], object]):
+        """
+        Show the page of the tasks and do something there.
+        """
+        self.open_page('tasks')
+        self.tasks_page.open_tab('tasks')
+        action()
 
     def _open_proxy(self, address: str):
         """
@@ -552,6 +561,7 @@ class CommandBook:
             ('phone-numbers', say('Phone numbers')),
             ('webhook', say('Messages about AI tasks')),
             ('api', say('Scripts and API')),
+            ('agent-files', say('Files for sites')),
             ('folders', say('Folders')),
             ('paths', say('Use another binary')),
         ]
@@ -690,7 +700,7 @@ class CommandBook:
             ('report', say(REPORT_TITLE), 'bug_report', self.menu.show_report),
             (
                 'config',
-                say('Move settings, proxies and tasks to another computer'),
+                say('Move to another computer'),
                 'import_export',
                 partial(self.menu.show_setting, 'config'),
             ),
@@ -714,7 +724,7 @@ class CommandBook:
             ),
             (
                 'import-task',
-                say('Import an automation'),
+                say('Import a task'),
                 'file_open',
                 self._import_task,
             ),
@@ -750,6 +760,54 @@ class CommandBook:
             for theme, title in PALETTE_THEMES.items()
             if theme is not self.store.settings.theme
         ]
+
+    def _list_task_commands(self, task: AiTask) -> list[Command]:
+        """
+        Return what the palette can do with a task of the AI.
+        """
+        name: str = task.title
+        commands: list[Command] = [
+            Command(
+                key=f'task:{task.task_id}',
+                title=name,
+                icon='sym_o_smart_toy',
+                run=partial(self._open_task, task.task_id),
+                words=self._generate_words('task'),
+                hint=say('AI task'),
+            ),
+        ]
+        commands += [
+            Command(
+                key=f'{key}:{task.task_id}',
+                title=title,
+                icon=f'sym_o_{icon}',
+                run=partial(self._run_on_tasks, action),
+                name=name,
+                words=self._generate_words(key),
+            )
+            for key, title, icon, action in (
+                (
+                    'edit-task',
+                    say('Edit the task {name}', name=name),
+                    'edit',
+                    partial(self.tasks_page.edit_task, task.task_id),
+                ),
+                (
+                    'task-notes',
+                    say('Experience of {name}', name=name),
+                    'psychology',
+                    partial(self.tasks_page.notes_dialog.show, task),
+                ),
+                (
+                    'share-task',
+                    say('Share the task {name}', name=name),
+                    'ios_share',
+                    partial(self.tasks_page.share_task, task.task_id),
+                ),
+            )
+        ]
+
+        return commands
 
     def _list_notes(self) -> list[Command]:
         """
@@ -794,16 +852,7 @@ class CommandBook:
         ]
         for profile in self.store.list_profiles():
             commands += self._list_profile_commands(profile)
-        commands += [
-            Command(
-                key=f'task:{task.task_id}',
-                title=task.title,
-                icon='sym_o_smart_toy',
-                run=partial(self._open_task, task.task_id),
-                words=self._generate_words('task'),
-                hint=say('AI task'),
-            )
-            for task in self.state.ai.list_tasks()
-        ]
+        for task in self.state.ai.list_tasks():
+            commands += self._list_task_commands(task)
 
         return commands + self._list_proxy_commands()

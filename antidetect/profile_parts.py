@@ -1,11 +1,15 @@
 import asyncio
+import os
+import secrets
 import shutil
-from collections.abc import Coroutine, Iterator
+from collections.abc import AsyncIterator, Coroutine, Iterator
+from contextlib import asynccontextmanager
 from pathlib import Path
-from typing import TypeVar
+from typing import Self, TypeVar
 
 from pydantic import BaseModel, JsonValue, ValidationError
 
+import antidetect
 from antidetect.constants import (
     BROWSER_DIR,
     CACHE_FOLDER_NAMES,
@@ -19,7 +23,7 @@ from antidetect.constants import (
 )
 from antidetect.leftovers import finish
 from antidetect.sealed_file import SealedReader, SealedWriter
-from antidetect.structures import PackedPart, PartKind
+from antidetect.structures import PackedContents, PackedPart, PartKind
 
 Outcome = TypeVar('Outcome')
 Packed = TypeVar('Packed', bound=BaseModel)
@@ -100,6 +104,15 @@ class MovedFiles:
             CACHE_FOLDER_NAMES.isdisjoint(parts)
             and parts[-1] not in LEVELDB_SERVICE_FILES
         )
+
+    @staticmethod
+    def is_run_file(name: str) -> bool:
+        """
+        Check if a name is good in the folder of a run: '004.jpg', 'files/report.pdf'.
+        """
+        parts: list[str] = name.split('/')
+
+        return len(parts) <= 2 and all(map(MOVED_NAME_PATTERN.fullmatch, parts))
 
     @staticmethod
     def narrow_preferences(
@@ -187,14 +200,19 @@ class PartWriter:
             content=model.model_dump_json().encode(),
         )
 
-    def write_file(self, name: str, path: Path):
+    def write_file(
+        self,
+        name: str,
+        path: Path,
+        kind: PartKind = PartKind.FILE,
+    ):
         """
-        Write a file of a profile piece by piece.
+        Write a file of a profile or of a run piece by piece.
         """
         with path.open('rb') as file:
             left_size: int = path.stat().st_size
             self._write_head(
-                PackedPart(kind=PartKind.FILE, size=left_size, name=name),
+                PackedPart(kind=kind, size=left_size, name=name),
             )
             while left_size:
                 piece: bytes = file.read(min(left_size, self.piece_size))
@@ -206,6 +224,41 @@ class PartWriter:
                 self.sealed.write(piece)
                 self.written_size += len(piece)
                 left_size -= len(piece)
+
+    @classmethod
+    @asynccontextmanager
+    async def create(
+        cls,
+        path: Path,
+        password: str,
+        format_number: int,
+    ) -> AsyncIterator[Self]:
+        """
+        Create a file under a password, it gets its name once everything is in it.
+        """
+        part_path: Path = path.with_name(
+            f'{path.name}.{secrets.token_hex(4)}.part',
+        )
+        sealed: SealedWriter | None = None
+        try:
+            sealed = await finish(
+                asyncio.to_thread(
+                    SealedWriter,
+                    path=part_path,
+                    password=password,
+                    version=antidetect.__version__,
+                    format_number=format_number,
+                ),
+            )
+            yield cls(sealed)
+            await finish(asyncio.to_thread(sealed.finish))
+            os.replace(part_path, path)
+
+        except BaseException:
+            if sealed:
+                sealed.drop()
+            part_path.unlink(missing_ok=True)
+            raise
 
 
 class PartReader:
@@ -241,6 +294,9 @@ class PartReader:
         is_name_wrong: bool = (
             part.kind is PartKind.FILE
             and not MovedFiles.is_moved(part.name)
+        ) or (
+            part.kind is PartKind.RUN_FILE
+            and not MovedFiles.is_run_file(part.name)
         )
         if part.size > self.sealed.size or is_name_wrong:
             raise self.sealed.generate_damage()
@@ -266,6 +322,16 @@ class PartReader:
         except ValidationError:
             # The error of pydantic has the cookies: 'input_value={"name": "sid", "value": ...'.
             raise self.sealed.generate_damage() from None
+
+    def read_contents(self) -> PackedContents:
+        """
+        Read the first record of a file.
+        """
+        head: PackedPart | None = self.read_head()
+        if not head or head.kind is not PartKind.CONTENTS:
+            raise self.sealed.generate_damage()
+
+        return self.read_model(part=head, model=PackedContents)
 
     def _read_pieces(self, part: PackedPart) -> Iterator[bytes]:
         """

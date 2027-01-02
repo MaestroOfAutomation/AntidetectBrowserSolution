@@ -5,7 +5,12 @@ from antidetect.ai.constants import (
     CARD_NAME_PATTERN,
     SECRET_FIELD_PATTERN,
     SECRET_VALUE_PATTERN,
+    VALUE_END_PATTERN,
+    VALUE_JOINT_PATTERN,
+    WRITE_DOWN_PATTERN,
+    WRITTEN_DOWN_PATTERN,
 )
+from antidetect.ai.structures import AiTask, ValueKind, ValueSource
 from antidetect.secret_text import list_coded_forms
 
 PLACEHOLDER_PATTERN: re.Pattern = re.compile(r'\{([^{}\s][^{}]*)\}')
@@ -60,6 +65,59 @@ class ValueBook:
         return cls.is_secret_field(name) or bool(
             re.search(SECRET_VALUE_PATTERN, name, re.IGNORECASE),
         )
+
+    @staticmethod
+    def is_found_name(prompt: str, name: str) -> bool:
+        """
+        Check if a run finds a value itself: 'Write down {price}' -> True.
+        """
+        before, _, after = prompt.partition(f'{{{name}}}')
+        is_verb_before: bool = bool(
+            re.search(
+                f'{WRITE_DOWN_PATTERN}{VALUE_JOINT_PATTERN}$',
+                before,
+                re.IGNORECASE,
+            ),
+        )
+        if is_verb_before:
+            return bool(re.match(VALUE_END_PATTERN, after, re.IGNORECASE))
+
+        return bool(
+            re.match(
+                rf'(?:{VALUE_JOINT_PATTERN}(?<=\}}))?{WRITTEN_DOWN_PATTERN}',
+                after,
+                re.IGNORECASE,
+            ),
+        )
+
+    @classmethod
+    def is_left_to_run(cls, task: AiTask, name: str) -> bool:
+        """
+        Check if nobody has typed a value that the text asks a run to write down.
+        """
+        return (
+            not task.has_typed_text(name)
+            and not cls.is_secret_name(name)
+            and cls.is_found_name(prompt=task.prompt, name=name)
+        )
+
+    @classmethod
+    def list_old_found(cls, task: AiTask) -> list[str]:
+        """
+        Return the values of a task of 6.2 that a run finds now: {price} of 'Write down {price}'.
+        """
+        # 6.2 wrote 'I type it' for each new value.
+        sources: dict[str, ValueSource] = {
+            name: task.source_by_name.get(name, ValueSource())
+            for name in cls.list_names(task.prompt)
+        }
+
+        return [
+            name
+            for name, source in sources.items()
+            if source.kind is ValueKind.OWN
+            and cls.is_left_to_run(task=task, name=name)
+        ]
 
     def is_secret(self, name: str) -> bool:
         """

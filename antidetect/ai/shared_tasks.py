@@ -84,9 +84,9 @@ class TaskSharing:
             task.number = NumberChoice()
         if not task.uses_new_profiles:
             task.new_profiles = NewProfiles(browser=task.new_profiles.browser)
-        if task.path.prompt != task.prompt:
+        if task.path.prompt != task.run_prompt:
             task.path = TaskPath()
-        if task.result_names.prompt != task.prompt:
+        if task.result_names.prompt != task.run_prompt:
             task.result_names = ResultNames()
 
     @staticmethod
@@ -275,6 +275,7 @@ class TaskSharing:
                 ValueKind.NUMBER: f'{number.service_title}, {number.country_title}, at 5sim',
                 ValueKind.TWO_FACTOR: 'a 2FA code',
                 ValueKind.LOGIN: f'the {part_title} of an account',
+                ValueKind.FOUND: 'found by the AI',
             }
             if source.kind in text_by_kind:
                 lines.append(f'{name}: {translate(text_by_kind[source.kind].strip(", "))}')
@@ -299,7 +300,7 @@ class TaskSharing:
             'WHAT PHOTOS HAVE TO SHOW': ', '.join(task.result_names.looks or []),
             'COLUMNS OF THE EXPORT': ', '.join(task.result_choice.columns),
             'RULES FOR ALL TASKS': shared.rules,
-            'WHAT THE AI REMEMBERS': task.notes,
+            'EXPERIENCE OF THE TASK': task.notes,
         }
         for notes in shared.site_notes:
             text_by_title[f'ABOUT {notes.host}'] = notes.text
@@ -418,7 +419,7 @@ class TaskSharing:
 
         if head.kind != 'abs-automation':
             raise ConfigFormatError(
-                f'This is no automation: its text starts with “{SHARED_TASK_PREFIX}”.',
+                f'This is no task: its text starts with “{SHARED_TASK_PREFIX}”.',
             )
 
         try:
@@ -427,10 +428,10 @@ class TaskSharing:
         except ValidationError:
             if self.service.manager.store.is_newer(head.version):
                 raise ConfigFormatError(
-                    f'The automation is from version {head.version}: update the app first.',
+                    f'The task is from version {head.version}: update the app first.',
                 ) from None
 
-            raise ConfigFormatError('The automation is damaged: ask for it again.') from None
+            raise ConfigFormatError('The task is damaged: ask for it again.') from None
 
     def _find_source(self, shared: SharedTask) -> AiSource | None:
         """
@@ -465,7 +466,7 @@ class TaskSharing:
         task.model = task.model if source else ''
         task.number.operator = ''
         task.number.max_price = 0.0
-        task.plan.week_days = []
+        task.plan = task.plan.switch(is_on=False)
         own_rules: str = self.service.manager.store.settings.ai_rules.strip()
         if shared.rules and shared.rules != own_rules:
             task.notes = f'{shared.rules}\n{task.notes}'.strip()

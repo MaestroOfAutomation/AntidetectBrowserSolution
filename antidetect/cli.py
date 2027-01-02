@@ -1364,6 +1364,10 @@ class Cli:
         """
         for profile in transferred:
             self.write(profile.name)
+            if profile.taken_name:
+                self.write(
+                    f'  {profile.taken_name} is here already: the new profile is {profile.name}',
+                )
             for note in profile.notes:
                 self.write(f'  {note}')
         if any(profile.is_from_other_system for profile in transferred):

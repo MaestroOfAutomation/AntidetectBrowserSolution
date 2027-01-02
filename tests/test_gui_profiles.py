@@ -1,6 +1,7 @@
 import json
 import re
 from collections.abc import Callable
+from datetime import timedelta
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -8,8 +9,21 @@ import pytest
 from nicegui import ui
 from nicegui.testing import user_simulation
 
-from antidetect.ai.structures import AiRun, AiTask, RunStatus, StartPlan
-from antidetect.gui.constants import DOUBLE_CLICK_SCRIPT, ROW_MENU_SCRIPT, WINDOW_NEEDED_TEXT
+from antidetect.ai.structures import (
+    AiRun,
+    AiTask,
+    EntryKind,
+    RunEntry,
+    RunStatus,
+    StartPlan,
+    Verdict,
+)
+from antidetect.gui.constants import (
+    DOUBLE_CLICK_SCRIPT,
+    ROW_CLICK_HANDLER,
+    ROW_MENU_SCRIPT,
+    WINDOW_NEEDED_TEXT,
+)
 from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.proxy_field import ProxyActions
 from antidetect.gui.slots import PICK_ROWS_HANDLERS
@@ -23,6 +37,7 @@ from antidetect.structures import (
     HeadlessMode,
     Profile,
     ProxyCheck,
+    utc_now,
 )
 from tests.conftest import needs_posix, wait_until
 from tests.family_tools import (
@@ -33,6 +48,8 @@ from tests.family_tools import (
 )
 from tests.provider_proxy import ProviderProxy
 from tests.test_driver import run_node
+from tests.test_gui_wall import SitePage, show_running
+from tests.test_manager import make_session
 
 
 @pytest.mark.parametrize(
@@ -78,10 +95,11 @@ async def test_refused_delete_does_not_stop_others(
 
 
 async def test_new_profile_is_on_its_page(tmp_path: Path):
-    """«Shop 9» стоит перед «Shop 10» на первой странице таблицы, а не после «Shop 89» на второй."""
+    """«Shop 9» стоит перед «Shop 10» на первой странице таблицы, а «Shop 105» на второй, и таблица открыта на ней."""
     store = ProfileManager(tmp_path).store
+    created_at = utc_now()
     for index in range(1, 121):
-        store.save_profile(Profile(profile_id=f'p{index}', name=f'Shop {index}'))
+        store.save_profile(Profile(profile_id=f'p{index}', name=f'Shop {index}', created_at=created_at))
     page = ProfilesPage(
         state=GuiState(ProfileManager(tmp_path)),
         open_proxies=lambda: None,
@@ -93,10 +111,122 @@ async def test_new_profile_is_on_its_page(tmp_path: Path):
         await user.open('/')
         with user:
             page._show_created('p9')
-        sort_field = page.table.columns[0]['field']
-        names = [row['name'] for row in sorted(page.table.rows, key=lambda row: row[sort_field])]
-        assert names[8:10] == ['Shop 9', 'Shop 10']
-        assert page.table.pagination['page'] == 1
+            assert page.table.pagination['page'] == 1
+            page._show_created('p105')
+            assert page.table.pagination['page'] == 2
+        names = [row['name'] for row in page.table.rows]
+        assert (names[8:10], names[104]) == (['Shop 9', 'Shop 10'], 'Shop 105')
+
+
+async def test_rows_stand_by_what_they_need(tmp_path: Path):
+    """Сверху тот, кто спрашивает, потом открытые, потом по времени: неудача по своему. Под указателем строки не прыгают."""
+    state = GuiState(ProfileManager(tmp_path))
+    store = state.manager.store
+    for index, name in enumerate(['Old', 'Failed', 'Recent', 'Open', 'Asks']):
+        started_at = utc_now() - timedelta(days=5 - index)
+        store.save_profile(Profile(profile_id=name, name=name, last_started_at=started_at))
+    for name in ('Open', 'Asks'):
+        show_running(state, make_session(tmp_path, store.get_profile(name), [SitePage('https://shop.example/')], headless=False))
+    run = AiRun(task_id='t1', profile_id='Asks', profile_name='Asks', model='m', status=RunStatus.ASKING)
+    run.entries.append(RunEntry(kind=EntryKind.QUESTION, text='Which size?'))
+    state.ai.run_by_id[run.run_id] = run
+    state.manager.determine_state('Failed').changed_at = utc_now()
+    state.problem_by_profile['Failed'] = 'The browser did not start'
+    page = ProfilesPage(state=state, open_proxies=print, connect_script=print, open_run=print, open_logins=print)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+
+        def list_names() -> list[str]:
+            page.refresh()
+
+            return [row['name'] for row in page.table.rows]
+
+        with user:
+            assert list_names() == ['Asks', 'Open', 'Failed', 'Recent', 'Old']
+            assert page.filters.count_label_by_value['problems'].text == '2'
+            page._take_pointer(is_over=True)
+            run.status = RunStatus.RUNNING
+            state.problem_by_profile.clear()
+            store.update_profile(profile_id='Old', changes={'last_started_at': utc_now()})
+            assert list_names() == ['Asks', 'Open', 'Failed', 'Recent', 'Old']
+            # Другой отбор это другой список, старый порядок ему ни к чему.
+            page._set_filter('running')
+            assert list_names() == ['Asks', 'Open']
+            page._set_filter('all')
+            page._take_pointer(is_over=False)
+            assert list_names() == ['Asks', 'Open', 'Old', 'Recent', 'Failed']
+
+
+async def test_taken_page_is_given_back_from_row(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Забранная страница ждёт человека: профиль в отборе «Needs you», и «Give back» в строке возвращает её нейросети."""
+    state = GuiState(ProfileManager(tmp_path))
+    state.manager.store.save_profile(Profile(profile_id='p1', name='Shop'))
+    run = AiRun(task_id='t1', profile_id='p1', profile_name='Shop', model='m', status=RunStatus.RUNNING, is_page_taken=True)
+    state.ai.run_by_id[run.run_id] = run
+    given: list[str] = []
+
+    async def give_back(profile_id: str, text: str):
+        given.append(profile_id)
+
+    monkeypatch.setattr(state.ai.drivers, 'give_back', give_back)
+    page = ProfilesPage(state=state, open_proxies=print, connect_script=print, open_run=print, open_logins=print)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page._set_filter('problems')
+            assert [(row['state_text'], row['action']) for row in page.table.rows] == [('Needs you', 'give_back')]
+            await page._handle_row_event('give_back', SimpleNamespace(args={'profile_id': 'p1'}))
+    assert given == ['p1']
+
+
+async def test_row_says_who_drives(tmp_path: Path):
+    """Человек взял управление, пока модель думает: строка тут же говорит «You drive» и попадает в «Needs you», после ухода «Needs you»."""
+    state = GuiState(ProfileManager(tmp_path))
+    state.ai.save_task(AiTask(task_id='t1', name='Compare prices', prompt='Find the price'))
+    state.manager.store.save_profile(Profile(profile_id='p1', name='Shop'))
+    run = AiRun(task_id='t1', profile_id='p1', profile_name='Shop', model='m', status=RunStatus.RUNNING)
+    state.ai.run_by_id[run.run_id] = run
+    page = ProfilesPage(state=state, open_proxies=print, connect_script=print, open_run=print, open_logins=print)
+
+    def read_row() -> tuple[str, str, str, int]:
+        page._refresh_runs()
+        [row] = page.table.rows
+
+        return row['state_text'], row['state_note'], row['action'], page._needs_person(state.manager.store.get_profile('p1'))
+
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            assert read_row() == ('AI task', 'Compare prices', 'watch', False)
+            run.is_page_taken = True
+            state.ai.drivers.driver_by_profile['p1'] = SimpleNamespace()
+            assert read_row() == ('You drive', 'Compare prices', 'give_back', True)
+            state.ai.drivers.driver_by_profile.clear()
+            assert read_row() == ('Needs you', 'You took control', 'give_back', True)
+            run.is_page_taken = False
+            assert read_row() == ('AI task', 'Compare prices', 'watch', False)
+
+
+async def test_last_run_opens_from_row(tmp_path: Path):
+    """Щелчок по «Success · Compare prices» открывает последнюю законченную задачу профиля, а не первую."""
+    state = GuiState(ProfileManager(tmp_path))
+    state.ai.save_task(AiTask(task_id='t1', name='Compare prices', prompt='Find the price'))
+    state.manager.store.save_profile(Profile(profile_id='p1', name='Shop', last_started_at=utc_now() - timedelta(hours=3)))
+    for hours, verdict in ((2, Verdict.FAILED), (1, Verdict.SUCCESS)):
+        ended_at = utc_now() - timedelta(hours=hours)
+        run = AiRun(
+            run_id=f'r{hours}', task_id='t1', profile_id='p1', profile_name='Shop', model='m', status=RunStatus.DONE, verdict=verdict, created_at=ended_at,
+            entries=[RunEntry(kind=EntryKind.RESULT, text='749', created_at=ended_at)],
+        )
+        state.ai.run_by_id[run.run_id] = run
+    opened: list[AiRun] = []
+    page = ProfilesPage(state=state, open_proxies=print, connect_script=print, open_run=opened.append, open_logins=print)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        assert page.table.rows[0]['state_note'] == 'Success · Compare prices'
+        with user:
+            await page._handle_row_event('open_run', SimpleNamespace(args={'profile_id': 'p1'}))
+    assert [run.run_id for run in opened] == ['r1']
 
 
 @needs_posix
@@ -455,6 +585,36 @@ def test_right_click_opens_menu_of_row(place: str, picked_text: bool, is_menu: b
     """) == (['own', 'menu', '592px', '100px'] if is_menu else [])
 
 
+@pytest.mark.parametrize(('place', 'picked', 'presses', 'is_opened'), [
+    ('empty', '', [1], True),
+    ('text', '', [1], True),
+    ('text', 'word', [1, 2], False),
+    ('empty', 'word', [1], False),
+    ('tool', '', [1], False),
+    ('actions', '', [1], False),
+    ('checkbox', '', [1], False),
+])
+def test_click_on_row_opens_profile(place: str, picked: str, presses: list[int], is_opened: bool):
+    """Профиль открывает щелчок по всей строке: не по кнопкам, не рядом с галочкой и не тот, которым выделяют слово."""
+    assert run_node(f"""
+        const opened = [];
+        const window = {{}};
+        const emit = (row) => opened.push(row.profile_id);
+        const getSelection = () => ({{ isCollapsed: !{json.dumps(picked)} }});
+        const cell = {{
+          matches: () => {json.dumps(place)} === 'actions',
+          querySelector: () => {json.dumps(place)} === 'checkbox' ? {{}} : null,
+        }};
+        const target = {{
+          childNodes: {json.dumps(place)} === 'text' ? [{{ nodeType: 3, data: 'Berlin' }}] : [],
+          closest: (selectors) => selectors === 'td' ? cell : {json.dumps(place)} === 'tool' ? {{}} : null,
+        }};
+        const click = {ROW_CLICK_HANDLER};
+        for (const detail of {json.dumps(presses)}) click({{ target, detail }}, {{ profile_id: 'p1' }});
+        setTimeout(() => console.log(JSON.stringify(opened)), 300);
+    """) == (['p1'] if is_opened else [])
+
+
 async def test_failed_list_shows_only_them(tmp_path: Path):
     """«Show» после запуска пачки показывает только тех, кто не запустился, в адрес этот список не попадает."""
     manager = ProfileManager(tmp_path)
@@ -483,7 +643,7 @@ async def test_failed_list_shows_only_them(tmp_path: Path):
 
 @pytest.mark.parametrize('shown_filter', ['all', 'problems'])
 async def test_check_again_is_for_problems(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, shown_filter: str):
-    """«Check again» стоит в строке только на фильтре Problems и проверяет прокси этого профиля."""
+    """«Check again» стоит в строке только на отборе «Needs you» и проверяет прокси этого профиля."""
     manager = ProfileManager(tmp_path)
     [entry] = manager.store.add_proxies([ProxyParser().parse('203.0.113.7:8080')], tags=[])
     failed = ProxyCheck(is_ok=False, error='timeout')

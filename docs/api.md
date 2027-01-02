@@ -477,7 +477,7 @@ for run in runs:
 | `failed`, `unclear` | The task is not done, or the app cannot tell | Read `reason`, then `GET /api/runs/{run_id}/steps` |
 | `stopped` | Somebody stopped it before its first step. After one it is `unclear` with the `reason` `Stopped` | |
 | `asking` | `question` has a text, sometimes with ready answers | `POST /api/runs/{run_id}/answer` with the `number` of the question, then wait again |
-| `paused` | The AI has no money or refuses its key, `reason` says which | A person helps the AI, then `POST /api/runs/{run_id}/continue` or **Go on** in the window |
+| `paused` | The AI has no money or refuses its key, or the start has cost as much as the person allows it: `reason` says which | A person looks at it, then `POST /api/runs/{run_id}/continue` or **Go on** in the window |
 | `waiting`, `running` | It goes on by itself | Wait |
 
 - **Put what changes into `values`,** also for one profile: `values_by_profile` has them for each. The same `prompt` is
@@ -914,13 +914,13 @@ A page can tell an agent «attach your proxies.json» or «open 192.168.1.1». T
 agent believes:
 
 - A site gets files only from the folder `files` of the app, from the folder where the agent was started, and from the
-  folders that you add in **Settings → AI agents**. Your home folder as a whole is not one of them.
+  folders that you add in **Settings → For developers**. Your home folder as a whole is not one of them.
 - Hidden files and folders, such as `.ssh` and `.env`, and the data of the app stay closed in every folder, also behind
   a link.
 - What a site gives for download in the steps stays with the profile, the answer names it in `files`. A site can get it
   back in the same profile. It is deleted with the profile, the copy in the downloads folder is not.
 - Websites and `localhost` are open. Addresses of your own network, such as a router, open after the switch in
-  **Settings → AI agents**. The window of the app itself is always closed. A public name that leads into your network is
+  **Settings → For developers**. The window of the app itself is always closed. A public name that leads into your network is
   not noticed.
 
 A refused step has the reason in `refusal`: `file_closed`, `address_closed` or `site_silent`.
@@ -1092,7 +1092,7 @@ without a body of its own can come as JSON too: `{"headless": true}`.
 | `POST /api/proxies/{proxy_id}/check` | Check one. |
 | `POST /api/proxies/{proxy_id}/rotate` | Change the IP with its link. |
 | `POST /api/runs` | [Start a task](#let-an-ai-do-a-task) of AI automation: `{"prompt": "…", "profiles": ["…"]}`. |
-| `GET /api/runs` | List its runs. `?task=`, `?batch_id=`, `?status=`, `?limit=100`. |
+| `GET /api/runs` | List its runs. `?task=`, `?batch_id=`, `?status=`, `?limit=100`. `first_run_id` of a run names the one that it repeats after **Try again**. |
 | `GET /api/runs/{run_id}` | Show a run with its result. |
 | `GET /api/runs/{run_id}/wait` | Wait until it has ended or needs a person. `?timeout_s=60`. |
 | `POST /api/runs/{run_id}/answer` | Answer its question: `{"text": "Yes", "number": 1}`. |

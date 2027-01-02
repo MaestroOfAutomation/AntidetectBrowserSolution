@@ -5,80 +5,62 @@ from urllib.parse import urlsplit
 from nicegui import ui
 from patchright.async_api import Error as PlaywrightError
 
-from antidetect.ai.structures import AiRun, RunStatus
+from antidetect.ai.structures import AiRun
 from antidetect.gui.constants import THROWAWAY_NOTE
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_finished
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.live_pictures import LivePictures
+from antidetect.gui.live_screen import ScreenDialog
 from antidetect.gui.profile_windows import ProfileWindows
 from antidetect.gui.rows import RowGenerator
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import WindowLayout, Worker
-from antidetect.gui.widgets import Buttons, Segments, Toast
+from antidetect.gui.widgets import Buttons, Toast
 from antidetect.launcher import BrowserSession
 from antidetect.profile_color import ProfileColors
 from antidetect.structures import Profile
 from antidetect.warm_up.structures import WarmUpRun
 
 
-class ViewSwitch(Segments):
+class ViewButton:
     """
-    Two buttons with pictures in place of words, the list of profiles and the wall.
+    Button that turns the list of profiles into the wall of live pages and back.
     """
 
     def __init__(self, on_pick: Callable[[str], object]):
-        super().__init__(
-            titles={'list': say('List'), 'wall': say('Wall')},
-            on_pick=on_pick,
-            label=say('View'),
-        )
-        self.icon_by_value: dict[str, str] = {
+        self.on_pick: Callable[[str], object] = on_pick
+        self.other_view: str = 'wall'
+        self.icon_by_view: dict[str, str] = {
             'list': 'sym_o_format_list_bulleted',
             'wall': 'sym_o_grid_view',
         }
-        self.hint_by_value: dict[str, str] = {
+        self.hint_by_view: dict[str, str] = {
             'list': say('List of all profiles'),
             'wall': say('Wall: live pages of the running profiles'),
         }
+        self.button: ui.button | None = None
 
-    def render(self, value: str):
+    def show(self, view: str):
         """
-        Add the buttons to the current container.
+        Offer the view that the page does not show.
         """
-        super().render(value)
-        for button_value, button in self.button_by_value.items():
-            button.set_text('')
-            button.props(f'icon={self.icon_by_value[button_value]}')
-            button.props['aria-label'] = self.titles[button_value]
-            button.props['title'] = self.hint_by_value[button_value]
+        self.other_view = 'list' if view == 'wall' else 'wall'
+        hint: str = self.hint_by_view[self.other_view]
+        self.button.props(f'icon={self.icon_by_view[self.other_view]}')
+        self.button.props['aria-label'] = hint
+        self.button.props['title'] = hint
 
-
-class PictureDialog:
-    """
-    Large live picture of a profile that runs without a window.
-    """
-
-    @staticmethod
-    def show(profile: Profile):
+    def render(self, view: str):
         """
-        Show the page of a profile until the dialog closes.
+        Add the button to the current container.
         """
-        with ui.dialog() as dialog, ui.card().props('flat').classes('dialog live'):
-            with ui.element('div').classes('dialog-line'):
-                ui.label(profile.name).classes('dialog-title cut')
-                ui.element('div').classes('space')
-                Buttons.icon(icon='close', label=say('Close'), on_click=dialog.close)
-            image: ui.element = ui.element('img').props('alt=""')
-            image.props['data-live'] = LivePictures.generate_url(
-                profile_id=profile.profile_id,
-                size='full',
-            )
-            ui.label(
-                say('The picture renews by itself. Clicks do not reach the page.'),
-            ).classes('hint')
-        dialog.on('hide', dialog.delete)
-        dialog.open()
+        self.button = Buttons.icon(
+            icon='grid_view',
+            label='',
+            on_click=lambda: self.on_pick(self.other_view),
+        )
+        self.show(view)
 
 
 class WallCard:
@@ -185,7 +167,7 @@ class WallCard:
                     on_click=partial(self.on_stop, self.profile_id),
                 )
                 self.stop_button.classes('btn-row')
-            self.site_label = ui.label().classes('hint cut')
+                self.site_label = ui.label().classes('hint cut')
 
 
 class WallView:
@@ -207,6 +189,7 @@ class WallView:
         self.on_edit: Callable[[str], object] = on_edit
         self.show_list: Callable[[], object] = show_list
         self.windows: ProfileWindows = ProfileWindows(state)
+        self.screen_dialog: ScreenDialog = ScreenDialog(state)
         self.profiles: list[Profile] = []
         self.card_by_id: dict[str, WallCard] = {}
         self.box: ui.element | None = None
@@ -246,7 +229,7 @@ class WallView:
             return Worker(
                 icon='sym_o_auto_awesome',
                 text=say_finished(self.rows.generate_run_text(run)),
-                needs_person=run.status is RunStatus.ASKING,
+                needs_person=run.needs_person,
             )
 
         agent_text: str = self.state.find_agent_text(profile_id)
@@ -319,7 +302,9 @@ class WallView:
             return
 
         if not self._has_window(session):
-            PictureDialog.show(self.state.manager.store.get_profile(profile_id))
+            self.screen_dialog.show(
+                self.state.manager.store.get_profile(profile_id),
+            )
             return
 
         try:

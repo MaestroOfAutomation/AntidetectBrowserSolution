@@ -1,4 +1,5 @@
 import json
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -32,7 +33,7 @@ from antidetect.store import ProxyNotFoundError
 from antidetect.structures import BrowserKind, GeoInfo, Profile, ProfileStatus, StickyExit
 from antidetect.warm_up.service import NewExitError, WarmUpService
 from antidetect.warm_up.structures import WarmUpRequest
-from tests.conftest import add_browser_data, wait_until
+from tests.conftest import add_browser_data, show_editor, wait_until
 
 BERLIN = GeoInfo(ip='198.51.100.1', country_code='DE', city='Berlin', timezone='Europe/Berlin')
 LOST_TEXT = (
@@ -326,7 +327,7 @@ async def test_window_start(
         await wait_until(lambda: error_text in state.find_problem(profile_id), 'В строке нет причины')
         profile = stand.manager.store.get_profile(name)
         row = RowGenerator(state).generate_profile_row(profile=profile, new_profile_id=None)
-        assert row['is_proxy_offered'] is error_text.startswith('Settings')
+        assert row.get('is_repair_offered', False) is error_text.startswith('Settings')
 
 
 @pytest.mark.parametrize('way', ['settings', 'profile', 'proxy'])
@@ -345,7 +346,7 @@ async def test_refusal_goes_with_its_cause(stand: SimpleNamespace, way: str, is_
     store.update_profile(profile_id=profile.profile_id, changes={'name': 'renamed'})
     row = RowGenerator(state).generate_profile_row(profile=profile, new_profile_id=None)
     assert row['status'] == 'failed'
-    assert row['reason'].startswith('Settings never') is is_throwaway
+    assert row['place_text'].startswith('Settings never') is is_throwaway
     if way == 'settings':
         store.update_settings({'never_own_ip': False})
     elif way == 'profile':
@@ -357,7 +358,7 @@ async def test_refusal_goes_with_its_cause(stand: SimpleNamespace, way: str, is_
         profile=store.get_profile('renamed'),
         new_profile_id=None,
     )
-    assert (row['status'], row['reason_class']) != ('failed', 'bad')
+    assert (row['status'], row['place_text_class']) != ('failed', 'bad')
     assert state.find_problem(profile.profile_id) == ''
     state.problem_by_profile[profile.profile_id] = 'The browser closed'
     assert state.find_problem(profile.profile_id) == 'The browser closed'
@@ -408,7 +409,7 @@ async def test_editor_offers_exception(
         stand.forbid()
     state = GuiState(stand.manager)
     editor = ProfileEditor(state=state, starter=ProfileStarter(state), on_created=lambda profile_id: None)
-    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
+    async with user_simulation(partial(show_editor, editor, profile.profile_id)) as user:
         await user.open('/')
         if not is_shown:
             await user.should_not_see(ALLOWS_OWN_IP_TITLE)

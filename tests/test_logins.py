@@ -245,7 +245,7 @@ def test_file_of_all_logins(book: LoginBook, tmp_path: Path):
     path = tmp_path / 'file.json'
     assert book.export_file(path, PASSWORD) == 2
     other = LoginBook(Store(tmp_path / 'other'))
-    assert [other.import_file(path, PASSWORD) for _ in range(2)] == [(2, 0), (0, 2)]
+    assert [other.import_file(path, PASSWORD)[:2] for _ in range(2)] == [(2, 0), (0, 2)]
     assert [(login.login, login.password, len(login.passkeys)) for login in other.list_logins()] == [('ann', 'Kq7', 1), ('bob', '', 0)]
 
 

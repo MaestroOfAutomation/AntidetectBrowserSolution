@@ -82,7 +82,7 @@ class ShareDialog:
 
     def _change(self, field_name: str, event: ValueChangeEventArguments):
         """
-        Take a part into the automation or leave it out.
+        Take a part into the task or leave it out.
         """
         setattr(self, field_name, event.value)
         self._show()
@@ -117,7 +117,7 @@ class ShareDialog:
         Open the choice in a dialog.
         """
         with ui.dialog() as self.dialog, ui.card().props('flat').classes('dialog wide'):
-            ui.label(say('Share automation')).classes('dialog-title')
+            ui.label(say('Share the task')).classes('dialog-title')
             ui.label(say(SHARE_TEXT))
             with ui.element('div').classes('sheet'):
                 self._add_switches()
@@ -139,7 +139,7 @@ class ShareDialog:
 
 class ShareImportDialog:
     """
-    Field for the automation of another person, then what it does.
+    Field for the task of another person, then what it does.
     """
 
     def __init__(
@@ -179,7 +179,7 @@ class ShareImportDialog:
         )
         self.card.clear()
         with self.card:
-            ui.label(say('Import this automation?')).classes('dialog-title')
+            ui.label(say('Import this task?')).classes('dialog-title')
             text: str = self.sharing.describe(
                 shared=shared,
                 translate=say_finished,
@@ -230,12 +230,12 @@ class ShareImportDialog:
         """
         self.card.clear()
         with self.card:
-            ui.label(say('Import automation')).classes('dialog-title')
+            ui.label(say('Import a task')).classes('dialog-title')
             self.area = ui.textarea(placeholder=say(SHARED_TASK_PLACEHOLDER))
             # Workaround: NiceGUI validates a field after each change and clears its error.
             self.area.without_auto_validation()
             self.area.props('rows=6 autofocus debounce=200').classes('mono w-full')
-            PropertySheet.name_control(control=self.area, title=say('Automation'))
+            PropertySheet.name_control(control=self.area, title=say('Task'))
             self.area.on_value_change(self._take_typed)
             self.area.error = problem or None
             with ui.element('div').classes('dialog-buttons'):

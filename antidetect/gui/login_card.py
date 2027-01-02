@@ -89,7 +89,7 @@ class LoginCard:
         """
         with (
             PropertySheet.add_row(say('Password')),
-            ui.element('div').classes('sheet-line'),
+            ui.element('div').classes('sheet-line value-line'),
         ):
             self.password_label = ui.label(SECRET_DOTS).classes('mono login-secret')
             self.eye_button = Buttons.icon(
@@ -114,7 +114,7 @@ class LoginCard:
             if self.login.login:
                 with (
                     PropertySheet.add_row(say('Login')),
-                    ui.element('div').classes('sheet-line'),
+                    ui.element('div').classes('sheet-line value-line'),
                 ):
                     ui.label(self.login.login).classes('login-secret')
                     self._add_copy(

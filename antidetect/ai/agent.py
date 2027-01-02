@@ -2,10 +2,11 @@ import asyncio
 import json
 import re
 from collections import Counter, defaultdict
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Coroutine, Sequence
 from itertools import pairwise
 from pathlib import Path
 from time import monotonic
+from typing import TypeVar
 
 from loguru import logger
 from patchright.async_api import Page
@@ -16,12 +17,16 @@ from antidetect.ai.actions import (
     ACTION_ERRORS,
     ActionError,
     ActionRunner,
+    PageTakenError,
     describe_error,
 )
 from antidetect.ai.constants import (
     AGENT_PROMPT,
     ASK_NUMBER_PROMPT,
     ASKED_NAMES_TEXT,
+    DRIVEN_ANSWERS,
+    DRIVEN_LOG_TEXT,
+    DRIVEN_TEXT,
     ERROR_PAGE_URL,
     EXIT_ANSWERS,
     FIGURE_PATTERN,
@@ -82,7 +87,15 @@ from antidetect.ai.two_factor_values import TwoFactorValues
 from antidetect.ai.value_book import PLACEHOLDER_PATTERN, ValueBook
 from antidetect.structures import replace_half_emoji
 
+T = TypeVar('T')
 FINAL_ACTIONS: frozenset[ActionKind] = frozenset({ActionKind.DONE, ActionKind.FAIL})
+# Trap: a click that stops after its mousedown can still send an order, a text sends nothing.
+STOPPABLE_ACTIONS: frozenset[ActionKind] = frozenset({
+    ActionKind.LOOK,
+    ActionKind.SCROLL,
+    ActionKind.TYPE,
+    ActionKind.WAIT,
+})
 
 
 class RefusedError(RuntimeError):
@@ -141,7 +154,18 @@ class Agent:
             book=self.book,
         )
         self.answer: asyncio.Future[str] | None = None
+        self.was_driven: bool = False
+        self.driver_text: str = ''
+        self.driving_note: str = ''
+        self.is_page_free: asyncio.Event = asyncio.Event()
+        self.is_page_free.set()
+        self.is_given_back: asyncio.Event = asyncio.Event()
+        self.is_given_back.set()
+        self.page_poll_s: float = 0.1
+        self.started_at: float = monotonic()
         self.waited_s: float = 0.0
+        self.stands_since: float | None = None
+        self.driven_s: float = 0.0
         self.max_cost_usd: float = max_cost_usd
         self.max_turns: int = 60
         self.max_names: int = 8
@@ -174,10 +198,41 @@ class Agent:
         self.max_shown_pages: int = 8
         self.max_shown_length: int = 1500
 
+    @property
+    def worked_s(self) -> float:
+        """
+        Return how long the run has worked, without the time when it waited.
+        """
+        now: float = (
+            monotonic()
+            if self.stands_since is None
+            else self.stands_since
+        )
+        waited_s: float = self.waited_s + self.model.paused_s
+
+        return self.run.duration_s + now - self.started_at - waited_s
+
+    def _let_clock_go(self):
+        """
+        Go on with the clock of the run after a wait.
+        """
+        if self.stands_since is not None:
+            self.waited_s += monotonic() - self.stands_since
+        self.stands_since = None
+
     def add_entry(self, entry: RunEntry):
         """
         Write a line of the run.
         """
+        entry.at_s = self.worked_s
+        if entry.picture:
+            entry.page_url = self.run.last_url
+        if entry.kind is EntryKind.PERSON or entry.text == DRIVEN_LOG_TEXT:
+            entry.driven_s = self.driven_s
+            self.driven_s = 0.0
+        if entry.text in (DRIVEN_TEXT, DRIVEN_LOG_TEXT):
+            entry.outcome = self.driving_note
+            self.driving_note = ''
         self.run.entries.append(entry)
         self.on_change()
 
@@ -185,7 +240,8 @@ class Agent:
         """
         Show a question to the person and wait for the answer.
         """
-        started_at: float = monotonic()
+        if self.stands_since is None:
+            self.stands_since = monotonic()
         self.answer = asyncio.get_running_loop().create_future()
         self.run.status = RunStatus.ASKING
         self.add_entry(
@@ -201,9 +257,11 @@ class Agent:
         self.last_seen = ''
         self.last_picture_name = None
         self.slot.release()
-        self.reader.release_choosers()
+        if not self.actions.is_page_taken:
+            self.reader.release_choosers()
         try:
             text: str = await self.answer
+            await self.is_given_back.wait()
 
         finally:
             self.answer = None
@@ -212,7 +270,7 @@ class Agent:
         self.on_change()
         await self.slot.acquire()
         self.run.status = RunStatus.RUNNING
-        self.waited_s += monotonic() - started_at
+        self._let_clock_go()
         self.add_entry(RunEntry(kind=EntryKind.PERSON, text=text))
 
         return text
@@ -224,6 +282,106 @@ class Agent:
         self.is_led = True
         self.path.forget()
         self.add_entry(RunEntry(kind=EntryKind.PERSON, text=text))
+
+    async def give_page(self):
+        """
+        Let the person drive the page, a step that the AI has begun there ends first.
+        """
+        self.was_driven = True
+        if self.stands_since is None:
+            self.stands_since = monotonic()
+        self.actions.is_page_taken = True
+        self.run.is_page_taken = True
+        self.is_given_back.clear()
+        self.on_change()
+        await self.is_page_free.wait()
+        self.reader.mouse.trail.is_over = True
+
+    def take_page(self, text: str):
+        """
+        Go on with the page that the person gives back, with their words about it.
+        """
+        self.actions.is_page_taken = False
+        self.run.is_page_taken = False
+        self.driver_text = text
+        self.reader.catch_choosers()
+        if not self.answer:
+            self._let_clock_go()
+        self.is_given_back.set()
+        self.on_change()
+        question: RunEntry = self.run.entries[-1]
+        # An open 'Yes' or 'No' stays open: it is about the AI and not about the page.
+        if (
+            not self.answer
+            or self.answer.done()
+            or question.answers not in ((), DRIVEN_ANSWERS)
+        ):
+            return
+
+        self.driver_text = ''
+        self.answer.set_result(text or DRIVEN_ANSWERS[0])
+
+    def note_driving(self, text: str):
+        """
+        Write down what became of the typing of the person, beside the line that they drive.
+        """
+        if not text:
+            return
+
+        last_entry: RunEntry = self.run.entries[-1]
+        if last_entry.text != DRIVEN_TEXT:
+            self.driving_note = text
+            return
+
+        last_entry.outcome = text
+        self.on_change()
+
+    async def _wait_page(self):
+        """
+        Wait while the person drives the page, the way of the run is not one of the AI then.
+        """
+        if not self.was_driven:
+            return
+
+        self.is_led = True
+        self.path.forget()
+        if self.actions.is_page_taken:
+            await self.ask_person(DRIVEN_TEXT, DRIVEN_ANSWERS)
+        else:
+            self.add_entry(RunEntry(kind=EntryKind.NOTE, text=DRIVEN_LOG_TEXT))
+        if self.driver_text:
+            self.hear(self.driver_text)
+        self.driver_text = ''
+        self.was_driven = False
+
+    async def _use_page(
+        self,
+        step: Coroutine[None, None, T],
+        can_stop: bool,
+    ) -> T:
+        """
+        Do a step on the page, one that can stop ends at once when the person takes the page.
+        """
+        self.is_page_free.clear()
+        job: asyncio.Task[T] = asyncio.create_task(step)
+        try:
+            while not job.done():
+                await asyncio.wait([job], timeout=self.page_poll_s)
+                if job.done() or not self.actions.is_page_taken:
+                    continue
+
+                if self.actions.is_page_idle:
+                    self.is_page_free.set()
+                elif can_stop:
+                    job.cancel()
+                    await asyncio.wait([job])
+                    raise PageTakenError('the person has taken the page')
+
+            return job.result()
+
+        finally:
+            job.cancel()
+            self.is_page_free.set()
 
     def _list_orders(self) -> str:
         """
@@ -318,6 +476,8 @@ class Agent:
             if entry.kind is EntryKind.STEP:
                 number += 1
                 lines.append(f'{number}. {entry.text} -> {entry.outcome}')
+            elif entry.text in (DRIVEN_TEXT, DRIVEN_LOG_TEXT):
+                lines.append(f'{DRIVEN_LOG_TEXT} {entry.outcome}'.strip())
             elif entry.answers in (EXIT_ANSWERS, START_ANSWERS):
                 # 'The IP of ann has changed: 203.0.113.7 → …' is not for the provider.
                 continue
@@ -634,6 +794,9 @@ class Agent:
                     )
                     break
 
+            if self.was_driven:
+                break
+
             entry: RunEntry = RunEntry(
                 kind=EntryKind.STEP,
                 text=self.actions.describe(action=action, view=view),
@@ -658,9 +821,9 @@ class Agent:
                         entry=entry,
                     )
                 else:
-                    entry.outcome = await self.actions.run(
-                        action=action,
-                        view=view,
+                    entry.outcome = await self._use_page(
+                        step=self.actions.run(action=action, view=view),
+                        can_stop=action.do in STOPPABLE_ACTIONS,
                     )
 
             except ACTION_ERRORS as error:
@@ -668,7 +831,7 @@ class Agent:
                 reason: str = self.book.hide(describe_error(error))
                 entry.outcome = f'did not work: {reason[:600]}'
                 if action.do is ActionKind.ASK:
-                    self.run.entries.append(entry)
+                    self.add_entry(entry)
                 self._draw_mouse(entry=first_entry, number=index + 1)
                 self.on_change()
                 break
@@ -1008,10 +1171,20 @@ class Agent:
         """
         self.run.status = RunStatus.RUNNING
         self.on_change()
+        await self._wait_page()
         await self._open_start_address()
         while True:
+            await self._wait_page()
             await self._check_limits()
-            view, picture = await self.reader.read()
+            try:
+                view, picture = await self._use_page(
+                    step=self.reader.read(),
+                    can_stop=True,
+                )
+
+            except PageTakenError:
+                continue
+
             if self.reader.is_opened_again:
                 self.reader.is_opened_again = False
                 self.add_entry(
@@ -1041,7 +1214,12 @@ class Agent:
             turn: AgentTurn = recalled or await self._ask_model(view=view, picture=picture)
             has_looked: bool = self.has_looked
             self.has_looked = False
+            was_driven: bool = self.was_driven
+            await self._wait_page()
             self._keep_found(text_by_name=turn.found, view=view)
+            if was_driven:
+                continue
+
             first: AgentAction = turn.actions[0]
             if first.do in FINAL_ACTIONS:
                 self._finish(

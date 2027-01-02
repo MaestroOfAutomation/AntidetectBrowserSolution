@@ -12,8 +12,10 @@ from antidetect.constants import TRASH_DAYS
 from antidetect.gui.constants import (
     DELETE_ONE_TEXT,
     DELETE_TEXT,
+    ERASE_LIST_TEXT,
     ERASE_RUNS_TEXT,
     ERASE_TASK_TEXT,
+    LIST_ROW_PREFIX,
     LOGIN_ROW_PREFIX,
     REFRESH_INTERVAL_S,
     TASK_ROW_PREFIX,
@@ -49,6 +51,11 @@ class TrashDialog:
         self.state: GuiState = state
         self.manager: ProfileManager = state.manager
         self.formatter: Formatter = Formatter()
+        self.other_prefixes: tuple[str, ...] = (
+            LOGIN_ROW_PREFIX,
+            TASK_ROW_PREFIX,
+            LIST_ROW_PREFIX,
+        )
         self.seen_version: int = -1
         self.table: ui.table | None = None
         self.hint: ui.label | None = None
@@ -146,6 +153,16 @@ class TrashDialog:
                 size_bytes=trashed.size_bytes,
             )
             for trashed in self.state.ai.trash.list_deleted()
+        ]
+        rows += [
+            self._generate_row(
+                trash_id=f'{LIST_ROW_PREFIX}{trashed.trash_id}',
+                kind=say('List'),
+                name=f'{trashed.name} · {say("{count} lines", count=trashed.line_count)}',
+                deleted_at=trashed.deleted_at,
+                size_bytes=trashed.size_bytes,
+            )
+            for trashed in self.state.ai.list_trash.list_deleted()
         ]
 
         return sorted(rows, key=lambda row: row['deleted_at'], reverse=True)
@@ -268,6 +285,26 @@ class TrashDialog:
 
         self._report_tasks(restored)
 
+    async def _restore_lists(self, trash_ids: list[str]):
+        """
+        Bring deleted lists back, one whose name is taken by now gets another one.
+        """
+        for trash_id in trash_ids:
+            try:
+                list_name: str = await asyncio.to_thread(
+                    self.state.ai.list_trash.restore,
+                    trash_id,
+                )
+
+            except NotInTrashError:
+                continue
+
+            except OSError as error:
+                Toast.error(self.formatter.save_error(error))
+                continue
+
+            Toast.show(say('{name} is back.', name=list_name))
+
     async def restore(self, trash_ids: list[str]):
         """
         Bring something deleted back.
@@ -278,10 +315,13 @@ class TrashDialog:
         await self._restore_tasks(
             self._pick_ids(trash_ids, prefix=TASK_ROW_PREFIX),
         )
+        await self._restore_lists(
+            self._pick_ids(trash_ids, prefix=LIST_ROW_PREFIX),
+        )
         profile_ids: list[str] = [
             trash_id
             for trash_id in trash_ids
-            if not trash_id.startswith((LOGIN_ROW_PREFIX, TASK_ROW_PREFIX))
+            if not trash_id.startswith(self.other_prefixes)
         ]
         restored_profiles: list[RestoredProfile] = []
         for trash_id in profile_ids:
@@ -366,6 +406,7 @@ class TrashDialog:
         if login_ids:
             await self._erase_logins(login_ids)
         await self._delete(self.state.ai.trash.delete_all)
+        await self._delete(self.state.ai.list_trash.delete_all)
         await self._delete(self.manager.trash.delete_all)
 
     def _confirm_delete(self, trash_id: str, name: str):
@@ -408,6 +449,15 @@ class TrashDialog:
                 self._delete,
                 partial(self.state.ai.trash.remove, task_ids[0]),
             )
+        elif trash_id.startswith(LIST_ROW_PREFIX):
+            text = say(ERASE_LIST_TEXT)
+            on_confirm = partial(
+                self._delete,
+                partial(
+                    self.state.ai.list_trash.remove,
+                    trash_id.removeprefix(LIST_ROW_PREFIX),
+                ),
+            )
         ConfirmDialog.show(
             title=say('Delete {name} forever?', name=name),
             text=text,
@@ -420,7 +470,7 @@ class TrashDialog:
         Ask before everything in the trash is deleted for good.
         """
         has_profiles_only: bool = not any(
-            row['trash_id'].startswith((LOGIN_ROW_PREFIX, TASK_ROW_PREFIX))
+            row['trash_id'].startswith(self.other_prefixes)
             for row in self.table.rows
         )
         ConfirmDialog.show(

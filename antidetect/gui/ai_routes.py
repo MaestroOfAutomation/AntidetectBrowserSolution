@@ -127,6 +127,9 @@ class AiRoutes:
 
             return RunState.PAUSED if is_paused else RunState.WAITING
 
+        if self.service.is_start_stopped(run):
+            return RunState.PAUSED
+
         if run.status is RunStatus.WAITING and not run.is_opening:
             return RunState.WAITING
 
@@ -156,6 +159,10 @@ class AiRoutes:
         if pause:
             return pause.text
 
+        if self.service.is_start_stopped(run):
+            with LANGUAGE.speak_english():
+                return self.words.generate_limit(run)
+
         if state is RunState.WAITING:
             with LANGUAGE.speak_english():
                 return self.words.generate_wait(run) or None
@@ -174,6 +181,7 @@ class AiRoutes:
         return TaskRun(
             run_id=run.run_id,
             batch_id=run.batch_id,
+            first_run_id=run.first_run_id or None,
             task_id=run.task_id,
             profile_id=run.profile_id,
             profile=run.profile_name,
@@ -432,13 +440,16 @@ class AiRoutes:
         body: ContinueRequest = ContinueRequest(),
     ) -> TaskRun:
         """
-        Go on with an ended run, or with one whose AI has got its money or key.
+        Go on with an ended run, or with one that waits for money or a key of its AI.
         """
         run: AiRun = self._get_run(run_id)
         state: RunState = self._determine_state(run)
         pause: SourcePause | None = self.service.find_pause(run)
         if pause and pause.needs_person:
             self.service.retry_source(run.source_id)
+
+        elif self.service.is_start_stopped(run):
+            self.service.allow_more(run)
 
         elif state.is_working or state is RunState.ASKING:
             raise ApiError(

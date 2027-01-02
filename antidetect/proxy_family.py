@@ -160,16 +160,20 @@ class ProxyFamilies:
 
         return children
 
-    def get_child(self, profile_id: str) -> ProxyChild:
+    def generate_child(self, profile: Profile) -> ProxyChild:
         """
-        Return the exit of a profile without a request.
+        Generate the exit of a profile without a request, also of one that is not saved yet.
         """
-        profile: Profile = self.store.get_profile(profile_id)
-
         return self._generate_child(
             profile=profile,
             entry=self.store.get_proxy(profile.proxy_id),
         )
+
+    def get_child(self, profile_id: str) -> ProxyChild:
+        """
+        Return the exit of a saved profile without a request.
+        """
+        return self.generate_child(self.store.get_profile(profile_id))
 
     def _has_place(self, profile: Profile, entry: ProxyEntry) -> bool:
         """

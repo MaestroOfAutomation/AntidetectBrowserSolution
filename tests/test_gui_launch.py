@@ -267,26 +267,27 @@ async def test_stopping_lasts_until_browser_is_gone(state: GuiState):
     for pause_s in (0.0, 0.02):
         await asyncio.sleep(pause_s)
         row = make_row(state, profile)
-        assert (row['is_stopping'], row['is_busy'], row['status_text']) == (True, False, 'Stopping')
+        assert (row['action'], row['state_text']) == ('stopping', 'Stopping')
         assert state.list_stopping_ids() == [profile.profile_id]
     await stop
-    assert (make_row(state, profile)['is_stopping'], state.list_stopping_ids()) == (False, [])
+    assert (make_row(state, profile)['action'], state.list_stopping_ids()) == ('start', [])
 
 
 @pytest.mark.parametrize(
-    ('headless', 'reason', 'status_text'),
-    [(False, '', 'Running'), (True, 'Running, no window', 'Running, no window'), ('virtual', 'Running, no window', 'Running, no window')],
+    ('headless', 'end'),
+    [(False, 'just now'), (True, 'no window'), ('virtual', 'no window')],
 )
-async def test_row_says_no_window(state: GuiState, headless: HeadlessMode, reason: str, status_text: str):
+async def test_row_says_no_window(state: GuiState, headless: HeadlessMode, end: str):
     """Браузер без окна, в том числе запущенный скриптом, назван в строке, а кнопка у него обычная: Stop."""
     profile = add_profile(state)
     open_browser(state, profile, headless=headless)
     row = make_row(state, profile)
-    assert (row['reason'], row['status_text'], row['status']) == (reason, status_text, 'running')
+    assert (row['state_text'], row['action']) == ('Open', 'stop')
+    assert row['state_note'].endswith(end)
     stop = asyncio.create_task(ProfileStarter(state).stop(profile.profile_id))
     await asyncio.sleep(0)
     row = make_row(state, profile)
-    assert (row['reason'], row['status_text']) == ('', 'Stopping')
+    assert row['state_text'] == 'Stopping'
     await stop
 
 
@@ -367,9 +368,9 @@ async def test_restart_is_not_stopping(state: GuiState, monkeypatch: pytest.Monk
     restart = asyncio.create_task(ProfileStarter(state).restart(profile.profile_id))
     await asyncio.sleep(0.01)
     row = make_row(state, profile)
-    assert (row['last_started'], row['is_busy'], row['is_stopping']) == ('Restarting', True, False)
+    assert (row['state_text'], row['action']) == ('Restarting', 'cancel')
     state.cancel_starts([profile.profile_id])
-    assert make_row(state, profile)['is_stopping']
+    assert make_row(state, profile)['action'] == 'stopping'
     await restart
     assert 'start' not in state.manager.calls
 
@@ -459,7 +460,7 @@ async def test_bulk_start_waits_for_stopping(state: GuiState, monkeypatch: pytes
     await asyncio.sleep(0.02)
     start = asyncio.create_task(starter.start_many(profile_ids))
     await asyncio.sleep(0.01)
-    assert make_row(state, profiles[0])['last_started'] == 'Waiting'
+    assert make_row(state, profiles[0])['state_text'] == 'Waiting'
     assert 'start' not in state.manager.calls
     await asyncio.gather(stop, start)
     assert state.manager.calls.count('start') == 2
@@ -826,7 +827,7 @@ async def test_bulk_start_counts_failures(state: GuiState, monkeypatch: pytest.M
     monkeypatch.setattr(GuiState, 'is_abs_available', lambda self: False)
     profile_ids = [add_profile(state, name=f'Shop {index}').profile_id for index in range(2)]
     await ProfileStarter(state).start_many(profile_ids)
-    assert toasts == ['Started 0 of 2. 2 failed, see Problems.']
+    assert toasts == ['Started 0 of 2. 2 profiles did not start.']
 
 
 @pytest.mark.parametrize(('count', 'is_offered'), [(1, False), (2, True)])
@@ -849,7 +850,7 @@ async def test_failed_starts_are_shown(
     await ProfileStarter(state=state, show_failed=shown.append).start_many(profile_ids)
     assert (bool(buttons), toasts) == (is_offered, [])
     for text, button_title, show in buttons:
-        assert (text, button_title) == ('Started 0 of 2. 2 failed, see Problems.', 'Show')
+        assert (text, button_title) == ('Started 0 of 2. 2 profiles did not start.', 'Show')
         show()
     assert shown == [profile_ids] * is_offered
 
@@ -892,6 +893,18 @@ async def test_dead_start_marks_proxy(
     check = store.get_proxy(entry.proxy_id).check
     assert check.is_ok is is_proxy_ok
     assert is_proxy_ok or check.error == 'Timed out'
+
+
+async def test_report_of_start_survives_deletion(state: GuiState, ready_abs: None):
+    """Профили удалили во время запуска пачки: её итог всё равно виден на странице."""
+    profile_ids = [add_profile(state, name=f'Shop {index}').profile_id for index in range(2)]
+    state.manager.start_error = ProfileNotFoundError(f'No profile {profile_ids[0]}')
+    starter = ProfileStarter(state)
+    async with user_simulation(lambda: ui.button('Run', on_click=lambda: starter.start_many(profile_ids))) as user:
+        await user.open('/')
+        user.find('Run').click()
+        await wait_until(lambda: user.notify.messages, 'Итога нет')
+        assert user.notify.messages == ['Started 0 of 2. 2 canceled.']
 
 
 async def test_start_of_profile_deleted_elsewhere(state: GuiState, ready_abs: None, toasts: list[str]):

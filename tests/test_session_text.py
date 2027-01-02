@@ -1,3 +1,4 @@
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -18,6 +19,7 @@ from antidetect.structures import (
     ProxyCheck,
     ProxyEntry,
 )
+from tests.conftest import show_editor
 from tests.provider_proxy import ProviderProxy
 
 KNOWN_LINE = 'http://bob-country-us:secret@v2.proxyempire.io:5000'
@@ -159,9 +161,9 @@ async def test_panel_shows_ip_of_session(state: GuiState):
     profile = add_profiles(state, add_proxy(state, KNOWN_LINE), count=1)[0]
     save_exit(state, profile, '203.0.113.7')
     editor = ProfileEditor(state=state, starter=ProfileStarter(state), on_created=lambda profile_id: None)
-    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
+    async with user_simulation(partial(show_editor, editor, profile.profile_id)) as user:
         await user.open('/')
-        assert editor.proxy_field.state_line.label.text == 'DE 203.0.113.7 · checked just now'
+        assert editor.proxy_field.state_line.label.text == 'DE · 203.0.113.7 · checked just now'
 
 
 @pytest.mark.parametrize(
@@ -172,7 +174,7 @@ async def test_switch_shown_with_choice(state: GuiState, line: str, is_switch_sh
     """Переключатель есть только там, где его можно и включить, и выключить."""
     profile = add_profiles(state, add_proxy(state, line), count=1)[0]
     editor = ProfileEditor(state=state, starter=ProfileStarter(state), on_created=lambda profile_id: None)
-    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
+    async with user_simulation(partial(show_editor, editor, profile.profile_id)) as user:
         await user.open('/')
         assert editor.sticky_field.switch.visible is is_switch_shown
 
@@ -238,7 +240,7 @@ async def test_refused_session_is_told_once(state: GuiState, provider: ProviderP
     entry = add_proxy(state, f'http://bob:secret@127.0.0.1:{provider.port}', template=TEMPLATE)
     profile = state.manager.store.save_profile(Profile(name='Shop'))
     editor = ProfileEditor(state=state, starter=ProfileStarter(state), on_created=lambda profile_id: None)
-    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
+    async with user_simulation(partial(show_editor, editor, profile.profile_id)) as user:
         await user.open('/')
         editor.proxy_field.select.set_value(entry.proxy_id)
         await editor.proxy_field.state_line.try_session()

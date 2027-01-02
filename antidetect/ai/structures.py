@@ -1,9 +1,10 @@
+import asyncio
 import random
 from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Literal, NamedTuple
+from typing import Annotated, Literal, NamedTuple, Self
 
 from pydantic import (
     AliasChoices,
@@ -23,9 +24,11 @@ from antidetect.constants import NEW_PROFILE_ID
 from antidetect.structures import (
     BrowserKind,
     FingerprintPlatform,
+    PackedContents,
     ProxyEntry,
     Settings,
     StoredModel,
+    TransferredProfile,
     TypedPart,
     generate_short_id,
     utc_now,
@@ -76,6 +79,7 @@ class ValueKind(StrEnum):
     CODE = 'code'
     TWO_FACTOR = 'two_factor'
     LOGIN = 'login'
+    FOUND = 'found'
 
 
 class TroubleKind(StrEnum):
@@ -303,6 +307,77 @@ class Point(NamedTuple):
     y: float
 
 
+class HandStepKind(StrEnum):
+    """
+    Kind of a step that a person does over the live picture of a page.
+    """
+    ALIVE = 'alive'
+    REST = 'rest'
+    DOWN = 'down'
+    DRAG = 'drag'
+    UP = 'up'
+    WHEEL = 'wheel'
+    TEXT = 'text'
+    KEY = 'key'
+    PASTE = 'paste'
+
+
+class HandStep(BaseModel):
+    """
+    Step of a person over the live picture, with its place in the points of the page.
+    """
+    kind: HandStepKind
+    x: float = 0.0
+    y: float = 0.0
+    button: Literal['left', 'middle', 'right'] = 'left'
+    count: int = 1
+    dx: float = 0.0
+    dy: float = 0.0
+    # 'Shift', 'Control', 'Alt', 'Meta', as the keyboard of the person names them.
+    modifiers: tuple[str, ...] = ()
+    is_mac: bool = False
+    # A name of KeyboardEvent.key, or the letter of the place of a key: 'Enter', 'a'.
+    key: str = ''
+    text: str = ''
+
+    @property
+    def place(self) -> Point:
+        """
+        Return the place of the step on the page.
+        """
+        return Point(self.x, self.y)
+
+
+@dataclass
+class PersonPress:
+    """
+    Press of a button that the person has begun over the live picture.
+    """
+    step: HandStep
+    started_at: float
+    point: Point | None = None
+    is_over: bool = False
+    has_news: asyncio.Event = field(default_factory=asyncio.Event)
+
+
+class ListLine(BaseModel):
+    """
+    Line of a `<select>` of a page.
+    """
+    text: str
+    is_chosen: bool
+    is_locked: bool
+
+
+class CastFrame(NamedTuple):
+    """
+    Picture of the window of a tab with the size that its page has, in the points of a mouse.
+    """
+    picture: bytes
+    width: float
+    height: float
+
+
 @dataclass
 class MouseTrail:
     """
@@ -494,6 +569,18 @@ class ValueSource(StoredModel):
         )
 
     @property
+    def can_be_typed(self) -> bool:
+        """
+        Check if a person can type the value in place of its source.
+        """
+        return self.kind in (
+            ValueKind.OWN,
+            ValueKind.LIST,
+            ValueKind.MADE,
+            ValueKind.PASSWORD,
+        )
+
+    @property
     def is_hidden(self) -> bool:
         """
         Check if the value is a password or a code, whatever its name says.
@@ -522,6 +609,14 @@ class ValueSource(StoredModel):
             raw_source = raw_source | {'symbols': ''}
 
         return raw_source
+
+
+class TryValue(NamedTuple):
+    """
+    Value of the next try, one without a text comes from its source again.
+    """
+    source: ValueSource
+    text: str
 
 
 class NewProfiles(StoredModel):
@@ -691,8 +786,14 @@ class RunEntry(StoredModel):
     seen: str = ''
     is_recalled: bool = False
     picture: str | None = None
+    # Address of the page on the screenshot, without the secret values.
+    page_url: str = ''
     # What a step has looked closer at: '004-closer.jpg'.
     close_up: str | None = None
+    # Seconds of the run without its waits, older runs do not have them.
+    at_s: float | None = None
+    # How long the person has driven the page before it.
+    driven_s: float = 0.0
     created_at: datetime = Field(default_factory=utc_now)
 
 
@@ -705,6 +806,17 @@ class TrashedTask(StoredModel):
     name: str
     has_task: bool
     run_count: int
+    size_bytes: int
+    deleted_at: datetime = Field(default_factory=utc_now)
+
+
+class TrashedList(StoredModel):
+    """
+    Deleted list of values.
+    """
+    trash_id: str = Field(default_factory=generate_short_id)
+    name: str
+    line_count: int
     size_bytes: int
     deleted_at: datetime = Field(default_factory=utc_now)
 
@@ -732,6 +844,8 @@ class AiRun(StoredModel):
     name_template: str = ''
     row_id: str = ''
     batch_id: str = ''
+    first_run_id: str = ''
+    kept_names: list[str] = Field(default_factory=list)
     # Rows of the same start that wait until the person has seen this run: ['new-2', 'new-3'].
     waiting_row_ids: list[str] = Field(default_factory=list)
     is_from_script: bool = False
@@ -744,6 +858,7 @@ class AiRun(StoredModel):
     model: str
     status: RunStatus = RunStatus.WAITING
     is_opening: bool = Field(default=False, exclude=True)
+    is_page_taken: bool = Field(default=False, exclude=True)
     is_broken_off: bool = False
     verdict: Verdict | None = None
     verdict_reason: str = ''
@@ -770,8 +885,16 @@ class AiRun(StoredModel):
     turn_count: int = 0
     recalled_count: int = 0
     cost_usd: float = 0.0
+    start_limit_usd: float | None = None
     duration_s: float = 0.0
     created_at: datetime = Field(default_factory=utc_now)
+
+    @property
+    def place_id(self) -> str:
+        """
+        Return the place of the run in its start, all its tries share it.
+        """
+        return self.first_run_id or self.run_id
 
     @property
     def own_answers(self) -> list[MadeUpValue]:
@@ -785,11 +908,42 @@ class AiRun(StoredModel):
         ]
 
     @property
+    def needs_person(self) -> bool:
+        """
+        Check if the run waits for an answer or for its page that the person has taken.
+        """
+        return self.status is RunStatus.ASKING or self.is_page_taken
+
+    @property
+    def is_cut_short(self) -> bool:
+        """
+        Check if the person or the end of the app has stopped the run before its outcome.
+        """
+        has_outcome: bool = self.verdict not in (None, Verdict.UNCLEAR)
+
+        return (
+            self.status is RunStatus.STOPPED
+            and not has_outcome
+            and not self.is_verdict_by_person
+        )
+
+    @property
     def has_steps(self) -> bool:
         """
         Check if the run has done something in the browser.
         """
         return any(entry.kind is EntryKind.STEP for entry in self.entries)
+
+    @property
+    def has_begun(self) -> bool:
+        """
+        Check if the run has come to a page, a stop in the queue or a dead proxy ends it earlier.
+        """
+        return (
+            self.has_steps
+            or bool(self.result_by_name)
+            or self.verdict is Verdict.SUCCESS
+        )
 
     @property
     def is_queued(self) -> bool:
@@ -857,12 +1011,45 @@ class StartPlan(StoredModel):
     Days and times when a task starts by itself, Monday is 0 and no days mean never.
     """
     week_days: list[int] = Field(default_factory=list)
+    # [0, 2, 4] of a plan that is off, 6.2 reads only 'week_days' and starts nothing then.
+    off_days: list[int] = Field(default_factory=list)
     clock_times: list[time] = Field(default_factory=lambda: [time(hour=9)])
     # 45 is '09:00, 09:45, 10:30' from the first to the last time, 0 is the times above.
     interval_min: int = 0
     first_time: time = time()
     last_time: time = time(hour=23, minute=59)
     max_delay_min: int = 0
+
+    @property
+    def is_on(self) -> bool:
+        """
+        Check if the plan starts its task at all.
+        """
+        return bool(self.week_days)
+
+    @property
+    def is_set(self) -> bool:
+        """
+        Check if the person has chosen days once, a plan that is off keeps them.
+        """
+        return bool(self.week_days or self.off_days)
+
+    def switch(self, is_on: bool) -> Self:
+        """
+        Return the plan turned on or off, its days and times stay for the next time.
+        """
+        if is_on is self.is_on:
+            return self
+
+        if is_on:
+            changes: dict[str, object] = {
+                'week_days': self.off_days or list(range(7)),
+                'off_days': [],
+            }
+        else:
+            changes = {'week_days': [], 'off_days': self.week_days}
+
+        return self.model_copy(update=changes)
 
     @property
     def is_over_midnight(self) -> bool:
@@ -995,6 +1182,7 @@ class AiTask(StoredModel):
     parallel: int = 3
     is_headless: bool = False
     after_run: AfterRun = AfterRun.KEEP_UNSUCCESSFUL
+    start_limit_usd: float | None = None
     notes: str = ''
     path: TaskPath = Field(default_factory=TaskPath)
     result_names: ResultNames = Field(default_factory=ResultNames)
@@ -1031,6 +1219,18 @@ class AiTask(StoredModel):
         return self.name or self.prompt
 
     @property
+    def run_prompt(self) -> str:
+        """
+        Return the text that a model gets: 'Write down {price}' -> 'Write down price'.
+        """
+        prompt: str = self.prompt
+        for name, source in self.source_by_name.items():
+            if source.kind is ValueKind.FOUND:
+                prompt = prompt.replace(f'{{{name}}}', name)
+
+        return prompt
+
+    @property
     def row_ids(self) -> list[str]:
         """
         Return the rows of the task, a run for each: its profiles, or 'new-1' and 'new-2'.
@@ -1061,6 +1261,15 @@ class AiTask(StoredModel):
             text_by_name = typed.get(NEW_PROFILE_ID, {}) | text_by_name
 
         return text_by_name.get(name, '')
+
+    def has_typed_text(self, name: str) -> bool:
+        """
+        Check if the person has typed a value for a row.
+        """
+        return any(
+            text_by_name.get(name)
+            for text_by_name in self.text_by_name_by_profile.values()
+        )
 
     def set_typed_text(self, row_id: str, name: str, text: str):
         """
@@ -1114,12 +1323,59 @@ class ConfigExport(NamedTuple):
     problems: list[str]
 
 
-class ConfigImport(NamedTuple):
+class MovedKind(StrEnum):
     """
-    Problems of an import, with the file of what the app had before.
+    Part of what goes to another computer.
     """
+    PROFILES = 'profiles'
+    PROXIES = 'proxies'
+    TASKS = 'tasks'
+    RESULTS = 'results'
+    SETTINGS = 'settings'
+
+
+@dataclass
+class MovedIds:
+    """
+    Ids that things of another computer have on this one.
+    """
+    profile_id_by_id: dict[str, str] = field(default_factory=dict)
+    login_id_by_id: dict[str, str] = field(default_factory=dict)
+    proxy_id_by_id: dict[str, str] = field(default_factory=dict)
+    source_id_by_id: dict[str, str] = field(default_factory=dict)
+    task_id_by_id: dict[str, str] = field(default_factory=dict)
+
+
+class OpenedFile(NamedTuple):
+    """
+    File from another computer whose password fits, with what it has.
+    """
+    path: Path
+    password: str = ''
+    contents: PackedContents | None = None
+    config: ConfigFile | None = None
+
+
+class ComputerExported(NamedTuple):
+    """
+    Profiles that went into a file, with what could not go into it.
+    """
+    profiles: list[TransferredProfile]
     problems: list[str]
-    backup_path: Path
+
+
+@dataclass
+class ComputerImported:
+    """
+    Report of an import from another computer, with what is new here.
+    """
+    profiles: list[TransferredProfile] = field(default_factory=list)
+    login_count: int = 0
+    proxy_count: int = 0
+    tasks: list[AiTask] = field(default_factory=list)
+    run_count: int = 0
+    problems: list[str] = field(default_factory=list)
+    backup_path: Path | None = None
 
 
 class SharedTask(FileHead):

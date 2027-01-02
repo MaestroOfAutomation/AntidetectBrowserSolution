@@ -1,11 +1,12 @@
 import asyncio
 import dataclasses
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from functools import partial
 
 from nicegui import ui
 from nicegui.events import GenericEventArguments
 
+from antidetect.ai.structures import AiRun
 from antidetect.constants import OWN_EXIT_KINDS
 from antidetect.gui.constants import (
     MIXED_PLATFORMS,
@@ -264,7 +265,13 @@ class ProxiesPage(TablePage):
     Saved proxies with checks, their profiles and bulk actions.
     """
 
-    def __init__(self, state: GuiState, open_profiles: Callable[[], None]):
+    def __init__(
+        self,
+        state: GuiState,
+        open_profiles: Callable[[], None],
+        run_action: Callable[[str, str], Awaitable[None]] | None = None,
+        open_run: Callable[[AiRun], None] | None = None,
+    ):
         super().__init__(state=state, row_key='proxy_id', noun='proxy')
         starter: ProfileStarter = ProfileStarter(state)
         self.rows: RowGenerator = RowGenerator(state)
@@ -274,6 +281,8 @@ class ProxiesPage(TablePage):
             state=state,
             starter=starter,
             on_created=lambda profile_id: state.mark_changed(),
+            run_action=run_action,
+            open_run=open_run,
         )
         self.warm_up_hint: WarmUpHint = WarmUpHint(
             state=state,
@@ -519,9 +528,9 @@ class ProxiesPage(TablePage):
             for proxy_id in proxy_ids
         ))
 
-    async def check_proxies(self, proxy_ids: list[str]):
+    async def check_quietly(self, proxy_ids: list[str]) -> list[ProxyEntry]:
         """
-        Check proxies a few at a time and report how many work.
+        Check proxies a few at a time and return those that have an answer.
         """
         new_ids: list[str] = [
             proxy_id
@@ -530,7 +539,7 @@ class ProxiesPage(TablePage):
             and not self.state.tunnel.is_missing(proxy_id)
         ]
         if not new_ids:
-            return
+            return []
 
         if not self.state.proxy_checks:
             self.state.proxy_check_total = 0
@@ -545,14 +554,19 @@ class ProxiesPage(TablePage):
         self.state.proxy_checks.remove(check)
         self.state.checking_proxy_ids.difference_update(new_ids)
         self.state.mark_changed()
-        if check.cancelled() or len(new_ids) < 2:
+        if check.cancelled():
+            return []
+
+        return [entry for entry in check.result() if entry]
+
+    async def check_proxies(self, proxy_ids: list[str]):
+        """
+        Check proxies and report how many work, the row of a single one shows it.
+        """
+        entries: list[ProxyEntry] = await self.check_quietly(proxy_ids)
+        if len(entries) < 2:
             return
 
-        entries: list[ProxyEntry] = [
-            entry
-            for entry in check.result()
-            if entry
-        ]
         working_count: int = sum(
             bool(entry.check and entry.check.is_ok)
             for entry in entries
@@ -1087,23 +1101,11 @@ class ProxiesPage(TablePage):
 
     def _add_header(self):
         """
-        Add the title, the filters, the search and the main buttons.
+        Add the title, the search and the main buttons.
         """
-        with PageParts.add_header(say('Proxies')) as self.header:
-            with ui.element('div') as filter_box:
-                self.add_filters({
-                    'all': say('All'),
-                    'working': say('proxies|Working'),
-                    'failed': say('proxies|Failed'),
-                    'unused': say('Unused'),
-                })
-            self.add_search(say('Search IP, country, label, profile'))
+        with PageParts.add_header(say('Proxies')):
             ui.element('div').classes('space')
-            self.delete_failed_button = Buttons.quiet(
-                say('Delete failed…'),
-                on_click=lambda: self._confirm_delete(self._list_dead_ids()),
-            )
-            self.delete_failed_button.classes('bad')
+            self.add_search(say('Search IP, country, label, profile'))
             self.update_button = Buttons.quiet(
                 say('Update servers'),
                 on_click=self._update_servers,
@@ -1115,7 +1117,32 @@ class ProxiesPage(TablePage):
                 hint=say('Add proxies, shortcut N'),
                 on_click=self.open_add_dialog,
             )
-        self.header_tools = [filter_box, self.search_input, add_button]
+        self.header_tools = [self.search_input, add_button]
+
+    def _ask_delete_failed(self):
+        """
+        Ask before the proxies that do not work go.
+        """
+        self._confirm_delete(self._list_dead_ids())
+
+    def _add_words(self):
+        """
+        Add the row of words that filter the table.
+        """
+        with ui.element('div').classes('page-words') as words_row:
+            self.add_filters({
+                'all': say('All'),
+                'working': say('proxies|Working'),
+                'failed': say('proxies|Failed'),
+                'unused': say('Unused'),
+            })
+            with ui.element('div').classes('words-end'):
+                self.delete_failed_button = Buttons.quiet(
+                    say('Delete failed…'),
+                    on_click=self._ask_delete_failed,
+                )
+                self.delete_failed_button.classes('bad')
+        self.header_tools.append(words_row)
 
     def _add_empty_state(self):
         """
@@ -1135,21 +1162,9 @@ class ProxiesPage(TablePage):
         """
         Add the page to the current container.
         """
+        self.editor.render()
         self._add_header()
-        self.add_bulk_bar(
-            [
-                (say('verb|Check'), lambda: self.check_proxies(self.list_selected_ids())),
-                (say('Create profiles…'), self._open_create_dialog),
-                (
-                    say('Use for profiles…'),
-                    lambda: self._open_use_dialog(self.list_selected_ids()),
-                ),
-                (
-                    say('Delete…'),
-                    lambda: self._confirm_delete(self.list_selected_ids()),
-                ),
-            ],
-        )
+        self._add_words()
         self.tunnel_notice.render()
         self._add_empty_state()
         self.add_table(columns=PROXY_COLUMNS, slot_by_column={})
@@ -1166,4 +1181,18 @@ class ProxiesPage(TablePage):
                 partial(self._handle_child_event, event_name),
                 args=['profile_id'],
             )
+        self.add_bulk_bar(
+            [
+                (say('verb|Check'), lambda: self.check_proxies(self.list_selected_ids())),
+                (say('Create profiles…'), self._open_create_dialog),
+                (
+                    say('Use for profiles…'),
+                    lambda: self._open_use_dialog(self.list_selected_ids()),
+                ),
+                (
+                    say('Delete…'),
+                    lambda: self._confirm_delete(self.list_selected_ids()),
+                ),
+            ],
+        )
         self.start_refresh()

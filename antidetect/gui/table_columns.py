@@ -125,8 +125,10 @@ class TableColumns:
         name: str,
         book: ColumnBook | None = None,
         on_choose: Callable[[], object] | None = None,
+        rare_columns: frozenset[str] = frozenset(),
     ):
         self.name: str = name
+        self.rare_columns: frozenset[str] = rare_columns
         self.book: ColumnBook | None = book
         self.on_choose: Callable[[], object] | None = on_choose
         self.same_columns: set[str] = set()
@@ -138,7 +140,8 @@ class TableColumns:
         Return whether a column is shown, None when the width of the window decides.
         """
         look: TableLook = self.book.get_look(self.name)
-        usual: bool | None = False if column_name in self.same_columns else None
+        is_rare: bool = column_name in self.rare_columns | self.same_columns
+        usual: bool | None = False if is_rare else None
 
         return look.is_shown_by_column.get(column_name, usual)
 
@@ -177,7 +180,8 @@ class TableColumns:
         Hide a column or show it again, in a window without room for it too.
         """
         is_shown, has_room = event.args
-        is_usual: bool = has_room and column_name not in self.same_columns
+        is_rare: bool = column_name in self.rare_columns | self.same_columns
+        is_usual: bool = has_room and not is_rare
         is_wanted: bool | None = None if is_usual else True
         self.book.choose(
             name=self.name,

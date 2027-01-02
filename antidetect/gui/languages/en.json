@@ -167,10 +167,6 @@
     "one": "{count} run needs you",
     "other": "{count} runs need you"
   },
-  "{count} runs wait for you": {
-    "one": "{count} run waits for you",
-    "other": "{count} runs wait for you"
-  },
   "{count} runs have ended": {
     "one": "{count} run has ended",
     "other": "{count} runs have ended"
@@ -182,14 +178,6 @@
   "Delete these {count} runs?": {
     "one": "Delete this run?",
     "other": "Delete these {count} runs?"
-  },
-  "{count} fields by AI": {
-    "one": "{count} field by AI",
-    "other": "{count} fields by AI"
-  },
-  "{turn_count}, {count} steps from memory": {
-    "one": "{turn_count}, {count} step from memory",
-    "other": "{turn_count}, {count} steps from memory"
   },
   "{count} need you": {
     "one": "{count} needs you",
@@ -239,10 +227,6 @@
     "one": "{count} line is pasted into {name}.",
     "other": "{count} lines are pasted into {name}."
   },
-  "{count} more wait": {
-    "one": "{count} more waits",
-    "other": "{count} more wait"
-  },
   "{count} runs wait.": {
     "one": "{count} run waits.",
     "other": "{count} runs wait."
@@ -262,10 +246,6 @@
   "{count} more do not go on.": {
     "one": "{count} more does not go on.",
     "other": "{count} more do not go on."
-  },
-  "{count} AI answers": {
-    "one": "{count} AI answer",
-    "other": "{count} AI answers"
   },
   "{count} lines go with it.": {
     "one": "{count} line goes with it.",
@@ -338,10 +318,6 @@
   "Export {count} profiles with logins": {
     "one": "Export {count} profile with logins",
     "other": "Export {count} profiles with logins"
-  },
-  "Imported {count} profiles": {
-    "one": "Imported {count} profile",
-    "other": "Imported {count} profiles"
   },
   "{count} days": {
     "one": "{count} day",
@@ -479,10 +455,6 @@
     "one": "Take the other login of the page too",
     "other": "Take the other {count} logins of the page too"
   },
-  "{count} logins came to the page Logins.": {
-    "one": "{count} login came to the page Logins.",
-    "other": "{count} logins came to the page Logins."
-  },
   "Import {count} logins": {
     "one": "Import {count} login",
     "other": "Import {count} logins"
@@ -562,5 +534,97 @@
   "{count} runs of {name}": {
     "one": "{count} run of {name}",
     "other": "{count} runs of {name}"
+  },
+  "runs|{count} work": {
+    "one": "{count} works",
+    "other": "{count} work"
+  },
+  "runs|{count} wait": {
+    "one": "{count} waits",
+    "other": "{count} wait"
+  },
+  "{count} runs in 30 days": {
+    "one": "{count} run in 30 days",
+    "other": "{count} runs in 30 days"
+  },
+  "{count} runs in 30 days for {cost}": {
+    "one": "{count} run in 30 days for {cost}",
+    "other": "{count} runs in 30 days for {cost}"
+  },
+  "{count} more wait for your word": {
+    "one": "{count} more waits for your word",
+    "other": "{count} more wait for your word"
+  },
+  "Starts after one of the {count} that work": {
+    "one": "Starts after the {count} that works",
+    "other": "Starts after one of the {count} that work"
+  },
+  "{count} steps": {
+    "one": "{count} step",
+    "other": "{count} steps"
+  },
+  "{count} files": {
+    "one": "{count} file",
+    "other": "{count} files"
+  },
+  "{count} fields filled in by the AI itself": {
+    "one": "{count} field filled in by the AI itself",
+    "other": "{count} fields filled in by the AI itself"
+  },
+  "{count} runs": {
+    "one": "{count} run",
+    "other": "{count} runs"
+  },
+  "{name}, {count} lines left": {
+    "one": "{name}, {count} line left",
+    "other": "{name}, {count} lines left"
+  },
+  "{count} lines are added to {name}.": {
+    "one": "{count} line is added to {name}.",
+    "other": "{count} lines are added to {name}."
+  },
+  "All {count} starts": {
+    "one": "{count} start",
+    "other": "All {count} starts"
+  },
+  "{count} saved tabs": {
+    "one": "{count} saved tab",
+    "other": "{count} saved tabs"
+  },
+  "{count} starts": {
+    "one": "{count} start",
+    "other": "{count} starts"
+  },
+  "{count} starts, {cost} for the AI": {
+    "one": "{count} start, {cost} for the AI",
+    "other": "{count} starts, {cost} for the AI"
+  },
+  "{turn_count}, {count} steps from experience": {
+    "one": "{turn_count}, {count} step from experience",
+    "other": "{turn_count}, {count} steps from experience"
+  },
+  "takes {count} lines for each start": {
+    "one": "takes {count} line for each start",
+    "other": "takes {count} lines for each start"
+  },
+  "task|{count} starts": {
+    "one": "{count} start",
+    "other": "{count} starts"
+  },
+  "{count} proxies": {
+    "one": "{count} proxy",
+    "other": "{count} proxies"
+  },
+  "{count} tasks": {
+    "one": "{count} task",
+    "other": "{count} tasks"
+  },
+  "{count} names are taken here and get a number.": {
+    "one": "{count} name is taken here and gets a number.",
+    "other": "{count} names are taken here and get a number."
+  },
+  "{count} of them are here already.": {
+    "one": "{count} of them is here already.",
+    "other": "{count} of them are here already."
   }
 }

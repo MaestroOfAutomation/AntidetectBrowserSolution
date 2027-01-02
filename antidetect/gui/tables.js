@@ -5,6 +5,7 @@ const tableColumns = (() => {
   const styleByTable = {};
   const titlesByTable = new WeakMap();
   const spaceByTable = new WeakMap();
+  const needsByTable = new WeakMap();
   const narrowest = 48;
   const widest = 1600;
   // A column without a width of its own takes the rest of the window, but never less than this or
@@ -19,6 +20,10 @@ const tableColumns = (() => {
   const listTables = (name) => [...document.querySelectorAll('[data-table]')]
     .filter((table) => !name || table.dataset.table === name);
   const findMiddle = (table) => table.querySelector('.q-table__middle');
+  const readSpace = (middle) => {
+    const {paddingLeft, paddingRight} = getComputedStyle(middle);
+    return middle.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight);
+  };
   const findStyle = (name) => {
     styleByTable[name] ??= document.head.appendChild(document.createElement('style'));
     return styleByTable[name];
@@ -49,26 +54,139 @@ const tableColumns = (() => {
     return {widths, total: sum(widths)};
   };
 
+  // A text that does not fit takes what the other columns have to spare. What is still missing comes
+  // from the columns with a 'least', the last one first: a reason counts more than a long name.
+  // A table that is wider than the window gets narrower first.
+  const shareRoom = (columns, space = Infinity) => {
+    const main = columns.findIndex((column) => column.isFree);
+    const isNarrow = columns[main].width < columns[main].least;
+    const wanted = columns.map(({width, need, most, least, isFree}) => (
+      Math.max(Math.min(need, Math.max(most, width)), isFree ? least : 0)
+    ));
+    wanted[main] = Math.max(isNarrow ? 0 : columns[main].need, columns[main].least);
+    const spares = columns.map(({width}, index) => Math.max(width - wanted[index], 0));
+    const widths = columns.map(({width}) => width);
+    const spare = sum(spares);
+    let room = Math.max(spare - Math.max(sum(widths) - space, 0), 0);
+    const order = [...columns.keys()].filter((index) => index !== main);
+    for (const index of isNarrow ? [main, ...order] : [...order, main]) {
+      const given = Math.min(Math.max(wanted[index] - widths[index], 0), room);
+      widths[index] += given;
+      room -= given;
+      if (columns[index].least) continue;
+      for (const giver of [...columns.keys()].reverse()) {
+        const {least} = columns[giver];
+        const missing = Math.max(wanted[index] - widths[index], 0);
+        const left = least ? Math.max(widths[giver] - spares[giver] - least, 0) : 0;
+        widths[giver] -= Math.min(missing, left);
+        widths[index] += Math.min(missing, left);
+      }
+    }
+    const taken = spare ? 1 - room / spare : 0;
+    return widths.map((width, index) => Math.floor(width - spares[index] * taken));
+  };
+
+  const countShared = (columns, space) => {
+    // Trap: the whole widths of five columns add up to a pixel more than the table has.
+    const main = columns.findIndex((column) => column.isFree);
+    const exact = columns.map((column, index) => ({
+      ...column,
+      width: column.isFree && index !== main
+        ? Math.max(column.exactWidth, column.least)
+        : column.exactWidth,
+    }));
+    const widths = shareRoom(exact, space)
+      .map((width, index) => (columns[index].isFree ? Math.max(width, columns[index].least) : width));
+    return {widths, total: sum(widths)};
+  };
+
+  const readNeed = (cell) => {
+    const lines = [...cell.querySelectorAll('.first-line, .second-line')]
+      .filter((line) => line.lastElementChild);
+    if (!lines.length) {
+      const text = cell.querySelector('.clamped');
+      const isShort = !text || text.scrollHeight <= text.clientHeight + 1;
+      return isShort ? 0 : Math.ceil(cell.offsetWidth * text.scrollHeight / text.clientHeight);
+    }
+    return cell.offsetWidth + Math.max(...lines.map((line) => {
+      const hidden = [...line.querySelectorAll('.cut')]
+        .map((text) => Math.max(text.scrollWidth - text.clientWidth, 0));
+      const end = Math.max(...[...line.children].map((part) => part.getBoundingClientRect().right));
+      return sum(hidden) + Math.ceil(end - line.getBoundingClientRect().right) + 1;
+    }));
+  };
+  // The reason of a failure stands over several columns, each of them gives a part of its room.
+  const readNeedAt = (row, place) => {
+    let end = 0;
+    for (const cell of [...row.cells].filter((other) => other.offsetWidth)) {
+      end += cell.colSpan;
+      if (place < end) return Math.ceil(readNeed(cell) / cell.colSpan);
+    }
+    return 0;
+  };
+  // A text that changes every second must not move the columns: they only grow while the rows
+  // stay the same.
+  const readNeeds = (table) => {
+    const rows = [...table.querySelectorAll('tbody tr')];
+    const mark = `${rows.length} ${findMiddle(table).clientWidth} ${titlesByTable.get(table)}`;
+    const known = needsByTable.get(table);
+    const needs = known?.mark === mark ? {...known.needs} : {};
+    for (const [place, title] of listTitles(table).entries()) {
+      if (!title.dataset.column || title.classList.contains('col-actions')) continue;
+      const words = title.querySelector('.column-title');
+      const {paddingLeft, paddingRight} = getComputedStyle(title);
+      const head = words.scrollWidth + 20 + parseFloat(paddingLeft) + parseFloat(paddingRight);
+      const need = Math.max(...rows.map((row) => readNeedAt(row, place)), 0);
+      if (need) needs[title.dataset.column] = Math.max(needs[title.dataset.column] ?? 0, need, head);
+    }
+    return {mark, needs};
+  };
+  const isShared = (table) => Boolean(table.querySelector('thead th[data-most]'))
+    && !lookByTable[table.dataset.table]?.widths;
+
   const readColumns = (table) => {
     const style = findStyle(table.dataset.table);
     const middle = findMiddle(table);
     const left = middle.scrollLeft;
+    const needs = needsByTable.get(table)?.needs ?? {};
     style.disabled = true;
     const columns = listTitles(table).map((title) => ({
       key: title.dataset.column,
       width: title.offsetWidth,
+      exactWidth: title.getBoundingClientRect().width,
       isFree: Boolean(title.dataset.column) && !title.style.width,
-      least: parseFloat(title.style.minWidth) || freeWidth,
+      least: parseFloat(getComputedStyle(title).minWidth) || (title.style.width ? 0 : freeWidth),
+      most: Number(title.dataset.most) || 0,
+      need: needs[title.dataset.column] ?? title.offsetWidth,
     }));
     style.disabled = false;
     return {columns, left};
   };
 
+  // Where the text of each column begins, for the rows under a row. A hidden column begins halfway
+  // to the next one, the buttons of a wide table stay at the edge of the window.
+  const showPlaces = (table) => {
+    const start = table.querySelector('.q-table').getBoundingClientRect().left;
+    const middle = findMiddle(table);
+    const edge = middle.getBoundingClientRect().left + parseFloat(getComputedStyle(middle).paddingLeft);
+    const titles = [...table.querySelectorAll('thead th[data-column]')];
+    const places = titles.map((title) => title.offsetWidth
+      && title.getBoundingClientRect().left + parseFloat(getComputedStyle(title).paddingLeft)
+      - (title.dataset.column === 'actions' ? edge : start));
+    titles.forEach((title, index) => {
+      const next = places.find((place, other) => place && other > index);
+      places[index] ||= ((places[index - 1] ?? 0) + (next ?? 0)) / 2;
+      table.style.setProperty(`--at-${title.dataset.column}`, `${Math.round(places[index])}px`);
+    });
+  };
+
   const show = (table, columns) => {
     const name = table.dataset.table;
     const look = lookByTable[name] ?? {};
-    const space = findMiddle(table).clientWidth;
-    const {widths, total} = countWidths(columns, look, space);
+    const space = readSpace(findMiddle(table));
+    const {widths, total} = isShared(table)
+      ? countShared(columns, space)
+      : countWidths(columns, look, space);
     const scope = `[data-table="${CSS.escape(name)}"]`;
     const rules = total > space || widths ? [`${scope} .q-table { min-width: ${total}px; }`] : [];
     columns.forEach(({key}, index) => {
@@ -80,13 +198,15 @@ const tableColumns = (() => {
     const style = findStyle(name);
     if (style.textContent !== text) style.textContent = text;
     table.toggleAttribute('data-wide', total > space);
+    showPlaces(table);
     return Math.max(total - space, 0);
   };
 
   const fit = (table) => {
     const middle = findMiddle(table);
     if (!middle?.clientWidth || drag?.table === table) return;
-    spaceByTable.set(table, middle.clientWidth);
+    spaceByTable.set(table, readSpace(middle));
+    if (isShared(table)) needsByTable.set(table, readNeeds(table));
     const {columns, left} = readColumns(table);
     show(table, columns);
     middle.scrollLeft = left;
@@ -105,7 +225,7 @@ const tableColumns = (() => {
       const {column} = title.dataset;
       if (column) widths[column] = Math.floor(title.getBoundingClientRect().width);
     }
-    lookByTable[name] = {widths, space: findMiddle(table).clientWidth, overflow: 0};
+    lookByTable[name] = {widths, space: readSpace(findMiddle(table)), overflow: 0};
   };
 
   const resize = (table, columns, widthByColumn) => {
@@ -236,17 +356,28 @@ const tableColumns = (() => {
   const sizes = new ResizeObserver((changes) => {
     for (const {target} of changes) {
       const table = target.closest('[data-table]');
-      if (table && spaceByTable.get(table) !== target.clientWidth) fit(table);
+      if (table && spaceByTable.get(table) !== readSpace(target)) fit(table);
     }
   });
-  const watch = () => {
+  const areNeedsNew = (table) => {
+    if (!findMiddle(table).clientWidth) return false;
+    const known = needsByTable.get(table);
+    const {mark, needs} = readNeeds(table);
+    return mark !== known?.mark
+      || Object.keys(needs).some((column) => needs[column] > (known.needs[column] ?? 0));
+  };
+  const watch = (changes) => {
+    const changed = new Set(changes.map(({target}) => target.closest('[data-table]')));
     for (const table of listTables()) {
       const middle = findMiddle(table);
       if (!middle) continue;
       const titles = [...table.querySelectorAll('thead th')]
         .map((title) => `${title.dataset.column}:${title.className}`)
         .join('|');
-      if (titlesByTable.get(table) === titles) continue;
+      if (titlesByTable.get(table) === titles) {
+        if (changed.has(table) && isShared(table) && areNeedsNew(table)) fit(table);
+        continue;
+      }
       if (!titlesByTable.has(table)) sizes.observe(middle);
       titlesByTable.set(table, titles);
       fit(table);
@@ -264,6 +395,8 @@ const tableColumns = (() => {
 
   return {
     countWidths,
+    shareRoom,
+    readNeedAt,
     fitAll: (name) => listTables(name).forEach((table) => fitText(table)),
     reset,
     resetAll: () => Object.keys(lookByTable).forEach(reset),
@@ -298,10 +431,14 @@ const tableColumns = (() => {
   let showTimer = 0;
   let hideTimer = 0;
 
-  const isCut = (element) => element.scrollWidth > element.clientWidth + 1;
+  const isCut = (element) => element.scrollWidth > element.clientWidth + 1
+    || (element.matches('.clamped') && element.scrollHeight > element.clientHeight + 1);
   const findCut = (target) => {
     const typed = target.closest('[data-table] input[data-cell]:not(.secret)');
     if (typed) return isCut(typed) ? typed : null;
+    // '24 profiles' stands for their names, an open list shows them itself.
+    const list = target.closest('.full-list');
+    if (list) return list.dataset.full && !list.querySelector('.q-field--focused') ? list : null;
     let element = target.closest('.cut');
     while (element && !isCut(element)) element = element.parentElement.closest('.cut');
     return element;
