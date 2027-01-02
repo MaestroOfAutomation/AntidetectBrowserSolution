@@ -174,13 +174,14 @@ the list back, and the address of the page opens the same profile again:
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-editor-dark.png">
-  <img alt="The page of a profile: a Windows laptop with a German proxy and what sites see of it" src="screenshots/gui-editor-light.png">
+  <img alt="The page of an open profile: a Windows laptop in Berlin with its language and time, its logins, extensions and AI tasks, the live page of a shop with the button Take control, and what happened in the profile before" src="screenshots/gui-editor-light.png">
 </picture>
 </p>
 
 ### Wall of running profiles
 
-The second of the two buttons beside **New profile** shows the running profiles as a wall of their pages, live. A card
+The button with four squares at the right above the list shows the running profiles as a wall of their pages, live. A
+card
 says who works in the profile: the AI with its step, or a warm-up. A click brings the window of the profile to the
 front, or opens the live page of one without a window: press **Take control** there and
 [use it yourself](#take-control). The search and the tags work here too.
@@ -193,9 +194,9 @@ front, or opens the live page of one without a window: press **Take control** th
 
 ### Import profiles
 
-**⋮ → Import profiles…** beside **New profile** takes profiles from everywhere: from another antidetect browser, from a
-file or from a folder. The browsers that are installed on this computer are the first. Pick yours and follow the two or
-three steps on the screen:
+**Import profiles…** under the arrow of **New profile** takes profiles from everywhere: from another antidetect browser,
+from a file or from a folder. The browsers that are installed on this computer are the first. Pick yours and follow the
+two or three steps on the screen:
 
 | Browser | What it needs | What comes |
 | --- | --- | --- |
@@ -279,11 +280,11 @@ settings are gone: it does not go into the trash either. Files that you download
 start pages, extensions, language, time zone, window size. Cookies, logins, notes and the proxy stay out of it, and each
 profile made from a template gets a device of its own.
 
-- **⋮ → Several new profiles…** makes up to 500 of them at once, with a template or without one. With **Paste a list of
-  proxies** each profile gets the next proxy of the list. The window names the lines that are not proxies, and when
-  the proxies are too few, you say what the other profiles get. It names the browser of the new profiles: the one of the
-  template, or the one picked in Settings or for your first profile. It deletes a template too, the profiles made from it
-  stay.
+- **Several new profiles…** under the arrow of **New profile** makes up to 500 of them at once, with a template or
+  without one. With **Paste a list of proxies** each profile gets the next proxy of the list. The window names the lines
+  that are not proxies, and when the proxies are too few, you say what the other profiles get. It names the browser of the
+  new profiles: the one of the template, or the one picked in Settings or for your first profile. It deletes a template
+  too, the profiles made from it stay.
 - The panel **New profile**, **Create profiles** on the **Proxies** page and the import of a table offer the saved
   templates. A line of a table keeps its own proxy, notes and start pages, and its tags join those of the template.
 - A login in the address of a start page stays out too: `https://shop.example/?lang=de&token=ab12` becomes
@@ -518,7 +519,7 @@ a file can be dropped on the page. The same dialog has known ones, such as uBloc
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-extensions-dark.png">
-  <img alt="The page Extensions: each extension with the profiles where it loads, and below them extensions of the Chrome Web Store" src="screenshots/gui-extensions-light.png">
+  <img alt="The page Extensions: three extensions, what each one can do and where it loads, in the profiles with a tag, in every profile or in one" src="screenshots/gui-extensions-light.png">
 </picture>
 </p>
 
@@ -526,13 +527,13 @@ The button of an extension says where it loads: in every profile, in those with 
 in none. Later profiles with the tag load it too. **Extensions** on the page of a profile turns
 each one on or off for this profile alone.
 
-**Updates.** The app asks the Chrome Web Store once a day, over your own IP and not through your proxies, and puts a
-new version in when no open profile uses the extension. It checks the signature and the id. A version that wants new
-rights waits for your answer, and so does one that sites can see in several profiles when they could not see the
-old one. When a browser does not open a new version, the old one comes back at the same start. The data of the
-extension stays. The menu of an extension stops its updates, and **Settings → Behaviour → Check for updates** stops
-all of them. An extension from a file or added before 6.0 does not update by itself: the page says when the store
-has a newer version, and its menu turns updates on.
+**Updates.** The app asks the Chrome Web Store once a day, over your own IP and not through your proxies, and puts a new
+version in when no open profile uses the extension. It checks the signature and the id. A version that wants new rights
+waits for your answer, and so does one that sites can see in several profiles when they could not see the old one. When
+a browser does not open a new version, the old one comes back at the same start. The data of the extension stays. The
+menu of an extension stops its updates, and the switch *Check for updates and download new builds of ABS* in **Settings
+→ Behaviour** stops all of them. An extension from a file or added before 6.0 does not update by itself: the page says
+when the store has a newer version, and its menu turns updates on.
 
 - A folder that you put into `extensions` of the data folder loads in every profile, as before.
 - An extension keeps its id. A `.crx` has the id of the Chrome Web Store, one from a `.zip` gets an id of its own. Add
@@ -644,7 +645,7 @@ profile, under the pointer, copies its code at once, and so does **Copy the 2FA 
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-logins-dark.png">
-  <img alt="The page Logins: accounts of several profiles, each with its 2FA code and the button Sign in" src="screenshots/gui-logins-light.png">
+  <img alt="The page Logins: accounts of several profiles with their 2FA codes, each with the button Sign in" src="screenshots/gui-logins-light.png">
 </picture>
 </p>
 
@@ -695,7 +696,7 @@ the page says so.
   the logins then.
 - A deleted login or passkey waits in the [trash](#deleted-profiles) for 30 days, encrypted as before. No site and no AI
   task gets it there. **Delete forever** takes it out of the copies too.
-- The app keeps a copy of the last 14 days on which something changed. **More → Bring back a copy…** says when each was made
+- The app keeps a copy of the last 14 days on which something changed. **⋮ → Bring back a copy…** says when each was made
   and how many logins it has. What is here now becomes a copy first, and logins that you have added later stay.
 - No log, no answer of the API and no copy in `backups/` has any of it. **Clone** and **Reset browser data…** leave the
   logins alone.
@@ -712,7 +713,8 @@ runs work now. When some of them need you, it is orange and counts only those.
 
 ### Connect an AI
 
-**Settings → AI → Connect an AI…** Connect as many as you like, each task picks its own AI and model.
+**Settings → AI → Connect an AI…** Connect as many as you like, each task picks its own AI and model. Once one is there,
+**Change** in the row **AI** opens the list with this button.
 
 | Provider | What you need |
 | --- | --- |
@@ -870,7 +872,7 @@ changes the profiles, the values and the schedule of a task that you have made.
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-ai-run-dark.png">
-  <img alt="The steps of a run in Berlin: what the AI saw, what it clicked and typed, and what it found" src="screenshots/gui-ai-run-light.png">
+  <img alt="A run at work in Madrid: the page of the shop live, the button Take control, and the steps of the AI with what it saw, clicked and typed" src="screenshots/gui-ai-run-light.png">
 </picture>
 </p>
 
@@ -919,7 +921,7 @@ the window of a profile an orange dot moves with the mouse of the AI. Sites do n
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-ai-screenshots-dark.png">
-  <img alt="The screenshots of one run with what the AI saw on each page, and its verdict: success" src="screenshots/gui-ai-screenshots-light.png">
+  <img alt="The screenshots of one run with the way of the mouse and what the AI saw on each page" src="screenshots/gui-ai-screenshots-light.png">
 </picture>
 </p>
 
@@ -942,7 +944,7 @@ does not work has **Change proxy…**, then **Try again**. **30 starts** beside 
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-ai-board-dark.png">
-  <img alt="Six runs of one task side by side with their last pages. New York asks which colour to take, as lavender is sold out. Madrid still works, the others are a success" src="screenshots/gui-ai-board-light.png">
+  <img alt="Six runs of one task. New York asks which colour to take, as lavender is sold out, with a field for the answer. Madrid still works, the other four are a success with their prices" src="screenshots/gui-ai-board-light.png">
 </picture>
 </p>
 
@@ -1001,8 +1003,8 @@ browser right there, in the live picture. It works without a window, in Docker a
   is lost, the app types the rest for up to a minute, lets go of the mouse and the keys, and the AI waits until somebody
   presses **Give back to the AI**. The steps of the run say if all of the typing was done.
 
-Without a task it is the same: open a running profile without a window on the [wall](#wall-of-running-profiles), press
-**Take control**, and **Done** at the end.
+Without a task it is the same: open the page of a running profile, or the card of one without a window on
+the [wall](#wall-of-running-profiles), press **Take control** in the live screen, and **Done** at the end.
 
 What does not work in the picture: questions of the browser itself, such as *shop.example wants to know your location*,
 a right click in a profile with a window, and its tabs. Use **⋮ → Show the window** for them.
@@ -1038,7 +1040,7 @@ that you do not need and press **Delete…**, the question says how much space t
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-ai-export-dark.png">
-  <img alt="Export of two selected runs: the fields profile, city, price, delivery cost and first delivery day with their places, the formats CSV, Excel, JSON and Lines, and the first lines of the file" src="screenshots/gui-ai-export-light.png">
+  <img alt="Export of two selected runs: the fields profile, city, price, delivery cost, delivery day, outcome and reason with their places, the formats CSV, Excel, JSON and Lines, and the first lines of the file" src="screenshots/gui-ai-export-light.png">
 </picture>
 </p>
 
@@ -1055,10 +1057,10 @@ the AI and 35 seconds, the second 4 and 26.
 
 ### Share a task
 
-**⋮ → Share…** of a task, in the list, on its page or in its form, gives the task to another person: **Copy** makes a text for a
-messenger, **Download** makes a file. The other person presses **⋮ → Import a task…**, pastes the text or drops the
-file there and has the same task with its experience: your rules for all tasks, the notes about the task and its sites, and
-the steps of the last good run.
+**⋮ → Share…** of a task, in the list, on its page or in its form, gives the task to another person: **Copy** makes a
+text for a messenger, **Download** makes a file. The other person presses **⋮ → Import a task…** beside **New task**,
+pastes the text or drops the file there and has the same task with its experience: your rules for all tasks, the notes
+about the task and its sites, and the steps of the last good run.
 
 <p>
 <picture>
@@ -1357,12 +1359,14 @@ version before 6.2 has no password and keeps yours in plain text.
 ### Profiles with their logins
 
 **Export with logins…** under **Copy** in the menu of a closed profile, or under **More** for the selected ones, writes
-only them into one file under a password. On the other computer **⋮ → Import profiles…** takes it, also on another
-system: from a Mac to Windows or Linux and back. **Settings → Another computer → Import…** takes it too.
+only them into one file under a password. On the other computer **Import profiles…** under the arrow of **New profile**
+takes it, also on another system: from a Mac to Windows or Linux and back. **Settings → Another computer → Import…**
+takes it too.
 
 - The file has the settings of the profile, its device, proxy, tags, note, cookies, what sites keep in the browser
-  (localStorage, IndexedDB and files), extensions with their data, visited pages, bookmarks, open tabs and its accounts of the page [Logins](#logins).
-  It has no caches. The window asks about the other logins, and has an export of the logins alone under **⋮**.
+  (localStorage, IndexedDB and files), extensions with their data, visited pages, bookmarks, open tabs and its accounts
+  of the page [Logins](#logins). It has no caches. The window asks about the other logins. The page Logins has an export
+  of the logins alone: **⋮ → Export…**
 - On ABS sites see the same device there. The picture that a page draws comes from the graphics card and the fonts of
   the computer: on another system or graphics card it can differ. A profile on Google Chrome or Chromium shows the new
   computer. Then a site can notice the change and ask you to confirm the login.

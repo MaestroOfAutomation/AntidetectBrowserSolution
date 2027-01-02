@@ -134,7 +134,7 @@ A profile keeps its device when the lists change.
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-abs-device-dark.png">
-  <img width="420" alt="What sites see of a profile, with the lists that change its device" src="screenshots/gui-abs-device-light.png">
+  <img width="420" alt="The window Device and browser: lists for the system, the device, the graphics card, the cores, the memory and the screen" src="screenshots/gui-abs-device-light.png">
 </picture>
 </p>
 

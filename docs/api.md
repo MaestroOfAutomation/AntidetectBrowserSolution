@@ -1468,7 +1468,7 @@ for each wrong field: `loc` is its place, `msg` the text for a person.
 | `profile_damaged` | 409 | The file of the deleted profile does not load, so it cannot come back. |
 | `open_elsewhere` | 409 | Another program has this profile open, such as the library or a second app. Close it there. |
 | `lost_proxy` | 409 | The profile had a proxy before, here or in the program it came from, and has none now: sites would see the IP of the computer. Give it a proxy, or start with `?allow_own_ip=true`. |
-| `own_ip_forbidden` | 409 | The profile has no proxy, and **Settings → Never open a profile with my own IP** is on. `allow_own_ip` does not help: give it a proxy, or a person turns on **Can use my own IP** in the profile. |
+| `own_ip_forbidden` | 409 | The profile has no proxy, and **Settings → Behaviour → Never open a profile with my own IP** is on. `allow_own_ip` does not help: give it a proxy, or a person turns on **Can use my own IP** in the profile. |
 | `start_cancelled` | 409 | Somebody stopped or deleted the profile while it started. |
 | `task_not_ready` | 409 | The task lacks an AI, a model, a browser, a value or a line of a list. `detail` names it. |
 | `run_not_asking` | 409 | The run asks nothing now, or something else than before: show it again. |

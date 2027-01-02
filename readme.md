@@ -23,7 +23,7 @@ no telemetry.
   <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/media/top-narrow-dark.webp">
   <source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/media/top-narrow-light.webp">
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/media/top-dark.webp">
-  <img alt="The window of the app in motion. In four of 300 profiles the AI replies to new comments, each profile has its own city, IP and device. Watch opens the live screen of a profile. In the last one a person presses Take control, answers a customer and gives the browser back to the AI" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/media/top-light.webp">
+  <img alt="The window of the app in motion. In four of 300 profiles the AI replies to new comments, each profile has its own city, IP and device. Watch opens the live screen of a profile. In one of them a person presses Take control, answers a customer and gives the browser back to the AI" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/media/top-light.webp">
 </picture>
 </p>
 
@@ -192,7 +192,7 @@ Save a login once, and any profile signs in with it. Everything is encrypted on 
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-logins-dark.png">
-  <img alt="The page Logins: accounts of several profiles, each with its 2FA code and the button Sign in" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-logins-light.png">
+  <img alt="The page Logins: accounts of several profiles with their 2FA codes, each with the button Sign in" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/screenshots/gui-logins-light.png">
 </picture>
 </p>
 
@@ -200,7 +200,7 @@ Save a login once, and any profile signs in with it. Everything is encrypted on 
 - **Save a password in the browser**, and the login is on the page Logins at once, for this profile only.
 - **One passkey** signs you in from every profile, a switch on the page Logins turns that on.
 - **Move to another computer** with all logins, also from a Mac to Windows: one file under a password.
-- **Trash:** a deleted profile or login waits 30 days.
+- **Trash:** a deleted profile, login, task or list waits 30 days.
 
 [More about logins](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/app.md#logins)
 
