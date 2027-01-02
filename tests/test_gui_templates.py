@@ -274,6 +274,7 @@ async def test_typed_name_is_kept(state: GuiState):
         assert dialog.form.name == 'Mail'
 
 
+@needs_posix
 async def test_browser_of_several_profiles_is_named(state: GuiState):
     """До создания видно, каким браузером станут профили и что увидят сайты."""
     state.manager.store.update_settings({'default_browser': BrowserKind.CHROMIUM, 'is_browser_chosen': True})

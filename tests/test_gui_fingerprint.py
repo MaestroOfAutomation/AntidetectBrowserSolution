@@ -267,6 +267,7 @@ async def test_new_ip_of_deleted_profile(manager: ProfileManager, toasts: list[s
     assert toasts == ['This profile is deleted already.']
 
 
+@needs_posix
 async def test_new_ips_have_one_answer(manager: ProfileManager):
     """Новый IP не взял ни один из трёх профилей: на странице один итог с одной причиной, а не три ошибки."""
     profiles = [Profile(name=f'Shop {index}') for index in range(3)]
