@@ -219,7 +219,7 @@ RESULT_COLUMNS: list[dict] = [
         'field': 'duration',
         'align': 'right',
         'sortable': True,
-        'headerStyle': 'width: 72px',
+        'headerStyle': 'width: 64px',
         'classes': 'col-spent',
         'headerClasses': 'col-spent',
     },
@@ -230,6 +230,100 @@ RESULT_COLUMNS: list[dict] = [
         'align': 'left',
         'sortable': True,
         'headerStyle': 'width: 110px',
+    },
+]
+
+TASK_COLUMNS: list[dict] = [
+    {
+        'name': 'picture',
+        'label': '',
+        'field': 'picture',
+        'headerStyle': 'width: var(--picture-width)',
+    },
+    {
+        'name': 'task',
+        'label': 'Task',
+        'field': 'title',
+        'align': 'left',
+        'headerStyle': 'min-width: 180px',
+    },
+    {
+        'name': 'now',
+        'label': 'Now and last time',
+        'field': 'now',
+        'align': 'left',
+        'headerStyle': 'width: var(--now-width)',
+    },
+    {
+        'name': 'next',
+        'label': 'Next start',
+        'field': 'next',
+        'align': 'left',
+        'headerStyle': 'width: var(--next-width)',
+    },
+    {
+        'name': 'cost',
+        'label': 'Cost',
+        'field': 'cost',
+        'align': 'left',
+        'headerStyle': 'width: var(--cost-width)',
+    },
+    {
+        'name': 'actions',
+        'label': '',
+        'field': 'actions',
+        'align': 'right',
+        'headerStyle': 'width: var(--task-actions-width)',
+        'classes': 'col-actions',
+        'headerClasses': 'col-actions',
+    },
+]
+
+RUN_COLUMNS: list[dict] = [
+    {
+        'name': 'color',
+        'label': '',
+        'field': 'color',
+        'headerStyle': 'width: 28px',
+    },
+    {
+        'name': 'profile',
+        'label': 'Profile',
+        'field': 'profile_sort',
+        'align': 'left',
+        'sortable': True,
+        'headerStyle': 'width: clamp(132px, 16cqw, 220px)',
+    },
+    {
+        'name': 'outcome',
+        'label': 'Outcome',
+        'field': 'rank',
+        'align': 'left',
+        'sortable': True,
+        'headerStyle': 'width: var(--outcome-width)',
+    },
+    {
+        'name': 'words',
+        'label': 'What happened',
+        'field': 'words',
+        'align': 'left',
+    },
+    {
+        'name': 'time',
+        'label': 'Time',
+        'field': 'duration',
+        'align': 'right',
+        'sortable': True,
+        'headerStyle': 'width: 64px',
+    },
+    {
+        'name': 'actions',
+        'label': '',
+        'field': 'actions',
+        'align': 'right',
+        'headerStyle': 'width: var(--run-actions-width)',
+        'classes': 'col-actions',
+        'headerClasses': 'col-actions',
     },
 ]
 
@@ -274,7 +368,7 @@ SERVICE_COLUMNS: list[dict] = [
         'field': 'price',
         'align': 'right',
         'sortable': True,
-        'headerStyle': 'width: 72px',
+        'headerStyle': 'width: 64px',
     },
 ]
 COUNTRY_COLUMNS: list[dict] = [
@@ -293,7 +387,7 @@ COUNTRY_COLUMNS: list[dict] = [
         'field': 'price',
         'align': 'right',
         'sortable': True,
-        'headerStyle': 'width: 72px',
+        'headerStyle': 'width: 64px',
     },
 ]
 OPERATOR_COLUMNS: list[dict] = [
@@ -331,7 +425,7 @@ HISTORY_COLUMNS: list[dict] = [
         'label': 'clock|Time',
         'field': 'time',
         'align': 'left',
-        'headerStyle': 'width: 72px',
+        'headerStyle': 'width: 64px',
     },
     {
         'name': 'length',
@@ -859,6 +953,143 @@ RESULT_BODY_SLOT = """
   <q-td key="cost" :props="props"><div class="cut">{{ props.row.cost_text }}</div></q-td>
   <q-td key="duration" :props="props"><div class="cut">{{ props.row.duration_text }}</div></q-td>
   <q-td key="started" :props="props"><div class="cut">{{ props.row.started_text }}</div></q-td>
+</q-tr>
+"""
+
+TASK_BODY_SLOT = """
+<q-tr :props="props" class="task-row" tabindex="0"
+      @click="() => $parent.$emit('open', props.row)"
+      @keydown.enter.self="() => $parent.$emit('open', props.row)">
+  <q-td key="picture" :props="props">
+    <div class="task-picture">
+      <img v-if="props.row.picture" :src="props.row.picture" alt="" loading="lazy">
+      <q-icon v-else name="sym_o_smart_toy"></q-icon>
+    </div>
+  </q-td>
+  <q-td key="task" :props="props">
+    <div class="cut task-name">{{ props.row.title }}</div>
+    <div class="hint cut two-lines" :data-full="props.row.prompt">{{ props.row.prompt_start }}</div>
+  </q-td>
+  <q-td key="now" :props="props">
+    <div class="state-line" :class="props.row.look">
+      <i v-if="props.row.look" class="state-dot" :class="{beats: props.row.is_working}"></i>
+      <span class="cut">{{ props.row.now }}</span>
+    </div>
+    <div class="hint cut two-lines" :data-full="props.row.detail">{{ props.row.detail }}</div>
+  </q-td>
+  <q-td key="next" :props="props">
+    <div class="cut" :class="props.row.next_look">{{ props.row.next }}</div>
+    <div class="hint cut">{{ props.row.plan }}</div>
+  </q-td>
+  <q-td key="cost" :props="props">
+    <div class="cut">{{ props.row.cost }}</div>
+    <div class="hint cut run-cost">{{ props.row.run_cost }}</div>
+  </q-td>
+  <q-td key="actions" :props="props" @click.stop>
+    <div class="row-actions">
+      <q-btn flat no-caps :label="props.row.button_title"
+             class="btn-default btn-row"
+             :class="{warn: ['answer', 'give_back'].includes(props.row.button)}"
+             :icon="['start', 'others'].includes(props.row.button)
+                    ? 'sym_o_play_arrow' : undefined"
+             :aria-label="`${props.row.button_title}: ${props.row.title}`"
+             @click="() => $parent.$emit('act', {task_id: props.row.task_id,
+                                                 name: props.row.button})"></q-btn>
+      <q-btn flat icon="sym_o_more_vert" class="btn-icon"
+             :aria-label="'[[More actions for {name}]]'.replace('{name}', () => props.row.title)">
+        <q-menu auto-close anchor="bottom right" self="top right" max-height="95vh">
+          <q-list style="min-width: 208px">
+            <template v-for="(item, index) in props.row.menu" :key="index">
+              <q-separator v-if="!item.name"></q-separator>
+              <q-item v-else clickable :class="{bad: item.name === 'delete'}"
+                      @click="() => $parent.$emit('act',
+                                                  {task_id: props.row.task_id, name: item.name})">
+                <q-item-section>{{ item.title }}</q-item-section>
+              </q-item>
+            </template>
+          </q-list>
+        </q-menu>
+      </q-btn>
+    </div>
+  </q-td>
+</q-tr>
+"""
+
+RUN_BODY_SLOT = """
+<q-tr :props="props" class="result-row" tabindex="0"
+      @click="() => $parent.$emit('open', props.row)"
+      @keydown.enter.self="() => $parent.$emit('open', props.row)">
+  <q-td key="color" :props="props">
+    <i class="run-color" :style="{background: props.row.color || 'var(--line)'}"></i>
+  </q-td>
+  <q-td key="profile" :props="props"><div class="cut name">{{ props.row.profile }}</div></q-td>
+  <q-td v-for="col in props.cols.filter(col => col.name.startsWith('given_'))" :key="col.name"
+        :props="props">
+    <div class="cut">{{ props.row[col.name] }}</div>
+  </q-td>
+  <q-td key="outcome" :props="props">
+    <div class="state-line" :class="props.row.look">
+      <i class="state-dot" :class="{beats: props.row.is_working}"></i>
+      <span class="cut">{{ props.row.outcome }}</span>
+    </div>
+  </q-td>
+  <q-td key="words" :props="props">
+    <div class="cut" :class="props.row.words_look">{{ props.row.words }}</div>
+  </q-td>
+  <q-td v-if="props.row.found_count && !props.row.has_found" :colspan="props.row.found_count">
+    <div class="cut" :class="props.row.words_look">{{ props.row.words }}</div>
+  </q-td>
+  <template v-else>
+    <q-td v-for="col in props.cols.filter(col => col.name.startsWith('found_'))" :key="col.name"
+          :props="props">
+      <div class="cut">{{ props.row[col.name] }}</div>
+    </q-td>
+  </template>
+  <q-td key="time" :props="props"><div class="cut muted">{{ props.row.time }}</div></q-td>
+  <q-td key="actions" :props="props" @click.stop>
+    <div class="row-actions">
+      <q-btn v-if="props.row.button === 'check'" flat no-caps label="[[Is it right?]]"
+             class="btn-quiet btn-row warn" icon-right="sym_o_expand_more"
+             :aria-label="'[[Is the run of {name} right?]]'.replace('{name}',
+                                                                    () => props.row.profile)">
+        <q-menu auto-close anchor="bottom right" self="top right">
+          <div class="menu-words">{{ props.row.words }}</div>
+          <q-list>
+            <q-item clickable
+                    @click="() => $parent.$emit('act', {run_id: props.row.run_id,
+                                                        name: 'success'})">
+              <q-item-section>[[It is right]]</q-item-section>
+            </q-item>
+            <q-item clickable
+                    @click="() => $parent.$emit('act', {run_id: props.row.run_id,
+                                                        name: 'failed'})">
+              <q-item-section>[[It failed]]</q-item-section>
+            </q-item>
+          </q-list>
+        </q-menu>
+      </q-btn>
+      <q-btn v-else-if="props.row.button" flat no-caps :label="props.row.button_title"
+             class="btn-quiet btn-row" :class="{warn: props.row.button !== 'retry'}"
+             :aria-label="`${props.row.button_title}: ${props.row.profile}`"
+             @click="() => $parent.$emit('act', {run_id: props.row.run_id,
+                                                 name: props.row.button})"></q-btn>
+      <q-btn flat icon="sym_o_more_vert" class="btn-icon"
+             :aria-label="'[[More actions for {name}]]'.replace('{name}', () => props.row.profile)">
+        <q-menu auto-close anchor="bottom right" self="top right" max-height="95vh">
+          <q-list style="min-width: 192px">
+            <template v-for="(item, index) in props.row.menu" :key="index">
+              <q-separator v-if="!item.name"></q-separator>
+              <q-item v-else clickable :class="{bad: item.name === 'delete'}"
+                      @click="() => $parent.$emit('act',
+                                                  {run_id: props.row.run_id, name: item.name})">
+                <q-item-section>{{ item.title }}</q-item-section>
+              </q-item>
+            </template>
+          </q-list>
+        </q-menu>
+      </q-btn>
+    </div>
+  </q-td>
 </q-tr>
 """
 

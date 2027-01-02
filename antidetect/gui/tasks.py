@@ -3,11 +3,9 @@ from functools import partial
 from time import time
 
 from nicegui import ui
-from nicegui.events import ValueChangeEventArguments
 
-from antidetect.ai.forecast import RunForecast
 from antidetect.ai.service import AiService, AiUnavailableError
-from antidetect.ai.structures import AiRun, AiTask
+from antidetect.ai.structures import AiRun, AiTask, Verdict
 from antidetect.constants import TRASH_DAYS
 from antidetect.gui.batch_view import BatchView
 from antidetect.gui.constants import (
@@ -16,25 +14,37 @@ from antidetect.gui.constants import (
     TASK_ROW_PREFIX,
     TRASH_KEEPS_TEXT,
 )
+from antidetect.gui.earlier_starts import EarlierStarts
 from antidetect.gui.experience import ExperienceView
+from antidetect.gui.form_header import FormHeader
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_titles
 from antidetect.gui.next_try import TryAgainDialog, TryAllDialog
-from antidetect.gui.plan_fields import PlanLine
+from antidetect.gui.proxy_dialog import ProxyDialog
 from antidetect.gui.result_export import ResultExport
 from antidetect.gui.run_page import RunPage
 from antidetect.gui.run_results import RunResults
 from antidetect.gui.run_words import RunWords
 from antidetect.gui.state import GuiState
-from antidetect.gui.structures import PagePlace, RunActions
+from antidetect.gui.structures import PagePlace, RunActions, TaskActions
 from antidetect.gui.task_form import TaskForm
+from antidetect.gui.task_header import TaskHeader
 from antidetect.gui.task_list import TaskList
 from antidetect.gui.task_notices import TaskNotices
 from antidetect.gui.task_script import TaskScriptDialog
 from antidetect.gui.task_sharing import ShareDialog, ShareImportDialog
 from antidetect.gui.trash import TrashDialog
 from antidetect.gui.value_lists import ValueListsView
-from antidetect.gui.widgets import Buttons, ConfirmDialog, PropertySheet, Segments, Toast
+from antidetect.gui.widgets import (
+    Buttons,
+    ConfirmDialog,
+    PageParts,
+    PropertySheet,
+    Segments,
+    Toast,
+)
+from antidetect.store import Store
+from antidetect.structures import Profile
 
 
 class TasksPage:
@@ -55,7 +65,24 @@ class TasksPage:
         self.formatter: Formatter = Formatter()
         self.task_list: TaskList = TaskList(
             service=self.service,
-            on_open=self.open_task,
+            column_book=state.column_book,
+            on_open=self._open_task_page,
+            on_example=self._open_new,
+            handler_by_action={
+                'watch': self.open_task,
+                'answer': self.open_task,
+                'give_back': self._give_back,
+                'edit': self._edit_task,
+                'start': self._ask_start,
+                'others': self._start_others,
+                'trial': self._start_trial,
+                'plan': self._switch_plan,
+                'starts': self._show_starts,
+                'results': self._show_results,
+                'share': self._share_task,
+                'script': self._show_task_script,
+                'delete': self._ask_delete_task,
+            },
         )
         self.form: TaskForm = TaskForm(
             state=state,
@@ -75,14 +102,48 @@ class TasksPage:
                 edit_task=self._open_edit,
                 share=self._share,
                 show_script=self._show_script,
-                delete_run=self._ask_delete_run,
+                delete_run=self._ask_delete_shown_run,
+                delete_task=self._ask_delete_shown,
+            ),
+        )
+        self.form_header: FormHeader = FormHeader(
+            on_back=self._leave_form,
+            on_share=self._share,
+            on_script=self._show_script,
+            on_delete=self._ask_delete_shown,
+        )
+        self.task_header: TaskHeader = TaskHeader(
+            service=self.service,
+            actions=TaskActions(
+                go_back=self.open_list,
+                show_last=self._open_last,
+                stop_all=self._stop_all,
+                start_all=self._start_shown,
+                start_trial=self._start_shown_trial,
+                start_waiting=self._start_waiting,
+                try_again=self._ask_retries,
+                try_unclear=self._ask_unclear,
+                edit=self._open_edit,
+                show_starts=self._show_shown_starts,
+                show_results=self._show_shown_results,
+                export=self._export,
+                share=self._share,
+                show_script=self._show_script,
+                delete_runs=self._ask_delete_batch,
                 delete_task=self._ask_delete_shown,
             ),
         )
         self.batch_view: BatchView = BatchView(
             state=state,
             on_open=self._open_run,
-            on_retry=self._ask_retry,
+            on_retry=self._ask_retries,
+            on_change_proxy=self._change_proxy,
+            on_export=self._export,
+            on_delete=self._ask_delete_run,
+        )
+        self.earlier_starts: EarlierStarts = EarlierStarts(
+            service=self.service,
+            on_open=self._show_start,
         )
         self.retry_dialog: TryAgainDialog = TryAgainDialog(
             service=self.service,
@@ -94,7 +155,6 @@ class TasksPage:
             on_start=self._show_next_tries,
             on_new_profiles=self._open_rows,
         )
-        self.plan_line: PlanLine = PlanLine(self.service)
         self.script_dialog: TaskScriptDialog = TaskScriptDialog()
         self.import_dialog: ShareImportDialog = ShareImportDialog(
             service=self.service,
@@ -122,25 +182,24 @@ class TasksPage:
             on_open_start=self.open_start,
             on_change_ai=self._show_new_ai,
         )
+        self.header: ui.element | None = None
+        self.words_row: ui.element | None = None
         self.title_label: ui.label | None = None
         self.box_by_tab: dict[str, ui.element] = {}
         self.task_id: str | None = None
         self.run_id: str | None = None
         self.batch_id: str | None = None
+        self.is_list_open: bool = False
         self.shown_state: tuple[int, int, int] | None = None
+        self.list_box: ui.element | None = None
         self.view_box: ui.element | None = None
-        self.status_label: ui.label | None = None
-        self.stop_button: ui.button | None = None
-        self.retry_button: ui.button | None = None
-        self.again_button: ui.button | None = None
-        self.run_select: ui.select | None = None
 
     @property
     def is_form_open(self) -> bool:
         """
         Check if the page shows the fields of a task and not its runs.
         """
-        return self.batch_id is None
+        return not self.is_list_open and self.batch_id is None
 
     def _find_run(self) -> AiRun | None:
         """
@@ -227,13 +286,27 @@ class TasksPage:
         with toggle_box:
             PropertySheet.add_toggle(say('What the AI remembers'), sheet=notes_sheet)
 
+    def _show_parts(self):
+        """
+        Show the header of the section over its lists, a task and a run have headers of their own.
+        """
+        is_tasks: bool = self.tabs.value == 'tasks'
+        has_header: bool = not is_tasks or self.is_list_open
+        self.header.set_visibility(has_header)
+        self.words_row.set_visibility(has_header)
+        self.task_list.search_input.set_visibility(is_tasks)
+        self.list_box.set_visibility(self.is_list_open)
+        self.view_box.set_visibility(not self.is_list_open)
+
     def _clear_view(self, is_run: bool):
         """
-        Make place for a form, the runs of a start or the page of one run, which takes all of it.
+        Make place for a form, the runs of a start or the page of one run.
         """
+        self.is_list_open = False
         self.view_box.clear()
         tasks_box: ui.element = self.box_by_tab['tasks']
         tasks_box.classes(add='run-open') if is_run else tasks_box.classes(remove='run-open')
+        self._show_parts()
 
     def _save_form(self):
         """
@@ -246,33 +319,63 @@ class TasksPage:
         if self.form.task.task_id in self.service.task_by_id:
             self.task_id = self.form.task.task_id
 
+    def _share_task(self, task_id: str):
+        """
+        Ask what goes to another person with a task.
+        """
+        ShareDialog(
+            service=self.service,
+            task=self.service.task_by_id[task_id],
+        ).show()
+
     def _share(self):
         """
-        Ask what goes to another person with the shown task.
+        Share the shown task with what its form has now.
         """
         self._save_form()
-        task: AiTask = self.service.task_by_id[self.task_id]
-        ShareDialog(service=self.service, task=task).show()
+        self._share_task(self.task_id)
+
+    def _show_task_script(self, task_id: str):
+        """
+        Show the script that starts a task.
+        """
+        self.script_dialog.show(self.service.task_by_id[task_id])
 
     def _show_script(self):
         """
         Show the script that starts the shown task.
         """
-        self.script_dialog.show(self.service.task_by_id[self.task_id])
+        self._save_form()
+        self._show_task_script(self.task_id)
 
-    def _add_form_buttons(self, start_bar: ui.element):
+    def _show_starts(self, task_id: str):
         """
-        Add the buttons that share or delete a saved task, one without runs has no other place.
+        Show the list of the earlier starts of a task.
         """
-        task: AiTask = self.service.task_by_id[self.task_id]
-        with start_bar:
-            ui.element('div').classes('space')
-            Buttons.default(say('Share…'), on_click=self._share)
-            Buttons.icon(
-                icon='delete',
-                label=say('Delete the task…'),
-                on_click=partial(self._ask_delete, task),
-            )
+        self.earlier_starts.show(task_id)
+
+    def _show_shown_starts(self):
+        """
+        Show the list of the earlier starts of the shown task.
+        """
+        self._show_starts(self.task_id)
+
+    def _switch_plan(self, task_id: str):
+        """
+        Turn the schedule of a task on or off.
+        """
+        self.service.switch_plan(
+            task_id=task_id,
+            is_on=not self.service.task_by_id[task_id].plan.is_on,
+        )
+
+    async def _give_back(self, task_id: str):
+        """
+        Let the AI go on with the pages that the person has taken in a task.
+        """
+        for run in self.service.list_runs(task_id):
+            if run.is_page_taken:
+                await self.service.drivers.give_back(run.profile_id)
 
     def _render_form(
         self,
@@ -285,6 +388,10 @@ class TasksPage:
         """
         self._clear_view(is_run=False)
         with self.view_box:
+            self.form_header.render(
+                task=task,
+                is_saved=self.task_id is not None,
+            )
             with ui.element('div').classes('task-form'):
                 with ui.element('div').classes('task-fields'):
                     self.form.render(
@@ -294,9 +401,7 @@ class TasksPage:
                     )
                 if task.notes:
                     self._add_notes(task)
-            start_bar: ui.element = self.form.render_start(self._start)
-            if self.task_id:
-                self._add_form_buttons(start_bar)
+            self.form.render_start(self._start)
 
     def open_form(
         self,
@@ -317,7 +422,23 @@ class TasksPage:
             left_out_ids=left_out_ids,
             past_runs=past_runs,
         )
-        self.task_list.show(self.task_id)
+
+    def open_list(self):
+        """
+        Show all tasks, without them the form of the first one.
+        """
+        self._save_form()
+        if not self.service.task_by_id:
+            self.open_form(self.form.generate_task())
+            return
+
+        self.is_list_open = True
+        self.task_id = None
+        self.run_id = None
+        self.batch_id = None
+        self.view_box.clear()
+        self._show_parts()
+        self.task_list.show()
 
     def _show_restored_form(self):
         """
@@ -354,7 +475,7 @@ class TasksPage:
 
     async def _delete(self, task: AiTask):
         """
-        Move a task into the trash and open the form of a new one.
+        Move a task into the trash and show the others.
         """
         # The form of a deleted task would save it again.
         self.form.task = AiTask()
@@ -363,10 +484,9 @@ class TasksPage:
 
         except OSError as error:
             Toast.error(self.formatter.save_error(error))
-            self.open_form(task)
             return
 
-        self.open_form(self.form.generate_task())
+        self.open_list()
         if trash_id:
             text: str = say('The task is in the trash.')
             if task.name:
@@ -390,36 +510,17 @@ class TasksPage:
             on_confirm=partial(self._delete, task),
         )
 
+    def _ask_delete_task(self, task_id: str):
+        """
+        Ask before a task of the list goes with its history.
+        """
+        self._ask_delete(self.service.task_by_id[task_id])
+
     def _ask_delete_shown(self):
         """
         Ask before the shown task goes with its history.
         """
-        self._ask_delete(self.service.task_by_id[self.task_id])
-
-    def _add_task_buttons(
-        self,
-        delete_title: str,
-        on_delete: Callable[[], object],
-        on_export: Callable[[], object] | None = None,
-    ):
-        """
-        Add the button that shares the task and the menu with its script and what can be deleted.
-        """
-        task: AiTask = self.service.task_by_id[self.task_id]
-        Buttons.default(say('Share…'), on_click=self._share)
-        with Buttons.icon(icon='more_vert', label=say('More actions')), ui.menu():
-            if on_export:
-                ui.menu_item(say('Export the results…'), on_click=on_export)
-            ui.menu_item(
-                say('Start from a script…'),
-                on_click=self._show_script,
-            )
-            ui.menu_item(delete_title, on_click=on_delete).classes('bad')
-            delete_item: ui.menu_item = ui.menu_item(
-                say('Delete the task…'),
-                on_click=self._ask_delete_shown,
-            )
-            delete_item.classes('bad')
+        self._ask_delete_task(self.task_id)
 
     async def _stop_all(self):
         """
@@ -449,16 +550,43 @@ class TasksPage:
         with self.view_box:
             self.retry_dialog.show(run)
 
-    def _ask_batch_retry(self):
+    def _ask_retries(self, runs: list[AiRun]):
         """
-        Ask before the runs of the shown start that did not succeed try again.
+        Ask before some runs try again, a single one can change its values.
         """
-        runs: list[AiRun] = self._list_unsuccessful()
         if len(runs) == 1:
             self._ask_retry(runs[0])
-        elif runs:
-            with self.view_box:
-                self.retry_all_dialog.show(runs)
+            return
+
+        with self.view_box:
+            self.retry_all_dialog.show(runs)
+
+    def _ask_unclear(self):
+        """
+        Ask before the unclear runs of the shown start try again.
+        """
+        self._ask_retries([
+            run
+            for run in self._list_unsuccessful()
+            if run.verdict is Verdict.UNCLEAR and not run.is_cut_short
+        ])
+
+    def _change_proxy(self, runs: list[AiRun]):
+        """
+        Ask for another proxy of the profiles whose runs have failed at theirs.
+        """
+        store: Store = self.state.manager.store
+        profiles: list[Profile] = [
+            store.profile_by_id[run.profile_id]
+            for run in runs
+            if run.profile_id in store.profile_by_id
+        ]
+        with self.view_box:
+            if not profiles:
+                Toast.error(say('These profiles were deleted.'))
+                return
+
+            ProxyDialog(state=self.state, profiles=profiles).show()
 
     def _open_rows(self, runs: list[AiRun]):
         """
@@ -495,21 +623,57 @@ class TasksPage:
         if run:
             await self._start_again([run])
 
-    def _ask_batch_again(self):
+    async def _start_task(self, task_id: str, is_trial: bool = False):
         """
-        Ask before all runs of the shown start begin anew.
+        Start a task from its form, which stays open with the reason when it cannot start.
         """
-        runs: list[AiRun] = self._list_batch()
+        self.open_form(self.service.task_by_id[task_id])
+        await self._start(is_trial=is_trial)
+
+    async def _start_trial(self, task_id: str):
+        """
+        Start the first run of a task, the others wait for the word of the person.
+        """
+        await self._start_task(task_id=task_id, is_trial=True)
+
+    async def _ask_start(self, task_id: str):
+        """
+        Start a task, several runs only after a question.
+        """
+        task: AiTask = self.service.task_by_id[task_id]
+        count: int = len(task.row_ids)
+        if count < 2:
+            await self._start_task(task_id)
+            return
+
         text: str = say('They work in the same profiles with the values of the task.')
-        if self.service.task_by_id[self.task_id].uses_new_profiles:
+        if task.uses_new_profiles:
             text = say('Each one gets a new profile and the values of the task.')
         ConfirmDialog.show(
-            title=say('Start {count} runs again?', count=len(runs)),
+            title=say('Start {count} runs?', count=count),
             text=text,
-            button_title=say('Start {count} runs', count=len(runs)),
-            on_confirm=partial(self._start_again, runs),
+            button_title=say('Start {count} runs', count=count),
+            on_confirm=partial(self._start_task, task_id),
             is_danger=False,
         )
+
+    async def _start_shown(self):
+        """
+        Start the shown task.
+        """
+        await self._ask_start(self.task_id)
+
+    async def _start_shown_trial(self):
+        """
+        Start the first run of the shown task.
+        """
+        await self._start_trial(self.task_id)
+
+    def _edit_task(self, task_id: str):
+        """
+        Open the form of a task.
+        """
+        self.open_form(self.service.task_by_id[task_id])
 
     def _open_edit(self):
         """
@@ -520,62 +684,6 @@ class TasksPage:
             past_runs=self._list_batch(),
         )
 
-    def _generate_run_titles(self) -> dict[str, str]:
-        """
-        Generate the choice of a start or a run: 'All 10 runs · 5 min ago', 'Ann · Needs you'.
-        """
-        title_by_id: dict[str, str] = {}
-        for runs in self.service.list_batches(self.task_id):
-            ago: str = self.formatter.ago(runs[0].created_at)
-            if len(runs) > 1:
-                title_by_id[runs[0].batch_id] = say(
-                    'All {count} runs · {ago}',
-                    count=len(runs),
-                    ago=ago,
-                )
-            for run in runs:
-                title: str = f'{run.profile_name} · {self.words.describe(run)[0]}'
-                title_by_id[run.run_id] = title if len(runs) > 1 else f'{title} · {ago}'
-        run: AiRun | None = self._find_run()
-        if run and run.run_id not in title_by_id:
-            outcome: str = self.words.describe(run)[0]
-            title_by_id[run.run_id] = say(
-                '{name}, an earlier try · {outcome}',
-                name=run.profile_name,
-                outcome=outcome,
-            )
-
-        return title_by_id
-
-    def _add_run_select(self):
-        """
-        Add the choice of the shown start or run with the state of it.
-        """
-        self.run_select = ui.select(
-            self._generate_run_titles(),
-            value=self.run_id or self.batch_id,
-            on_change=self._pick_run,
-        )
-        self.run_select.props('outlined dense options-dense').classes('run-pick')
-        PropertySheet.name_control(self.run_select, say('Run'))
-        self.status_label = ui.label()
-
-    def _show_status(self, text: str, look: str):
-        """
-        Show how the runs go in the line that a narrow window cuts.
-        """
-        self.status_label.set_text(text)
-        self.status_label.classes(replace=f'cut {look}')
-        self.status_label.props['title'] = text
-
-    def _show_state_button(self, is_active: bool, can_try_again: bool):
-        """
-        Show the one button that fits the state: 'Stop', 'Try again' or 'Start again'.
-        """
-        self.stop_button.set_visibility(is_active)
-        self.retry_button.set_visibility(not is_active and can_try_again)
-        self.again_button.set_visibility(not is_active and not can_try_again)
-
     def _show_batch(self):
         """
         Show how the runs of the shown start go.
@@ -584,22 +692,12 @@ class TasksPage:
         if not runs:
             return
 
-        self.batch_view.show(runs)
-        forecast: RunForecast = RunForecast(runs)
-        if not forecast.is_known:
-            forecast = RunForecast(self.service.list_runs(self.task_id))
-        summary: str = self.batch_view.generate_summary(
+        last_run: AiRun = self.service.list_runs(self.task_id)[0]
+        self.task_header.show(
             runs=runs,
-            forecast=forecast,
-            parallel=self.service.task_by_id[self.task_id].parallel,
+            is_last=last_run.batch_id == self.batch_id,
         )
-        self._show_status(text=summary, look='muted')
-        unsuccessful_count: int = len(self._list_unsuccessful())
-        self._show_state_button(
-            is_active=any(map(self.words.is_working, runs)),
-            can_try_again=unsuccessful_count > 0,
-        )
-        self.retry_button.set_text(say('Try {count} again', count=unsuccessful_count))
+        self.batch_view.show(runs)
 
     def _show_run(self):
         """
@@ -635,7 +733,7 @@ class TasksPage:
 
     def _follow_other_tabs(self):
         """
-        Show the task again after a change in another tab, a new form when it is gone there.
+        Show the task again after a change in another tab, the list when it is gone there.
         """
         if not self.task_id or self.form.is_starting:
             return
@@ -644,12 +742,12 @@ class TasksPage:
         if not saved:
             # Trap: 'open_form' saves the form that was open, and the deleted task is back.
             self.form.task = AiTask()
-            self.open_form(self.form.generate_task())
+            self.open_list()
             Toast.show(say('The task was deleted.'))
             return
 
         if self._is_run_deleted():
-            self.open_task(self.task_id)
+            self._show_start_of(task_id=self.task_id, batch_id=self.batch_id)
         elif self.is_form_open and self.form.is_outdated():
             self.open_form(
                 task=saved,
@@ -678,88 +776,76 @@ class TasksPage:
         self.shown_state = state
         self._follow_other_tabs()
         self.refresh_tab()
-        self.task_list.show(self.task_id)
+        if self.is_list_open:
+            self.task_list.show()
+            return
+
         if self.is_form_open:
             self.form.plan.show()
             return
 
         if self.run_id:
             self._show_run()
-            return
-
-        self.plan_line.show(self.task_id)
-        self.run_select.set_options(
-            self._generate_run_titles(),
-            value=self.run_id or self.batch_id,
-        )
-        self._show_batch()
-
-    def _add_state_buttons(
-        self,
-        buttons: list[tuple[str, Callable[[], object]]],
-    ):
-        """
-        Add the buttons that stop, try again and start again, only one of them shows.
-        """
-        self.stop_button, self.retry_button, self.again_button = [
-            Buttons.default(title, on_click=on_click)
-            for title, on_click in buttons
-        ]
-
-    def _add_batch_bar(self):
-        """
-        Add the choice of a run and the buttons for all runs of a start.
-        """
-        with ui.element('div').classes('run-bar'):
-            self._add_run_select()
-            with ui.element('div').classes('run-tools'):
-                self._add_state_buttons([
-                    (say('Stop all'), self._stop_all),
-                    (say('Try again'), self._ask_batch_retry),
-                    (say('Start again'), self._ask_batch_again),
-                ])
-                Buttons.default(say('Edit'), on_click=self._open_edit)
-                self._add_task_buttons(
-                    delete_title=say('Delete these runs…'),
-                    on_delete=self._ask_delete_batch,
-                    on_export=self._export,
-                )
+        else:
+            self._show_batch()
 
     def _open_batch(self, batch_id: str):
         """
-        Show the runs of a start side by side.
+        Show the page of a task with the runs of one of its starts.
         """
         self.run_id = None
         self.batch_id = batch_id
         self._clear_view(is_run=False)
         with self.view_box:
-            self._add_batch_bar()
-            self.plan_line.render()
+            self.task_header.render()
             self.batch_view.render()
         self.shown_state = None
         self._refresh()
 
-    async def _start_waiting(self):
+    def _show_start(self, run: AiRun):
         """
-        Start the runs that wait for the shown one and show all of them.
+        Show all runs of the start of a run.
         """
-        run: AiRun = self._find_run()
-        start_button: ui.button = self.run_page.trial_offer.start_button
-        start_button.props('loading')
+        self._save_form()
+        self.task_id = run.task_id
+        self._open_batch(run.batch_id)
+
+    async def _start_after(self, run: AiRun):
+        """
+        Start the runs that wait for a trial and show all of them.
+        """
+        shown_ids: list[str | None] = [self.task_id, self.batch_id, self.run_id]
         try:
             await self.service.start_waiting(run)
 
         except AiUnavailableError as error:
-            with self.view_box:
+            with self.box_by_tab['tasks']:
                 Toast.error(str(error))
             return
 
+        self.state.mark_changed()
+        if shown_ids == [self.task_id, self.batch_id, self.run_id]:
+            self._show_start(run)
+
+    async def _start_others(self, task_id: str):
+        """
+        Start the runs of a task that wait for its trial.
+        """
+        await self._start_after(self.service.list_batches(task_id)[0][0])
+
+    async def _start_waiting(self):
+        """
+        Start the runs that wait for the shown one, its button turns until they begin.
+        """
+        start_button: ui.button = self.task_header.main_button
+        if self.run_id:
+            start_button = self.run_page.trial_offer.start_button
+        start_button.props('loading')
+        try:
+            await self._start_after(self._find_run() or self._list_batch()[0])
+
         finally:
             start_button.props(remove='loading')
-
-        self.state.mark_changed()
-        if self.run_id == run.run_id:
-            self._open_batch(run.batch_id)
 
     def _open_run(self, run_id: str):
         """
@@ -776,16 +862,13 @@ class TasksPage:
 
     def _leave_run(self):
         """
-        Show all runs of the start again, a task with one run has its form there.
+        Show the page of the task with the start of the run.
         """
-        if len(self._list_batch()) > 1:
-            self._open_batch(self.batch_id)
-        else:
-            self._open_edit()
+        self._open_batch(self.batch_id)
 
     def _show_next_tries(self):
         """
-        Show the new tries side by side in the places of the earlier ones.
+        Show the new tries in the places of the earlier ones.
         """
         self.state.mark_changed()
         self.shown_state = None
@@ -802,19 +885,6 @@ class TasksPage:
         self.state.mark_changed()
         self._open_run(run.run_id)
 
-    def _pick_run(self, event: ValueChangeEventArguments):
-        """
-        Show another run or all runs of a start.
-        """
-        # Trap: NiceGUI reports the shown run again after 'set_options'.
-        if not event.value or event.value == (self.run_id or self.batch_id):
-            return
-
-        if event.value in self.service.run_by_id:
-            self._open_run(event.value)
-        else:
-            self._open_batch(event.value)
-
     def open_task(self, task_id: str, run_id: str | None = None):
         """
         Show a run of a task, by default all runs of its last start.
@@ -830,6 +900,46 @@ class TasksPage:
             self._open_run(run_id or batches[0][0].run_id)
         else:
             self._open_batch(batches[0][0].batch_id)
+
+    def _open_task_page(self, task_id: str):
+        """
+        Show a task with the runs of its last start, one that never started has only its form.
+        """
+        batches: list[list[AiRun]] = self.service.list_batches(task_id)
+        if not batches:
+            self.open_form(self.service.task_by_id[task_id])
+            return
+
+        self._save_form()
+        self.task_id = task_id
+        self._open_batch(batches[0][0].batch_id)
+
+    def _open_last(self):
+        """
+        Show the last start of the shown task.
+        """
+        self._open_task_page(self.task_id)
+
+    def _show_start_of(self, task_id: str, batch_id: str | None):
+        """
+        Show a start of a task, its last one when all runs of that start are gone.
+        """
+        self.task_id = task_id
+        self.batch_id = batch_id
+        if batch_id and self._list_batch():
+            self._open_batch(batch_id)
+        else:
+            self._open_task_page(task_id)
+
+    def _leave_form(self):
+        """
+        Show the runs of the task again, a task without them goes back to the list.
+        """
+        self._save_form()
+        if self.task_id and self.service.list_runs(self.task_id):
+            self._open_task_page(self.task_id)
+        else:
+            self.open_list()
 
     async def _move_runs_to_trash(self, runs: list[AiRun]):
         """
@@ -856,24 +966,12 @@ class TasksPage:
         """
         await self._move_runs_to_trash(runs)
         # Trap: 'ui.timer' draws the page again while the files go, and shows the last start then.
-        batch_id: str = runs[0].batch_id
-        self.batch_id = batch_id
-        left_runs: list[AiRun] = self._list_batch()
-        if len(left_runs) > 1:
-            self._open_batch(batch_id)
-        elif left_runs:
-            self._open_run(left_runs[0].run_id)
-        else:
-            self.open_task(runs[0].task_id)
+        self._show_start_of(task_id=runs[0].task_id, batch_id=runs[0].batch_id)
 
-    def _ask_delete_run(self):
+    def _ask_delete_run(self, run: AiRun):
         """
-        Ask before the shown run goes.
+        Ask before a run goes.
         """
-        run: AiRun | None = self._find_run()
-        if not run:
-            return
-
         ConfirmDialog.show(
             title=say('Delete this run?'),
             text=Formatter.sentences([
@@ -883,6 +981,14 @@ class TasksPage:
             button_title=say('Delete'),
             on_confirm=partial(self._delete_runs, [run]),
         )
+
+    def _ask_delete_shown_run(self):
+        """
+        Ask before the shown run goes.
+        """
+        run: AiRun | None = self._find_run()
+        if run:
+            self._ask_delete_run(run)
 
     def _ask_delete_batch(self):
         """
@@ -906,50 +1012,72 @@ class TasksPage:
         for name, box in self.box_by_tab.items():
             box.set_visibility(name == tab)
         self.title_label.set_text(self.tabs.titles[tab])
+        self._show_parts()
         if self.on_show_tab:
             self.on_show_tab(tab)
         self.refresh_tab()
 
-    def open_tab(self, tab: str):
+    def _press_tab(self, tab: str):
         """
-        Show a tab as if the person had picked it.
+        Show a tab with what was open in it.
         """
         self.tabs.press(tab)
         self._show_tab(tab)
+
+    def _show_results(self, task_id: str):
+        """
+        Show what all runs of a task have found.
+        """
+        self._press_tab('results')
+        self.results.open_place(PagePlace(task_id=task_id))
+
+    def _show_shown_results(self):
+        """
+        Show what all runs of the shown task have found.
+        """
+        self._show_results(self.task_id)
+
+    def open_tab(self, tab: str):
+        """
+        Show a page of the menu, the tasks begin with their list.
+        """
+        self._press_tab(tab)
+        if tab == 'tasks':
+            self.open_list()
 
     def _create_list(self):
         """
         Go from the form to the lists and ask for a new one.
         """
-        self.open_tab('lists')
+        self._press_tab('lists')
         self.lists.show_new()
 
     def show_run(self, run: AiRun):
         """
         Show a run from the results or from the profiles.
         """
-        self.open_tab('tasks')
+        self._press_tab('tasks')
         self.open_task(task_id=run.task_id, run_id=run.run_id)
 
     def show_task(self, task_id: str):
         """
         Show the last start of a task from any tab.
         """
-        self.open_tab('tasks')
+        self._press_tab('tasks')
         self.open_task(task_id)
 
     def show_form(self, task: AiTask):
         """
         Show the fields of a task from any tab.
         """
-        self.open_tab('tasks')
+        self._press_tab('tasks')
         self.open_form(task)
 
     def open_start(self, run: AiRun):
         """
-        Show the runs of a start side by side, a single one with its steps.
+        Show the page of a start, a single run with its steps.
         """
-        self.open_tab('tasks')
+        self._press_tab('tasks')
         self._save_form()
         self.task_id = run.task_id
         if len(self.service.list_batch(run)) > 1:
@@ -961,14 +1089,14 @@ class TasksPage:
         """
         Show the form of a new task.
         """
-        self.open_tab('tasks')
+        self._press_tab('tasks')
         self.open_form(self.form.generate_task())
 
     def show_new_for(self, profile_ids: list[str]):
         """
         Show the form of a new task with its profiles from any tab.
         """
-        self.open_tab('tasks')
+        self._press_tab('tasks')
         self.open_form(
             self.form.generate_task().model_copy(
                 update={'profile_ids': profile_ids, 'uses_new_profiles': False},
@@ -979,6 +1107,9 @@ class TasksPage:
         """
         Return the task that the tab of the tasks shows, with its run, its start or its form.
         """
+        if self.is_list_open:
+            return self.task_list.read_place()
+
         place: PagePlace = PagePlace(
             task_id=self.task_id or '',
             batch_id=self.batch_id or '',
@@ -990,7 +1121,9 @@ class TasksPage:
             place['shown_filter'] = self.batch_view.filter.segments.value
         elif self.form.places.past_runs:
             place['batch_id'] = self.form.places.past_runs[0].batch_id
-        if self.is_form_open and self.task_id:
+        if self.is_form_open and not self.task_id:
+            place['view'] = 'new'
+        elif self.is_form_open:
             place['view'] = 'repeat' if self.form.left_out_ids else 'form'
 
         return place
@@ -1022,6 +1155,9 @@ class TasksPage:
 
         task: AiTask | None = self.service.task_by_id.get(place.get('task_id', ''))
         if not task:
+            self.task_list.open_place(place)
+            if view == 'new':
+                self._open_new()
             return
 
         self.task_id = task.task_id
@@ -1066,20 +1202,27 @@ class TasksPage:
         Add the page to the current container.
         """
         self.notices.render()
-        with ui.element('div').classes('page-header'):
+        with ui.element('div').classes('page-header') as self.header:
             self.title_label = ui.label().classes('page-title')
             ui.element('div').classes('space')
-            Buttons.default(say('New task'), on_click=self._open_new, icon='add')
+            self.task_list.render_search()
+            PageParts.add_main_button(
+                title=say('New task'),
+                hint=say('New task, shortcut N'),
+                on_click=self._open_new,
+            )
             with Buttons.icon(icon='more_vert', label=say('More')), ui.menu():
                 ui.menu_item(
                     say('Import automation…'),
                     on_click=self.import_dialog.show,
                 )
                 ui.menu_item(say('Trash'), on_click=self.trash_dialog.show)
-        with ui.element('div').classes('page-words only-narrow'):
+        with ui.element('div').classes('page-words only-narrow') as self.words_row:
             self.tabs.render('tasks')
-        with ui.element('div').classes('tasks') as self.box_by_tab['tasks']:
-            self.task_list.render()
+        with ui.element('div').classes('tasks one home') as self.box_by_tab['tasks']:
+            self.list_box = ui.element('div').classes('task-home')
+            with self.list_box:
+                self.task_list.render()
             self.view_box = ui.element('div').classes('task-view')
         with ui.element('div').classes('tasks one') as self.box_by_tab['results']:
             self.results.render()
@@ -1087,7 +1230,7 @@ class TasksPage:
             self.lists.render()
         with ui.element('div').classes('tasks one') as self.box_by_tab['experience']:
             self.experience.render()
-        self.open_form(self.form.generate_task())
+        self.open_list()
         self.state.task_saves.append(self._save_form)
         ui.context.client.on_delete(
             lambda: self.state.forget_task_form(self._save_form),

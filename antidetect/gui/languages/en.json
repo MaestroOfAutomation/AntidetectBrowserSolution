@@ -570,5 +570,29 @@
   "Start {count} runs again?": {
     "one": "Start {count} run again?",
     "other": "Start {count} runs again?"
+  },
+  "runs|{count} work": {
+    "one": "{count} works",
+    "other": "{count} work"
+  },
+  "runs|{count} wait": {
+    "one": "{count} waits",
+    "other": "{count} wait"
+  },
+  "{count} runs in 30 days": {
+    "one": "{count} run in 30 days",
+    "other": "{count} runs in 30 days"
+  },
+  "{count} runs in 30 days for {cost}": {
+    "one": "{count} run in 30 days for {cost}",
+    "other": "{count} runs in 30 days for {cost}"
+  },
+  "{count} more wait for your word": {
+    "one": "{count} more waits for your word",
+    "other": "{count} more wait for your word"
+  },
+  "Starts after one of the {count} that work": {
+    "one": "Starts after the one that works",
+    "other": "Starts after one of the {count} that work"
   }
 }

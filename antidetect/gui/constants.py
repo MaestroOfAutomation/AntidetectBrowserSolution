@@ -406,6 +406,22 @@ SAME_NUMBER_HINT = (
 )
 TRY_KEEPS_TEXT = 'The values that you type yourself change in the task too.'
 TRY_ALL_TEXT = 'Each one works in its profile with the values that it had.'
+TASK_FILTER_TITLES: dict[str, str] = {
+    'all': 'tasks|All',
+    'asking': 'Needs you',
+    'working': 'Working',
+    'failed': 'With failures',
+    'planned': 'On a schedule',
+}
+RUN_RANK_BY_GROUP: dict[str, int] = {
+    'asking': 0,
+    'working': 1,
+    Verdict.FAILED.value: 2,
+    'stopped': 3,
+    Verdict.UNCLEAR.value: 4,
+    Verdict.SUCCESS.value: 5,
+    'waiting': 6,
+}
 RUN_GROUP_TITLES: dict[str, str] = {
     'all': 'runs|All',
     'asking': 'Needs you',
@@ -419,6 +435,10 @@ RUN_COUNT_TEXT_BY_GROUP: dict[str, str] = {
     Verdict.FAILED.value: 'runs|{count} failed',
     Verdict.UNCLEAR.value: '{count} unclear',
     'stopped': '{count} stopped',
+}
+RUN_WORK_TEXT_BY_GROUP: dict[str, str] = {
+    'working': 'runs|{count} work',
+    'waiting': 'runs|{count} wait',
 }
 RUN_GROUP_BY_STATUS: dict[RunStatus, str] = {
     RunStatus.WAITING: 'waiting',

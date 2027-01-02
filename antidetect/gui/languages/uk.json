@@ -582,13 +582,6 @@
   "Money for one run": "Гроші на один запуск",
   "A run that costs more stops and asks whether to go on.": "Запуск, який коштує більше, зупиниться й запитає, чи продовжувати.",
   "Phone numbers": "Номери телефонів",
-  "{count} AI answers": {
-    "one": "{count} відповідь ШІ",
-    "few": "{count} відповіді ШІ",
-    "many": "{count} відповідей ШІ",
-    "other": "{count} відповідей ШІ"
-  },
-  "{count} from memory": "з пам’яті: {count}",
   "What the AI remembers": "Що пам’ятає ШІ",
   "Its runs, results, screenshots and notes go too. The profiles stay.": "Разом із ним видаляться запуски, результати, знімки та нотатки. Профілі залишаться.",
   "It does not start by itself any more.": "Більше не запускається саме.",
@@ -597,11 +590,9 @@
   "More actions": "Інші дії",
   "Start from a script…": "Запускати зі скрипта…",
   "Delete the task…": "Видалити завдання…",
-  "All {count} runs · {ago}": "Усі запуски: {count} · {ago}",
   "The task was deleted.": "Завдання видалено.",
   "Stop all": "Зупинити всі",
   "Delete these runs…": "Видалити ці запуски…",
-  "All {count} runs": "Усі запуски: {count}",
   "Delete this run…": "Видалити цей запуск…",
   "Its result and screenshots go too. The task and the profile stay.": "Результат і знімки теж видаляться. Завдання та профіль залишаться.",
   "Their results and screenshots go too. The task and the profiles stay.": "Результати й знімки теж видаляться. Завдання та профілі залишаться.",
@@ -686,17 +677,7 @@
   "Try one first": "Спершу один",
   "Include them": "Додати й їх",
   "Did not start {moment}": "Запуск {moment} не відбувся",
-  "Starts {moment}": "Запуск {moment}",
-  "{count} more wait": {
-    "one": "чекають ще {count}",
-    "few": "чекають ще {count}",
-    "many": "чекають ще {count}",
-    "other": "чекають ще {count}"
-  },
-  "Not started": "Не запускалося",
-  "{count} more: search for them.": "Ще {count}: знайдіть їх пошуком.",
   "Nothing found.": "Нічого не знайдено.",
-  "Your tasks stay here.": "Тут будуть ваші завдання.",
   "Search the tasks": "Шукати завдання",
   "Start this task from a script": "Запуск завдання зі скрипта",
   "Python library": "Бібліотека Python",
@@ -748,11 +729,8 @@
     "other": "Ще {count} не продовжуються."
   },
   "Leave as is": "Залишити як є",
-  "No screenshot yet": "Знімка ще немає",
-  "No screenshot": "Знімка немає",
   "Open the run of {name}": "Відкрити запуск «{name}»",
   "{length} left": "лишилося {length}",
-  "Show {shown_count} more of {left_count}": "Показати ще {shown_count} з {left_count}",
   "{count} more runs ask the same.": {
     "one": "Ще {count} запуск питає те саме.",
     "few": "Ще {count} запуски питають те саме.",
@@ -762,7 +740,6 @@
   "Send your answer there too": "Надіслати цю відповідь і туди",
   "No runs here now.": "Зараз тут немає запусків.",
   "Message to the AI": "Повідомлення для ШІ",
-  "Answer, or say what to do next": "Дайте відповідь або скажіть, що робити далі",
   "AI that goes on": "Який ШІ продовжить",
   "Send": "Надіслати",
   "Start the other {count}": "Запустити решту: {count}",
@@ -773,8 +750,6 @@
   "{index} of {total}": "{index} з {total}",
   "Previous": "Назад",
   "Next": "Далі",
-  "The same page as last time": "Та сама сторінка, що й минулого разу",
-  "Screenshot": "Знімок",
   "Show or hide {name}": "Показати або сховати {name}",
   "Copy {name}": "Копіювати {name}",
   "Filled in by the AI itself": "ШІ заповнив сам",
@@ -783,7 +758,6 @@
   "Downloaded": "Завантажено",
   "Open the folder": "Відкрити папку",
   "Go on": "Продовжити",
-  "Go on from here, say what to do next, or repeat it with another model.": "Продовжте звідси, скажіть, що робити далі, або повторіть з іншою моделлю.",
   "No screenshots yet.": "Знімків ще немає.",
   "Put back.": "Повернуто.",
   "Taken from lists": "Узято зі списків",
@@ -805,11 +779,9 @@
   "Started": "Початок",
   "Nothing was asked yet.": "Запитань ще не було.",
   "Sent": "Надіслано",
-  "The AI checks its work…": "ШІ перевіряє свою роботу…",
   "Marked by you": "Позначено вами",
   "Mark as…": "Позначити як…",
   "The last page": "Остання сторінка",
-  "What to show": "Що показати",
   "Outcome": "Підсумок",
   "{seconds} s": "{seconds} с",
   "{count} fields by AI": {
@@ -855,10 +827,10 @@
     "other": "На вас чекають {count} запусків"
   },
   "{count} runs wait for you": {
-    "one": "Вашої відповіді чекає {count} запуск",
-    "few": "Вашої відповіді чекають {count} запуски",
-    "many": "Вашої відповіді чекають {count} запусків",
-    "other": "Вашої відповіді чекають {count} запусків"
+    "one": "{count} запуск чекає на вас",
+    "few": "{count} запуски чекають на вас",
+    "many": "{count} запусків чекають на вас",
+    "other": "{count} запуски чекають на вас"
   },
   "{title} did not start": "Не запустилося: {title}",
   "{count} runs have ended": {
@@ -1444,9 +1416,7 @@
   "today": "сьогодні",
   "tomorrow": "завтра",
   "Steps": "Кроки",
-  "Screenshots": "Знімки",
   "Details": "Подробиці",
-  "AI talk": "Розмова з ШІ",
   "Make up the values": "Придумати значення",
   "Name the results": "Назвати результати",
   "What to do on the page": "Що зробити на сторінці",
@@ -3554,12 +3524,7 @@
   "Another random password": "Інший випадковий пароль",
   "Try again in {name}?": "Ще раз у профілі {name}?",
   "Try again?": "Запустити ще раз?",
-  "Try {count} again": {
-    "one": "Ще раз {count} невдалий",
-    "few": "Ще раз {count} невдалі",
-    "many": "Ще раз {count} невдалих",
-    "other": "Ще раз {count} невдалих"
-  },
+  "Try {count} again": "Повторити {count}",
   "Also {count} unclear: they may have sent the form already": {
     "one": "І {count} неясний: він міг уже надіслати форму",
     "few": "І {count} неясні: вони могли вже надіслати форму",
@@ -3569,14 +3534,6 @@
   "Try {index} of {total}": "Спроба {index} з {total}",
   "The one before: {outcome}": "Попередня: {outcome}",
   "The last one: {outcome}": "Остання: {outcome}",
-  "{name}, an earlier try · {outcome}": "{name}, попередня спроба · {outcome}",
-  "Start again": "Почати знову",
-  "Start {count} runs again?": {
-    "one": "Почати знову {count} запуск?",
-    "few": "Почати знову {count} запуски?",
-    "many": "Почати знову {count} запусків?",
-    "other": "Почати знову {count} запусків?"
-  },
   "They work in the same profiles with the values of the task.": "Вони працюють у тих самих профілях зі значеннями із завдання.",
   "Each one gets a new profile and the values of the task.": "У кожного буде новий профіль і значення із завдання.",
   "This run has another try already": "У цього запуску вже є нова спроба",
@@ -3601,5 +3558,106 @@
   "More fields": "Ще поля",
   "Only the last run of each profile": "Лише останній запуск кожного профілю",
   "Export the results…": "Експорт результатів…",
-  "Live": "Наживо"
+  "Live": "Наживо",
+  "Is it right?": "Це правильно?",
+  "Is the run of {name} right?": "Запуск {name} правильний?",
+  "It is right": "Усе правильно",
+  "It failed": "Не вдалося",
+  "tasks|All": "Усі",
+  "With failures": "З невдачами",
+  "On a schedule": "За розкладом",
+  "runs|{count} work": {
+    "one": "{count} працює",
+    "few": "{count} працюють",
+    "many": "{count} працюють",
+    "other": "{count} працюють"
+  },
+  "runs|{count} wait": {
+    "one": "{count} чекає",
+    "few": "{count} чекають",
+    "many": "{count} чекають",
+    "other": "{count} чекають"
+  },
+  "Now and last time": "Зараз і минулого разу",
+  "Next start": "Наступний запуск",
+  "What happened": "Що сталося",
+  "Took {length}": "Тривало {length}",
+  "ended {moment}": "закінчено {moment}",
+  "Schedule off": "Розклад вимкнено",
+  "for the AI": "на ШІ",
+  "next start · {plan}": "наступний запуск · {plan}",
+  "Waits for you": "Чекає на вас",
+  "You took control": "Ви взяли керування",
+  "{name} needs you": "{name} чекає на вас",
+  "Show fewer": "Показати менше",
+  "Show all {count} pages": "Показати всі сторінки: {count}",
+  "Give back to the AI": "Повернути ШІ",
+  "Give back": "Повернути",
+  "Open the run": "Відкрити запуск",
+  "Mark as success": "Позначити: успіх",
+  "Mark as failed": "Позначити: невдача",
+  "Show more, {count} left": "Показати ще, лишилося {count}",
+  "Starts of the task": "Коли завдання запускалося",
+  "Earlier starts…": "Минулі запуски…",
+  "The proxy does not work: {reason}": "Проксі не працює: {reason}",
+  "Starts after one of the {count} that work": {
+    "one": "Почнеться після того, що працює",
+    "few": "Почнеться після одного з {count}, що працюють",
+    "many": "Почнеться після одного з {count}, що працюють",
+    "other": "Почнеться після одного з {count}, що працюють"
+  },
+  "started {moment}": "запущено {moment}",
+  "Try {count} unclear again…": {
+    "one": "Повторити {count} неясний…",
+    "few": "Повторити {count} неясні…",
+    "many": "Повторити {count} неясних…",
+    "other": "Повторити {count} неясні…"
+  },
+  "Try {count} failed again": {
+    "one": "Повторити {count} невдалий",
+    "few": "Повторити {count} невдалі",
+    "many": "Повторити {count} невдалих",
+    "other": "Повторити {count} невдалі"
+  },
+  "Show the last one": "Показати останній",
+  "Edit task": "Змінити завдання",
+  "{moment}, took {length}": "{moment}, тривало {length}",
+  "{moment}: “{text}”": "{moment}: «{text}»",
+  "{count} more wait for your word": {
+    "one": "Ще {count} чекає на ваше слово",
+    "few": "Ще {count} чекають на ваше слово",
+    "many": "Ще {count} чекають на ваше слово",
+    "other": "Ще {count} чекають на ваше слово"
+  },
+  "Not started yet": "Ще не запускалося",
+  "{cost} a run": "{cost} за запуск",
+  "{count} runs in 30 days": {
+    "one": "{count} запуск за 30 днів",
+    "few": "{count} запуски за 30 днів",
+    "many": "{count} запусків за 30 днів",
+    "other": "{count} запуски за 30 днів"
+  },
+  "{count} runs in 30 days for {cost}": {
+    "one": "{count} запуск за 30 днів на {cost}",
+    "few": "{count} запуски за 30 днів на {cost}",
+    "many": "{count} запусків за 30 днів на {cost}",
+    "other": "{count} запуски за 30 днів на {cost}"
+  },
+  "Missed": "Пропущено",
+  "Watch": "Дивитися",
+  "Next start {moment}": "Наступний запуск {moment}",
+  "Start from an example": "Почати з прикладу",
+  "Read a page, compare prices, create an account, fill in a form from a table": "Прочитати сторінку, порівняти ціни, створити акаунт, заповнити форму за таблицею",
+  "By hand": "Вручну",
+  "Turn the schedule off": "Вимкнути розклад",
+  "Turn the schedule on": "Увімкнути розклад",
+  "Start {count} runs?": {
+    "one": "Почати {count} запуск?",
+    "few": "Почати {count} запуски?",
+    "many": "Почати {count} запусків?",
+    "other": "Почати {count} запуски?"
+  },
+  "These profiles were deleted.": "Ці профілі видалено.",
+  "New task, shortcut N": "Нове завдання, клавіша N",
+  "Start {count}": "Запустити {count}"
 }

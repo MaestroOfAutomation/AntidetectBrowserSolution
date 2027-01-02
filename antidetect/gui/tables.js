@@ -58,7 +58,7 @@ const tableColumns = (() => {
       key: title.dataset.column,
       width: title.offsetWidth,
       isFree: Boolean(title.dataset.column) && !title.style.width,
-      least: parseFloat(title.style.minWidth) || freeWidth,
+      least: parseFloat(getComputedStyle(title).minWidth) || freeWidth,
     }));
     style.disabled = false;
     return {columns, left};
@@ -298,7 +298,8 @@ const tableColumns = (() => {
   let showTimer = 0;
   let hideTimer = 0;
 
-  const isCut = (element) => element.scrollWidth > element.clientWidth + 1;
+  const isCut = (element) => element.scrollWidth > element.clientWidth + 1
+    || (element.matches('.two-lines') && element.scrollHeight > element.clientHeight + 1);
   const findCut = (target) => {
     const typed = target.closest('[data-table] input[data-cell]:not(.secret)');
     if (typed) return isCut(typed) ? typed : null;
