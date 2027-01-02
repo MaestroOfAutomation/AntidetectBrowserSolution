@@ -100,6 +100,11 @@ def find_input(user: User, name: str) -> ui.input:
     )
 
 
+def list_titles(box: ui.element) -> list[str]:
+    """Кнопки со словами."""
+    return [button.text for button in box.descendants() if isinstance(button, ui.button) and button.text]
+
+
 async def test_wrong_password_is_corrected_in_place(state: GuiState):
     """Прогон не вошёл: человек правит пароль прямо тут, на место прогона встаёт новая попытка, прежняя рядом."""
     save_task(state)
@@ -109,15 +114,12 @@ async def test_wrong_password_is_corrected_in_place(state: GuiState):
     async with user_simulation(page.render) as user:
         await user.open('/')
         with user:
-            page._open_tab('tasks')
+            page.open_tab('tasks')
             page.open_task('t1', run_id=run.run_id)
-        assert [button.visible for button in (page.stop_button, page.retry_button, page.again_button)] == [False, True, False]
-        user.find(kind=ui.button, content='Try again').click()
-        await user.should_see('Try again in ann?')
-        await user.should_not_see(MAYBE_SENT_TEXT)
+        assert list_titles(page.run_page.button_box) == ['Edit task']
         with user:
             find_input(user, 'password').set_value('New-2')
-        page.retry_dialog._start()
+        user.find(kind=ui.button, content='Try again').click()
         await wait_until(lambda: page.run_id != run.run_id, 'новая попытка не открылась')
         next_run = state.ai.run_by_id[page.run_id]
         assert next_run.text_by_name == {'email': 'ann@mail.example', 'password': 'New-2'}
@@ -128,12 +130,11 @@ async def test_wrong_password_is_corrected_in_place(state: GuiState):
         await user.should_see('Try 2 of 2')
         await user.should_see('Success')
         # Кнопка одна: после удачи начать заново, у прежней попытки нет ни одной.
-        assert (page.retry_button.visible, page.again_button.visible) == (False, True)
+        assert list_titles(page.run_page.button_box) == ['Try again']
         user.find('The one before: Failed').click()
         await user.should_see('Try 1 of 2')
-        await user.should_see('ann, an earlier try · Failed')
-        assert not any(button.visible for button in (page.stop_button, page.retry_button, page.again_button))
-        assert not page.message_box.visible
+        assert not list_titles(page.run_page.button_box)
+        assert not page.run_page.talk_box.visible
         user.find('The last one: Success').click()
         assert page.run_id == next_run.run_id
 

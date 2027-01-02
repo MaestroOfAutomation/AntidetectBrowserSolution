@@ -10,9 +10,9 @@ from antidetect.gui.ai_settings import ModelField
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_finished
 from antidetect.gui.live_pictures import LivePictures
+from antidetect.gui.message_field import MessageField
 from antidetect.gui.run_pictures import RunPictures
 from antidetect.gui.run_results import RunFilter
-from antidetect.gui.run_view import MessageField
 from antidetect.gui.run_words import RunWords
 from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import Buttons
