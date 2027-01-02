@@ -791,6 +791,8 @@ class RunEntry(StoredModel):
     close_up: str | None = None
     # Seconds of the run without its waits, older runs do not have them.
     at_s: float | None = None
+    # How long the person has driven the page before it.
+    driven_s: float = 0.0
     created_at: datetime = Field(default_factory=utc_now)
 
 

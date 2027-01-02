@@ -79,8 +79,11 @@ async def test_person_gets_page_while_model_thinks(tmp_path: Path, done_actions:
     await wait_until(lambda: agent.run.status is RunStatus.ASKING, 'прогон не ждёт человека')
     assert (agent.run.entries[-1].text, agent.run.entries[-1].answers) == (DRIVEN_TEXT, DRIVEN_ANSWERS)
     assert not done_actions
+    agent.driven_s = 15.0
     agent.take_page('I have logged in')
     await asyncio.wait_for(work, timeout=5.0)
+    assert [entry.driven_s for entry in agent.run.entries if entry.text == 'I have logged in'] == [15.0]
+    assert agent.driven_s == 0.0
     assert not done_actions
     assert 'The person: I have logged in' in model.questions[1]
     assert DRIVEN_LOG_TEXT in model.questions[1]

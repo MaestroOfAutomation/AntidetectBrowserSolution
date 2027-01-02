@@ -71,7 +71,7 @@ CORE_ERROR_FILES = (
     'profile_list.py', 'profile_parts.py', 'proxy.py', 'qr_codes.py', 'sealed_file.py',
     'sign_in.py', 'sticky.py', 'store.py', 'structures.py', 'tunnel_engine.py', 'two_factor.py',
     'agents/connector.py', 'ai/agent.py', 'ai/catalog.py', 'ai/cells.py', 'ai/config_files.py',
-    'ai/five_sim.py', 'ai/login_values.py', 'ai/model.py', 'ai/profile_maker.py',
+    'ai/five_sim.py', 'ai/login_values.py', 'ai/model.py', 'ai/page_drivers.py', 'ai/profile_maker.py',
     'gui/profile_form.py', 'gui/state.py', 'gui/task_form.py', 'moving/mover.py',
     'ai/service.py', 'ai/shared_tasks.py', 'ai/value_lists.py', 'ai/value_maker.py',
     'warm_up/structures.py',
@@ -83,7 +83,9 @@ SENTENCE_NAME_ENDS = (
     'sentences',
 )
 # Эти ошибки читает модель, драйвер или журнал.
-ENGLISH_ERRORS = frozenset({'ActionError', 'PhoneLineError', 'PlaywrightError', 'StopAsyncIteration'})
+ENGLISH_ERRORS = frozenset({
+    'ActionError', 'PageTakenError', 'PhoneLineError', 'PlaywrightError', 'StopAsyncIteration',
+})
 # Функции ядра, чьи готовые предложения показывает окно.
 CORE_FUNCTIONS: dict[str, tuple[str, ...]] = {
     'abs_install.py': ('describe_failure',),

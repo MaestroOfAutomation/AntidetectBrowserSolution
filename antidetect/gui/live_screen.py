@@ -32,6 +32,7 @@ from antidetect.gui.structures import (
     ShownStep,
 )
 from antidetect.gui.widgets import Buttons, PropertySheet, Toast
+from antidetect.structures import Profile
 
 
 class LiveScreen:
@@ -60,6 +61,8 @@ class LiveScreen:
         self.title_by_page: dict[Page, str] = {}
         self.pages: list[Page] = []
         self.titles_at: float = 0.0
+        # Another window and the end of the browser change it too.
+        self.known_mode: ScreenMode | None = None
         self.looked_at: float = 0.0
         self.shown_state: tuple[object, ...] = ()
         self.shown_over: object = None
@@ -100,6 +103,13 @@ class LiveScreen:
         driver: PageDriver | None = self.drivers.find_driver(self.profile_id)
 
         return driver if driver and driver.holder == self.holder else None
+
+    @property
+    def has_ai(self) -> bool:
+        """
+        Check if a task works in the profile.
+        """
+        return self.drivers.find_agent(self.profile_id) is not None
 
     @property
     def is_left(self) -> bool:
@@ -270,7 +280,7 @@ class LiveScreen:
         self._show_state()
         self.on_change()
 
-    def _leave(self, *_: object):
+    def leave(self):
         """
         Let the page go that this window drives, the AI goes on waiting for it.
         """
@@ -369,8 +379,9 @@ class LiveScreen:
         """
         Add a tab of the browser, only the person who drives can press it.
         """
-        look: str = 'screen-tab shown' if tab.is_shown else 'screen-tab'
-        with ui.element('div').classes(look) as tab_box:
+        with ui.element('div').classes('screen-tab') as tab_box:
+            if tab.is_shown:
+                tab_box.classes('shown')
             ui.label(tab.title).classes('cut').props['title'] = tab.title
             if not self.driver:
                 return
@@ -420,7 +431,7 @@ class LiveScreen:
                 ui.element('span').classes('screen-dot')
                 ui.label(say('Live'))
             elif mode is ScreenMode.TAKING:
-                ui.label(say('The AI ends its step…') if self.run else say('One moment…'))
+                ui.label(say('The AI ends its step…') if self.has_ai else say('One moment…'))
             elif mode is ScreenMode.DRIVEN:
                 ui.icon('sym_o_arrow_selector_tool')
                 ui.label(say('You drive'))
@@ -433,7 +444,8 @@ class LiveScreen:
                 )
                 ui.label(self.step.time_text).classes('muted')
             else:
-                ui.label(say('The last page')).classes('muted')
+                title: str = say('The last page') if self.run else say('The browser is closed')
+                ui.label(title).classes('muted')
 
     def _show_take_button(self, mode: ScreenMode):
         """
@@ -441,15 +453,14 @@ class LiveScreen:
         """
         self.take_box.clear()
         self.take_box.set_visibility(self.is_alone or self.is_large)
-        has_ai: bool = self.drivers.find_agent(self.profile_id) is not None
         with self.take_box:
             if mode is ScreenMode.DRIVEN:
-                Buttons.link(
-                    say('Give back to the AI') if has_ai else say('Done'),
+                Buttons.primary(
+                    say('Give back to the AI') if self.has_ai else say('Done'),
                     on_click=self.give_back,
                 )
             elif mode is ScreenMode.LIVE:
-                Buttons.link(say('Take control'), on_click=self.take)
+                Buttons.primary(say('Take control'), on_click=self.take)
 
     async def _choose_line(self, index: int | None):
         """
@@ -645,7 +656,7 @@ class LiveScreen:
             self.is_large,
             self.step,
             self.run and RunPictures.find_last(self.run),
-            self.drivers.find_agent(self.profile_id) is not None,
+            self.has_ai,
         )
         if shown_state == self.shown_state:
             return
@@ -664,7 +675,7 @@ class LiveScreen:
         self.address_label.props['title'] = address
         self.hint_label.set_text(
             say('The AI drives. Take control to click here yourself.')
-            if self.run
+            if self.has_ai
             else say('Take control to click here yourself.'),
         )
         self._show_tabs(tabs)
@@ -678,7 +689,7 @@ class LiveScreen:
         """
         is_other: bool = profile_id != self.profile_id or (run is None) != (self.run is None)
         if is_other or (run and self.run and run.run_id != self.run.run_id):
-            self._leave()
+            self.leave()
             self.step = None
             self.pages = []
             self.title_by_page = {}
@@ -705,11 +716,12 @@ class LiveScreen:
             return
 
         self.looked_at = monotonic()
-        if driver and driver.is_lost:
-            await self.drivers.leave(self.profile_id)
-            self.on_change()
         await self._read_tabs()
+        mode: ScreenMode = self.mode
         self._show_state()
+        if mode is not self.known_mode:
+            self.known_mode = mode
+            self.on_change()
 
     def _add_tabs_row(self):
         """
@@ -782,9 +794,10 @@ class LiveScreen:
         self.shown_state = ()
         self.shown_over = None
         self.is_large = False
-        self.client = ui.context.client
-        self.holder = self.client.id
-        self.client.on_delete(self._leave)
+        if not self.client:
+            self.client = ui.context.client
+            self.holder = self.client.id
+            self.client.on_delete(self.leave)
         with ui.element('div').classes('screen') as self.box:
             self._add_tabs_row()
             self._add_address_row()
@@ -798,3 +811,28 @@ class LiveScreen:
         """
         script: str = Path(__file__).with_name('live_screen.js').read_text(encoding='utf-8')
         ui.add_body_html(f'<script>{script}</script>', shared=True)
+
+
+class ScreenDialog:
+    """
+    Live page of an open profile over the page of the app, the person can drive it there.
+    """
+
+    def __init__(self, state: GuiState):
+        self.state: GuiState = state
+
+    def show(self, profile: Profile):
+        """
+        Show the page of a profile until the dialog closes.
+        """
+        screen: LiveScreen = LiveScreen(state=self.state, is_alone=True)
+        with ui.dialog() as dialog, ui.card().props('flat').classes('dialog screen-dialog'):
+            with ui.element('div').classes('dialog-line'):
+                ui.label(profile.name).classes('dialog-title cut')
+                ui.element('div').classes('space')
+                Buttons.icon(icon='close', label=say('Close'), on_click=dialog.close)
+            screen.render()
+            screen.show(profile.profile_id)
+        dialog.on('hide', screen.leave)
+        dialog.on('hide', dialog.delete)
+        dialog.open()

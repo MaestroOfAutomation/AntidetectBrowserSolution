@@ -75,7 +75,8 @@ class PageDriver:
         self.list_place: Point | None = None
         self.secret_by_field: dict[str, str] = {}
         self.is_silent: bool = False
-        self.heard_at: float = monotonic()
+        self.started_at: float = monotonic()
+        self.heard_at: float = self.started_at
         self.used_at: float = monotonic()
         self.max_steps: int = 60
         self.poll_s: float = 0.05
@@ -713,7 +714,7 @@ class PageDriver:
         Begin to do the steps of the person.
         """
         self.reader.catch_choosers()
-        self.heard_at = self.used_at = monotonic()
+        self.started_at = self.heard_at = self.used_at = monotonic()
         self.worker = asyncio.create_task(self._work_worker())
         self.watcher = asyncio.create_task(self._watch_worker())
 

@@ -108,6 +108,11 @@ class StepList:
             look = 'now' if self._is_taken_now(index) else ''
         elif entry.kind is EntryKind.NOTE:
             look = 'note'
+        seen: str = entry.seen
+        if self._is_taken_now(index):
+            seen = say(DRIVEN_STEP_HINT)
+        elif entry.driven_s:
+            seen = say('You drove for {time}', time=Formatter.clock(entry.driven_s))
         close_up_url: str = ''
         if entry.close_up:
             close_up_url = RunPictures.generate_url(run=self.run, name=entry.close_up)
@@ -115,7 +120,7 @@ class StepList:
         return StepLine(
             time_text=Formatter.clock(self._calculate_time(entry)),
             done=done,
-            seen=say(DRIVEN_STEP_HINT) if self._is_taken_now(index) else entry.seen,
+            seen=seen,
             look=look,
             close_up_url=close_up_url,
         )

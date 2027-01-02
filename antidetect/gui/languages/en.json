@@ -263,10 +263,6 @@
     "one": "{count} more does not go on.",
     "other": "{count} more do not go on."
   },
-  "{count} AI answers": {
-    "one": "{count} AI answer",
-    "other": "{count} AI answers"
-  },
   "{count} lines go with it.": {
     "one": "{count} line goes with it.",
     "other": "{count} lines go with it."
@@ -594,5 +590,17 @@
   "Starts after one of the {count} that work": {
     "one": "Starts after the one that works",
     "other": "Starts after one of the {count} that work"
+  },
+  "{count} steps": {
+    "one": "{count} step",
+    "other": "{count} steps"
+  },
+  "{count} files": {
+    "one": "{count} file",
+    "other": "{count} files"
+  },
+  "{count} fields filled in by the AI itself": {
+    "one": "{count} field filled in by the AI itself",
+    "other": "{count} fields filled in by the AI itself"
   }
 }

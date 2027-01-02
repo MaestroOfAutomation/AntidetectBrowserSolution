@@ -2607,14 +2607,8 @@ curl -H "X-Token: $ANTIDETECT_TOKEN" \\
     ),
 }
 DRIVEN_STEP_HINT = 'The steps go on when you give the browser back.'
-# What is true while the person drives the page of a run, with its icon.
-DRIVING_PROMISES: tuple[tuple[str, str], ...] = (
-    ('article', 'When you give it back, it reads the page as you left it'),
-    ('schedule', 'The time stands still and the model is not asked'),
-    ('arrow_selector_tool', 'Sites see the usual mouse and typing of this profile'),
-)
 # Texts of the steps as the agent writes them: 'type lamp in textbox "Search" (Name) near: Shop'.
-STEP_WORDS_BY_PATTERN: dict[str, str] = {
+STEP_TITLE_BY_START: dict[str, str] = {
     r'^click [\w ]+? "(?P<name>.+?)"(?= \(| near: |$)': 'Clicked “{name}”',
     r'^click ': 'Clicked on the page',
     r'^type (?P<text>.+) in [\w ]+ "(?P<name>.+?)"(?= \(| near: |$)': (

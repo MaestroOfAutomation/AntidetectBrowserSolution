@@ -461,12 +461,12 @@ async def test_page_that_is_not_given_says_why(state: GuiState):
 
 
 async def test_lost_window_leaves_page(state: GuiState):
-    """Окно замолчало: руль отпущен, ИИ ждёт, «Take control» снова на месте."""
+    """Руль отпустили без этого окна, оно молчало: экран узнал сам, «Take control» снова на месте."""
     drivers = Drivers(Tab())
     async with open_screen(state, drivers, make_run(state)) as (user, screen):
         await screen.take()
-        drivers.driver.is_lost = True
-        await wait_until(lambda: screen.is_left, 'руль не отпущен')
+        drivers.driver = None
+        await wait_until(lambda: screen.known_mode is ScreenMode.LIVE, 'экран не узнал')
         await user.should_see(kind=ui.button, content='Take control')
 
 

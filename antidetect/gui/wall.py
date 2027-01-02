@@ -11,6 +11,7 @@ from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_finished
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.live_pictures import LivePictures
+from antidetect.gui.live_screen import ScreenDialog
 from antidetect.gui.profile_windows import ProfileWindows
 from antidetect.gui.rows import RowGenerator
 from antidetect.gui.state import GuiState
@@ -52,33 +53,6 @@ class ViewSwitch(Segments):
             button.props(f'icon={self.icon_by_value[button_value]}')
             button.props['aria-label'] = self.titles[button_value]
             button.props['title'] = self.hint_by_value[button_value]
-
-
-class PictureDialog:
-    """
-    Large live picture of a profile that runs without a window.
-    """
-
-    @staticmethod
-    def show(profile: Profile):
-        """
-        Show the page of a profile until the dialog closes.
-        """
-        with ui.dialog() as dialog, ui.card().props('flat').classes('dialog live'):
-            with ui.element('div').classes('dialog-line'):
-                ui.label(profile.name).classes('dialog-title cut')
-                ui.element('div').classes('space')
-                Buttons.icon(icon='close', label=say('Close'), on_click=dialog.close)
-            image: ui.element = ui.element('img').props('alt=""')
-            image.props['data-live'] = LivePictures.generate_url(
-                profile_id=profile.profile_id,
-                size='full',
-            )
-            ui.label(
-                say('The picture renews by itself. Clicks do not reach the page.'),
-            ).classes('hint')
-        dialog.on('hide', dialog.delete)
-        dialog.open()
 
 
 class WallCard:
@@ -207,6 +181,7 @@ class WallView:
         self.on_edit: Callable[[str], object] = on_edit
         self.show_list: Callable[[], object] = show_list
         self.windows: ProfileWindows = ProfileWindows(state)
+        self.screen_dialog: ScreenDialog = ScreenDialog(state)
         self.profiles: list[Profile] = []
         self.card_by_id: dict[str, WallCard] = {}
         self.box: ui.element | None = None
@@ -319,7 +294,7 @@ class WallView:
             return
 
         if not self._has_window(session):
-            PictureDialog.show(self.state.manager.store.get_profile(profile_id))
+            self.screen_dialog.show(self.state.manager.store.get_profile(profile_id))
             return
 
         try:
