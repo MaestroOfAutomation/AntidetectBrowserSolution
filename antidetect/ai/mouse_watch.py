@@ -13,7 +13,7 @@ from patchright.async_api import (
 
 from antidetect.ai.constants import MOUSE_COLOR
 from antidetect.ai.structures import MouseTrail, Point
-from antidetect.humanize import listen_to_mouse
+from antidetect.humanize import leave_mouse, listen_to_mouse
 
 
 class MouseWatch:
@@ -28,6 +28,7 @@ class MouseWatch:
         self.page: Page | None = None
         self.place: Point | None = None
         self.trail: MouseTrail = MouseTrail()
+        self.press_count: int = 0
         self.session: CDPSession | None = None
         self.painter: asyncio.Task[None] | None = None
         self.paint_lock: asyncio.Lock = asyncio.Lock()
@@ -72,6 +73,7 @@ class MouseWatch:
             self.trail.is_drawn = False
         if self.release_timer:
             self.release_timer.cancel()
+        self.press_count += 1
         self.is_pressed = True
         self.release_timer = asyncio.get_running_loop().call_later(self.press_s, self._release)
         self.has_moved.set()
@@ -157,7 +159,7 @@ class MouseWatch:
         Take the circle off the tab and let its mouse go.
         """
         if self.page:
-            listen_to_mouse(page=self.page, listener=None)
+            leave_mouse(page=self.page, listener=self)
         if self.painter:
             self.painter.cancel()
         if self.session:

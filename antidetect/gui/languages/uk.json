@@ -808,7 +808,6 @@
   "The AI checks its work…": "ШІ перевіряє свою роботу…",
   "Marked by you": "Позначено вами",
   "Mark as…": "Позначити як…",
-  "The page now": "Сторінка зараз",
   "The last page": "Остання сторінка",
   "What to show": "Що показати",
   "Outcome": "Підсумок",
@@ -3601,5 +3600,6 @@
   "{count} of {total} runs": "{count} з {total} запусків",
   "More fields": "Ще поля",
   "Only the last run of each profile": "Лише останній запуск кожного профілю",
-  "Export the results…": "Експорт результатів…"
+  "Export the results…": "Експорт результатів…",
+  "Live": "Наживо"
 }

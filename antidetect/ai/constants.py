@@ -506,6 +506,9 @@ ADDRESS_ANSWERS: tuple[str, ...] = ('Yes, open it', 'No')
 FILE_ANSWERS: tuple[str, ...] = ('Yes, give it', 'No')
 RENT_ANSWERS: tuple[str, ...] = ('Yes, rent it', 'No')
 LIMIT_ANSWERS: tuple[str, ...] = ('Yes, go on', 'No')
+DRIVEN_ANSWERS: tuple[str, ...] = ('Go on',)
+DRIVEN_TEXT = 'You drive the page now. The AI waits until you give it back.'
+DRIVEN_LOG_TEXT = 'The person has used the page by hand.'
 STOCK_ANSWERS: tuple[str, ...] = ('Try again', 'No')
 # A run of 6.1 can have this question: 'The IP of ann has changed: 203.0.113.7 (DE) → …'.
 EXIT_ANSWERS: tuple[str, ...] = ('Yes, take the new IP', 'No')
@@ -1010,3 +1013,83 @@ EXCEL_SHEET = (
     '<cols>{widths}</cols><sheetData>{lines}</sheetData>'
     '</worksheet>'
 )
+
+# Keys that a person can press over the live picture of a page, letters come as texts.
+DRIVEN_KEYS: frozenset[str] = frozenset({
+    'ArrowDown',
+    'ArrowLeft',
+    'ArrowRight',
+    'ArrowUp',
+    'Backspace',
+    'Delete',
+    'End',
+    'Enter',
+    'Escape',
+    'Home',
+    'PageDown',
+    'PageUp',
+    'Tab',
+})
+# The same edit on a keyboard of a Mac and on the others.
+EDIT_CHORDS: tuple[tuple[str, str], ...] = (
+    ('Meta+ArrowLeft', 'Home'),
+    ('Meta+ArrowRight', 'End'),
+    ('Meta+ArrowUp', 'Control+Home'),
+    ('Meta+ArrowDown', 'Control+End'),
+    ('Alt+ArrowLeft', 'Control+ArrowLeft'),
+    ('Alt+ArrowRight', 'Control+ArrowRight'),
+    ('Alt+Backspace', 'Control+Backspace'),
+    ('Alt+Delete', 'Control+Delete'),
+)
+# Chrome draws an open <select> in a window of its own, no picture of the page has it.
+LIST_AT_POINT_JS = """([x, y]) => {
+  let found = null;
+  let inner = document.elementFromPoint(x, y);
+  while (inner && inner !== found) {
+    found = inner;
+    inner = found.shadowRoot?.elementFromPoint(x, y);
+  }
+  return found?.closest('select') ?? found;
+}"""
+LIST_LINES_JS = """(found) => {
+  if (!(found instanceof HTMLSelectElement) || found.disabled || found.multiple || found.size > 1) {
+    return null;
+  }
+  return [...found.options].map((option) => ({
+    text: option.label,
+    is_chosen: option.selected,
+    is_locked: option.disabled || Boolean(option.parentElement.disabled),
+  }));
+}"""
+FRAME_PLACE_JS = """(frame) => {
+  const box = frame.getBoundingClientRect();
+  return [box.left + frame.clientLeft, box.top + frame.clientTop];
+}"""
+# A field in focus with its kind, its names and its text, null for a page without one.
+FOCUSED_FIELD_JS = """() => {
+  let found = document.activeElement;
+  while (found?.shadowRoot?.activeElement) found = found.shadowRoot.activeElement;
+  if (!found || found.tagName === 'IFRAME' || !('value' in found)) return null;
+  const names = [found.autocomplete, found.name, found.id, found.ariaLabel, found.placeholder];
+  return [found.type ?? '', names.join(' '), String(found.value)];
+}"""
+SELECTED_TEXT_JS = """() => {
+  let found = document.activeElement;
+  while (found?.shadowRoot?.activeElement) found = found.shadowRoot.activeElement;
+  if (found?.tagName === 'IFRAME') return '';
+  if (found?.type === 'password') return '';
+  if (found && typeof found.selectionStart === 'number') {
+    return found.value.slice(found.selectionStart, found.selectionEnd);
+  }
+  return String(getSelection());
+}"""
+# Trap: the clipboard of a browser without a window is not the one of the computer.
+WRITE_CLIPBOARD_JS = """async (text) => {
+  if (!window.isSecureContext || !document.hasFocus()) return false;
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}"""

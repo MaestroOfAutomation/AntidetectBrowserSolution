@@ -548,7 +548,6 @@
   "The AI checks its work…": "Yapay zekâ işini kontrol ediyor…",
   "Marked by you": "Siz işaretlediniz",
   "Mark as…": "İşaretle…",
-  "The page now": "Şu anki sayfa",
   "The last page": "Son sayfa",
   "What to show": "Ne gösterilsin",
   "Outcome": "Sonuç",
@@ -2836,5 +2835,6 @@
   "{count} of {total} runs": "{total} çalıştırmadan {count} tanesi",
   "More fields": "Diğer alanlar",
   "Only the last run of each profile": "Her profilin yalnızca son çalıştırması",
-  "Export the results…": "Sonuçları dışa aktar…"
+  "Export the results…": "Sonuçları dışa aktar…",
+  "Live": "Canlı"
 }

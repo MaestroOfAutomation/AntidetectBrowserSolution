@@ -21,6 +21,7 @@ from antidetect.gui.structures import (
     BrowserRepairKind,
     NumberRow,
     PagePlace,
+    ScreenSize,
     ScriptExample,
     ShelfEntry,
     StartRisk,
@@ -1921,6 +1922,15 @@ setInterval(() => {
 }, 500);
 </script>
 """
+# Chrome makes a picture of a window of 3200 pixels smaller before it compresses it.
+SCREEN_SIDE_BY_SIZE: dict[ScreenSize, int] = {
+    ScreenSize.SMALL: 960,
+    ScreenSize.FULL: 1600,
+}
+# The server answers when the page or the mouse of the AI has changed, or after 5 s without news. A
+# window that looks away ends its question, and the pictures of the tab stop 2 s later.
+# 500 MB, a video for a site.
+GIVEN_FILE_SIZE_LIMIT = 1024 * 1024 * 500
 RECENT_COMMANDS_FILE = 'recent-commands.json'
 TABLE_COLUMNS_FILE = 'table-columns.json'
 # The window alone knows whether a column of the usual ones fits it: '@media' of theme.css.

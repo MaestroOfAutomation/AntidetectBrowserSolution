@@ -36,6 +36,7 @@ from antidetect.gui.constants import (
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_finished, say_titles
+from antidetect.gui.live_screen import LiveScreen
 from antidetect.gui.run_pictures import RunPictures
 from antidetect.gui.run_results import RunResults
 from antidetect.gui.run_words import RunWords
@@ -334,9 +335,7 @@ class RunView:
         self.lines_box: ui.element | None = None
         self.picture_grid: ui.element | None = None
         self.verdict_box: ui.element | None = None
-        self.page_box: ui.element | None = None
-        self.page_image: ui.image | None = None
-        self.page_label: ui.label | None = None
+        self.screen: LiveScreen = LiveScreen(state=state, is_alone=True)
 
     def _generate_line(self, index: int) -> str:
         """
@@ -749,25 +748,13 @@ class RunView:
                         on_click=on_click,
                     )
 
-    def _show_page(self):
+    def _show_page(self, run: AiRun):
         """
-        Show the last screenshot beside the steps.
+        Show the live page or the last screenshot beside the steps.
         """
-        name: str | None = RunPictures.find_last(self.run)
-        self.page_box.set_visibility(self.view == 'steps' and bool(name))
-        if not name:
-            return
-
-        url: str = RunPictures.generate_url(run=self.run, name=name)
-        self.page_image.set_source(url)
-        is_active: bool = self.run.status in ACTIVE_STATUSES
-        self.page_label.set_text(say('The page now') if is_active else say('The last page'))
-
-    def _open_page(self):
-        """
-        Open the last screenshot in full size.
-        """
-        self._open_picture(RunPictures.find_last(self.run))
+        self.screen.show(profile_id=run.profile_id, run=run)
+        has_picture: bool = self.screen.is_open or bool(RunPictures.find_last(run))
+        self.screen.box.set_visibility(self.view == 'steps' and has_picture)
 
     def _show_last_step(self, is_followed: bool):
         """
@@ -784,6 +771,7 @@ class RunView:
         """
         Show a run in the picked view when something has changed there.
         """
+        self._show_page(run)
         shown_text: str = f'{self.view} {run.model_dump_json()} {self.service.is_busy(run)}'
         if shown_text == self.shown_text:
             return
@@ -799,7 +787,6 @@ class RunView:
         if self.view != 'pictures' or not is_same_run:
             self.shown_tiles = []
         self._show_verdict()
-        self._show_page()
         if self.view == 'talk':
             self._show_talk()
             return
@@ -847,8 +834,5 @@ class RunView:
         with ui.element('div').classes('run-body'):
             self.lines_box = ui.element('div').classes('run-lines')
             self.lines_box.on('scroll', js_handler=STEPS_SCROLL_HANDLER)
-            self.page_box = ui.element('button').classes('picture-tile run-page')
-            self.page_box.on('click', self._open_page)
-            with self.page_box:
-                self.page_image = ui.image()
-                self.page_label = ui.label().classes('hint')
+            self.screen.render()
+            self.screen.box.classes('run-page')

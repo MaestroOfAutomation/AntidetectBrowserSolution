@@ -548,7 +548,6 @@
   "The AI checks its work…": "AIが自分の作業を確認しています…",
   "Marked by you": "手動で設定",
   "Mark as…": "結果を変更…",
-  "The page now": "現在のページ",
   "The last page": "最後のページ",
   "What to show": "内容を表示",
   "Outcome": "結果",
@@ -2836,5 +2835,6 @@
   "{count} of {total} runs": "{total}件の実行のうち{count}件",
   "More fields": "その他の項目",
   "Only the last run of each profile": "各プロファイルの最後の実行だけ",
-  "Export the results…": "結果をエクスポート…"
+  "Export the results…": "結果をエクスポート…",
+  "Live": "ライブ"
 }

@@ -90,6 +90,7 @@ from antidetect.gui.handover_bar import HandoverBar
 from antidetect.gui.language import LANGUAGE, say, say_template, say_titles
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.live_pictures import LivePictures
+from antidetect.gui.live_screen import LiveScreen
 from antidetect.gui.login_codes import CodeDesk
 from antidetect.gui.login_texts import CODE_SCRIPT
 from antidetect.gui.logins import LoginsPage
@@ -1336,6 +1337,7 @@ class GuiServer:
         app.add_middleware(ChangeMarker, on_change=self.state.mark_changed)
         RunPictures(self.state.ai).register(app)
         LivePictures(self.state).register(app)
+        self.state.screens.register(app)
         app.on_shutdown(self.state.save_forms)
         app.on_shutdown(
             lambda: self.state.cancel_starts(self.manager.store.profile_by_id),
@@ -1363,8 +1365,10 @@ class GuiServer:
         self._set_default_props()
         ui.add_css(Path(__file__).with_name('theme.css'), shared=True)
         ui.add_css(Path(__file__).with_name('tables.css'), shared=True)
+        ui.add_css(Path(__file__).with_name('live_screen.css'), shared=True)
         ui.add_body_html(SHORTCUTS_SCRIPT, shared=True)
         ui.add_body_html(LIVE_PICTURES_SCRIPT, shared=True)
+        LiveScreen.add_script()
         ui.add_body_html(PALETTE_SCRIPT, shared=True)
         ui.add_body_html(DOUBLE_CLICK_SCRIPT, shared=True)
         ui.add_body_html(CODE_SCRIPT, shared=True)

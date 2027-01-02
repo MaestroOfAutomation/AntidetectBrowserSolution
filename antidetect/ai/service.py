@@ -55,6 +55,7 @@ from antidetect.ai.handover import HandoverBook
 from antidetect.ai.login_values import LoginValues
 from antidetect.ai.model import ModelClient, ModelError, ProviderError
 from antidetect.ai.next_try import NextTry
+from antidetect.ai.page_drivers import PageDrivers
 from antidetect.ai.page_reader import PageReader
 from antidetect.ai.pause_book import PauseBook, SourcePause
 from antidetect.ai.phone_line import PhoneLine
@@ -88,6 +89,7 @@ from antidetect.ai.structures import (
     ValueSource,
     Verdict,
 )
+from antidetect.ai.tab_cast import TabCast
 from antidetect.ai.task_trash import TaskTrash
 from antidetect.ai.two_factor_values import TwoFactorValues
 from antidetect.ai.value_book import ValueBook
@@ -114,6 +116,7 @@ from antidetect.structures import (
     ExitFailure,
     GeoInfo,
     Profile,
+    ProfileStatus,
     Settings,
     SiteLogin,
     TwoFactorKey,
@@ -163,6 +166,11 @@ class AiService:
         )
         self.catalog: ModelCatalog = ModelCatalog()
         self.handovers: HandoverBook = HandoverBook()
+        self.drivers: PageDrivers = PageDrivers(
+            manager=manager,
+            handovers=self.handovers,
+            agent_by_run_id=self.agent_by_run_id,
+        )
         self.agents: AgentBook = AgentBook(manager.store)
         self.profile_maker: ProfileMaker = ProfileMaker(manager)
         self.models_by_access: dict[tuple[str, str], list[ModelInfo]] = {}
@@ -580,9 +588,9 @@ class AiService:
 
     def count_asking(self) -> int:
         """
-        Count the runs that wait for an answer of the person.
+        Count the runs that wait for the person.
         """
-        return sum(run.status is RunStatus.ASKING for run in self.run_by_id.values())
+        return sum(run.needs_person for run in self.run_by_id.values())
 
     def count_running(self) -> int:
         """
@@ -1110,6 +1118,7 @@ class AiService:
         ]
         if not pages:
             pages = [await self._choose_page(session.context)]
+            await TabCast.prepare(pages[0])
             if run.last_url:
                 with contextlib.suppress(PlaywrightError):
                     await pages[0].goto(book.fill(run.last_url), wait_until='domcontentloaded')
@@ -1471,8 +1480,10 @@ class AiService:
 
     def _hear_profile(self, event: ProfileEvent):
         """
-        Write a new exit IP of a profile into its runs.
+        Write a new exit IP of a profile into its runs, leave the page of a closed browser.
         """
+        if event.status is ProfileStatus.STOPPED:
+            self.drivers.forget(event.profile_id)
         watcher: ExitWatcher | None = self.manager.sticky.watcher_by_id.get(
             event.profile_id,
         )
@@ -1634,19 +1645,21 @@ class AiService:
                 ),
             )
             self.agent_by_run_id[run.run_id] = agent
+            self.mark_changed()
             files: RunFiles = RunFiles(
                 run=run,
                 reader=reader,
                 downloads=session.downloads,
                 folder=self.get_files_folder(run),
                 on_change=partial(self._save_run, run),
+                is_page_taken=lambda: agent.actions.is_page_taken,
             )
             reader.attach()
             session.login_ids_by_run_id[run.run_id] = set(
                 run.login_id_by_name.values(),
             )
             model.paused_s = 0.0
-            started_at: float = monotonic()
+            agent.started_at = monotonic()
             try:
                 await files.attach()
                 asked: ResultNames = await self._find_asked_names(
@@ -1660,9 +1673,10 @@ class AiService:
                 await files.wait()
 
             finally:
-                run.duration_s += monotonic() - started_at
-                run.duration_s -= agent.waited_s + model.paused_s
+                run.duration_s = agent.worked_s
+                run.is_page_taken = False
                 files.detach()
+                await self.drivers.leave(run.profile_id)
                 reader.detach()
                 del self.agent_by_run_id[run.run_id]
                 session.login_ids_by_run_id.pop(run.run_id, None)

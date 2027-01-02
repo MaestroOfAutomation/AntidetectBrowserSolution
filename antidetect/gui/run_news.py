@@ -39,12 +39,12 @@ class RunNews:
 
     def _list_asking(self) -> dict[str, AiRun]:
         """
-        Return the runs that wait for the person by their questions.
+        Return the runs that ask the person by their questions, a page is taken without a message.
         """
         return {
             f'{run.run_id} {len(run.entries)}': run
             for run in self.service.run_by_id.values()
-            if run.status is RunStatus.ASKING
+            if run.status is RunStatus.ASKING and not run.is_page_taken
         }
 
     def _list_pauses(self) -> dict[tuple[str, str], SourcePause]:

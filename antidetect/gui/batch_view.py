@@ -9,6 +9,7 @@ from antidetect.ai.structures import AiRun, RunEntry, RunStatus
 from antidetect.gui.ai_settings import ModelField
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_finished
+from antidetect.gui.live_pictures import LivePictures
 from antidetect.gui.run_pictures import RunPictures
 from antidetect.gui.run_results import RunFilter
 from antidetect.gui.run_view import MessageField
@@ -42,6 +43,7 @@ class RunCard:
         self.shown_state: tuple[object, ...] = ()
         self.box: ui.element | None = None
         self.image: ui.image | None = None
+        self.live_image: ui.element | None = None
         self.empty_label: ui.label | None = None
         self.outcome_label: ui.label | None = None
         self.text_label: ui.label | None = None
@@ -72,6 +74,19 @@ class RunCard:
                         )
             self.message_field.render_short()
 
+    def _show_live(self, is_live: bool):
+        """
+        Show the page over the last screenshot while the AI works there.
+        """
+        self.live_image.set_visibility(is_live)
+        if is_live:
+            self.live_image.props['data-live'] = LivePictures.generate_url(
+                profile_id=self.run.profile_id,
+                size='small',
+            )
+        else:
+            self.live_image.props.pop('data-live', None)
+
     def refresh(self):
         """
         Show what has changed in the run.
@@ -79,8 +94,10 @@ class RunCard:
         run: AiRun = self.run
         outcome, look = self.words.describe(run)
         text: str = self.words.generate_text(run)
+        is_live: bool = run.run_id in self.message_field.service.agent_by_run_id
         can_try_again: bool = self.words.service.can_try_again(run)
         state: tuple[object, ...] = (
+            is_live,
             run.status,
             outcome,
             look,
@@ -102,6 +119,7 @@ class RunCard:
         if picture:
             url: str = RunPictures.generate_url(run=run, name=picture)
             self.image.set_source(url)
+        self._show_live(is_live)
         self.outcome_label.set_text(outcome)
         self.outcome_label.classes(replace=f'hint {look}')
         self.text_label.set_text(text)
@@ -124,6 +142,8 @@ class RunCard:
             with picture_button:
                 self.image = ui.image().props('loading=lazy ratio=1.9 fit=contain')
                 self.empty_label = ui.label().classes('hint')
+                self.live_image = ui.element('img').props('alt=""').classes('run-card-live')
+                ui.label(say('Live')).classes('live-mark')
             with ui.element('div').classes('run-card-head'):
                 name_button: ui.element = ui.element('button').classes('text-button name cut')
                 name_button.on('click', partial(self.on_open, self.run.run_id))

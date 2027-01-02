@@ -798,7 +798,6 @@
   "The AI checks its work…": "ИИ проверяет свою работу…",
   "Marked by you": "Отмечено вами",
   "Mark as…": "Отметить как…",
-  "The page now": "Страница сейчас",
   "The last page": "Последняя страница",
   "What to show": "Что показать",
   "Outcome": "Итог",
@@ -3586,5 +3585,6 @@
   "{count} of {total} runs": "{count} из {total} запусков",
   "More fields": "Ещё поля",
   "Only the last run of each profile": "Только последний запуск каждого профиля",
-  "Export the results…": "Экспорт результатов…"
+  "Export the results…": "Экспорт результатов…",
+  "Live": "Сейчас"
 }

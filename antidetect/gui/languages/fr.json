@@ -707,7 +707,6 @@
   "The AI checks its work…": "L’IA contrôle son travail…",
   "Marked by you": "Marqué par vous",
   "Mark as…": "Marquer…",
-  "The page now": "La page maintenant",
   "The last page": "La dernière page",
   "What to show": "Affichage",
   "Outcome": "Résultat",
@@ -3310,5 +3309,6 @@
   "{count} of {total} runs": "{count} exécutions sur {total}",
   "More fields": "Plus de champs",
   "Only the last run of each profile": "Seulement la dernière exécution de chaque profil",
-  "Export the results…": "Exporter les résultats…"
+  "Export the results…": "Exporter les résultats…",
+  "Live": "En direct"
 }

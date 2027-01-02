@@ -206,7 +206,7 @@ async def test_run_opens_from_its_card(state: GuiState):
         with user:
             page.open_task('t1')
         assert page.run_id == 'Lonely'
-        assert page.run_view.page_image.source == '/run-pictures/Lonely/001.jpg'
+        assert page.run_view.screen.image.props['src'] == '/run-pictures/Lonely/001.jpg'
         titles = [title.split(' · ')[0] for title in page.run_select.options.values()]
         assert titles == ['Lonely', 'All 2 runs', 'Shop 1', 'Shop 2']
         with user:
@@ -320,7 +320,7 @@ async def test_step_shows_what_it_looked_at(state: GuiState):
             page.open_task('t1')
         [picture] = [element for element in page.run_view.lines_box.descendants() if isinstance(element, ui.image)]
         assert picture.source == '/run-pictures/Bike/002-closer.jpg'
-        assert page.run_view.page_image.source == '/run-pictures/Bike/002.1.jpg'
+        assert page.run_view.screen.image.props['src'] == '/run-pictures/Bike/002.1.jpg'
         assert page.run_view._list_pictures() == {
             '001.1.jpg': 'Twelve ads\nclick "Blue bike"',
             '002-closer.jpg': 'look closer at img "Photo"\nflat bar: yes',

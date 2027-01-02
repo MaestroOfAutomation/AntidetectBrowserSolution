@@ -702,9 +702,9 @@ a:hover, .nicegui-link:hover { text-decoration: underline; opacity: 1; }
                         padding: 22px var(--gap-l) var(--gap-l) 0; }
 .run-lines.board { gap: var(--gap-l); }
 .run-card { min-width: 0; display: flex; flex-direction: column; gap: 6px; }
-.run-card-picture { display: flex; align-items: center; justify-content: center; width: 100%; aspect-ratio: 1.9;
-                    padding: 0; border: 1px solid var(--line); border-radius: 8px; background: var(--bg-side);
-                    font: inherit; color: inherit; cursor: pointer; overflow: hidden; }
+.run-card-picture { position: relative; display: flex; align-items: center; justify-content: center; width: 100%;
+                    aspect-ratio: 1.9; padding: 0; border: 1px solid var(--line); border-radius: 8px;
+                    background: var(--bg-side); font: inherit; color: inherit; cursor: pointer; overflow: hidden; }
 .run-card-picture:hover { border-color: var(--accent); }
 .run-card-picture .q-img { width: 100%; }
 .run-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--gap-s); }

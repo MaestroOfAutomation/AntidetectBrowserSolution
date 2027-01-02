@@ -548,7 +548,6 @@
   "The AI checks its work…": "AI 正在檢查自己的成果…",
   "Marked by you": "由你標記",
   "Mark as…": "標記為…",
-  "The page now": "目前的頁面",
   "The last page": "最後的頁面",
   "What to show": "顯示內容",
   "Outcome": "結果",
@@ -2836,5 +2835,6 @@
   "{count} of {total} runs": "{total} 次執行中的 {count} 次",
   "More fields": "更多欄位",
   "Only the last run of each profile": "只取每個設定檔的最後一次執行",
-  "Export the results…": "匯出結果…"
+  "Export the results…": "匯出結果…",
+  "Live": "即時"
 }

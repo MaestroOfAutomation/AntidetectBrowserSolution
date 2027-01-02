@@ -548,7 +548,6 @@
   "The AI checks its work…": "AI가 결과를 확인하는 중…",
   "Marked by you": "직접 지정함",
   "Mark as…": "결과 지정…",
-  "The page now": "현재 페이지",
   "The last page": "마지막 페이지",
   "What to show": "표시된 내용",
   "Outcome": "결과",
@@ -2836,5 +2835,6 @@
   "{count} of {total} runs": "실행 {total}개 중 {count}개",
   "More fields": "필드 더 보기",
   "Only the last run of each profile": "각 프로필의 마지막 실행만",
-  "Export the results…": "결과 내보내기…"
+  "Export the results…": "결과 내보내기…",
+  "Live": "실시간"
 }
