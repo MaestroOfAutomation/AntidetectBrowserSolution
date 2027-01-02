@@ -1893,6 +1893,10 @@ NOTICE_COMMAND_BY_PLATFORM: dict[str, tuple[str, ...]] = {
 # event.key depends on the keyboard layout, event.code finds "/" and "N" in any of them.
 SHORTCUTS_SCRIPT = """
 <script>
+// The pages that were open before stay in the document, hidden.
+const findShown = (selector) => (
+  [...document.querySelectorAll(selector)].find((element) => element.offsetParent)
+);
 document.addEventListener('keydown', (event) => {
   const step = {ArrowDown: 1, ArrowUp: -1}[event.code];
   const menu = event.target.closest('.q-menu:not(.form-menu)');
@@ -1916,9 +1920,8 @@ document.addEventListener('keydown', (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
   if (document.querySelector('.q-dialog, .q-menu')) return;
   if (event.code === 'Escape') {
-    const clear = document.querySelector('.bulk-clear');
-    if (clear?.offsetParent) clear.click();
-    const back = [...document.querySelectorAll('.page-back')].find((shown) => shown.offsetParent);
+    findShown('.bulk-clear')?.click();
+    const back = findShown('.page-back');
     if (!back || event.target.closest('.screen') || document.querySelector('.screen.large')) return;
     if (event.target.matches('input, textarea')) event.target.blur();
     else back.click();
@@ -1926,11 +1929,10 @@ document.addEventListener('keydown', (event) => {
   }
   if (event.target.closest('input, textarea, select, [contenteditable="true"]')) return;
   if (event.code === 'Slash') {
-    const search = document.querySelector('.search input');
+    const search = findShown('.search input');
     if (search) { event.preventDefault(); search.focus(); }
   } else if (event.code === 'KeyN') {
-    const buttons = [...document.querySelectorAll('.page-main-action')];
-    const button = buttons.find((shown) => shown.offsetParent);
+    const button = findShown('.page-main-action');
     if (button) { event.preventDefault(); button.click(); }
   }
 });
