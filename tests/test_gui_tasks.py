@@ -1651,7 +1651,22 @@ async def test_runs_of_one_start_are_seen_together(state: GuiState):
         with user:
             page.open_list()
         [row] = [row for row in page.task_list.table.rows if row['task_id'] == task_id]
-        assert row['now'] == '1 failed, 1 stopped, 1 success'
+        assert row['now'] == '1\u00a0failed, 1\u00a0stopped, 1\u00a0success'
+        assert not row['is_crowded']
+
+
+async def test_four_outcomes_keep_numbers_with_words(state: GuiState):
+    """Строка итога рвётся только по запятой, а подсказке под четырьмя итогами остаётся одна строка."""
+    first_run = save_run(state, status=RunStatus.DONE)
+    runs = [first_run, *(save_run(state, status=RunStatus.DONE) for _ in range(2)), save_run(state, status=RunStatus.STOPPED)]
+    for run, verdict in zip(runs, (Verdict.SUCCESS, Verdict.FAILED, Verdict.UNCLEAR, None), strict=True):
+        run.task_id, run.batch_id, run.verdict = first_run.task_id, 'b1', verdict
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        [row] = [row for row in page.task_list.table.rows if row['task_id'] == first_run.task_id]
+        assert sorted(row['now'].split(', ')) == ['1\u00a0failed', '1\u00a0stopped', '1\u00a0success', '1\u00a0unclear']
+        assert row['is_crowded']
 
 
 async def test_new_step_leaves_earlier_ones(state: GuiState):

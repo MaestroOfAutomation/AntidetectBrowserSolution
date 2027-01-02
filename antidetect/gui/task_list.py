@@ -150,6 +150,7 @@ class TaskList:
             'now': now,
             'look': look,
             'is_working': False,
+            'is_crowded': len(set(map(self.words.determine_group, runs))) > 3,
             'detail': detail,
         }
 

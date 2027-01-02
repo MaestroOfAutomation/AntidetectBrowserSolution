@@ -1151,13 +1151,16 @@ TASK_BODY_SLOT = """
     </div>
   </q-td>
   <q-td key="task" :props="props">
-    <div class="first-line"><span class="cut task-name">{{ props.row.title }}</span></div>
+    <div class="first-line">
+      <span class="cut task-name"
+            :class="{clamped: !props.row.prompt_start}">{{ props.row.title }}</span>
+    </div>
     <div class="hint cut clamped" :data-full="props.row.prompt">{{ props.row.prompt_start }}</div>
   </q-td>
   <q-td key="now" :props="props">
-    <div class="state-line first-line" :class="props.row.look">
+    <div class="state-line first-line" :class="[props.row.look, {crowded: props.row.is_crowded}]">
       <i class="state-dot" :class="{beats: props.row.is_working}"></i>
-      <span class="cut">{{ props.row.now }}</span>
+      <span class="cut clamped">{{ props.row.now }}</span>
     </div>
     <div class="hint cut clamped" :data-full="props.row.detail">{{ props.row.detail }}</div>
   </q-td>

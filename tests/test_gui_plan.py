@@ -425,25 +425,26 @@ async def test_switch_remembers_days_and_times(state: GuiState):
 
 
 async def test_switch_on_page_of_task(state: GuiState):
-    """На странице прогонов видно расписание, одно нажатие выключает его, задача без расписания строки не показывает."""
+    """На странице задачи видно расписание, одно нажатие выключает его, задача без расписания о нём молчит."""
     save_run(state, save_task(state, task_id='t1', plan=StartPlan(week_days=list(range(7)))))
     save_run(state, save_task(state, task_id='t2'))
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await user.open('/')
         with user:
-            page.open_task('t1')
-        line = page.run_page.plan_line
-        assert (line.box.visible, line.label.text) == (True, 'Every day at 09:00')
+            page._open_task_page('t1')
+        facts = page.batch_view.facts
+        plan_fact = facts.plan_fact
+        assert (plan_fact.box.visible, plan_fact.title_label.text) == (True, 'Every day at 09:00')
         with user:
-            line.plan_switch.set_value(False)
+            facts.plan_switch.set_value(False)
             page._refresh()
         saved = state.ai.task_by_id['t1']
         assert (saved.plan.is_on, saved.plan.is_set, saved.planned.next_at) == (False, True, None)
-        assert line.box.visible
+        assert (plan_fact.title_label.text, plan_fact.text_label.text) == ('Schedule off', 'Every day at 09:00')
         with user:
-            page.open_task('t2')
-        assert not line.box.visible
+            page._open_task_page('t2')
+        assert (plan_fact.box.visible, facts.plan_switch.visible) == (False, False)
 
 
 @pytest.mark.parametrize(('plan', 'text'), [

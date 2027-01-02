@@ -31,7 +31,6 @@ from antidetect.gui.live_pictures import LivePictures
 from antidetect.gui.live_screen import LiveScreen
 from antidetect.gui.message_field import MessageField
 from antidetect.gui.next_try import TriesLine, TryAgainForm
-from antidetect.gui.plan_fields import PlanLine
 from antidetect.gui.profile_windows import ProfileWindows
 from antidetect.gui.run_details import RunDetails
 from antidetect.gui.run_pictures import RunPictures
@@ -72,7 +71,6 @@ class RunPage:
             service=self.service,
             on_start=actions.start_waiting,
         )
-        self.plan_line: PlanLine = PlanLine(self.service)
         self.tries_line: TriesLine = TriesLine(
             service=self.service,
             on_open=actions.open_run,
@@ -793,7 +791,6 @@ class RunPage:
         self._show_reason()
         self._show_others()
         self._show_heading()
-        self.plan_line.show(run.task_id)
         self.tries_line.show(run)
         self.trial_offer.show(run)
         if self.has_details:
@@ -848,7 +845,6 @@ class RunPage:
         with ui.element('div').classes('run-sheet') as self.box:
             self._add_head(run)
             self.about_box = ui.element('div').classes('run-about')
-            self.plan_line.render()
             self.tries_line.render()
             self.trial_offer.render()
             self._add_columns()

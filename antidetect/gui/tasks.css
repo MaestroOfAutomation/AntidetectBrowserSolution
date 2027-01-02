@@ -13,10 +13,11 @@ body:is(:lang(zh), :lang(ko)) { --run-actions-width: 164px; }
   .task-table .q-table { --picture-width: 120px; --now-width: 24%; --next-width: 116px; --cost-width: 72px; --task-actions-width: 124px; }
   .task-table .q-table:not(:lang(en)) { --task-actions-width: 132px; }
   .task-table .q-table:is(:lang(ru), :lang(uk), :lang(tr)) { --task-actions-width: 152px; }
+  .task-table .q-table:is(:lang(de), :lang(fr)) { --now-width: 25%; }
   .task-table .task-picture { width: 96px; height: 60px; }
   .task-table .btn-row .on-left, .task-table .run-cost { display: none; }
-  .task-table .state-line { height: auto; align-items: baseline; }
-  .task-table .state-line > .cut { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; white-space: normal; }
+  .task-table.ledger .row-actions > .btn-row > .q-btn__content { justify-content: center; }
+  .task-table .state-line.crowded + .hint { -webkit-line-clamp: 1; }
   .run-table .q-table { --given-width: 96px; --found-width: 80px; }
   .run-table .q-table:not(:lang(en)) { --run-actions-width: 156px; }
   .run-table .q-table:lang(de) { --run-actions-width: 176px; --outcome-width: 104px; }
@@ -74,6 +75,11 @@ body:is(:lang(zh), :lang(ko)) { --run-actions-width: 164px; }
 .task-row { cursor: pointer; }
 .task-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .task-name { font-weight: 600; }
+.task-row .first-line:has(> .clamped) { height: auto; }
+.task-row .first-line > .clamped { -webkit-line-clamp: 3; }
+.task-row .state-line { align-items: baseline; }
+/* '1 failed, 1 stopped' parts at the commas, Chrome parts a Japanese word anywhere. */
+.task-row .state-line > .clamped { padding-top: 1px; line-height: 18px; word-break: keep-all; }
 .task-picture { width: 112px; height: 70px; display: grid; place-items: center; overflow: hidden; border-radius: 6px;
                 background: var(--chip); color: var(--text-2); font-size: 20px; }
 .task-picture > img { width: 100%; height: 100%; object-fit: cover; object-position: top; }

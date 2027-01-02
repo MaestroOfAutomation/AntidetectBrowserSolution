@@ -367,7 +367,7 @@ async def test_earlier_starts_are_chosen(state: GuiState):
         user.find('Show more, 70 left').click()
         user.find('Show more, 20 left').click()
         lines = [element for element in user.client.elements.values() if 'start-line' in element.classes]
-        assert [label.text for label in lines[-1].default_slot.children[1:]] == ['1 failed', '$0.010']
+        assert [label.text for label in lines[-1].default_slot.children[1:]] == ['1\u00a0failed', '$0.010']
         UserInteraction(user=user, elements={lines[-1]}, target=None).trigger('click')
         assert (page.batch_id, list_names(page.batch_view)) == ('b0', ['Shop 0'])
         assert page.task_header.earlier_label.text.startswith('started ')
@@ -376,9 +376,9 @@ async def test_earlier_starts_are_chosen(state: GuiState):
 
 
 @pytest.mark.parametrize(('durations', 'waiting_count', 'facts'), [
-    ([], 4, ('4 wait', '')),
-    ([60.0, 180.0], 5, ('About 5 min left', '5 wait')),
-    ([20.0], 1, ('Under 1 min left', '1 waits')),
+    ([], 4, ('4\u00a0wait', '')),
+    ([60.0, 180.0], 5, ('About 5 min left', '5\u00a0wait')),
+    ([20.0], 1, ('Under 1 min left', '1\u00a0waits')),
     ([20.0], 0, ('Waits for you', '')),
 ])
 async def test_money_and_time_of_start(state: GuiState, durations: list[float], waiting_count: int, facts: tuple[str, str]):

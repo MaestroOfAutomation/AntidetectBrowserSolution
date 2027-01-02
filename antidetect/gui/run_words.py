@@ -217,7 +217,7 @@ class RunWords:
         count_by_group: dict[str, int] = self.count(runs)
 
         return Formatter.join(
-            say(text, count=count_by_group[group])
+            Formatter.glue(say(text, count=count_by_group[group]))
             for group, text in RUN_WORK_TEXT_BY_GROUP.items()
             if count_by_group[group]
         )
@@ -229,7 +229,10 @@ class RunWords:
         count_by_group: dict[str, int] = self.count(runs)
 
         return Formatter.join(
-            say(RUN_COUNT_TEXT_BY_GROUP[group], count=count_by_group[group])
+            Formatter.glue(say(
+                RUN_COUNT_TEXT_BY_GROUP[group],
+                count=count_by_group[group],
+            ))
             for group in sorted(
                 RUN_COUNT_TEXT_BY_GROUP,
                 key=RUN_RANK_BY_GROUP.get,
