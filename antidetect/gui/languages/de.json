@@ -963,8 +963,8 @@
   "Local time": "Ortszeit",
   "Does not fit": "Passt nicht",
   "Last known place, {seen_at}": "Letzter bekannter Standort, {seen_at}",
-  "{system} desktop": "Desktop-PC mit {system}",
-  "{system} laptop": "Laptop mit {system}",
+  "{system} desktop": "{system}-PC",
+  "{system} laptop": "{system}-Laptop",
   "{count} cores": {
     "one": "{count} Kern",
     "other": "{count} Kerne"

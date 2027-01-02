@@ -126,6 +126,23 @@ async def test_runs_that_wait_for_person_stand_first(state: GuiState):
         assert said == [('Shop 3', 'Yes'), ('Shop 2', '482913')]
 
 
+@pytest.mark.parametrize(('entry', 'words'), [
+    (RunEntry(kind=EntryKind.STEP, text='click button "Check"'), 'Clicked “Check”'),
+    (RunEntry(kind=EntryKind.STEP, text='click button "Check"', seen='The cart is open'), 'Now: The cart is open'),
+])
+async def test_done_step_stands_without_now(state: GuiState, entry: RunEntry, words: str):
+    """Сделанный шаг без слов модели стоит в строке сам, «Now:» бывает только перед словами модели."""
+    make_run(state, 'Shop 1', entries=[RunEntry(kind=EntryKind.PERSON, text='Buy bread'), entry])
+    make_run(state, 'Shop 2', status=RunStatus.DONE, verdict=Verdict.SUCCESS, result_by_name={'price': '3 EUR'})
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_task('t1')
+        words_by_name = {row['profile']: row['words'] for row in page.batch_view.table.table.rows}
+        assert words_by_name['Shop 1'] == words
+
+
 @pytest.mark.parametrize(('count', 'is_long'), [(12, False), (13, True)])
 async def test_long_start_has_filter(state: GuiState, count: int, is_long: bool):
     """До двенадцати прогонов видно и так, дальше над таблицей слова, и они прячут остальные строки."""

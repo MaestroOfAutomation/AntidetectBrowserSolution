@@ -972,8 +972,8 @@
   "Local time": "Hora local",
   "Does not fit": "Não combina",
   "Last known place, {seen_at}": "Último local conhecido, {seen_at}",
-  "{system} desktop": "PC de mesa com {system}",
-  "{system} laptop": "Notebook com {system}",
+  "{system} desktop": "PC {system}",
+  "{system} laptop": "Notebook {system}",
   "{count} cores": {
     "one": "{count} núcleo",
     "other": "{count} núcleos"

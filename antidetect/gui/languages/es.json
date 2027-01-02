@@ -984,8 +984,8 @@
   "Local time": "Hora local",
   "Does not fit": "No coincide",
   "Last known place, {seen_at}": "Última ubicación conocida, {seen_at}",
-  "{system} desktop": "PC de escritorio con {system}",
-  "{system} laptop": "Portátil con {system}",
+  "{system} desktop": "PC {system}",
+  "{system} laptop": "Portátil {system}",
   "{count} cores": {
     "one": "{count} núcleo",
     "other": "{count} núcleos"

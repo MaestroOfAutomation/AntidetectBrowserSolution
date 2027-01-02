@@ -966,7 +966,7 @@
   "Local time": "Heure locale",
   "Does not fit": "Ne correspond pas",
   "Last known place, {seen_at}": "Dernier lieu connu, {seen_at}",
-  "{system} desktop": "PC de bureau {system}",
+  "{system} desktop": "PC {system}",
   "{system} laptop": "Portable {system}",
   "{count} cores": {
     "one": "{count} cœur",

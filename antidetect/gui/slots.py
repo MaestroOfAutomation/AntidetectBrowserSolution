@@ -50,8 +50,8 @@ HEADER_CELL_SLOT = f"""
 </q-th>
 """
 
-# '100cqw' is the width of the table, 772px are the least widths of the columns.
-PROFILE_ROOM = '(100cqw - 772px - var(--start-width))'
+# '100cqw' is the width of the table, 774px are the least widths of the columns.
+PROFILE_ROOM = '(100cqw - 774px - var(--start-width))'
 PROFILE_COLUMNS: list[dict] = [
     {
         'name': 'name',
@@ -100,7 +100,7 @@ PROFILE_COLUMNS: list[dict] = [
         'sortable': True,
         'classes': 'col-device',
         'headerClasses': 'col-device',
-        'headerStyle': f'width: calc(148px + max(0px, {PROFILE_ROOM} * 0.04)); min-width: 124px',
+        'headerStyle': f'width: calc(150px + max(0px, {PROFILE_ROOM} * 0.04)); min-width: 150px',
     },
     {
         'name': 'last_started',
@@ -406,7 +406,7 @@ OFFER_COUNT_COLUMN: dict = {
     'align': 'right',
     'sortable': True,
     'sortOrder': 'da',
-    'headerStyle': 'width: 70px',
+    'headerStyle': 'width: 80px',
 }
 OFFER_RATE_COLUMN: dict = {
     'name': 'rate',
@@ -415,7 +415,7 @@ OFFER_RATE_COLUMN: dict = {
     'align': 'right',
     'sortable': True,
     'sortOrder': 'da',
-    'headerStyle': 'width: 90px',
+    'headerStyle': 'width: 92px',
 }
 SERVICE_COLUMNS: list[dict] = [
     {
@@ -424,6 +424,7 @@ SERVICE_COLUMNS: list[dict] = [
         'field': 'title',
         'align': 'left',
         'sortable': True,
+        'headerStyle': 'min-width: 100px',
     },
     {
         'name': 'price',
@@ -431,7 +432,7 @@ SERVICE_COLUMNS: list[dict] = [
         'field': 'price',
         'align': 'right',
         'sortable': True,
-        'headerStyle': 'width: 64px',
+        'headerStyle': 'width: 76px',
     },
 ]
 COUNTRY_COLUMNS: list[dict] = [
@@ -441,6 +442,7 @@ COUNTRY_COLUMNS: list[dict] = [
         'field': 'title',
         'align': 'left',
         'sortable': True,
+        'headerStyle': 'min-width: 100px',
     },
     OFFER_RATE_COLUMN,
     OFFER_COUNT_COLUMN,
@@ -450,7 +452,7 @@ COUNTRY_COLUMNS: list[dict] = [
         'field': 'price',
         'align': 'right',
         'sortable': True,
-        'headerStyle': 'width: 64px',
+        'headerStyle': 'width: 76px',
     },
 ]
 OPERATOR_COLUMNS: list[dict] = [
@@ -460,6 +462,7 @@ OPERATOR_COLUMNS: list[dict] = [
         'field': 'title',
         'align': 'left',
         'sortable': True,
+        'headerStyle': 'min-width: 100px',
     },
     OFFER_RATE_COLUMN,
     OFFER_COUNT_COLUMN,
@@ -469,7 +472,7 @@ OPERATOR_COLUMNS: list[dict] = [
         'field': 'price',
         'align': 'right',
         'sortable': True,
-        'headerStyle': 'width: 78px',
+        'headerStyle': 'width: 90px',
     },
     {
         'name': 'affordable',
@@ -478,7 +481,9 @@ OPERATOR_COLUMNS: list[dict] = [
         'align': 'right',
         'sortable': True,
         'sortOrder': 'da',
-        'headerStyle': 'width: 96px',
+        'classes': 'col-affordable',
+        'headerClasses': 'col-affordable',
+        'headerStyle': 'width: 98px',
     },
 ]
 

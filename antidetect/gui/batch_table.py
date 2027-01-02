@@ -4,7 +4,13 @@ from nicegui import ui
 from nicegui.events import GenericEventArguments
 
 from antidetect.ai.agent import Agent
-from antidetect.ai.structures import AiRun, RunStatus, Verdict
+from antidetect.ai.structures import (
+    AiRun,
+    EntryKind,
+    RunEntry,
+    RunStatus,
+    Verdict,
+)
 from antidetect.gui.constants import RUN_RANK_BY_GROUP, RUN_TITLE_BY_STATUS
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_columns, say_template
@@ -132,6 +138,10 @@ class BatchTable:
 
         is_work: bool = self.words.determine_group(run) == 'working'
         if not text or not is_work or self.words.generate_wait(run):
+            return text
+
+        last_entry: RunEntry = run.entries[-1]
+        if last_entry.kind is EntryKind.STEP and not last_entry.seen:
             return text
 
         return say('Now: {text}', text=text)
