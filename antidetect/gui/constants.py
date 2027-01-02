@@ -126,14 +126,24 @@ TASK_PLACEHOLDER = (
     'evening of this week when one is free after 18:00. Use {name} and {email}. Write down the day,'
     ' the time and the number of the booking.'
 )
-TASKS_TEXT = (
-    'Say in your words what to do on a site. The AI does it in one profile or in many at once: it '
-    'opens the pages, fills in the forms and writes down what it finds.'
+FIRST_TASK_TEXT = (
+    'It opens the pages, fills in the forms and writes down what it finds, in one profile or in '
+    'many at once.'
 )
-AI_STEP_TEXT = (
-    'It looks at the pages and decides what to press. Take a key from Venice or OpenRouter and '
-    'put a few dollars on the account there: the list of models shows what a task costs, often '
-    'less than a cent. A model on this computer needs no key.'
+FIRST_TASK_PLACEHOLDER = (
+    'In your words. For example: open tennis.example and book a court on the first evening of '
+    'this week when one is free after 18:00. Write down the day, the time and the number of the '
+    'booking.'
+)
+FIRST_RUN_STEPS: tuple[tuple[str, str], ...] = (
+    ('0:09', 'Typed “round steel watch”'),
+    ('0:17', 'Sorted them by price'),
+    ('0:31', 'Wrote down 749 €'),
+)
+FIRST_RUN_HINT = 'You watch it live, answer its questions and can take the mouse at any time'
+NEED_AI_TEXT = (
+    'A key from OpenRouter or Venice, or a model on this computer. A run often costs less than a '
+    'cent.'
 )
 OWN_AGENT_TEXT = 'Have Claude Code, Codex or Cursor? It can do this too, no key needed.'
 TASK_EXAMPLES: tuple[TaskExample, ...] = (
@@ -191,10 +201,9 @@ TASK_EXAMPLES: tuple[TaskExample, ...] = (
 # '.example' is reserved for documents, no site has it: 'Open shop.example and find …'.
 MADE_UP_SITE_PATTERN = r'(?<![@\w.-])(?:[\w-]+\.)+example\b'
 MADE_UP_SITE_TEXT = '{site} is made up: write the address of a real site.'
+TASK_NOTES_TEXT = 'It reads these notes before each run of the task and adds to them after it.'
 TASK_VALUES_HINT = (
-    'Words in {braces} are values: type them, take them from a list, let the AI make them up or '
-    'rent a phone number at 5sim. Passwords stay on this computer, the AI does not get them. '
-    'Paying by card is not safe yet: leave card numbers out.'
+    'Write in {braces} what changes from run to run and what the AI has to write down'
 )
 # In Japanese and Chinese input Enter also ends the choice of a word: 'isComposing' is true then.
 SEND_KEY_HANDLER = """(event) => {
@@ -218,9 +227,9 @@ BRAND_MARK = (
     '53.5H22A12 12 0 0 1 10 41.5V25.5A12 12 0 0 1 22 13.5ZM22 22.0A3 3 0 0 0 19 25.0V42.0A3 3 0 0'
     ' 0 22 45.0H44V22.0Z"/></svg>'
 )
-PLACE_TITLES: dict[str, str] = {NEW_PROFILE_ID: 'New profiles', 'own': 'My profiles'}
-NEW_PROFILES_HINT = 'Every start creates new ones, each does the task once. They stay after it.'
-OWN_PROFILES_HINT = 'Each chosen profile does the task once, with its own cookies and proxy.'
+PLACE_TITLES: dict[str, str] = {'own': 'profiles|Mine', NEW_PROFILE_ID: 'profiles|New ones'}
+NEW_PROFILES_HINT = 'Every start creates new ones, each does the task once. They stay after it'
+OWN_PROFILES_HINT = 'Each does the task once, with its own cookies and proxy'
 VALUE_KIND_TITLES: dict[str, str] = {
     ValueKind.OWN.value: 'I type it',
     ValueKind.LIST.value: 'From a list',
@@ -232,7 +241,11 @@ VALUE_KIND_TITLES: dict[str, str] = {
     ValueKind.LOGIN.value: 'From Logins',
     ValueKind.FOUND.value: 'The AI finds it',
 }
-FOUND_VALUE_HINT = 'Nothing to type.'
+# A file name has no '/': no list of a person is called so.
+NEW_LIST_KEY = '/new'
+SHOWN_NEXT_LINE_COUNT = 3
+SHOWN_RUN_COUNT = 100
+SHOWN_PROFILE_NAME_COUNT = 30
 CELLS_HINT = 'Paste cells from Excel or Google Sheets into any cell, or'
 ONE_RUN_CELLS_HINT = 'Several runs? Paste rows of a spreadsheet into a field, or'
 NO_RUN_CELLS_HINT = 'A file with a column “profile” chooses the profiles and fills the values:'
@@ -267,6 +280,11 @@ AFTER_RUN_TITLES: dict[str, str] = {
     AfterRun.KEEP_UNSUCCESSFUL.value: 'Close it after a success',
     AfterRun.CLOSE.value: 'Always close it',
     AfterRun.KEEP.value: 'Leave it open',
+}
+WINDOW_TEXT_BY_AFTER_RUN: dict[AfterRun, str] = {
+    AfterRun.KEEP_UNSUCCESSFUL: 'With a window, closes it after a success.',
+    AfterRun.CLOSE: 'With a window, always closes it.',
+    AfterRun.KEEP: 'With a window, leaves it open.',
 }
 AFTER_RUN_HINT = 'A window that was open before the run, or has a tab of yours, stays open.'
 AT_ONCE_HINT = 'For all tasks together. A run that waits for you gives its place to the next one.'

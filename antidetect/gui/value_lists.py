@@ -30,20 +30,12 @@ class ValueListsView:
         """
         Add the pasted lines to the list, a line that is there already is left out.
         """
-        lines: list[str] = self.lists.read(self.list_name)
-        pasted: list[str] = [
-            line.strip()
-            for line in (text_input.value or '').splitlines()
-            if line.strip()
-        ]
-        known_lines: set[str] = set(lines)
-        fresh: list[str] = [
-            line
-            for line in dict.fromkeys(pasted)
-            if line not in known_lines
-        ]
+        pasted_text: str = text_input.value or ''
         try:
-            self.lists.save(list_name=self.list_name, lines=[*lines, *fresh])
+            count: int = self.lists.add(
+                list_name=self.list_name,
+                text=pasted_text,
+            )
 
         except ValueListError as error:
             Toast.error(str(error))
@@ -51,12 +43,13 @@ class ValueListsView:
 
         self.service.mark_changed()
         text_input.set_value('')
-        text: str = say('{count} added.', count=len(fresh))
-        if len(pasted) > len(fresh):
+        pasted_count: int = sum(bool(line.strip()) for line in pasted_text.splitlines())
+        text: str = say('{count} added.', count=count)
+        if pasted_count > count:
             text = say(
                 '{count} added, {repeat_count} repeated.',
-                count=len(fresh),
-                repeat_count=len(pasted) - len(fresh),
+                count=count,
+                repeat_count=pasted_count - count,
             )
         Toast.show(text)
         self.refresh()

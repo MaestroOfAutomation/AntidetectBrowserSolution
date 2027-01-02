@@ -328,7 +328,7 @@ async def test_runs_of_start_are_deleted_together(state: GuiState):
         await user.should_see('Its result and screenshots go too.')
         assert list(state.ai.run_by_id) == ['Old']
         user.find(kind=ui.button, content='Delete').click()
-        await user.should_see('Say in your words')
+        await user.should_see('What to do')
         assert (page.is_form_open, state.ai.run_by_id) == (True, {})
 
 

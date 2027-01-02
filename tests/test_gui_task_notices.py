@@ -270,7 +270,7 @@ async def test_other_ai_takes_runs_of_stopped_one(state: GuiState, is_for_tasks:
         await choose_other_ai(user, page=page, stopped=stopped, is_for_tasks=is_for_tasks)
         source_id = 's2' if is_for_tasks else 's1'
         await wait_until(lambda: standing.source_id == 's2', 'нейросеть не сменилась')
-        await wait_until(lambda: page.form.source_field.select.value == source_id, 'форма показывает другую')
+        await wait_until(lambda: page.form.runs.source_field.select.value == source_id, 'форма показывает другую')
         assert [(run.source_id, run.model) for run in (standing, limited, working)] == [
             ('s2', 'cheap'),
             ('s1', 'free'),

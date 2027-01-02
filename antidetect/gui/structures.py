@@ -133,6 +133,27 @@ class TaskActions(NamedTuple):
     delete_task: Callable[[], object]
 
 
+class FormActions(NamedTuple):
+    """
+    Actions of the header over the fields of a task.
+    """
+    go_back: Callable[[], object]
+    show_notes: Callable[[], object]
+    share: Callable[[], object]
+    show_script: Callable[[], object]
+    open_import: Callable[[], object]
+    delete_task: Callable[[], object]
+
+
+class StartRow(NamedTuple):
+    """
+    Profile of the next start with what it gets: 'Shop DE 1', 'Round steel watch'.
+    """
+    name: str
+    color: str
+    text: str
+
+
 class FailureGroup(NamedTuple):
     """
     Failed runs of a start with one reason.

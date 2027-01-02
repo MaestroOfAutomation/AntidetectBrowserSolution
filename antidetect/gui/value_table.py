@@ -58,7 +58,9 @@ class ValueTable:
         Generate the name of a line: that of its profile, or 'New 3' before the start creates it.
         """
         if self.task.uses_new_profiles:
-            return row_id.replace(f'{NEW_PROFILE_ID}-', 'New ')
+            number: str = row_id.removeprefix(f'{NEW_PROFILE_ID}-')
+
+            return say('New {number}', number=number)
 
         return self.store.get_profile(row_id).name
 

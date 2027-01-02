@@ -590,5 +590,17 @@
   "{count} fields filled in by the AI itself": {
     "one": "{count} field filled in by the AI itself",
     "other": "{count} fields filled in by the AI itself"
+  },
+  "{count} runs": {
+    "one": "{count} run",
+    "other": "{count} runs"
+  },
+  "{name}, {count} lines left": {
+    "one": "{name}, {count} line left",
+    "other": "{name}, {count} lines left"
+  },
+  "{count} lines are added to {name}.": {
+    "one": "{count} line is added to {name}.",
+    "other": "{count} lines are added to {name}."
   }
 }

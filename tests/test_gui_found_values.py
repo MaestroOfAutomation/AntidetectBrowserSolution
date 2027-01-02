@@ -47,10 +47,10 @@ async def test_found_value_is_chosen_and_shown(state: GuiState):
         await user.open('/')
         with user:
             page.open_form(save_task(state))
-            page.form.prompt_input.set_value('Open the page of {product} and write down {price}')
+            page.form.prompt.input.set_value('Open the page of {product} and write down {price}')
         assert read_kinds(page) == {'product': 'own', 'price': 'found'}
-        await user.should_see('The AI finds it')
-        await user.should_see('Nothing to type')
+        await user.should_see('The AI finds')
+        await user.should_see('They become columns in Results')
         assert page.form.values.table.list_names() == ['product']
         with user:
             page._refresh()
@@ -64,14 +64,14 @@ async def test_choice_follows_text_until_person_chooses(state: GuiState):
         await user.open('/')
         with user:
             page.open_form(save_task(state))
-            page.form.prompt_input.set_value('Write down {text}')
+            page.form.prompt.input.set_value('Write down {text}')
             assert read_kinds(page) == {'text': 'found'}
-            page.form.prompt_input.set_value('Write down {text} in the field')
+            page.form.prompt.input.set_value('Write down {text} in the field')
             assert read_kinds(page) == {'text': 'own'}
-            page.form.prompt_input.set_value('Write down {text}')
+            page.form.prompt.input.set_value('Write down {text}')
             page.form.values._change(name='text', changes={'kind': ValueKind.OWN})
             page.form.values.refresh()
-            page.form.prompt_input.set_value('Write down {text} and {day}')
+            page.form.prompt.input.set_value('Write down {text} and {day}')
         assert read_kinds(page) == {'text': 'own', 'day': 'found'}
 
 
@@ -97,7 +97,7 @@ async def test_undo_of_choice(state: GuiState):
         await user.open('/')
         with user:
             page.open_form(save_task(state))
-            page.form.prompt_input.set_value('Write down {price}')
+            page.form.prompt.input.set_value('Write down {price}')
             page._refresh()
             page.form.values._change(name='price', changes={'kind': ValueKind.OWN})
             page.form.values.refresh()

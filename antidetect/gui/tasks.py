@@ -16,17 +16,25 @@ from antidetect.gui.constants import (
 )
 from antidetect.gui.earlier_starts import EarlierStarts
 from antidetect.gui.experience import ExperienceView
+from antidetect.gui.first_task import FirstTask
 from antidetect.gui.form_header import FormHeader
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_titles
 from antidetect.gui.next_try import TryAgainDialog, TryAllDialog
+from antidetect.gui.notes_dialog import NotesDialog
 from antidetect.gui.proxy_dialog import ProxyDialog
 from antidetect.gui.result_export import ResultExport
 from antidetect.gui.run_page import RunPage
 from antidetect.gui.run_results import RunResults
 from antidetect.gui.run_words import RunWords
 from antidetect.gui.state import GuiState
-from antidetect.gui.structures import PagePlace, RunActions, TaskActions
+from antidetect.gui.structures import (
+    FormActions,
+    PagePlace,
+    RunActions,
+    TaskActions,
+    TaskExample,
+)
 from antidetect.gui.task_form import TaskForm
 from antidetect.gui.task_header import TaskHeader
 from antidetect.gui.task_list import TaskList
@@ -39,7 +47,6 @@ from antidetect.gui.widgets import (
     Buttons,
     ConfirmDialog,
     PageParts,
-    PropertySheet,
     Segments,
     Toast,
 )
@@ -84,11 +91,15 @@ class TasksPage:
                 'delete': self._ask_delete_task,
             },
         )
+        self.first_task: FirstTask = FirstTask(
+            service=self.service,
+            on_next=self._open_first,
+            on_connect_agent=on_connect_agent,
+        )
         self.form: TaskForm = TaskForm(
             state=state,
-            on_new_list=self._create_list,
+            on_start=self._start,
             on_restore=self._show_restored_form,
-            on_connect_agent=on_connect_agent,
         )
         self.run_page: RunPage = RunPage(
             state=state,
@@ -105,12 +116,6 @@ class TasksPage:
                 delete_run=self._ask_delete_shown_run,
                 delete_task=self._ask_delete_shown,
             ),
-        )
-        self.form_header: FormHeader = FormHeader(
-            on_back=self._leave_form,
-            on_share=self._share,
-            on_script=self._show_script,
-            on_delete=self._ask_delete_shown,
         )
         self.task_header: TaskHeader = TaskHeader(
             service=self.service,
@@ -161,6 +166,17 @@ class TasksPage:
             on_import=self.show_form,
         )
         self.trash_dialog: TrashDialog = TrashDialog(state)
+        self.notes_dialog: NotesDialog = NotesDialog(state)
+        self.form_header: FormHeader = FormHeader(
+            FormActions(
+                go_back=self._leave_form,
+                show_notes=self._show_notes,
+                share=self._share,
+                show_script=self._show_script,
+                open_import=self.import_dialog.show,
+                delete_task=self._ask_delete_shown,
+            ),
+        )
         self.results: RunResults = RunResults(
             service=self.service,
             column_book=state.column_book,
@@ -192,6 +208,8 @@ class TasksPage:
         self.is_list_open: bool = False
         self.shown_state: tuple[int, int, int] | None = None
         self.list_box: ui.element | None = None
+        self.first_box: ui.element | None = None
+        self.new_button: ui.button | None = None
         self.view_box: ui.element | None = None
 
     @property
@@ -223,15 +241,15 @@ class TasksPage:
         """
         task: AiTask = self.form.task
         if not self.service.find_source(task.source_id):
-            self.form.source_field.source_dialog.show(None)
+            self.form.runs.source_field.source_dialog.show(None)
             return
 
         row_ids: list[str] = self.form.list_row_ids()
         first_count: int = len(row_ids)
-        pressed_button: ui.button = self.form.start_button
+        pressed_button: ui.button = self.form.card.start_button
         if is_trial:
             first_count = 1
-            pressed_button = self.form.trial_button
+            pressed_button = self.form.card.trial_button
         self.form.show_starting(pressed_button)
         try:
             self.service.raise_if_unready(task=task, row_ids=row_ids)
@@ -261,42 +279,38 @@ class TasksPage:
         with self.view_box:
             ui.run_javascript('offerNotices()')
 
-    def _save_notes(self, task_id: str, text: str | None):
+    def _show_notes(self):
         """
-        Save the notes that the person has changed.
+        Show what the earlier runs of the shown task have written down for the next ones.
         """
-        # Trap: another tab can delete the task before the pause after the last letter ends, then
-        # 'task_by_id' has no such task.
-        if task_id in self.service.task_by_id:
-            self.service.correct_notes(task_id=task_id, text=text or '')
-
-    def _add_notes(self, task: AiTask):
-        """
-        Add the notes of earlier runs, the person can correct them.
-        """
-        toggle_box: ui.element = ui.element('div')
-        with ui.element('div').classes('sheet') as notes_sheet:
-            notes_input: ui.textarea = ui.textarea(value=task.notes)
-            notes_input.props('outlined dense autogrow').classes('w-full')
-            PropertySheet.name_control(notes_input, say('What the AI remembers'))
-            self.state.typed_saves.follow(
-                control=notes_input,
-                save=partial(self._save_notes, task.task_id),
-            )
-        with toggle_box:
-            PropertySheet.add_toggle(say('What the AI remembers'), sheet=notes_sheet)
+        self.notes_dialog.show(self.service.task_by_id[self.task_id])
 
     def _show_parts(self):
         """
         Show the header of the section over its lists, a task and a run have headers of their own.
         """
         is_tasks: bool = self.tabs.value == 'tasks'
+        has_tasks: bool = bool(self.service.task_by_id)
         has_header: bool = not is_tasks or self.is_list_open
+        title: str = self.tabs.titles[self.tabs.value]
+        if is_tasks and not has_tasks:
+            title = say('What shall the AI do for you?')
+        self.title_label.set_text(title)
         self.header.set_visibility(has_header)
         self.words_row.set_visibility(has_header)
-        self.task_list.search_input.set_visibility(is_tasks)
-        self.list_box.set_visibility(self.is_list_open)
+        self.task_list.search_input.set_visibility(is_tasks and has_tasks)
+        self.new_button.set_visibility(has_tasks or not is_tasks)
+        self.list_box.set_visibility(self.is_list_open and has_tasks)
+        self.first_box.set_visibility(self.is_list_open and not has_tasks)
         self.view_box.set_visibility(not self.is_list_open)
+
+    def _show_list(self):
+        """
+        Show all tasks, or how the first one begins.
+        """
+        self._show_parts()
+        self.task_list.show()
+        self.first_task.show()
 
     def _clear_view(self, is_run: bool):
         """
@@ -384,24 +398,14 @@ class TasksPage:
         past_runs: Sequence[AiRun],
     ):
         """
-        Draw the form with its notes and the buttons below it.
+        Draw the header of a form, its fields and the card that starts it.
         """
         self._clear_view(is_run=False)
+        self.form.open_task(task=task, left_out_ids=left_out_ids)
         with self.view_box:
-            self.form_header.render(
-                task=task,
-                is_saved=self.task_id is not None,
-            )
-            with ui.element('div').classes('task-form'):
-                with ui.element('div').classes('task-fields'):
-                    self.form.render(
-                        task=task,
-                        left_out_ids=left_out_ids,
-                        past_runs=past_runs,
-                    )
-                if task.notes:
-                    self._add_notes(task)
-            self.form.render_start(self._start)
+            self.form_header.render(self.form.render_status)
+            self.form.render(past_runs)
+        self.form_header.show(task=task, is_saved=self.task_id is not None)
 
     def open_form(
         self,
@@ -425,20 +429,15 @@ class TasksPage:
 
     def open_list(self):
         """
-        Show all tasks, without them the form of the first one.
+        Show all tasks, without them what the AI can do.
         """
         self._save_form()
-        if not self.service.task_by_id:
-            self.open_form(self.form.generate_task())
-            return
-
         self.is_list_open = True
         self.task_id = None
         self.run_id = None
         self.batch_id = None
         self.view_box.clear()
-        self._show_parts()
-        self.task_list.show()
+        self._show_list()
 
     def _show_restored_form(self):
         """
@@ -459,7 +458,7 @@ class TasksPage:
         if saved and self.is_form_open:
             form_task.source_id = saved.source_id
             form_task.model = saved.model
-            await self.form.show_sources()
+            await self.form.runs.show_sources()
 
     def _offer_undo(self, text: str, trash_ids: list[str]):
         """
@@ -764,6 +763,11 @@ class TasksPage:
         if self.is_form_open:
             self.form.show_download()
             self.form.show_saves()
+            saved: AiTask | None = self.service.task_by_id.get(self.task_id)
+            self.form_header.show(
+                task=saved or self.form.task,
+                is_saved=self.task_id is not None,
+            )
         # '5 min ago' changes without the runs.
         state: tuple[int, int, int] = (
             self.service.version,
@@ -777,7 +781,7 @@ class TasksPage:
         self._follow_other_tabs()
         self.refresh_tab()
         if self.is_list_open:
-            self.task_list.show()
+            self._show_list()
             return
 
         if self.is_form_open:
@@ -1011,7 +1015,6 @@ class TasksPage:
         """
         for name, box in self.box_by_tab.items():
             box.set_visibility(name == tab)
-        self.title_label.set_text(self.tabs.titles[tab])
         self._show_parts()
         if self.on_show_tab:
             self.on_show_tab(tab)
@@ -1044,13 +1047,6 @@ class TasksPage:
         self._press_tab(tab)
         if tab == 'tasks':
             self.open_list()
-
-    def _create_list(self):
-        """
-        Go from the form to the lists and ask for a new one.
-        """
-        self._press_tab('lists')
-        self.lists.show_new()
 
     def show_run(self, run: AiRun):
         """
@@ -1091,6 +1087,16 @@ class TasksPage:
         """
         self._press_tab('tasks')
         self.open_form(self.form.generate_task())
+
+    def _open_first(self, text: str, example: TaskExample | None):
+        """
+        Show the form of the first task with the text that the person has typed.
+        """
+        self._open_new()
+        if example:
+            self.form.take_example(example)
+        else:
+            self.form.prompt.input.set_value(text)
 
     def show_new_for(self, profile_ids: list[str]):
         """
@@ -1194,7 +1200,7 @@ class TasksPage:
         Show what other pages have changed once the person comes back.
         """
         if self.is_form_open:
-            await self.form.show_sources()
+            await self.form.runs.show_sources()
         self.refresh_tab()
 
     def render(self):
@@ -1206,7 +1212,7 @@ class TasksPage:
             self.title_label = ui.label().classes('page-title')
             ui.element('div').classes('space')
             self.task_list.render_search()
-            PageParts.add_main_button(
+            self.new_button = PageParts.add_main_button(
                 title=say('New task'),
                 hint=say('New task, shortcut N'),
                 on_click=self._open_new,
@@ -1223,6 +1229,9 @@ class TasksPage:
             self.list_box = ui.element('div').classes('task-home')
             with self.list_box:
                 self.task_list.render()
+            self.first_box = ui.element('div').classes('task-home')
+            with self.first_box:
+                self.first_task.render()
             self.view_box = ui.element('div').classes('task-view')
         with ui.element('div').classes('tasks one') as self.box_by_tab['results']:
             self.results.render()

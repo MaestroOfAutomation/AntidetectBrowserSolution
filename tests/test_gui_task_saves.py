@@ -38,13 +38,13 @@ async def test_undo_brings_text_back(state: GuiState):
             page.open_form(state.ai.task_by_id['t1'])
         assert (page.form.save_status.label.text, page.form.save_status.undo_button.visible) == ('Saved', False)
         for text in ('B', 'Buy', 'Buy {bread}'):
-            page.form.prompt_input.set_value(text)
+            page.form.prompt.input.set_value(text)
             with user:
                 page._refresh()
         assert AiService(state.manager).task_by_id['t1'].prompt == 'Buy {bread}'
         # Слова, набранные с остановками, это один шаг.
         user.find('Undo').click()
-        assert page.form.prompt_input.value == 'Log in with {email}'
+        assert page.form.prompt.input.value == 'Log in with {email}'
         assert AiService(state.manager).task_by_id['t1'].prompt == 'Log in with {email}'
         assert not page.form.save_status.undo_button.visible
 
@@ -98,7 +98,7 @@ async def test_full_disk_is_said(state: GuiState, monkeypatch: pytest.MonkeyPatc
         with user:
             page.open_form(state.ai.task_by_id['t1'])
             monkeypatch.setattr(state.manager.store, 'write_atomic', refuse)
-            page.form.prompt_input.set_value('Buy bread')
+            page.form.prompt.input.set_value('Buy bread')
             page._refresh()
         assert page.form.save_status.label.text.startswith('Not saved: ')
         monkeypatch.setattr(state.manager.store, 'write_atomic', write_atomic)

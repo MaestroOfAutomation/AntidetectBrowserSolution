@@ -1048,7 +1048,7 @@ TASK_BODY_SLOT = """
   </q-td>
   <q-td key="now" :props="props">
     <div class="state-line first-line" :class="props.row.look">
-      <i v-if="props.row.look" class="state-dot" :class="{beats: props.row.is_working}"></i>
+      <i class="state-dot" :class="{beats: props.row.is_working}"></i>
       <span class="cut">{{ props.row.now }}</span>
     </div>
     <div class="hint cut clamped" :data-full="props.row.detail">{{ props.row.detail }}</div>
@@ -1072,8 +1072,9 @@ TASK_BODY_SLOT = """
       <q-btn flat no-caps :label="props.row.button_title"
              class="btn-default btn-row" :title="props.row.button_hint"
              :class="{warn: ['answer', 'give_back'].includes(props.row.button)}"
-             :icon="['start', 'others'].includes(props.row.button)
-                    ? 'sym_o_play_arrow' : undefined"
+             :icon="{start: 'sym_o_play_arrow', others: 'sym_o_play_arrow',
+                     watch: 'sym_o_visibility', answer: 'sym_o_chat',
+                     give_back: 'sym_o_undo'}[props.row.button]"
              :aria-label="`${props.row.button_title}: ${props.row.title}`"
              @click="() => $parent.$emit('act', {task_id: props.row.task_id,
                                                  name: props.row.button})"></q-btn>

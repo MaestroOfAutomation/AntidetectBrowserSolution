@@ -1366,6 +1366,7 @@ class GuiServer:
         ui.add_css(Path(__file__).with_name('theme.css'), shared=True)
         ui.add_css(Path(__file__).with_name('tables.css'), shared=True)
         ui.add_css(Path(__file__).with_name('tasks.css'), shared=True)
+        ui.add_css(Path(__file__).with_name('task_form.css'), shared=True)
         ui.add_css(Path(__file__).with_name('live_screen.css'), shared=True)
         ui.add_css(Path(__file__).with_name('run_page.css'), shared=True)
         ui.add_body_html(SHORTCUTS_SCRIPT, shared=True)

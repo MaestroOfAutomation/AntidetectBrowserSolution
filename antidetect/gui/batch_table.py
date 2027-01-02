@@ -21,6 +21,7 @@ from antidetect.gui.slots import (
 from antidetect.gui.state import GuiState
 from antidetect.gui.table_columns import TableColumns
 from antidetect.gui.table_page import TablePage
+from antidetect.profile_color import ProfileColors
 from antidetect.structures import Profile
 
 
@@ -43,6 +44,7 @@ class BatchTable:
         ] = handler_by_action
         self.words: RunWords = RunWords(state.ai)
         self.formatter: Formatter = Formatter()
+        self.colors: ProfileColors = ProfileColors()
         self.columns: TableColumns = TableColumns(
             name='runs',
             book=state.column_book,
@@ -187,7 +189,7 @@ class BatchTable:
             'run_id': run.run_id,
             # '2000017': the 17th run of the start has failed.
             'rank': RUN_RANK_BY_GROUP[group] * 1_000_000 + place,
-            'color': profile.color if profile else None,
+            'color': self.colors.determine_hex(profile) if profile else '',
             'profile': run.profile_name,
             'profile_sort': self.formatter.sort_name(run.profile_name),
             'outcome': outcome,

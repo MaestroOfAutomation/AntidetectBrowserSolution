@@ -94,7 +94,7 @@ async def test_name_stands_for_task(state: GuiState):
         await user.open('/')
         with user:
             page.open_form(tasks[3])
-        user.find(kind=ui.input, content='Name (optional)').type('Sofas in Berlin')
+        user.find(kind=ui.input, content='Optional').type('Sofas in Berlin')
         with user:
             page.open_tab('tasks')
             assert list_titles(page)[4] == 'Sofas in Berlin'
@@ -203,7 +203,7 @@ async def test_menu_of_row_works_in_place(state: GuiState):
             page.open_tab('tasks')
             await press(page, 'start')
         # Начать нельзя: форма открыта и говорит почему.
-        assert (page.is_form_open, page.form.refusal_label.text) == (True, 'Choose a model first, and give this AI its key in Settings')
+        assert (page.is_form_open, page.form.card.refusal_label.text) == (True, 'Choose a model first, and give this AI its key in Settings')
         with user:
             page.open_list()
             await press(page, 'edit')
