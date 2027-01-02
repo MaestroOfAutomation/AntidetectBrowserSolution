@@ -3,11 +3,11 @@
           display: flex; flex-direction: column; border-radius: 10px; background: var(--bar);
           box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
 .screen[data-mode=driven] { --bar: var(--accent); box-shadow: 0 0 0 3px var(--accent); }
-.screen-tabs { flex: none; display: flex; align-items: center; gap: var(--gap-s); height: 36px; padding: 6px 8px 0;
+.screen-tabs { flex: none; display: flex; align-items: center; gap: var(--gap-s); height: 36px; padding: 4px 8px 0;
                font-size: 12px; line-height: 16px; }
 .screen-tab-list { flex: 1 1 0; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 4px;
                    overflow: hidden; }
-.screen-tab { flex: 0 5 auto; display: flex; align-items: center; gap: 4px; min-width: 32px; max-width: 220px; height: 30px;
+.screen-tab { flex: 0 5 auto; display: flex; align-items: center; gap: 4px; min-width: 32px; max-width: 220px; height: 32px;
               padding: 0 10px; border-radius: 8px 8px 0 0; color: var(--text-2); }
 /* Trap: shrinks that sum up to less than 1 take only that part of the missing room. */
 .screen-tab.shown { flex-shrink: 1; background: var(--bg); color: var(--text); }
@@ -18,11 +18,10 @@
 [data-mode=driven] :is(.screen-tab:not(.shown), .screen-tab-list) > .q-btn.btn-icon .q-icon { color: var(--on-accent); }
 .screen-mark, .screen-take { flex: none; display: flex; align-items: center; gap: 6px; padding: 0 5px; font-weight: 600;
                              white-space: nowrap; }
-.screen-mark { margin-bottom: 4px; }
 .screen-mark .muted { font-weight: 400; }
 .screen-mark .q-icon { font-size: 16px; }
 .screen-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--bad); }
-.screen-take .q-btn.btn-primary { height: 24px; min-height: 24px; margin-bottom: 4px; padding: 0 10px; border-radius: 6px;
+.screen-take .q-btn.btn-primary { height: 24px; min-height: 24px; padding: 0 10px; border-radius: 6px;
                                   font-size: 12px; }
 [data-mode=driven] .screen-mark { color: var(--on-accent); }
 [data-mode=driven] .screen-take .q-btn.btn-primary { background: var(--on-accent) !important; color: var(--accent) !important; }

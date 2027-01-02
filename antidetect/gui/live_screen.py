@@ -368,6 +368,14 @@ class LiveScreen:
         if self.driver:
             await self.driver.close_tab(page)
 
+    def _show_address(self):
+        """
+        Show the address of the page in its field, an empty tab leaves the field empty.
+        """
+        page: Page | None = self._find_page()
+        is_empty: bool = bool(page) and not self._describe_address(page.url)
+        self.address_input.set_value('' if is_empty else self._generate_address())
+
     def _begin_address(self):
         """
         Leave the address alone while the person types into it.
@@ -379,7 +387,7 @@ class LiveScreen:
         Show the address of the page again.
         """
         self.is_typing_address = False
-        self.address_input.set_value(self._generate_address())
+        self._show_address()
 
     def _switch_size(self):
         """
@@ -675,7 +683,7 @@ class LiveScreen:
         driver: PageDriver | None = self.driver
         self.silent_label.set_visibility(bool(driver and driver.is_silent))
         if not self.is_typing_address:
-            self.address_input.set_value(address)
+            self._show_address()
         shown_state: tuple[object, ...] = (
             mode,
             tabs,
@@ -784,7 +792,7 @@ class LiveScreen:
                 )
                 move_button.classes(f'screen-move {look}')
             self.address_label = ui.label().classes('screen-address cut')
-            self.address_input = ui.input().classes('screen-field')
+            self.address_input = ui.input(placeholder=say('Address')).classes('screen-field')
             self.address_input.props(
                 'borderless dense autocomplete=off spellcheck=false',
                 remove='outlined',

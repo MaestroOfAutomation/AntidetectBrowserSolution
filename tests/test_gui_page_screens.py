@@ -521,6 +521,14 @@ async def test_address_opens_in_tab_of_person(state: GuiState):
         drivers.driver.open_address.assert_awaited_once_with('https://other.example')
 
 
+async def test_address_of_empty_tab_is_empty(state: GuiState):
+    """В поле пустой вкладки нет слов «Empty tab»: адрес дописывали бы к ним, и он уходил в поиск."""
+    async with open_screen(state, Drivers(Tab(url='about:blank')), make_run(state)) as (_, screen):
+        await screen.take()
+        assert screen.address_input.value == ''
+        assert screen.address_label.text == 'Empty tab'
+
+
 async def test_typed_text_stays_out_of_log(state: GuiState):
     """Пароль, который человек печатает на странице, не попадает в журнал, даже если шаг не разобрать."""
     lines: list[str] = []

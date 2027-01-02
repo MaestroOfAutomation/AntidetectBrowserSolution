@@ -291,6 +291,16 @@
     const box = event.target.closest?.('.screen[data-mode=live] .screen-page');
     if (box) replay(box.querySelector('.screen-hint'), 'shown');
   });
+  // The first click into the address picks all of it, as in a browser.
+  let freshAddress = null;
+  addEventListener('focusin', (event) => {
+    freshAddress = event.target.closest?.('.screen-field input') ?? null;
+  });
+  addEventListener('click', (event) => {
+    const isPicked = event.target.selectionStart !== event.target.selectionEnd;
+    if (event.target === freshAddress && !isPicked) freshAddress.select();
+    freshAddress = null;
+  });
   addEventListener('keydown', (event) => {
     const field = event.target.closest?.('.screen-field input');
     const large = document.querySelector('.screen.large:not([data-mode=driven])');
