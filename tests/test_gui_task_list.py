@@ -145,7 +145,7 @@ async def test_long_list_has_filter(state: GuiState, count: int, has_filter: boo
     ([{'verdict': Verdict.UNCLEAR, 'verdict_reason': 'Half a page'}], 'start', 'Unclear', 'Just now: “Half a page”'),
     ([{'verdict': Verdict.SUCCESS, 'waiting_row_ids': ['p2', 'p3']}], 'others', 'Success', '2 more wait for your word'),
     ([{'status': RunStatus.RUNNING, 'verdict': None}], 'watch', 'Working', ''),
-    ([{'status': RunStatus.RUNNING, 'verdict': None}, {'status': RunStatus.WAITING, 'verdict': None}], 'watch', 'Working', '0 of 2 done, 1 works, 1 waits'),
+    ([{'status': RunStatus.RUNNING, 'verdict': None}, {'status': RunStatus.WAITING, 'verdict': None}], 'watch', 'Working', '0 of 2 done, 1\u00a0works, 1\u00a0waits'),
     ([{'status': RunStatus.ASKING, 'verdict': None}, {'verdict': Verdict.SUCCESS}], 'answer', '1 needs you', '1 of 2 done'),
 ])
 async def test_row_has_one_button(state: GuiState, changes: list[dict], button: str, now: str, detail: str):

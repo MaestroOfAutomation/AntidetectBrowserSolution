@@ -366,7 +366,7 @@ async def test_standing_start_has_no_time_left(state: GuiState):
             assert view.time_fact.title_label.text == 'About 1 min left'
             pause(state, run=runs[1])
             view.show(runs)
-        assert (view.time_fact.title_label.text, view.time_fact.text_label.text) == ('1 works, 1 waits', '')
+        assert (view.time_fact.title_label.text, view.time_fact.text_label.text) == ('1\u00a0works, 1\u00a0waits', '')
 
 
 @pytest.mark.parametrize(('kind', 'look'), [(TroubleKind.MONEY, 'asks'), (TroubleKind.LIMIT, 'go')])
