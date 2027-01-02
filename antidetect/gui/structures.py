@@ -19,6 +19,7 @@ from antidetect.structures import (
     GuiTheme,
     LaunchPlan,
     StartPageKind,
+    StickyStatus,
     WebRtcPolicy,
 )
 
@@ -702,6 +703,14 @@ class Deletion(NamedTuple):
     Id that a deleted profile has in the trash, or the reason why it stays.
     """
     trash_id: str = ''
+    refusal: str = ''
+
+
+class Renewal(NamedTuple):
+    """
+    Exit of a profile after a renewal, or the reason why it keeps the old one.
+    """
+    status: StickyStatus | None = None
     refusal: str = ''
 
 

@@ -79,6 +79,7 @@ from antidetect.gui.sticky_field import (
     StickyActions,
 )
 from antidetect.gui.structures import (
+    ChildCounts,
     Deletion,
     FirstWay,
     PagePlace,
@@ -357,6 +358,7 @@ class ProfilesPage(TablePage):
         open_agent_connection: Callable[[], None] | None = None,
         open_profiles: Callable[[], None] | None = None,
         check_proxies: Callable[[list[str]], Awaitable[None]] | None = None,
+        check_quietly: Callable[[list[str]], Awaitable[object]] | None = None,
         open_new_task: Callable[[list[str]], None] | None = None,
     ):
         super().__init__(
@@ -365,8 +367,8 @@ class ProfilesPage(TablePage):
             noun='profile',
             rare_columns=RARE_PROFILE_COLUMNS,
         )
-        self.check_proxies: Callable[[list[str]], Awaitable[None]] | None = (
-            check_proxies
+        self.check_quietly: Callable[[list[str]], Awaitable[object]] | None = (
+            check_quietly
         )
         self.open_new_task: Callable[[list[str]], None] | None = open_new_task
         self.open_profiles: Callable[[], None] | None = open_profiles
@@ -1176,7 +1178,7 @@ class ProfilesPage(TablePage):
 
     async def _check_proxies(self, profile_ids: list[str]):
         """
-        Check the exit IP of every profile once, those of one shared proxy together.
+        Check the exit IP of every profile once and report them together.
         """
         profiles: list[Profile] = [
             profile
@@ -1187,6 +1189,12 @@ class ProfilesPage(TablePage):
             Toast.show(say('These profiles have no proxy.'))
             return
 
+        profiles = [
+            profile
+            for profile in profiles
+            if profile.profile_id not in self.state.checking_profile_ids
+            and profile.proxy_id not in self.state.checking_proxy_ids
+        ]
         own_ids: list[str] = [
             profile.profile_id
             for profile in profiles
@@ -1198,10 +1206,27 @@ class ProfilesPage(TablePage):
             if profile.profile_id not in own_ids
         ))
         await asyncio.gather(
-            self.check_proxies(shared_ids),
+            self.check_quietly(shared_ids),
             *map(self.child_actions.check, own_ids),
         )
         self._forget_answered(profiles)
+        checked: list[Profile] = [
+            profile
+            for profile in profiles
+            if profile.profile_id in self.store.profile_by_id
+            and profile.proxy_id in self.store.proxy_by_id
+        ]
+        if not checked:
+            return
+
+        counts: ChildCounts = self.rows.count_checked(checked)
+        Toast.show(
+            say(
+                'Checked {count} profiles: {states}.',
+                count=len(checked),
+                states=self.rows.describe_counts(counts),
+            ),
+        )
 
     def _fix_proxy(self, profile: Profile):
         """

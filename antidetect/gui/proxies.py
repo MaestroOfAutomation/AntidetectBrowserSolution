@@ -528,9 +528,9 @@ class ProxiesPage(TablePage):
             for proxy_id in proxy_ids
         ))
 
-    async def check_proxies(self, proxy_ids: list[str]):
+    async def check_quietly(self, proxy_ids: list[str]) -> list[ProxyEntry]:
         """
-        Check proxies a few at a time and report how many work.
+        Check proxies a few at a time and return those that have an answer.
         """
         new_ids: list[str] = [
             proxy_id
@@ -539,7 +539,7 @@ class ProxiesPage(TablePage):
             and not self.state.tunnel.is_missing(proxy_id)
         ]
         if not new_ids:
-            return
+            return []
 
         if not self.state.proxy_checks:
             self.state.proxy_check_total = 0
@@ -554,14 +554,19 @@ class ProxiesPage(TablePage):
         self.state.proxy_checks.remove(check)
         self.state.checking_proxy_ids.difference_update(new_ids)
         self.state.mark_changed()
-        if check.cancelled() or len(new_ids) < 2:
+        if check.cancelled():
+            return []
+
+        return [entry for entry in check.result() if entry]
+
+    async def check_proxies(self, proxy_ids: list[str]):
+        """
+        Check proxies and report how many work, the row of a single one shows it.
+        """
+        entries: list[ProxyEntry] = await self.check_quietly(proxy_ids)
+        if len(entries) < 2:
             return
 
-        entries: list[ProxyEntry] = [
-            entry
-            for entry in check.result()
-            if entry
-        ]
         working_count: int = sum(
             bool(entry.check and entry.check.is_ok)
             for entry in entries

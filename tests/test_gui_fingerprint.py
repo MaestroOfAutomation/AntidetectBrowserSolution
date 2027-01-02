@@ -267,6 +267,17 @@ async def test_new_ip_of_deleted_profile(manager: ProfileManager, toasts: list[s
     assert toasts == ['This profile is deleted already.']
 
 
+async def test_new_ips_have_one_answer(manager: ProfileManager):
+    """Новый IP не взял ни один из трёх профилей: на странице один итог с одной причиной, а не три ошибки."""
+    profiles = [Profile(name=f'Shop {index}') for index in range(3)]
+    actions = StickyActions(GuiState(manager))
+    async with user_simulation(lambda: ui.button('New IP', on_click=lambda: actions.renew_many(profiles))) as user:
+        await user.open('/')
+        user.find('New IP').click()
+        await wait_until(lambda: user.notify.messages, 'Итога нет')
+        assert user.notify.messages == ['0 of 3 profiles have a new IP. This profile is deleted already.']
+
+
 @needs_posix
 @pytest.mark.parametrize('is_ip_renewed', [True, False])
 @pytest.mark.parametrize('is_reset', [True, False])

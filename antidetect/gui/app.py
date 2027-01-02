@@ -884,6 +884,7 @@ class GuiShell:
             open_agent_connection=self.agents_dialog.show,
             open_profiles=partial(self._open_page, 'profiles'),
             check_proxies=lambda ids: self.proxies_page.check_proxies(ids),
+            check_quietly=lambda ids: self.proxies_page.check_quietly(ids),
         )
         self.show_failed = profiles_page.show_failed
         self.proxies_page = ProxiesPage(

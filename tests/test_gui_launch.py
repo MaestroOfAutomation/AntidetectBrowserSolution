@@ -895,6 +895,18 @@ async def test_dead_start_marks_proxy(
     assert is_proxy_ok or check.error == 'Timed out'
 
 
+async def test_report_of_start_survives_deletion(state: GuiState, ready_abs: None):
+    """Профили удалили во время запуска пачки: её итог всё равно виден на странице."""
+    profile_ids = [add_profile(state, name=f'Shop {index}').profile_id for index in range(2)]
+    state.manager.start_error = ProfileNotFoundError(f'No profile {profile_ids[0]}')
+    starter = ProfileStarter(state)
+    async with user_simulation(lambda: ui.button('Run', on_click=lambda: starter.start_many(profile_ids))) as user:
+        await user.open('/')
+        user.find('Run').click()
+        await wait_until(lambda: user.notify.messages, 'Итога нет')
+        assert user.notify.messages == ['Started 0 of 2. 2 canceled.']
+
+
 async def test_start_of_profile_deleted_elsewhere(state: GuiState, ready_abs: None, toasts: list[str]):
     """Профиль удалили, пока он ждал запуска: сказано его имя, а не номер папки."""
     profile = add_profile(state)

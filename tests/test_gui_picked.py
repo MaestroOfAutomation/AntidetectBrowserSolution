@@ -5,18 +5,20 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock
 
 import pytest
+from nicegui import ui
 from nicegui.testing import user_simulation
 
 from antidetect.ai.structures import AiTask, NewProfiles
 from antidetect.gui.browser_dialog import BrowserDialog
 from antidetect.gui.profiles import ProfilesPage
+from antidetect.gui.proxies import ProxiesPage
 from antidetect.gui.proxy_field import ProxyEditDialog
 from antidetect.gui.rows import RowGenerator
 from antidetect.gui.state import GuiState
 from antidetect.gui.tasks import TasksPage
 from antidetect.gui.widgets import Toast
 from antidetect.manager import ProfileManager
-from antidetect.structures import BrowserKind, Profile, ProxyCheck, ProxyEntry
+from antidetect.structures import BrowserKind, Profile, ProxyCheck, ProxyChild, ProxyEntry
 from tests.conftest import wait_until
 
 REFUSED = 'wrong login or password: 407 Proxy Authentication Required'
@@ -51,7 +53,7 @@ def make_page(state: GuiState) -> ProfilesPage:
         connect_script=Mock(),
         open_run=Mock(),
         open_logins=Mock(),
-        check_proxies=AsyncMock(),
+        check_quietly=AsyncMock(),
         open_new_task=Mock(),
     )
 
@@ -95,6 +97,7 @@ async def test_same_browser_changes_nothing(state: GuiState):
 
 async def test_picked_proxies_are_checked_once(state: GuiState, monkeypatch: pytest.MonkeyPatch):
     """Общий прокси двух профилей проверяется один раз, свой выход у каждого отдельно, а ожившим снимается ошибка."""
+    monkeypatch.setattr(Toast, 'show', Mock())
     page = make_page(state)
     shared = add_proxy(state, '203.0.113.7:8080', error='timeout')
     store = state.manager.store
@@ -104,15 +107,66 @@ async def test_picked_proxies_are_checked_once(state: GuiState, monkeypatch: pyt
     monkeypatch.setattr(page.rows, 'has_own_exit', lambda profile: profile.profile_id == own_id)
     check_child = AsyncMock()
     monkeypatch.setattr(page.child_actions, 'check', check_child)
-    page.check_proxies.side_effect = lambda proxy_ids: store.save_proxy_check(
+    page.check_quietly.side_effect = lambda proxy_ids: store.save_proxy_check(
         proxy_id=proxy_ids[0], check=ProxyCheck(is_ok=True),
     )
     forgotten = Mock()
     monkeypatch.setattr(state, 'forget_problem', forgotten)
     await page._check_proxies([profile.profile_id for profile in profiles])
-    page.check_proxies.assert_awaited_once_with([shared.proxy_id])
+    page.check_quietly.assert_awaited_once_with([shared.proxy_id])
     check_child.assert_awaited_once_with(own_id)
     assert [call.args[0] for call in forgotten.call_args_list][:2] == [profile.profile_id for profile in profiles[:2]]
+
+
+async def test_picked_proxies_have_one_answer(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Пять профилей на трёх прокси: итог виден на странице, он один и считает профили, а не прокси."""
+    manager = state.manager
+    proxies = [add_proxy(state, f'203.0.113.{index}:8080') for index in range(1, 4)]
+
+    async def check_proxy(proxy_id: str) -> ProxyEntry:
+        is_ok = proxy_id != proxies[2].proxy_id
+
+        return manager.store.save_proxy_check(proxy_id, ProxyCheck(is_ok=is_ok, error='' if is_ok else 'timeout'))
+
+    monkeypatch.setattr(manager, 'check_proxy', check_proxy)
+    page = make_page(state)
+    page.check_quietly = ProxiesPage(state=state, open_profiles=Mock(), run_action=Mock(), open_run=Mock()).check_quietly
+    profile_ids = [
+        add_profile(state, name=f'Shop {index}', proxy_id=proxies[index % 3].proxy_id).profile_id
+        for index in range(5)
+    ]
+    async with user_simulation(lambda: ui.button('Check', on_click=lambda: page._check_proxies(profile_ids))) as user:
+        await user.open('/')
+        user.find('Check').click()
+        await wait_until(lambda: user.notify.messages, 'Итога нет')
+        assert user.notify.messages == ['Checked 5 profiles: 4 working, 1 failed.']
+
+
+def test_checked_profiles_are_counted_as_rows(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Свой выход профиля считается по нему самому, а общий по прокси: итог говорит то же, что строки таблицы."""
+    rows = RowGenerator(state)
+    dead = add_proxy(state, '203.0.113.7:8080', error='timeout')
+    own = [add_profile(state, name=f'Own {index}', proxy_id=dead.proxy_id) for index in range(2)]
+    others = [add_profile(state, name='Other', proxy_id=dead.proxy_id)]
+    others.append(add_profile(state, name='New', proxy_id=add_proxy(state, '203.0.113.8:8080').proxy_id))
+    monkeypatch.setattr(rows, 'has_own_exit', lambda profile: profile in own)
+    monkeypatch.setattr(rows.families, 'list_children', lambda proxy_id: [
+        ProxyChild(profile_id=own[0].profile_id, profile_name='Own 0', is_alive=True),
+        ProxyChild(profile_id=own[1].profile_id, profile_name='Own 1', is_alive=True, error='same IP as Own 0'),
+        ProxyChild(profile_id=others[0].profile_id, profile_name='Other'),
+    ])
+    assert rows.count_checked(own + others) == (1, 1, 1, 1)
+
+
+async def test_second_check_waits_for_first(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Пока прокси ещё проверяют, вторая кнопка не выдаёт прежний итог за новый."""
+    toasts = []
+    monkeypatch.setattr(Toast, 'show', toasts.append)
+    page = make_page(state)
+    entry = add_proxy(state, '203.0.113.7:8080', error='timeout')
+    state.checking_proxy_ids.add(entry.proxy_id)
+    await page._check_proxies([add_profile(state, name='Shop', proxy_id=entry.proxy_id).profile_id])
+    assert toasts == []
 
 
 async def test_profiles_without_proxy_are_told(state: GuiState, monkeypatch: pytest.MonkeyPatch):
@@ -122,7 +176,7 @@ async def test_profiles_without_proxy_are_told(state: GuiState, monkeypatch: pyt
     page = make_page(state)
     await page._check_proxies([add_profile(state, name='Shop').profile_id])
     assert toasts == ['These profiles have no proxy.']
-    page.check_proxies.assert_not_awaited()
+    page.check_quietly.assert_not_awaited()
 
 
 async def test_new_task_takes_picked_profiles(state: GuiState):

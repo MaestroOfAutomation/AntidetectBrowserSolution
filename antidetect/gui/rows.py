@@ -43,6 +43,7 @@ from antidetect.structures import (
     Profile,
     ProfileStatus,
     Proxy,
+    ProxyCheck,
     ProxyChild,
     ProxyEntry,
     ShownDevice,
@@ -998,6 +999,35 @@ class RowGenerator:
             unchecked=(
                 len(children) - working_count - same_ip_count - failed_count
             ),
+        )
+
+    def count_checked(self, profiles: list[Profile]) -> ChildCounts:
+        """
+        Count profiles by the last checks of their proxies, as their rows show them.
+        """
+        own_proxy_by_id: dict[str, str] = {
+            profile.profile_id: profile.proxy_id
+            for profile in profiles
+            if self.has_own_exit(profile)
+        }
+        counts: ChildCounts = self.count_children([
+            child
+            for proxy_id in set(own_proxy_by_id.values())
+            for child in self.families.list_children(proxy_id)
+            if child.profile_id in own_proxy_by_id
+        ])
+        checks: list[ProxyCheck | None] = [
+            self.store.get_proxy(profile.proxy_id).check
+            for profile in profiles
+            if profile.profile_id not in own_proxy_by_id
+        ]
+        outcomes: list[bool] = [check.is_ok for check in checks if check]
+
+        return ChildCounts(
+            working=counts.working + outcomes.count(True),
+            failed=counts.failed + outcomes.count(False),
+            same_ip=counts.same_ip,
+            unchecked=counts.unchecked + checks.count(None),
         )
 
     @staticmethod
