@@ -201,6 +201,8 @@ async def test_tasks_and_runs_lie_beside_profiles(state: GuiState, monkeypatch: 
     notices: list[str] = []
     monkeypatch.setattr(Toast, 'show', notices.append)
     await fill_trash(state)
+    # Часы Windows идут шагами по 15,6 мс: без паузы прогоны встают в корзину вместе с профилем.
+    await asyncio.sleep(0.05)
     task = save_task(state)
     first = save_run(state, name='ann')
     second = save_run(state, name='bob')
