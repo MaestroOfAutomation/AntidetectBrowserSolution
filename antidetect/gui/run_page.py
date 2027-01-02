@@ -599,7 +599,7 @@ class RunPage:
         if not question.answers:
             return
 
-        with ui.element('div').classes('sheet-line'):
+        with ui.element('div').classes('answer-line'):
             for answer in question.answers:
                 Buttons.default(
                     say_finished(answer),

@@ -315,6 +315,26 @@ async def test_unsuccessful_run_says_what_to_do(
         assert [text for text in shown if text in answers] == answers
 
 
+@pytest.mark.parametrize(('status', 'verdict', 'has_screen'), [
+    (RunStatus.WAITING, None, True),
+    (RunStatus.STOPPED, None, False),
+    (RunStatus.FAILED, Verdict.FAILED, False),
+])
+async def test_run_without_page_has_no_last_page(
+    state: GuiState,
+    status: RunStatus,
+    verdict: Verdict | None,
+    has_screen: bool,
+):
+    """Прогон ещё ждёт очереди: экран говорит, что страница появится. Кончился без неё: пустого экрана нет."""
+    run = save_run(state, status=status, verdict=verdict, entries=[])
+    async with open_run(state, run) as (user, page):
+        screen = page.run_page.screen
+        assert screen.box.visible is has_screen
+        assert screen.soon_label.visible
+        await user.should_not_see('The last page')
+
+
 @pytest.mark.parametrize('name', ['It is right', 'It failed'])
 async def test_person_decides_for_unsure_ai(state: GuiState, name: str):
     """ИИ не уверен: ответ человека становится исходом прогона."""

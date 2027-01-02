@@ -182,7 +182,10 @@ class MessageField:
             source.source_id: source.name
             for source in self.state.manager.store.settings.ai_sources
         }
-        with ui.element('div').classes('say-line'):
+        with ui.element('div').classes('say-line') as line_box:
+            # The card with the reason has the same button.
+            if self.run.is_cut_short:
+                line_box.classes('quiet')
             self._add_line(
                 placeholder=placeholder,
                 button_title=say('Go on'),
@@ -198,5 +201,5 @@ class MessageField:
         with ui.element('div').classes('say-with'):
             ui.label(say('Goes on with')).classes('hint')
             self.source_select = ui.select(source_titles, value=source_id)
-            self.source_select.props('borderless dense options-dense')
+            self.source_select.props('borderless dense options-dense', remove='outlined')
             PropertySheet.name_control(self.source_select, say('AI that goes on'))

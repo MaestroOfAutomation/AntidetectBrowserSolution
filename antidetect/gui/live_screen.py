@@ -24,6 +24,7 @@ from antidetect.gui.constants import EMPTY_TAB_URL, GIVEN_FILE_SIZE_LIMIT
 from antidetect.gui.language import say
 from antidetect.gui.page_screens import PageScreens
 from antidetect.gui.run_pictures import RunPictures
+from antidetect.gui.run_words import RunWords
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import (
     ScreenMode,
@@ -84,6 +85,7 @@ class LiveScreen:
         self.hint_label: ui.label | None = None
         self.over_box: ui.element | None = None
         self.silent_label: ui.label | None = None
+        self.soon_label: ui.label | None = None
 
     @property
     def is_open(self) -> bool:
@@ -443,9 +445,10 @@ class LiveScreen:
                     on_click=self._return_to_live,
                 )
                 ui.label(self.step.time_text).classes('muted')
-            else:
-                title: str = say('The last page') if self.run else say('The browser is closed')
-                ui.label(title).classes('muted')
+            elif not self.run:
+                ui.label(say('The browser is closed')).classes('muted')
+            elif RunPictures.find_last(self.run):
+                ui.label(say('The last page')).classes('muted')
 
     def _show_take_button(self, mode: ScreenMode):
         """
@@ -621,6 +624,7 @@ class LiveScreen:
             if name:
                 picture_url = RunPictures.generate_url(run=self.run, name=name)
         self.image.set_visibility(bool(picture_url))
+        self.soon_label.set_visibility(self.run is not None and not picture_url)
         if picture_url:
             self.image.props['src'] = picture_url
         if mode in (ScreenMode.STEP, ScreenMode.ENDED):
@@ -642,6 +646,9 @@ class LiveScreen:
             return
 
         mode: ScreenMode = self.mode
+        last_picture: str | None = RunPictures.find_last(self.run) if self.run else None
+        has_page: bool = not self.run or RunWords.is_working(self.run) or bool(last_picture)
+        self.box.set_visibility(has_page)
         tabs: list[ScreenTab] = self._list_tabs()
         address: str = self._generate_address()
         self._show_over()
@@ -655,7 +662,7 @@ class LiveScreen:
             address,
             self.is_large,
             self.step,
-            self.run and RunPictures.find_last(self.run),
+            last_picture,
             self.has_ai,
         )
         if shown_state == self.shown_state:
@@ -751,7 +758,10 @@ class LiveScreen:
                 move_button.classes(f'screen-move {look}')
             self.address_label = ui.label().classes('screen-address cut')
             self.address_input = ui.input().classes('screen-field')
-            self.address_input.props('borderless dense autocomplete=off spellcheck=false')
+            self.address_input.props(
+                'borderless dense autocomplete=off spellcheck=false',
+                remove='outlined',
+            )
             PropertySheet.name_control(self.address_input, say('Address'))
             self.address_input.on('focus', self._begin_address)
             self.address_input.on('blur', self._end_address)
@@ -783,9 +793,11 @@ class LiveScreen:
             self.hint_label = ui.label().classes('screen-hint').props('aria-hidden=true')
             self.silent_label = ui.label(say('The page does not answer.'))
             self.silent_label.classes('screen-silent')
+            self.soon_label = ui.label(say('Its page will show up here.')).classes('screen-soon')
             self.over_box = ui.element('div').classes('screen-over')
         self.over_box.set_visibility(False)
         self.silent_label.set_visibility(False)
+        self.soon_label.set_visibility(False)
 
     def render(self):
         """

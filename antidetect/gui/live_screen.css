@@ -66,6 +66,9 @@
                                padding: 8px 14px; border-radius: 8px; background: rgb(20 28 31 / 0.9); color: #ffffff; }
 .screen-hint { opacity: 0; pointer-events: none; }
 .screen-hint.shown { animation: screen-hint 2.4s; }
+.screen-soon { position: absolute; inset: 0; display: grid; place-items: center; padding: 16px; color: var(--text-2);
+               text-align: center; }
+.screen-page[data-live-now] .screen-soon { display: none; }
 @keyframes screen-hint { 0%, 85% { opacity: 1; } to { opacity: 0; } }
 
 .screen-over { position: absolute; z-index: 3; inset: 0; cursor: default; }

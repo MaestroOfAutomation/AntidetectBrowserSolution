@@ -57,7 +57,7 @@ class TrialOffer:
     @staticmethod
     def _generate_text(run: AiRun) -> str:
         """
-        Generate what the first run has shown: 'It works: 23 s, $0.001.'.
+        Generate what the first run has shown: 'It works: 0:23, $0.001.'.
         """
         is_checked: bool = bool(run.verdict) or run.status is not RunStatus.DONE
         if run.status in ACTIVE_STATUSES or not is_checked:
@@ -66,7 +66,7 @@ class TrialOffer:
         if run.verdict is not Verdict.SUCCESS:
             return say(TRIAL_FAILED_TEXT)
 
-        parts: list[str] = [say('{seconds} s', seconds=f'{run.duration_s:.0f}')]
+        parts: list[str] = [Formatter.clock(run.duration_s)]
         if run.cost_usd:
             parts.append(ModelField.format_cost(run.cost_usd))
 
