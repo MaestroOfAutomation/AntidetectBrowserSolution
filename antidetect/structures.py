@@ -101,6 +101,14 @@ class DisplayShare(NamedTuple):
     weight: int
 
 
+class ShownDevice(NamedTuple):
+    """
+    Device that sites see with its graphics card: 'This Mac', 'Apple M4 Pro'.
+    """
+    title: str
+    gpu_name: str
+
+
 class DisplayCard(NamedTuple):
     """
     Graphics card of a Windows PC: 'NVIDIA', '2882', 'NVIDIA GeForce RTX 4060'.

@@ -1,5 +1,5 @@
 import asyncio
-import sys
+from collections.abc import Callable
 from datetime import timedelta
 from functools import partial
 from pathlib import Path
@@ -10,6 +10,7 @@ import pytest
 from antidetect.ai.structures import AiRun, AiTask, EntryKind, RunEntry, RunStatus, Verdict
 from antidetect.browser import ChromeSetup
 from antidetect.gui.constants import THROWAWAY_NOTE
+from antidetect.gui.formatter import Formatter
 from antidetect.gui.rows import RowGenerator
 from antidetect.gui.state import GuiState
 from antidetect.gui.sticky_field import SessionStateLine
@@ -17,7 +18,6 @@ from antidetect.manager import ProfileEvent, ProfileManager
 from antidetect.structures import (
     BrowserKind,
     ExitReport,
-    FingerprintPlatform,
     GeoInfo,
     Profile,
     ProfileStatus,
@@ -26,6 +26,7 @@ from antidetect.structures import (
     ProxyEntry,
     utc_now,
 )
+from tests.conftest import needs_posix
 
 PROXY_URL = 'socks5://user:secret@203.0.113.7:1080'
 TEMPLATE = '{user}-session-{session}'
@@ -172,23 +173,6 @@ def test_sticky_proxy_is_not_unchecked(
     assert (row['location_text'], row.get('ip'), row['check_text']) == (location_text, ip, check_text)
 
 
-@pytest.mark.parametrize(
-    ('fields', 'start', 'note'),
-    [
-        ({'browser': BrowserKind.ABS, 'fingerprint_platform': FingerprintPlatform.WINDOWS}, 'Windows', 'ABS 160'),
-        ({'browser': BrowserKind.CHROME, 'fingerprint_platform': FingerprintPlatform.WINDOWS}, 'This Mac', 'Chrome 158'),
-    ],
-)
-def test_device_has_system_and_browser(state: GuiState, monkeypatch: pytest.MonkeyPatch, fields: dict, start: str, note: str):
-    """В столбце устройства видно, какой компьютер видят сайты и каким браузером он открыт, чужую систему Chrome не покажет."""
-    monkeypatch.setattr(sys, 'platform', 'darwin')
-    version_by_browser = {BrowserKind.ABS: '160.0.8201.77-1', BrowserKind.CHROME: '158.0.8127.108'}
-    monkeypatch.setattr(ChromeSetup, 'find_browser_version', lambda self, browser: version_by_browser[browser])
-    row = RowGenerator(state).generate_profile_row(profile=Profile(name='Shop', **fields), new_profile_id=None)
-    assert row['device_text'].startswith(start)
-    assert row['device_note'] == note
-
-
 def test_throwaway_row_says_that_it_vanishes(state: GuiState):
     """Одноразовый профиль предупреждает под именем, что исчезнет, а заметка остаётся заметкой."""
     profile = Profile(name='Throwaway 3f9a1c2e', throwaway=True, notes='VIP account')
@@ -296,6 +280,63 @@ def test_proxy_row_counts_its_profiles(state: GuiState, entry: ProxyEntry):
     cells = rows.generate_children_cells(entry=entry, children=children, profile_count=5)
     assert cells['children_text'] == '5 profiles: 2 working, 1 failed, 1 with the same IP, 1 not checked'
     assert cells['renew_count'] == 2
+
+
+@pytest.mark.parametrize(
+    ('name', 'short_name'),
+    [
+        ('NVIDIA GeForce RTX 4060 Laptop GPU', 'RTX 4060'),
+        ('NVIDIA GeForce GTX 1660 SUPER', 'GTX 1660 SUPER'),
+        ('AMD Radeon(TM) 890M Graphics', 'Radeon 890M'),
+        ('AMD Radeon (TM) Graphics', 'Radeon'),
+        ('Mesa Intel(R) Iris(R) Xe Graphics (ADL GT2)', 'Iris Xe'),
+        ('Intel(R) Arc(TM) 140V GPU (16GB)', 'Arc 140V'),
+        ('Intel(R) UHD Graphics 770', 'Intel UHD 770'),
+        ('Intel(R) Graphics', 'Intel Graphics'),
+        ('Apple M4 Pro', 'Apple M4 Pro'),
+        ('Graphics', 'Graphics'),
+    ],
+)
+def test_short_name_of_graphics(name: str, short_name: str):
+    """В строку входит короткое имя видеокарты, а не «NVIDIA GeForce … Laptop GPU»."""
+    assert Formatter.gpu(name) == short_name
+
+
+@needs_posix
+@pytest.mark.parametrize(
+    ('fields', 'abs_build', 'cells', 'title_end'),
+    [
+        ({'fingerprint_platform': 'windows', 'device': 'windows-rtx-3060'}, '', ('Windows desktop', 'RTX 3060'), ' · NVIDIA GeForce RTX 3060 · ABS 159'),
+        ({'device': 'host'}, '', ('This Mac', 'Apple M4 Pro'), ' · Apple M4 Pro · ABS 159'),
+        (
+            {'device': 'host', 'fingerprint_config': {'gpu_renderer': 'ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)'}},
+            '', ('This Mac', 'Apple M2'), ' · Apple M2 · ABS 159',
+        ),
+        # Чужую систему Chrome не покажет.
+        ({'browser': BrowserKind.CHROME, 'fingerprint_platform': 'windows'}, '', ('This Mac', 'Chrome 160'), ' · Chrome 160'),
+        ({'device': 'host'}, '158.0.8127.108-4', ('This Mac', 'ABS 158'), ' · ABS 158'),
+        ({'device': 'host'}, 'no abs', ('This Mac', 'ABS · not installed'), ' · ABS · not installed'),
+    ],
+)
+def test_row_shows_graphics(
+    state: GuiState,
+    host_mac: Callable,
+    monkeypatch: pytest.MonkeyPatch,
+    fields: dict,
+    abs_build: str,
+    cells: tuple[str, str],
+    title_end: str,
+):
+    """Под устройством стоит его видеокарта. Браузер там, где железо этого компьютера или браузер просит внимания."""
+    monkeypatch.setattr(ChromeSetup, '_find_chrome_version', lambda _: (160, 0, 8201, 77))
+    if abs_build == 'no abs':
+        monkeypatch.setattr(ChromeSetup, 'find_browser_version', lambda *_: None)
+    profile = state.manager.store.save_profile(Profile.model_validate({'name': 'Shop', 'browser': BrowserKind.ABS} | fields))
+    if abs_build.startswith('158'):
+        open_browser(state, profile, abs_build=abs_build)
+    row = RowGenerator(state).generate_profile_row(profile=profile, new_profile_id=None)
+    assert (row['device_text'], row['device_note']) == cells
+    assert row['device_title'].endswith(title_end)
 
 
 @pytest.mark.parametrize(('running', 'installed', 'title'), [

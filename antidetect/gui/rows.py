@@ -45,6 +45,7 @@ from antidetect.structures import (
     Proxy,
     ProxyChild,
     ProxyEntry,
+    ShownDevice,
     StickyState,
     StickyStatus,
 )
@@ -494,6 +495,25 @@ class RowGenerator:
 
         return self.browser_name_by_kind[browser]
 
+    def _generate_browser_note(self, profile: Profile) -> str:
+        """
+        Generate the browser of a profile when it is not what people expect: 'ABS · not installed',
+        'ABS 159' while ABS 160 is installed.
+        """
+        name: str = self._generate_browser_name(profile.browser)
+        if name == BROWSER_SHORT_TITLE_BY_KIND[profile.browser]:
+            return f'{name} · {Formatter.lower_start(say("Not installed"))}'
+
+        session: BrowserSession | None = self.state.manager.get_session(
+            profile.profile_id,
+        )
+        if not session or not self.states.find_new_version(session):
+            return ''
+
+        old_version: str = session.plan.abs_build or ''
+
+        return f'ABS {old_version.split(".", maxsplit=1)[0]}'
+
     def _generate_device_cells(
         self,
         profile: Profile,
@@ -503,14 +523,23 @@ class RowGenerator:
         Generate the device that sites see and its browser, or who shows the same device.
         """
         setup: ChromeSetup = ChromeSetup(self.store.settings)
-        title: str = setup.generate_device_title(profile)
-        names: list[str] = Formatter.device_names(title)
+        device: ShownDevice = setup.describe_device(profile)
+        name: str = Formatter.device_names(device.title)[0]
         browser_name: str = self._generate_browser_name(profile.browser)
+        problem: str = self._generate_browser_note(profile)
+        note: str = problem or browser_name
+        is_abs: bool = profile.browser is BrowserKind.ABS
+        if is_abs and device.gpu_name and not problem:
+            note = Formatter.gpu(device.gpu_name)
         cells: dict = {
-            'device_text': names[0],
-            'device_title': ' · '.join([*names, browser_name]),
-            'device_note': browser_name,
-            'device_sort': f'{names[0]} {browser_name}',
+            'device_text': name,
+            'device_title': ' · '.join(
+                part
+                for part in (name, device.gpu_name, problem or browser_name)
+                if part
+            ),
+            'device_note': note,
+            'device_sort': f'{name} {note}',
         }
         if not alike:
             return cells

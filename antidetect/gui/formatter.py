@@ -1,4 +1,5 @@
 import errno
+import functools
 import re
 from collections.abc import Iterable
 from datetime import date, datetime, timedelta
@@ -13,6 +14,7 @@ from antidetect.gui.constants import (
     DATA_CENTER_TEXT,
     DISK_FULL_TEXT,
     DRIVER_CALL_PATTERN,
+    GPU_COMMON_WORDS,
     IDENTITY_REFUSED_PREFIX,
     IDENTITY_REFUSED_TEXT,
     LONG_MONTH_TITLES,
@@ -363,6 +365,26 @@ class Formatter:
         names: list[str] = [say_finished(part) for part in parts if part != 'macOS']
 
         return names[:2]
+
+    @staticmethod
+    @functools.cache
+    def gpu(name: str) -> str:
+        """
+        Return the short name of a graphics card: 'NVIDIA GeForce RTX 4060 Laptop GPU' ->
+        'RTX 4060', 'Mesa Intel(R) Iris(R) Xe Graphics (ADL GT2)' -> 'Iris Xe'.
+        """
+        words: list[str] = [
+            word
+            for word in re.sub(r'\s*\([^)]*\)', '', name).split()
+            if word not in GPU_COMMON_WORDS
+        ]
+        if words == ['Intel']:
+            return 'Intel Graphics'
+
+        # 'Intel UHD 770' keeps its maker, 'UHD' alone says nothing.
+        short_name: str = re.sub(r'^Intel (?=Iris|Arc )', '', ' '.join(words))
+
+        return short_name or name
 
     @staticmethod
     def host_port(proxy: Proxy) -> str:

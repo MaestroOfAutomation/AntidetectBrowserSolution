@@ -82,7 +82,7 @@ class ProfileStates:
 
         return cells
 
-    def _find_old_version(self, session: BrowserSession) -> str:
+    def find_new_version(self, session: BrowserSession) -> str:
         """
         Return the installed version of abs when an open one is older: '160.0.8201.77-1'.
         """
@@ -124,7 +124,7 @@ class ProfileStates:
         if agent_text:
             return cells | {'state_note': agent_text, 'state_note_look': 'go'}
 
-        new_version: str = self._find_old_version(session)
+        new_version: str = self.find_new_version(session)
         if new_version:
             return cells | {
                 'state_note': say('Restart to update'),
