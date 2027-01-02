@@ -1,4 +1,4 @@
-from datetime import timedelta
+from datetime import datetime, timedelta
 from inspect import isawaitable
 from pathlib import Path
 from types import SimpleNamespace
@@ -21,6 +21,7 @@ from antidetect.ai.structures import (
     ValueSource,
     Verdict,
 )
+from antidetect.gui.run_pictures import RunPictures
 from antidetect.gui.state import GuiState
 from antidetect.gui.tasks import TasksPage
 from antidetect.manager import ProfileManager
@@ -140,6 +141,27 @@ async def test_long_list_has_filter(state: GuiState, count: int, has_filter: boo
         assert (page.task_list.filter_box.visible, len(list_titles(page))) == (False, 12)
 
 
+async def test_pictures_take_room_when_there_are_some(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Ни у одной видимой задачи нет картинки: столбца для них нет. Отбор убрал задачу с картинкой, и столбца снова нет."""
+    tasks = save_tasks(state, count=2)
+    run = save_run(state, task=tasks[0])
+    page = TasksPage(state)
+
+    def list_columns() -> list[str]:
+        return [column['name'] for column in page.task_list.table.columns]
+
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        assert list_columns() == ['task', 'now', 'next', 'cost', 'actions']
+        monkeypatch.setattr(RunPictures, 'find_last', lambda other: 'last.webp' if other is run else None)
+        with user:
+            page.task_list.show()
+        assert list_columns() == ['picture', 'task', 'now', 'next', 'cost', 'actions']
+        with user:
+            page.task_list.search_input.set_value('sofa 1')
+        assert list_columns() == ['task', 'now', 'next', 'cost', 'actions']
+
+
 async def test_what_needs_look_stands_first(state: GuiState):
     """Сверху задача, что ждёт человека, за ней идущая и неудачная. Удачные и незапущенные по последнему использованию."""
     tasks = save_tasks(state, count=5)
@@ -154,15 +176,19 @@ async def test_what_needs_look_stands_first(state: GuiState):
         assert list_titles(page) == [tasks[4].title, tasks[3].title, tasks[2].title, *usual]
 
 
-async def test_schedule_that_cannot_start_is_seen(state: GuiState):
-    """Список для расписания кончился: об этом говорят и строка задачи, и её страница, а не только форма."""
+@pytest.mark.parametrize('next_at', [None, utc_now() + timedelta(days=1)])
+async def test_schedule_that_cannot_start_is_seen(state: GuiState, next_at: datetime | None):
+    """
+    Список для расписания кончился: об этом говорят и строка задачи, и её страница, а не только форма. Время следующего
+    пуска ещё не посчитано, и отказ виден всё равно.
+    """
     [task] = save_tasks(state, count=1)
     state.ai.save_source(AiSource(source_id='s1', name='AI', url='http://ai.example/v1', key='k', model='cheap'))
     state.manager.store.save_profile(Profile(profile_id='p1', name='ann'))
     task.prompt, task.model, task.profile_ids = 'Sign up with {email}', 'cheap', ['p1']
     task.source_by_name = {'email': ValueSource(kind=ValueKind.LIST, list_name='emails')}
     task.plan = StartPlan(week_days=[0], is_on=True)
-    task.planned.next_at = utc_now() + timedelta(days=1)
+    task.planned.next_at = next_at
     save_run(state, task=task, verdict=Verdict.SUCCESS)
     state.ai.lists.save('emails', [])
     reason = 'It could not start now: {email}: the list emails has 0 fitting lines for 1 run.'

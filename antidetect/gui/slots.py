@@ -280,6 +280,8 @@ TASK_COLUMNS: list[dict] = [
         'label': '',
         'field': 'picture',
         'headerStyle': 'width: var(--picture-width)',
+        'classes': 'col-picture',
+        'headerClasses': 'col-picture',
     },
     {
         'name': 'task',
@@ -1161,9 +1163,10 @@ TASK_BODY_SLOT = """
     <div class="hint cut clamped" :data-full="props.row.prompt">{{ props.row.prompt_start }}</div>
   </q-td>
   <q-td key="now" :props="props">
-    <div class="state-line first-line" :class="[props.row.look, {crowded: props.row.is_crowded}]">
+    <div class="state-line first-line" :class="props.row.look">
       <i class="state-dot" :class="{beats: props.row.is_working}"></i>
-      <span class="cut clamped">{{ props.row.now }}</span>
+      <span class="cut" :class="{'full-list': props.row.outcomes}"
+            :data-full="props.row.outcomes">{{ props.row.now }}</span>
     </div>
     <div class="hint cut clamped" :data-full="props.row.detail">{{ props.row.detail }}</div>
   </q-td>
@@ -1172,7 +1175,8 @@ TASK_BODY_SLOT = """
       <span class="cut" :class="props.row.next_look">{{ props.row.next }}</span>
     </div>
     <div v-if="props.row.plan" class="second-line" :class="{warn: props.row.plan_reason}">
-      <span class="cut" :data-full="props.row.plan_reason">{{ props.row.plan }}</span>
+      <span class="cut" :class="{'full-list': props.row.plan_reason}"
+            :data-full="props.row.plan_reason">{{ props.row.plan }}</span>
     </div>
   </q-td>
   <q-td key="cost" :props="props">
@@ -1186,9 +1190,6 @@ TASK_BODY_SLOT = """
       <q-btn flat no-caps :label="props.row.button_title"
              class="btn-default btn-row" :title="props.row.button_hint"
              :class="{warn: ['answer', 'give_back'].includes(props.row.button)}"
-             :icon="{start: 'sym_o_play_arrow', others: 'sym_o_play_arrow',
-                     watch: 'sym_o_visibility', answer: 'sym_o_chat',
-                     give_back: 'sym_o_undo'}[props.row.button]"
              :aria-label="`${props.row.button_title}: ${props.row.title}`"
              @click="() => $parent.$emit('act', {task_id: props.row.task_id,
                                                  name: props.row.button})"></q-btn>

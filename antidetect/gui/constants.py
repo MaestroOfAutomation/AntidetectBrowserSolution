@@ -451,8 +451,8 @@ RUN_RANK_BY_GROUP: dict[str, int] = {
     'asking': 0,
     'working': 1,
     Verdict.FAILED.value: 2,
-    'stopped': 3,
-    Verdict.UNCLEAR.value: 4,
+    Verdict.UNCLEAR.value: 3,
+    'stopped': 4,
     Verdict.SUCCESS.value: 5,
     'waiting': 6,
 }

@@ -1,22 +1,17 @@
 /* The list of the tasks and the page of a task with its runs. */
-body { --picture-width: 104px; --now-width: 30%; --next-width: 116px; --cost-width: 92px; --task-actions-width: 140px;
+body { --picture-width: 104px; --now-width: 30%; --next-width: 116px; --cost-width: 92px; --task-actions-width: 124px;
        --outcome-width: 116px; --given-width: 112px; --found-width: 104px; --run-actions-width: 164px; --started-width: 124px;
        --any-found-width: 240px; }
-body:not(:lang(en)) { --next-width: 132px; --cost-width: 120px; --task-actions-width: 156px; --outcome-width: 128px;
+body:not(:lang(en)) { --next-width: 132px; --cost-width: 120px; --task-actions-width: 132px; --outcome-width: 128px;
                       --run-actions-width: 180px; }
-body:is(:lang(ru), :lang(uk), :lang(tr)) { --task-actions-width: 176px; }
+body:is(:lang(ru), :lang(uk), :lang(tr)) { --task-actions-width: 152px; }
 body:is(:lang(zh), :lang(ja), :lang(ko)) { --outcome-width: 116px; }
 body:is(:lang(zh), :lang(ko)) { --run-actions-width: 164px; }
 @container (max-width: 1000px) {
   .results .q-table { --found-width: 88px; --started-width: 112px; }
   .results .q-table:not(:lang(en)) { --outcome-width: 116px; }
-  .task-table .q-table { --now-width: 24%; --next-width: 116px; --cost-width: 72px; --task-actions-width: 124px; }
-  .task-table .q-table:not(:lang(en)) { --task-actions-width: 132px; }
-  .task-table .q-table:is(:lang(ru), :lang(uk), :lang(tr)) { --task-actions-width: 152px; }
-  .task-table .q-table:is(:lang(de), :lang(fr)) { --now-width: 25%; }
-  .task-table .btn-row .on-left, .task-table .run-cost { display: none; }
-  .task-table.ledger .row-actions > .btn-row > .q-btn__content { justify-content: center; }
-  .task-table .state-line.crowded + .hint { -webkit-line-clamp: 1; }
+  .task-table .q-table { --now-width: 224px; --next-width: 116px; --cost-width: 72px; }
+  .task-table .run-cost { display: none; }
   .run-table .q-table { --given-width: 96px; --found-width: 80px; }
   .run-table .q-table:not(:lang(en)) { --run-actions-width: 156px; }
   .run-table .q-table:lang(de) { --run-actions-width: 176px; --outcome-width: 104px; }
@@ -39,7 +34,7 @@ body:is(:lang(zh), :lang(ko)) { --run-actions-width: 164px; }
 .state-line.bad > .cut { color: var(--bad); }
 .state-line.warn > .cut { color: var(--warn); }
 .state-line.go > .cut { color: var(--accent); }
-.state-line.muted { font-weight: 400; }
+.state-line.muted { color: var(--text-2); font-weight: 400; }
 /* The outcome of a result is a button that looks like the words of the other rows until the mouse comes. */
 .q-btn.btn-state { max-width: calc(100% + 6px); min-height: 28px; margin: 0 0 0 -6px; padding: 0 2px 0 6px; font-weight: 500; }
 .btn-state .q-btn__content { flex-wrap: nowrap; gap: 7px; min-width: 0; justify-content: flex-start; }
@@ -69,16 +64,14 @@ body:is(:lang(zh), :lang(ko)) { --run-actions-width: 164px; }
 
 .ledger:is(.task-table, .run-table) { padding-top: var(--gap-s); }
 .task-table.ledger .q-table tbody td { height: 64px; }
-@container (max-width: 1000px) { .task-table.ledger .q-table tbody td { height: 76px; } }
-.ledger:is(.task-table, .run-table) .q-table :is(th, td):first-child { padding: 0 0 0 var(--gap-m); }
+.ledger:is(.task-table, .run-table) .q-table :is(th, td):first-child { padding-left: var(--gap-m); }
+.ledger .q-table :is(th, td):is(.col-picture, .run-table :first-child) { padding-right: 0; }
 .task-row { cursor: pointer; }
 .task-row:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .task-name { font-weight: 600; }
 .task-row .first-line:has(> .clamped) { height: auto; }
 .task-row .first-line > .clamped { -webkit-line-clamp: 3; }
 .task-row .state-line { align-items: baseline; }
-/* '1 failed, 1 stopped' parts at the commas, Chrome parts a Japanese word anywhere. */
-.task-row .state-line > .clamped { padding-top: 1px; line-height: 18px; word-break: keep-all; }
 .task-row .second-line.warn { color: var(--warn); }
 .task-picture { width: 80px; height: 50px; overflow: hidden; border-radius: 6px; box-shadow: 0 0 0 1px var(--line); }
 .task-picture > img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
@@ -92,7 +85,7 @@ body:is(:lang(zh), :lang(ko)) { --run-actions-width: 164px; }
 .row-actions .btn-row .on-right { margin-left: 2px; font-size: 18px; }
 :is(.task-table, .run-table) .row-actions { display: grid; grid-template-columns: minmax(0, 1fr) 28px; }
 :is(.task-table, .run-table) .row-actions > .btn-icon { grid-column: 2; }
-:is(.task-table, .run-table) .btn-row > .q-btn__content { justify-content: flex-start; }
+.task-table.ledger .row-actions > .btn-row > .q-btn__content { justify-content: center; }
 .task-row:hover .btn-row:not(.warn), .task-row:focus-within .btn-row:not(.warn) { background: var(--accent); color: var(--on-accent); }
 .q-btn.btn-row.warn { color: var(--warn); }
 .list-takers { display: grid; grid-template-columns: fit-content(60%) minmax(0, 1fr); gap: 0 var(--gap-s); align-items: baseline; }
