@@ -92,7 +92,7 @@
 
 .dialog.screen-dialog { width: min(1180px, calc(100vw - 48px), calc((100vh - 200px) * 1.9)); }
 .screen-dialog .dialog-line { width: 100%; }
-.screen-dialog > .screen { width: 100%; }
+.screen-dialog > .screen:not(.large) { width: 100%; }
 
 /* The small live picture on the card of a run. */
 .run-card-live { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;

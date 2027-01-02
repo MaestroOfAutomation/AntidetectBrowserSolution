@@ -826,7 +826,8 @@ class ScreenDialog:
         Show the page of a profile until the dialog closes.
         """
         screen: LiveScreen = LiveScreen(state=self.state, is_alone=True)
-        with ui.dialog() as dialog, ui.card().props('flat').classes('dialog screen-dialog'):
+        with ui.dialog() as dialog, ui.card().props('flat') as card:
+            card.classes('dialog screen-dialog saves-itself')
             with ui.element('div').classes('dialog-line'):
                 ui.label(profile.name).classes('dialog-title cut')
                 ui.element('div').classes('space')

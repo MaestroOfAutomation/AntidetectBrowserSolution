@@ -292,7 +292,12 @@
     if (box) replay(box.querySelector('.screen-hint'), 'shown');
   });
   addEventListener('keydown', (event) => {
+    const field = event.target.closest?.('.screen-field input');
     const large = document.querySelector('.screen.large:not([data-mode=driven])');
-    if (event.key === 'Escape' && large) large.querySelector('.screen-size').click();
-  });
+    if (event.key !== 'Escape' || !(field || large)) return;
+    // A dialog around the screen would close with the same key.
+    event.stopPropagation();
+    if (field) field.blur();
+    else large.querySelector('.screen-size').click();
+  }, true);
 })();
