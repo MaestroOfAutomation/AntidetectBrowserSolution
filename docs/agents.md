@@ -53,7 +53,7 @@ for it at once and answers with what is new on the page:
 
 A captcha, a code or a login is for the person: `{"do": "ask_person", "text": "Solve the captcha"}` gives them the page,
 `read_page` then waits until they are done. A site gets only files from the folder where you were started, from the folder
-`files` of the app and from the ones that the person has opened in **Settings → AI agents**.
+`files` of the app and from the ones that the person has opened in **Settings → For developers**.
 
 For data page by page add `"read_text": true`: the answer then has the words of the page after the steps.
 

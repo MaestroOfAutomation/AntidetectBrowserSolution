@@ -250,6 +250,7 @@ async def test_answer_of_check_goes_with_address(state: GuiState, receiver: Rece
     field = WebhookField(state)
     async with user_simulation(root=field.render) as user:
         await user.open('/')
+        user.find('Change').click()
         await user.should_see('Get the address in Slack')
         await user.should_see('Get the address in Discord')
         with user:

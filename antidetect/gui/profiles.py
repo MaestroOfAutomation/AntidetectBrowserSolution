@@ -30,6 +30,7 @@ from antidetect.gui.constants import (
     FAILED_STARTS_TEXT,
     ONE_TIME_VANISH_TEXT,
     PLACE_BY_ACTION,
+    ROW_CLICK_HANDLER,
     SEARCHED_CELLS,
     TRASH_MANY_TEXT,
     TRASH_ONE_TEXT,
@@ -84,7 +85,9 @@ from antidetect.gui.structures import (
     FirstWay,
     PagePlace,
     PlannedLaunch,
+    ProfileCard,
     ProfileForm,
+    SummaryNote,
 )
 from antidetect.gui.table_page import TablePage
 from antidetect.gui.tag_dialog import TagDialog
@@ -239,6 +242,14 @@ class FirstRun:
             self.cards.generate_device(row=row, launch=launch),
         )
         self.clock_card.show(self.cards.generate_clock(launch))
+        if self.proxy_field.typed_text:
+            self.place_card.show(self.cards.generate_typed_place())
+            self.clock_card.show(
+                ProfileCard(
+                    value=say('Not known yet'),
+                    lines=[SummaryNote(say('Both follow the IP of the proxy'))],
+                ),
+            )
 
     def refresh(self):
         """
@@ -340,6 +351,7 @@ class FirstRun:
                 self.place_card = CardView(say('Location'))
                 self.device_card = CardView(say('Device and browser'))
                 self.clock_card = CardView(say('Language and time'))
+        self.proxy_field.paste_input.on_value_change(self._show_cards)
         self.refresh()
 
 
@@ -1634,6 +1646,7 @@ class ProfilesPage(TablePage):
                 'actions': PROFILE_ACTIONS_SLOT,
             },
         )
+        self.table.classes('opens-rows')
         # Workaround: Quasar keeps a title sorted for ever, its third click brings no order back.
         self.table.props(remove='binary-state-sort')
         self.table.on('mouseenter', lambda: self._take_pointer(is_over=True), args=[])
@@ -1673,6 +1686,11 @@ class ProfilesPage(TablePage):
                 event_name,
                 partial(self._handle_row_event, event_name),
             )
+        self.table.on(
+            'rowClick',
+            partial(self._handle_row_event, 'edit'),
+            js_handler=ROW_CLICK_HANDLER,
+        )
         self.table.on('tag', lambda event: self.tag_row.pick(event.args))
         ui.on('profile_note', self._take_note)
         self.wall.render()

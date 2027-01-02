@@ -392,6 +392,7 @@ async def test_palette_opens_extension(shell: GuiShell):
     ('webhook', 'webhook'),
     ('another computer proxies', 'config'),
     ('api', 'api'),
+    ('files for agents', 'agent-files'),
     ('data folder', 'folders'),
     ('another binary', 'paths'),
 ])

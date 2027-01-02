@@ -11,6 +11,7 @@ from antidetect.gui.constants import (
     NO_PROXY_FORBIDDEN_TEXT,
     OWN_DEVICE_TEXT,
     SAME_COMPUTER_TEXT,
+    UNCHECKED_PLACE_NOTE,
 )
 from antidetect.gui.fingerprint import FingerprintSummarizer
 from antidetect.gui.formatter import Formatter
@@ -81,8 +82,20 @@ class ProfileCards:
             ))
         if check:
             lines.append(SummaryNote(self.formatter.describe_check(check)))
+        else:
+            lines.append(SummaryNote(say(UNCHECKED_PLACE_NOTE)))
 
         return lines
+
+    @staticmethod
+    def generate_typed_place() -> ProfileCard:
+        """
+        Generate the place behind a typed proxy that is not saved yet.
+        """
+        return ProfileCard(
+            value=say('Not checked'),
+            lines=[SummaryNote(say(UNCHECKED_PLACE_NOTE))],
+        )
 
     def generate_place(
         self,
