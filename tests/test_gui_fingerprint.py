@@ -488,7 +488,7 @@ def test_summary_chrome_says_real_hardware(manager: ProfileManager, monkeypatch:
 @pytest.mark.parametrize(
     ('check', 'place', 'timezone'),
     [
-        (ProxyCheck(is_ok=True, geo=BERLIN), 'DE  Berlin  198.51.100.1', 'Europe/Berlin'),
+        (ProxyCheck(is_ok=True, geo=BERLIN), 'Berlin, DE · 198.51.100.1', 'Europe/Berlin'),
         (None, None, None),
     ],
 )

@@ -17,15 +17,15 @@ th.sorted > .column-title { max-width: calc(100% - 18px); }
 [data-wide] .q-table__middle { overflow-x: auto; }
 /* The buttons of a row stay in sight while its columns go sideways. */
 [data-wide].events tbody tr { background: var(--surface); }
-[data-wide] :is(th, td).col-actions { position: sticky; right: 12px; z-index: 1; overflow: visible; }
+[data-wide] :is(th, td).col-actions { position: sticky; right: var(--edge, 12px); z-index: 1; overflow: visible; }
 [data-wide] th.col-actions { z-index: 3; }
 [data-wide] .col-actions::before { content: ''; display: block !important; position: absolute; top: 0; bottom: 0;
                                    left: auto; right: 100%; width: 12px; pointer-events: none;
                                    background: linear-gradient(to left, rgba(0, 0, 0, 0.1), transparent); }
 /* The rows go on under the edge of the sheet. */
 [data-wide] .col-actions::after { content: ''; display: block !important; position: absolute; top: 0; bottom: 0;
-                                  left: 100%; width: 12px; background: var(--bg); }
-[data-wide] .children { position: sticky; left: 0; width: 100cqw; }
+                                  left: 100%; width: var(--edge, 12px); background: var(--bg); }
+[data-wide] .children { position: sticky; left: 0; width: calc(100cqw - 36px); }
 [data-measured] .q-table { table-layout: auto !important; width: max-content !important; min-width: 0 !important; }
 [data-measured] :is(th, td) { width: auto !important; }
 [data-measured] :is(th, td), [data-measured] :is(th, td) * { white-space: nowrap !important; }

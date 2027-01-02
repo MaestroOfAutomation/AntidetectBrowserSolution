@@ -1787,6 +1787,23 @@ HEADER_FIT_SCRIPT = """
 })();
 </script>
 """
+# Trap: a scrollbar of macOS takes 0 px until a mouse is plugged in, then '11px' or '13px'.
+SCROLLBAR_SCRIPT = """
+<script>
+(() => {
+  const measure = () => {
+    const probe = document.body.appendChild(document.createElement('div'));
+    probe.style.cssText = `position: fixed; visibility: hidden; width: 50px; height: 50px;
+      overflow: auto; scrollbar-gutter: stable; scrollbar-width: thin;`;
+    const width = probe.offsetWidth - probe.clientWidth;
+    document.documentElement.style.setProperty('--bar', `${width}px`);
+    probe.remove();
+  };
+  measure();
+  addEventListener('focus', measure);
+})();
+</script>
+"""
 TAG_ROW_SCRIPT = """
 <script>
 (() => {

@@ -130,7 +130,7 @@ async def test_export_gives_file(state: GuiState, profile_ids: list[str], title:
         [saved] = user.download.http_responses
         assert saved.content.startswith(b'{"kind":"abs-profiles"')
         assert dialogs[0].path.name.startswith(name)
-        close_window(user, title='Done')
+        close_window(user, title='Close')
         await user.should_not_see('The file is ready')
     assert not list_kept(state)
 
@@ -214,7 +214,7 @@ async def test_import_adds_profiles(state: GuiState, tmp_path: Path):
         await user.should_see('1 login came to the page Logins')
         await user.should_see(TWO_COMPUTERS_TEXT)
         await user.should_not_see(OTHER_SYSTEM_TEXT)
-        close_window(user, title='Done')
+        close_window(user, title='Close')
         await user.should_not_see('Imported 1 profile')
     moved = state.manager.store.get_profile('Shop 2')
     [known] = state.manager.logins.list_logins()

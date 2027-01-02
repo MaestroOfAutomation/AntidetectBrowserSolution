@@ -272,13 +272,11 @@
   "Answer": "Responder",
   "Show": "Mostrar",
   "Note": "Nota",
-  "Works · {checked}": "Funciona · {checked}",
   "{count} IPs": {
     "one": "{count} IP",
     "other": "{count} IP"
   },
   "After a restart": "Al reiniciar",
-  "Failed · {checked}": "Falló · {checked}",
   "port {port}": "puerto {port}",
   "Keep one IP off": "Mantener la IP: no",
   "IP of the address": "IP de la dirección",

@@ -124,7 +124,7 @@ class ConfigImportDialog:
                 'hint path',
             )
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.primary(say('Done'), on_click=self.dialog.close)
+                Buttons.close(on_click=self.dialog.close)
 
     async def _import(self):
         """

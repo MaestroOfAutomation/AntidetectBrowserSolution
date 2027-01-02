@@ -272,13 +272,11 @@
   "Answer": "Antworten",
   "Show": "Anzeigen",
   "Note": "Notiz",
-  "Works · {checked}": "Funktioniert · {checked}",
   "{count} IPs": {
     "one": "{count} IP",
     "other": "{count} IPs"
   },
   "After a restart": "Nach einem Neustart",
-  "Failed · {checked}": "Fehler · {checked}",
   "port {port}": "Port {port}",
   "Keep one IP off": "„IP behalten“ ist aus",
   "IP of the address": "IP der Adresse",

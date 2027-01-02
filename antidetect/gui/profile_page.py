@@ -902,7 +902,7 @@ class ProfilePage(ProfileFields):
             self._add_state()
             ui.element('div').classes('space')
             self.stop_button = Buttons.default(say('Stop'), on_click=self._stop, icon='stop')
-            self.stop_button.classes('btn-stopping')
+            self.stop_button.classes('btn-stopping').props['title'] = say('Stop')
             self.start_button = Buttons.primary(
                 say('Start'),
                 on_click=self._start,

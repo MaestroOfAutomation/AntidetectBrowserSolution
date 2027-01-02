@@ -178,7 +178,7 @@ def test_describe_proxy_first_line_for_picker():
     entry = ProxyEntry(url='socks5://alice:secret@203.0.113.7:1080', label='Mobile', check=ProxyCheck(is_ok=True, geo=geo))
     proxy = Proxy(scheme='socks5', host='203.0.113.7', port=1080, username='alice', password='secret')
     first_line, second_line = Formatter().describe_proxy(entry=entry, proxy=proxy, exits_text='').split('\n')
-    assert first_line == 'DE  Berlin  198.51.100.1  ·  Mobile'
+    assert first_line == 'Berlin, DE · 198.51.100.1 · Mobile'
     assert second_line == 'socks5://alice@203.0.113.7:1080'
 
 

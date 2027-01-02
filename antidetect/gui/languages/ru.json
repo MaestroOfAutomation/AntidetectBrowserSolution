@@ -307,7 +307,6 @@
   "Answer": "Ответить",
   "Show": "Показать",
   "Note": "Заметка",
-  "Works · {checked}": "Работает · {checked}",
   "{count} IPs": {
     "one": "IP: {count}",
     "few": "IP: {count}",
@@ -315,7 +314,6 @@
     "other": "IP: {count}"
   },
   "After a restart": "После перезапуска",
-  "Failed · {checked}": "Сбой · {checked}",
   "port {port}": "порт {port}",
   "Keep one IP off": "Не держать один IP",
   "IP of the address": "IP из адреса",
