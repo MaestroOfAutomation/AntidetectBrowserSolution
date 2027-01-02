@@ -469,18 +469,21 @@ class LoginBook:
 
         return None
 
-    def unite_with(self, logins: list[SiteLogin], taken: SiteLogin) -> bool:
+    def unite_with(
+        self,
+        logins: list[SiteLogin],
+        taken: SiteLogin,
+    ) -> SiteLogin | None:
         """
-        Add an account to others or to the one that it is, return if that one was here.
+        Add an account to others or to the one that it is, return that one.
         """
         known: SiteLogin | None = self._find_twin(logins=logins, taken=taken)
-        if not known:
+        if known:
+            logins[logins.index(known)] = self._unite(known=known, taken=taken)
+        else:
             logins.append(taken)
-            return False
 
-        logins[logins.index(known)] = self._unite(known=known, taken=taken)
-
-        return True
+        return known
 
     @staticmethod
     def _move_profiles(
@@ -512,20 +515,25 @@ class LoginBook:
         Add accounts of a file to those that are here, nothing here is lost.
         """
         added_count: int = 0
-        united_count: int = 0
+        known_id_by_id: dict[str, str] = {}
         with self.vault.change() as records:
             for login in logins:
-                taken: SiteLogin = self._move_profiles(
-                    login=login,
-                    id_by_id=id_by_id,
+                known: SiteLogin | None = self.unite_with(
+                    logins=records.logins,
+                    taken=self._move_profiles(login=login, id_by_id=id_by_id),
                 )
-                if self.unite_with(logins=records.logins, taken=taken):
-                    united_count += 1
+                if known:
+                    known_id_by_id[login.login_id] = known.login_id
                 else:
                     added_count += 1
+        united_count: int = len(known_id_by_id)
         logger.info('Logins imported', added=added_count, united=united_count)
 
-        return TakenLogins(added_count=added_count, united_count=united_count)
+        return TakenLogins(
+            added_count=added_count,
+            united_count=united_count,
+            id_by_id=known_id_by_id,
+        )
 
     @staticmethod
     def _find_row(logins: list[SiteLogin], row: SiteLogin) -> SiteLogin | None:

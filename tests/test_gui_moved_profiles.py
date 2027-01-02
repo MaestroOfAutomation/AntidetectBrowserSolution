@@ -13,7 +13,6 @@ from nicegui.testing import User, user_simulation
 from antidetect.gui.config_files import ConfigSection
 from antidetect.gui.constants import (
     CONFIG_FILE_SIZE_ERROR,
-    CONFIG_LOGINS_TEXT,
     EXPORT_LOGINS_SECRET_TEXT,
     EXPORT_LOGINS_SITES_TEXT,
     OTHER_SYSTEM_TEXT,
@@ -201,21 +200,21 @@ async def test_import_adds_profiles(state: GuiState, tmp_path: Path):
     state.manager.logins.save_login(login)
     content = await make_file(state)
     async with open_page(lambda: ConfigSection(state).render()) as user:
-        await user.should_see(CONFIG_LOGINS_TEXT)
         await give_file(user, content=content)
-        await user.should_see('Import profiles with logins')
+        await user.should_see('Import from another computer')
         type_password(user, password='wrong password')
-        press_button(user, title='Import')
+        press_button(user, title='Continue')
         await see_error(user, text='password')
         type_password(user, password=PASSWORD)
+        press_button(user, title='Continue')
+        await user.should_see('1 profile, 1 login')
         press_button(user, title='Import')
-        await user.should_see('Imported 1 profile')
-        await user.should_see('Shop is here already: the new profile is Shop 2')
-        await user.should_see('1 login came to the page Logins')
+        await user.should_see('New here: 1 profile.')
+        await user.should_see('Taken names have a number now: Shop 2.')
         await user.should_see(TWO_COMPUTERS_TEXT)
         await user.should_not_see(OTHER_SYSTEM_TEXT)
         close_window(user, title='Close')
-        await user.should_not_see('Imported 1 profile')
+        await user.should_not_see('New here')
     moved = state.manager.store.get_profile('Shop 2')
     [known] = state.manager.logins.list_logins()
     assert set(known.used_at_by_profile) == {'0000aaaa', moved.profile_id}
@@ -229,8 +228,10 @@ async def test_file_of_other_system_is_named(state: GuiState, monkeypatch: pytes
         content = await make_file(state)
     async with open_page(lambda: ConfigSection(state).render()) as user:
         await give_file(user, content=content)
-        await user.should_see('Import profiles with logins')
+        await user.should_see('Import from another computer')
         type_password(user, password=PASSWORD)
+        press_button(user, title='Continue')
+        await user.should_see('1 profile')
         press_button(user, title='Import')
         await user.should_see(OTHER_SYSTEM_TEXT)
 
@@ -256,17 +257,17 @@ async def test_closed_window_keeps_no_file(state: GuiState):
     content = await make_file(state)
     async with open_page(lambda: ConfigSection(state).render()) as user:
         await give_file(user, content=content)
-        await user.should_see('Import profiles with logins')
+        await user.should_see('Import from another computer')
         assert list_kept(state)
         close_window(user, title='Cancel')
-        await user.should_not_see('Import profiles with logins')
+        await user.should_not_see('Import from another computer')
     assert not list_kept(state)
     assert len(state.manager.store.profile_by_id) == 2
 
 
 async def test_big_config_is_refused(state: GuiState, monkeypatch: pytest.MonkeyPatch):
     """Кнопка берёт большие файлы профилей, файл настроек остаётся в прежних пределах."""
-    monkeypatch.setattr('antidetect.gui.config_files.CONFIG_FILE_SIZE_LIMIT', 10)
+    monkeypatch.setattr('antidetect.gui.computer_move.CONFIG_FILE_SIZE_LIMIT', 10)
     async with open_page(lambda: ConfigSection(state).render()) as user:
         await give_file(user, content=b'{"kind": "abs-config"}')
         await user.should_see(CONFIG_FILE_SIZE_ERROR)

@@ -444,10 +444,6 @@
   "Old logs deleted.": "Alte Protokolle gelöscht.",
   "Delete the old logs?": "Alte Protokolle löschen?",
   "Nothing logged yet.": "Noch keine Einträge.",
-  "file|From": "Datei",
-  "version {version}, {date}": "Version {version}, {date}",
-  "AIs": "KIs",
-  "the key": "Schlüssel",
   "AI tasks": "KI-Aufgaben",
   "Lists": "Listen",
   "Notes": "Notizen",
@@ -456,10 +452,8 @@
   "Done": "Fertig",
   "Importing…": "Import läuft…",
   "Not imported: {reason}": "Nicht importiert: {reason}",
-  "Import this file?": "Diese Datei importieren?",
   "Import": "Import",
   "Another computer": "Anderer Computer",
-  "Settings, proxies and AI tasks in one file": "Einstellungen, Proxys und KI-Aufgaben in einer Datei",
   "Export": "Export",
   "Import…": "Import…",
   "under $0.001": "unter $0.001",
@@ -1554,9 +1548,7 @@
   "Warm-up waits: close the browser first": "Aufwärmen wartet: Schließe zuerst den Browser",
   "Warm-up starts": "Aufwärmen startet",
   "Quitting ends the warm-up of {names}.": "Beim Beenden wird das Aufwärmen abgebrochen: {names}.",
-  "Export the settings, AIs, proxies, AI tasks, lists and extensions into one file and import it in the app on another computer. The profiles and the runs of the tasks stay here.": "Exportiere Einstellungen, KIs, Proxys, KI-Aufgaben, Listen und Erweiterungen in eine Datei und importiere sie in der App auf einem anderen Computer. Die Profile und die Durchläufe der Aufgaben bleiben hier.",
   "The file is over 500 MB: this is no export of the app.": "Die Datei ist größer als 500 MB: Das ist kein Export der App.",
-  "Import only a file that you have exported yourself. Its settings replace those here, the rest is added. Proxies and tasks that you have imported from the same computer before are replaced.": "Importiere nur eine Datei, die du selbst exportiert hast. Ihre Einstellungen ersetzen die hier, alles andere kommt dazu. Proxys und Aufgaben, die du schon früher vom selben Computer importiert hast, werden ersetzt.",
   "Start the tasks by their schedule on this computer too": "Aufgaben auch auf diesem Computer nach Zeitplan starten",
   "Choose profiles of this computer in these tasks: {titles}": "Wähle für diese Aufgaben Profile dieses Computers aus: {titles}",
   "What was here before is in {path}, you can import it too.": "Was vorher hier war, liegt in {path}. Auch das kannst du importieren.",
@@ -2061,7 +2053,6 @@
   "Trash": "Papierkorb",
   "List of all profiles": "Liste aller Profile",
   "New task for the AI": "Neue Aufgabe für die KI",
-  "Move settings, proxies and tasks to another computer": "Einstellungen, Proxys und Aufgaben auf einen anderen Computer übertragen",
   "Import an automation": "Aufgabe importieren",
   "Show {name}": "{name} anzeigen",
   "Restart {name}": "{name} neu starten",
@@ -2099,11 +2090,6 @@
   "The file is ready": "Die Datei ist fertig",
   "New password": "Neues Passwort",
   "Repeat it": "Wiederholen",
-  "Imported {count} profiles": {
-    "one": "{count} Profil importiert",
-    "other": "{count} Profile importiert"
-  },
-  "Import profiles with logins": "Profile mit Logins importieren",
   "Password": "Passwort",
   "Not imported": "Nicht importiert",
   "Find a profile, a page or an action": "Profil, Seite oder Aktion suchen",
@@ -2275,7 +2261,6 @@
   "check test proxy working dead": "prüfen testen proxy proxys funktioniert tot",
   "new create task ai automation agent": "neue anlegen erstellen aufgabe ki ai automatisierung agent",
   "import open automation shared file": "importieren öffnen aufgabe automatisierung geteilt datei",
-  "import export backup save transfer move settings proxies tasks computer file": "importieren exportieren sicherung backup speichern übertragen umziehen einstellungen proxys aufgaben computer datei",
   "arrange order tile grid windows": "anordnen sortieren ordnen kacheln raster fenster",
   "help support guide manual question how docs telegram contact": "hilfe support anleitung handbuch frage wie kontakt telegram",
   "news what is new changelog version release update": "neuigkeiten was ist neu änderungen version update aktualisierung",
@@ -2299,14 +2284,12 @@
   "Brown": "Braun",
   "Gray": "Grau",
   "No color": "Ohne Farbe",
-  "Profiles with their logins go into a file of their own: select them on the Profiles page and choose Export with logins… under More. Import… here takes that file too.": "Profile mit ihren Logins kommen in eine eigene Datei: Wähle sie auf der Seite „Profile“ aus und nimm „Mit Logins exportieren…“ unter „Mehr“. „Import…“ hier liest auch diese Datei.",
   "Take the file to another computer with Windows, macOS or Linux. It has the cookies, the data of sites, extensions, history, tabs, proxy, device and 2FA keys.": "Nimm die Datei mit auf einen anderen Computer mit Windows, macOS oder Linux. Sie enthält Cookies, Websitedaten, Erweiterungen, Verlauf, Tabs, Proxy, Gerät und 2FA-Schlüssel.",
   "Sites can notice another system or graphics card and ask you to confirm the login.": "Websites können ein anderes System oder eine andere Grafikkarte bemerken und verlangen, dass du die Anmeldung bestätigst.",
   "Whoever has the file and its password gets into your accounts.": "Wer die Datei und ihr Passwort hat, kommt in deine Accounts.",
   "Nobody can open the file without the password, and nobody can restore it.": "Ohne das Passwort kann niemand die Datei öffnen, und niemand kann es wiederherstellen.",
   "On the other computer open Settings, choose Import… under Another computer and pick this file.": "Öffne auf dem anderen Computer die Einstellungen, klicke unter „Anderer Computer“ auf „Import…“ und wähle diese Datei.",
   "Close these profiles first: {names}": "Schließe zuerst diese Profile: {names}",
-  "The profiles of the file come with their logins, those that are here stay as they are. Import only a file that you trust: its extensions see every page.": "Die Profile aus der Datei kommen mit ihren Logins dazu, die Profile hier bleiben, wie sie sind. Importiere nur eine Datei, der du vertraust: Ihre Erweiterungen sehen jede Seite.",
   "The file comes from a computer with another system. Sites can notice the change and ask you to confirm the login.": "Die Datei kommt von einem Computer mit einem anderen System. Websites können den Wechsel bemerken und verlangen, dass du die Anmeldung bestätigst.",
   "Use a profile on one computer at a time: sites see two at once.": "Nutze ein Profil immer nur auf einem Computer: Sonst sehen Websites zwei gleichzeitig.",
   "Or paste its link in the Chrome Web Store, or the path of its folder on this computer.": "Oder füge den Link aus dem Chrome Web Store ein oder den Pfad des Ordners auf diesem Computer.",
@@ -2706,10 +2689,6 @@
     "one": "Auch den anderen Account der Seite mitnehmen",
     "other": "Auch die anderen {count} Accounts der Seite mitnehmen"
   },
-  "{count} logins came to the page Logins.": {
-    "one": "Auf der Seite „Accounts“ ist {count} dazugekommen.",
-    "other": "Auf der Seite „Accounts“ sind {count} dazugekommen."
-  },
   "A clean browser that vanishes when you close it": "Ein leerer Browser, der beim Schließen verschwindet",
   "A clean browser that vanishes when you close it, through {proxy}": "Ein leerer Browser, der beim Schließen verschwindet, über {proxy}",
   "A clean browser that vanishes when you close it, with your own IP": "Ein leerer Browser, der beim Schließen verschwindet, mit deiner echten IP",
@@ -2998,7 +2977,6 @@
     "one": "Der Browser hier nimmt {count} Cookie nicht an: {shown_domains}",
     "other": "Der Browser hier nimmt {count} Cookies nicht an: {shown_domains}"
   },
-  "{name} is here already: the new profile is {name_2}": "{name} gibt es hier schon: Das neue Profil heißt {name_2}",
   "The profile shows sites this computer itself": "Das Profil zeigt Websites diesen Computer selbst",
   "The file is damaged or not whole: copy it again, or export it again.": "Die Datei ist beschädigt oder unvollständig: Kopiere oder exportiere sie noch einmal.",
   "the {part_title} of an account": "{part_title} eines Accounts",
@@ -3136,9 +3114,7 @@
   "This is the whole report, the app sends it to nobody. Names of profiles, logins, proxies, IPs and your folders are not in it.": "Das ist der ganze Bericht, die App schickt ihn niemandem. Namen von Profilen, Logins, Proxys, IPs und deine Ordner stehen nicht darin.",
   "Copy it, add what went wrong and send it to us:": "Kopiere ihn, schreib dazu, was schiefging, und schick ihn uns:",
   "Copied the report": "Bericht kopiert",
-  "Export for another computer": "Export für einen anderen Computer",
   "Import from another computer": "Import von einem anderen Computer",
-  "The file has the passwords of your proxies, the keys of your AIs and all of your lists.": "Die Datei enthält die Passwörter deiner Proxys, die Schlüssel deiner KIs und alle deine Listen.",
   "It is the password that the export asked for. If you have lost it, export the file again.": "Das ist das Passwort, das du beim Export vergeben hast. Wenn du es nicht mehr weißt, exportiere die Datei noch einmal.",
   "Type the password of the file.": "Gib das Passwort der Datei ein.",
   "report problem bug complaint support doctor broken does not work": "bericht problem fehler bug beschwerde support hilfe kaputt funktioniert nicht doctor report",
@@ -3579,5 +3555,37 @@
   "The AI at {host} does not answer: check its address or pick another AI": "Die KI unter {host} antwortet nicht: Prüfe ihre Adresse oder wähle eine andere KI",
   "Its page will show up here.": "Die Seite erscheint hier.",
   "{days} d": "{days} T.",
-  "The first run did not succeed. Change the task with “Edit task”, or start the others as it is.": "Der erste Durchlauf hat nicht geklappt. Ändere die Aufgabe über „Aufgabe bearbeiten“ oder starte die anderen unverändert."
+  "The first run did not succeed. Change the task with “Edit task”, or start the others as it is.": "Der erste Durchlauf hat nicht geklappt. Ändere die Aufgabe über „Aufgabe bearbeiten“ oder starte die anderen unverändert.",
+  "All this goes into one file for a computer with Windows, macOS or Linux. Here it stays too.": "Das alles kommt in eine Datei für einen Computer mit Windows, macOS oder Linux. Hier bleibt es auch.",
+  "Close them": "Schließen",
+  "Move to another computer": "Auf einen anderen Computer umziehen",
+  "New here: {things}.": "Neu hier: {things}.",
+  "Open now, so they stay out: {names}.": "Gerade offen, deshalb nicht dabei: {names}.",
+  "Profiles with their logins": "Profile mit ihren Accounts",
+  "The app downloads {names} first.": "Zuerst lädt die App {names} herunter.",
+  "Taken names have a number now: {names}.": "Die Namen waren vergeben und haben jetzt eine Nummer: {names}.",
+  "They replace the settings here. Those go into a backup first.": "Sie ersetzen die Einstellungen hier. Die bisherigen kommen vorher in eine Sicherung.",
+  "This is in the file. All of it comes beside what you have here. Import only a file that you have exported yourself.": "Das ist in der Datei. Alles kommt zu dem hinzu, was du hier schon hast. Importiere nur eine Datei, die du selbst exportiert hast.",
+  "This password does not open {names}. Type the other one.": "Dieses Passwort öffnet {names} nicht. Gib das andere ein.",
+  "With what the AI has learned in them and with their lists": "Mit dem, was die KI dabei gelernt hat, und mit ihren Listen",
+  "Your AIs with their keys, rules and extensions": "Deine KIs mit ihren Schlüsseln, Regeln und Erweiterungen",
+  "import export backup save transfer move profiles logins settings proxies tasks results computer file": "importieren exportieren sicherung backup speichern übertragen umziehen umzug profile accounts logins einstellungen proxys aufgaben ergebnisse computer datei",
+  "{count} names are taken here and get a number.": {
+    "one": "{count} Name ist hier vergeben und bekommt eine Nummer.",
+    "other": "{count} Namen sind hier vergeben und bekommen eine Nummer."
+  },
+  "{count} of them are here already.": {
+    "one": "{count} davon ist schon hier.",
+    "other": "{count} davon sind schon hier."
+  },
+  "{count} proxies": {
+    "one": "{count} Proxy",
+    "other": "{count} Proxys"
+  },
+  "{count} tasks": {
+    "one": "{count} Aufgabe",
+    "other": "{count} Aufgaben"
+  },
+  "Results whose tasks are not on this computer are left out: {count}.": "Ergebnisse, deren Aufgaben nicht auf diesem Computer sind, fehlen: {count}.",
+  "Everything in one file: profiles, tasks, proxies, settings": "Alles in einer Datei: Profile, Aufgaben, Proxys, Einstellungen"
 }

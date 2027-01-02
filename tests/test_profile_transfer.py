@@ -326,7 +326,7 @@ async def test_same_name_gets_number(old: ProfileManager, new: ProfileManager, m
         fake_launches(monkeypatch)
         [taken] = await take(new, path)
         names.append(taken.name)
-        assert taken.notes[0] == f'Shop is here already: the new profile is {taken.name}'
+        assert taken.taken_name == 'Shop'
     assert names == ['Shop 2', 'Shop 3']
     assert list_files(new.store.determine_profile_path(own)) == before
     assert len({saved.profile_id for saved in new.store.list_profiles()}) == 3

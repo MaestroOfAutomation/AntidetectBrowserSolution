@@ -356,6 +356,12 @@ a:hover, .nicegui-link:hover { text-decoration: underline; opacity: 1; }
 .dialog-warning { display: grid; grid-template-columns: 26px minmax(0, 1fr); overflow-wrap: anywhere; }
 .dialog-warning .q-icon { padding-top: 1px; }
 .moved-profiles { max-height: 40vh; overflow: auto; }
+.moved-note { display: flex; flex-direction: column; gap: 2px; }
+.moved-parts { width: 100%; display: grid; grid-template-columns: fit-content(45%) minmax(0, 1fr);
+               gap: var(--gap-s) var(--gap-l); align-items: start; }
+.moved-parts .q-checkbox { min-width: 0; min-height: 32px; }
+.moved-parts .q-checkbox__label { min-width: 0; padding-left: var(--gap-s); overflow-wrap: anywhere; }
+.moved-part { min-width: 0; min-height: 32px; padding: 6px 0; display: flex; flex-direction: column; gap: 2px; }
 /* A line of a list: its background is 12px wider than its words, as in the tables. */
 .login-line, .library-row { width: calc(100% + 24px); margin: 0 -12px; padding: 0 var(--gap-m); border-radius: 10px; }
 .login-line:hover, .library-row:hover { background: var(--hover); }

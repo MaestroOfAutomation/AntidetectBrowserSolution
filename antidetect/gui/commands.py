@@ -691,7 +691,7 @@ class CommandBook:
             ('report', say(REPORT_TITLE), 'bug_report', self.menu.show_report),
             (
                 'config',
-                say('Move settings, proxies and tasks to another computer'),
+                say('Move to another computer'),
                 'import_export',
                 partial(self.menu.show_setting, 'config'),
             ),

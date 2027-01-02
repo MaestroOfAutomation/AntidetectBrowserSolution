@@ -16,7 +16,8 @@ from antidetect.constants import (
     CLOSED_LOGINS_TEXT,
     NEWER_BROWSER_TEXT,
     NEWER_FILE_TEXT,
-    SEALED_CONFIG_FORMAT,
+    PREVIOUS_KINDS_BY_KIND,
+    SEALED_FILE_FORMAT,
     SETTINGS_FILE_TEXT,
     SHORT_ID_PATTERN,
 )
@@ -79,18 +80,18 @@ class ProfileImport:
         self.taken_logins: TakenLogins = TakenLogins(
             added_count=0,
             united_count=0,
+            id_by_id={},
         )
 
-    def _check_head(self, sealed: SealedReader):
+    def read_format(self, sealed: SealedReader) -> int:
         """
-        Raise for a file with settings and for one of a newer version with fields unknown here.
+        Return the format of a file, raise for one of a newer version with fields unknown here.
         """
         head: SealedFileHead = sealed.read_head()
-        if head.format_number == SEALED_CONFIG_FORMAT:
-            raise SealedFileError(SETTINGS_FILE_TEXT)
-
         if self.store.is_newer(head.version):
             raise NewerFileError(NEWER_FILE_TEXT.format(version=head.version))
+
+        return head.format_number
 
     def _read_profile(
         self,
@@ -117,7 +118,7 @@ class ProfileImport:
 
         return packed
 
-    def _check_file(
+    def _check_parts(
         self,
         reader: PartReader,
         progress: TransferProgress,
@@ -125,26 +126,23 @@ class ProfileImport:
         """
         Read a whole file and write nothing, a damaged one raises an error.
         """
-        head: PackedPart | None = reader.read_head()
-        if not head or head.kind is not PartKind.CONTENTS:
-            raise reader.sealed.generate_damage()
-
-        contents: PackedContents = reader.read_model(
-            part=head,
-            model=PackedContents,
-        )
+        contents: PackedContents = reader.read_contents()
+        previous_kind: PartKind = PartKind.CONTENTS
         profile_count: int = 0
         file_names: set[str] = set()
         while part := reader.read_head():
+            if previous_kind not in PREVIOUS_KINDS_BY_KIND[part.kind]:
+                raise reader.sealed.generate_damage()
+
+            previous_kind = part.kind
             if part.kind is PartKind.PROFILE:
                 self._read_profile(reader=reader, part=part)
                 profile_count += 1
-                file_names.clear()
-            elif part.kind is PartKind.CONTENTS or not profile_count:
-                raise reader.sealed.generate_damage()
             else:
                 reader.skip(part)
-            if part.kind is PartKind.FILE:
+            if part.kind in (PartKind.PROFILE, PartKind.RUN):
+                file_names.clear()
+            elif part.kind in (PartKind.FILE, PartKind.RUN_FILE):
                 # Windows and macOS take 'Default/current' for the file 'Default/CURRENT'.
                 file_name: str = part.name.casefold()
                 if file_name in file_names:
@@ -156,6 +154,22 @@ class ProfileImport:
             raise reader.sealed.generate_damage()
 
         return contents
+
+    async def check_file(
+        self,
+        reader: PartReader,
+        progress: TransferProgress,
+    ) -> PackedContents:
+        """
+        Read a whole file before anything is written and return its first record.
+        """
+        return await progress.finish(
+            asyncio.to_thread(
+                self._check_parts,
+                reader=reader,
+                progress=progress,
+            ),
+        )
 
     def _check_browsers(self, contents: PackedContents):
         """
@@ -214,11 +228,11 @@ class ProfileImport:
         progress: TransferProgress,
     ) -> tuple[list[tuple[str, bytes]], PackedPart | None]:
         """
-        Write the files of a profile, return its extensions and the head of the next profile.
+        Write the files of a profile, return its extensions and the head of what follows it.
         """
         archives: list[tuple[str, bytes]] = []
         while part := reader.read_head():
-            if part.kind is PartKind.PROFILE:
+            if part.kind in (PartKind.PROFILE, PartKind.RUN):
                 return archives, part
 
             if part.kind is PartKind.EXTENSION:
@@ -344,10 +358,7 @@ class ProfileImport:
         """
         Save a proxy that is not here yet and return its id.
         """
-        # Trap: the same id can be a proxy with a newer password here.
-        entry = entry.model_copy(
-            update={'proxy_id': generate_short_id(), 'throwaway': False},
-        )
+        entry = entry.model_copy(update={'throwaway': False})
         id_by_id: dict[str, str] = self.store.take_proxies([entry])
 
         return id_by_id[entry.proxy_id]
@@ -366,10 +377,9 @@ class ProfileImport:
         )
         profile: Profile = self._generate_profile(packed.profile)
         notes: list[str] = []
-        if profile.name != packed.profile.name:
-            notes.append(
-                f'{packed.profile.name} is here already: the new profile is {profile.name}',
-            )
+        taken_name: str = ''
+        if self.store.find_profile(packed.profile.name):
+            taken_name = packed.profile.name
         if packed.identity:
             profile = MovedIdentity(self.store.settings).keep(
                 profile=profile,
@@ -423,6 +433,7 @@ class ProfileImport:
             name=profile.name,
             notes=notes,
             profile_id=profile.profile_id,
+            taken_name=taken_name,
         )
 
         return transferred, next_head
@@ -453,16 +464,51 @@ class ProfileImport:
                 f'The import stopped after {names}: {error}',
             ) from error
 
-    def _check_logins(self, contents: PackedContents):
+    def check_place(self, contents: PackedContents):
         """
-        Raise when the logins of a file have no place here, before a profile is written.
+        Raise when the profiles or the logins of a file have no place on this computer.
         """
+        self._check_browsers(contents)
         if not contents.logins:
             return
 
         problem: str = self.manager.logins.vault.determine_state().problem
         if problem:
             raise TransferError(CLOSED_LOGINS_TEXT.format(problem=problem))
+
+    async def take_profiles(
+        self,
+        reader: PartReader,
+        head: PackedPart | None,
+        contents: PackedContents,
+        progress: TransferProgress,
+    ) -> tuple[list[TransferredProfile], PackedPart | None]:
+        """
+        Add the profiles of a checked file with their logins, return the head of what follows them.
+        """
+        transferred: list[TransferredProfile] = []
+        is_other_system: bool = contents.system not in ('', sys.platform)
+        try:
+            while head and head.kind is PartKind.PROFILE:
+                profile, head = await self._take_next(
+                    reader=reader,
+                    head=head,
+                    progress=progress,
+                    transferred=transferred,
+                )
+                transferred.append(
+                    profile._replace(is_from_other_system=is_other_system),
+                )
+
+        finally:
+            if contents.logins and (transferred or not contents.titles):
+                self.taken_logins = self.manager.logins.take(
+                    logins=contents.logins,
+                    id_by_id=self.id_by_id,
+                )
+        logger.info('Profiles imported with logins', count=len(transferred))
+
+        return transferred, head
 
     async def take(
         self,
@@ -473,44 +519,26 @@ class ProfileImport:
         """
         Add the profiles of a file to those of this computer, no old one is changed.
         """
-        transferred: list[TransferredProfile] = []
         with self.manager.hold_job(), closing(SealedReader(path)) as sealed:
             await finish(asyncio.to_thread(self.folders.delete_cut))
-            self._check_head(sealed)
+            if self.read_format(sealed) != SEALED_FILE_FORMAT:
+                raise SealedFileError(SETTINGS_FILE_TEXT)
+
             await finish(asyncio.to_thread(sealed.unlock, password))
             reader: PartReader = PartReader(sealed)
-            contents: PackedContents = await progress.finish(
-                asyncio.to_thread(
-                    self._check_file,
-                    reader=reader,
-                    progress=progress,
-                ),
+            contents: PackedContents = await self.check_file(
+                reader=reader,
+                progress=progress,
             )
-            self._check_browsers(contents)
-            self._check_logins(contents)
-            is_other_system: bool = contents.system not in ('', sys.platform)
+            self.check_place(contents)
             reader.check_space(folder=self.store.data_path, size=sealed.size)
             sealed.rewind()
             reader.skip(reader.read_head())
-            head: PackedPart | None = reader.read_head()
-            try:
-                while head:
-                    profile, head = await self._take_next(
-                        reader=reader,
-                        head=head,
-                        progress=progress,
-                        transferred=transferred,
-                    )
-                    transferred.append(
-                        profile._replace(is_from_other_system=is_other_system),
-                    )
-
-            finally:
-                if contents.logins and transferred:
-                    self.taken_logins = self.manager.logins.take(
-                        logins=contents.logins,
-                        id_by_id=self.id_by_id,
-                    )
-        logger.info('Profiles imported with logins', count=len(transferred))
+            transferred, _ = await self.take_profiles(
+                reader=reader,
+                head=reader.read_head(),
+                contents=contents,
+                progress=progress,
+            )
 
         return transferred

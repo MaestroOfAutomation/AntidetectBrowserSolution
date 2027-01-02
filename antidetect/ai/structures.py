@@ -24,9 +24,11 @@ from antidetect.constants import NEW_PROFILE_ID
 from antidetect.structures import (
     BrowserKind,
     FingerprintPlatform,
+    PackedContents,
     ProxyEntry,
     Settings,
     StoredModel,
+    TransferredProfile,
     TypedPart,
     generate_short_id,
     utc_now,
@@ -1290,12 +1292,59 @@ class ConfigExport(NamedTuple):
     problems: list[str]
 
 
-class ConfigImport(NamedTuple):
+class MovedKind(StrEnum):
     """
-    Problems of an import, with the file of what the app had before.
+    Part of what goes to another computer.
     """
+    PROFILES = 'profiles'
+    PROXIES = 'proxies'
+    TASKS = 'tasks'
+    RESULTS = 'results'
+    SETTINGS = 'settings'
+
+
+@dataclass
+class MovedIds:
+    """
+    Ids that things of another computer have on this one.
+    """
+    profile_id_by_id: dict[str, str] = field(default_factory=dict)
+    login_id_by_id: dict[str, str] = field(default_factory=dict)
+    proxy_id_by_id: dict[str, str] = field(default_factory=dict)
+    source_id_by_id: dict[str, str] = field(default_factory=dict)
+    task_id_by_id: dict[str, str] = field(default_factory=dict)
+
+
+class OpenedFile(NamedTuple):
+    """
+    File from another computer whose password fits, with what it has.
+    """
+    path: Path
+    password: str = ''
+    contents: PackedContents | None = None
+    config: ConfigFile | None = None
+
+
+class ComputerExported(NamedTuple):
+    """
+    Profiles that went into a file, with what could not go into it.
+    """
+    profiles: list[TransferredProfile]
     problems: list[str]
-    backup_path: Path
+
+
+@dataclass
+class ComputerImported:
+    """
+    Report of an import from another computer, with what is new here.
+    """
+    profiles: list[TransferredProfile] = field(default_factory=list)
+    login_count: int = 0
+    proxy_count: int = 0
+    tasks: list[AiTask] = field(default_factory=list)
+    run_count: int = 0
+    problems: list[str] = field(default_factory=list)
+    backup_path: Path | None = None
 
 
 class SharedTask(FileHead):

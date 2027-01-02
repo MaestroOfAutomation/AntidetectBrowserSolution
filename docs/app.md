@@ -237,7 +237,7 @@ what they are, the name of a file does not matter:
 | Excel or CSV | A profile for each line |
 | Text file that AdsPower exports | A profile for each part |
 | JSON or cookies.txt with cookies | A profile that is called like the file: `Shop 7.json` → Shop 7 |
-| `.absprofiles` of this app | [Profiles with their logins](#profiles-with-their-logins) from another computer, it asks for the password |
+| `.absprofiles` and `.absconfig` of this app | What you have [exported on another computer](#move-to-another-computer), it asks for the password |
 | Folder | All its files together. Cookies go to the profile of a table with the name of their file, `shop 7.json` → Shop 7 |
 
 - **Paste text…** takes the cells that you have copied, or a list of accounts.
@@ -1320,30 +1320,40 @@ of your own, every port is taken, or **Keep one IP** is off.
 
 ## Move to another computer
 
-**Settings → Another computer → Export…** writes one file with the settings, the AIs, the proxies, the AI tasks with all
-that they have learned, the lists and the extensions. **Import…** in the app of the other computer adds it there. The
-file has your passwords and keys, so the app asks for a password of 8 characters or more: nobody opens the file without
-it, and nobody can restore it.
+**Settings → Another computer → Export…** writes one file under one password: the profiles with their logins, the
+proxies, the AI tasks, their results and the settings. Untick what stays at home. On the other computer **Import…** takes
+the file, asks for the password and shows what is inside before anything changes.
 
-- The app on the other computer has to be 6.2 or newer too: an older one does not open this file.
-- A file of an older version without a password works as before. It has your passwords in plain text: delete it after the
-  import.
-- The settings of the file replace those there, the rest is added. A proxy or a key that is there already does not come
-  twice.
-- A second import from the same computer brings the changes since the first one.
-- Profiles, runs and the paths of the browsers stay on the old computer. After the import the app names the tasks that
-  need other profiles.
+| Part | What goes along |
+| --- | --- |
+| Profiles with their logins | Everything from [the list below](#profiles-with-their-logins), and all accounts of the page Logins |
+| Proxies | All of them, with their links and tags |
+| AI tasks | With what the AI has learned in them, their lists and notes about sites |
+| Results | Every run with its screenshots and files. They go only together with their tasks |
+| Settings | Your AIs with their keys, the rules, the key of 5sim and the extensions of all profiles |
+
+- The app on the other computer has to be 7.0 or newer: an older one does not open this file. Files of older versions
+  open in the new app as before, also two of them together, each with its own password.
+- Nothing that is there gets lost. A profile or a changed task with a name that is taken comes beside it with a number,
+  such as *Shop 2*. A proxy, an account or a task that is there already does not come twice. Only the settings of the
+  file replace those there. What was there before is in `backups/before-import-….json` of the data folder, and you can
+  import it too.
+- Open profiles stay out: the window names them, **Close them** takes them along. One-time profiles never go.
 - A task with a schedule does not start there by itself, unless you turn it on before the import: else both computers
   would do it.
-- What was there before is in `backups/before-import-….json` of the data folder, and you can import it too.
+- When the other computer has no browser for the profiles, the app downloads it first.
+- The paths of the browsers, the address for messages, the keys of AI agents, templates, common bookmarks and plans of
+  the warm-up stay on the old computer.
 
-This file has no profiles. They have a file of their own.
+The app asks for a password of 8 characters or more. **Whoever has the file and its password gets into your accounts.**
+Nobody can open the file without the password, and nobody can restore it. Delete the file after the import. A file of a
+version before 6.2 has no password and keeps yours in plain text.
 
 ### Profiles with their logins
 
 **Export with logins…** under **Copy** in the menu of a closed profile, or under **More** for the selected ones, writes
-them into one file under a password. On the other computer **⋮ → Import profiles…** takes it, also on another system:
-from a Mac to Windows or Linux and back. **Settings → Another computer → Import…** takes it too.
+only them into one file under a password. On the other computer **⋮ → Import profiles…** takes it, also on another
+system: from a Mac to Windows or Linux and back. **Settings → Another computer → Import…** takes it too.
 
 - The file has the settings of the profile, its device, proxy, tags, note, cookies, what sites keep in the browser
   (localStorage, IndexedDB and files), extensions with their data, visited pages, bookmarks, open tabs and its accounts of the page [Logins](#logins).

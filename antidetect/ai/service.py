@@ -329,6 +329,28 @@ class AiService:
         )
         self.mark_changed()
 
+    def can_take(self, run: AiRun) -> bool:
+        """
+        Check if a run of another computer has its task here and is not here itself.
+        """
+        return (
+            run.task_id in self.task_by_id
+            and run.run_id not in self.run_by_id
+            and run.run_id not in self.deleted_run_by_id
+            and not (self.get_run_folder(run) / RUN_FILE).exists()
+        )
+
+    def take_run(self, run: AiRun):
+        """
+        Save a run of another computer, nothing of it goes on here.
+        """
+        if run.status in ACTIVE_STATUSES:
+            run.status = RunStatus.STOPPED
+        # The other computer gives its numbers back to 5sim.
+        for number in run.numbers:
+            number.is_open = False
+        self._save_run(run)
+
     def _list_kind_names(self, run: AiRun, kind: ValueKind) -> list[str]:
         """
         Return the values of a run that come from one place.

@@ -29,6 +29,7 @@ from antidetect.structures import (
     MacBase,
     MediaNames,
     ModifierKey,
+    PartKind,
     ProfileColor,
     Proxy,
     SchemeProbe,
@@ -321,6 +322,7 @@ SEALED_FILE_KIND = 'abs-profiles'
 SEALED_FILE_FORMAT = 1
 # Trap: 6.0 and 6.1 answer to number 2 'The file is from version 6.2.0: update the app…'.
 SEALED_CONFIG_FORMAT = 2
+SEALED_COMPUTER_FORMAT = 3
 SEALED_FILE_SUFFIX = '.absprofiles'
 SEALED_CONFIG_SUFFIX = '.absconfig'
 PASSWORDS_DIFFER_TEXT = 'The two passwords are not the same.'
@@ -333,6 +335,20 @@ NEWER_BROWSER_TEXT = (
     '{profile} comes from {browser} {version}, and this computer has {version_here}: update '
     '{browser} here first.'
 )
+PROFILE_PART_KINDS: frozenset[PartKind] = frozenset({
+    PartKind.PROFILE,
+    PartKind.EXTENSION,
+    PartKind.FILE,
+})
+PREVIOUS_KINDS_BY_KIND: dict[PartKind, frozenset[PartKind]] = {
+    PartKind.CONTENTS: frozenset(),
+    PartKind.CONFIG: frozenset({PartKind.CONTENTS}),
+    PartKind.PROFILE: PROFILE_PART_KINDS | {PartKind.CONTENTS, PartKind.CONFIG},
+    PartKind.EXTENSION: PROFILE_PART_KINDS,
+    PartKind.FILE: PROFILE_PART_KINDS,
+    PartKind.RUN: frozenset(PartKind),
+    PartKind.RUN_FILE: frozenset({PartKind.RUN, PartKind.RUN_FILE}),
+}
 IMPORT_MARK_FILE = 'importing'
 CUT_IMPORT_PREFIX = 'cut-'
 PROFILES_LOCK_FILE = 'profiles.lock'
@@ -637,6 +653,7 @@ IMPORT_COOKIES_TEXT = 'Without cookies. {reason}'
 IMPORT_LONG_COOKIES_TEXT = (
     'AdsPower puts no long cookies into a table: export the profiles as a text file there'
 )
+LOST_RUNS_TEXT = 'Results whose tasks are not on this computer are left out: {count}.'
 CHECK_COPY_PREFIX = 'antidetect-check-'
 SCRIPT_BROWSER_PREFIX = 'antidetect-script-'
 # chrome://downloads opens a file with the program of the computer, chrome://policy/test takes the

@@ -480,6 +480,12 @@ LEARNED_TASK_FIELDS: frozenset[str] = frozenset({
     'trusted_hosts',
     'used_at',
 })
+# A task that has come from another computer can differ from its original in them.
+MOVED_TASK_FIELDS: frozenset[str] = frozenset({
+    'plan',
+    'profile_ids',
+    'text_by_name_by_profile',
+})
 YES_WORDS: frozenset[str] = frozenset({'yes', 'y', 'ok', 'okay', 'sure', 'да', 'ага', 'ок'})
 NO_WORDS: frozenset[str] = frozenset({'no', 'n', 'nope', 'stop', 'нет', 'не', 'стоп', 'хватит'})
 ASK_SECRET_TEXT = '{host} asks for {names}. The task does not name this site. Type it there?'

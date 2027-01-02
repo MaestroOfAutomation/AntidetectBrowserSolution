@@ -1198,10 +1198,11 @@ class ComputerSlot(StoredModel):
 
 class TakenLogins(NamedTuple):
     """
-    Count of the accounts of a file, new ones and those that were here already.
+    Count of the accounts of a file with the ids here of those that were here already.
     """
     added_count: int
     united_count: int
+    id_by_id: dict[str, str]
 
 
 class PasswordSlot(StoredModel):
@@ -2240,6 +2241,7 @@ class PackedContents(BaseModel):
     system: str = ''
     # Accounts of the page Logins, without 'repr=False' they go into every traceback.
     logins: list[SiteLogin] = Field(default_factory=list, repr=False)
+    run_count: int = 0
 
 
 class PartKind(StrEnum):
@@ -2247,9 +2249,12 @@ class PartKind(StrEnum):
     Kind of a record in a file with profiles.
     """
     CONTENTS = 'contents'
+    CONFIG = 'config'
     PROFILE = 'profile'
     EXTENSION = 'extension'
     FILE = 'file'
+    RUN = 'run'
+    RUN_FILE = 'run_file'
 
 
 class PackedPart(BaseModel):
@@ -2268,6 +2273,8 @@ class TransferredProfile(NamedTuple):
     name: str
     notes: list[str]
     profile_id: str = ''
+    # Name in the file, empty for one that was free here.
+    taken_name: str = ''
     is_from_other_system: bool = False
 
 

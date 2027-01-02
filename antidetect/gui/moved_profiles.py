@@ -8,7 +8,6 @@ from pathlib import Path
 
 from loguru import logger
 from nicegui import Client, ui
-from nicegui.events import UploadEventArguments
 
 from antidetect.constants import (
     PASSWORDS_DIFFER_TEXT,
@@ -23,8 +22,6 @@ from antidetect.gui.constants import (
     EXPORT_OPEN_TEXT,
     EXPORT_PASSWORD_HINT,
     EXPORT_READY_TEXT,
-    IMPORT_LOGINS_TEXT,
-    OTHER_SYSTEM_TEXT,
     TWO_COMPUTERS_TEXT,
     UNKNOWN_ERROR_TEXT,
 )
@@ -36,27 +33,28 @@ from antidetect.gui.widgets import Buttons, PropertySheet, Toast
 from antidetect.login_vault import VAULT_ERRORS
 from antidetect.manager import ProfileManager
 from antidetect.profile_export import TRANSFER_ERRORS, ProfileExport
-from antidetect.profile_import import ProfileImport
 from antidetect.profile_parts import TransferError, TransferProgress
-from antidetect.sealed_file import WrongPasswordError
-from antidetect.structures import Profile, TakenLogins, TransferredProfile
+from antidetect.structures import Profile, TransferredProfile
 
 
 class TransferDialog:
     """
-    Password of a file with profiles, the progress of its work and what came out of it.
+    Password of a file for another computer, the progress of its work and what came out of it.
     """
 
     def __init__(self, state: GuiState, folder: Path):
         self.state: GuiState = state
         self.manager: ProfileManager = state.manager
         self.folder: Path = folder
+        self.path: Path | None = None
         self.client: Client = ui.context.client
         self.progress: TransferProgress = TransferProgress()
-        self.task: asyncio.Task[list[TransferredProfile]] | None = None
+        self.task: asyncio.Task[object] | None = None
+        self.stage: str = ''
         self.dialog: ui.dialog | None = None
         self.card: ui.card | None = None
         self.password_input: ui.input | None = None
+        self.repeat_input: ui.input | None = None
 
     @staticmethod
     def determine_folder(manager: ProfileManager) -> Path:
@@ -109,11 +107,48 @@ class TransferDialog:
 
         return password_input
 
+    def _add_new_password(self, on_enter: Callable[[], object]):
+        """
+        Add the two fields for the password of a new file.
+        """
+        with ui.element('div').classes('sheet'):
+            self.password_input = self.add_password(
+                title=say('New password'),
+                on_enter=on_enter,
+            )
+            self.repeat_input = self.add_password(
+                title=say('Repeat it'),
+                on_enter=on_enter,
+            )
+        self.password_input.props('autofocus')
+        ui.label(say(EXPORT_PASSWORD_HINT)).classes('hint')
+
+    def _read_new_password(self) -> str | None:
+        """
+        Return the password of a new file, a weak one stays in its field with the reason.
+        """
+        password: str = self.password_input.value or ''
+        self.password_input.error = None
+        self.repeat_input.error = None
+        try:
+            ProfileExport(self.manager).check_password(password)
+
+        except TransferError as error:
+            self.password_input.error = say_finished(str(error))
+            return None
+
+        if self.repeat_input.value != password:
+            self.repeat_input.error = say(PASSWORDS_DIFFER_TEXT)
+            return None
+
+        return password
+
     def _show_progress(self, title: str):
         """
         Show how much of the work is done.
         """
         self.progress = TransferProgress()
+        self.stage = ''
         self.dialog.props('persistent')
         self.card.clear()
         with self.card:
@@ -124,6 +159,9 @@ class TransferDialog:
             )
             bar.props['aria-label'] = title
             ui.timer(0.3, lambda: bar.set_value(self.progress.share))
+            stage_label: ui.label = ui.label().classes('hint')
+            stage_label.bind_text_from(self, 'stage')
+            stage_label.bind_visibility_from(self, 'stage', backward=bool)
             with ui.element('div').classes('dialog-buttons'):
                 Buttons.quiet(say('Cancel'), on_click=self.dialog.close)
 
@@ -146,7 +184,7 @@ class TransferDialog:
 
     async def _run(
         self,
-        work: Coroutine[None, None, list[TransferredProfile]],
+        work: Coroutine[None, None, object],
     ) -> BaseException | None:
         """
         Wait for the work and return its error, a closed window ends it.
@@ -158,20 +196,56 @@ class TransferDialog:
 
         error: BaseException | None = self.task.exception()
         if error and not isinstance(error, TRANSFER_ERRORS):
-            logger.opt(exception=error).error('Profiles not moved')
+            logger.opt(exception=error).error('File for another computer failed')
 
         return error
 
     @staticmethod
-    def _add_moved(transferred: list[TransferredProfile]):
+    def _add_notes(transferred: list[TransferredProfile]):
         """
-        Add the moved profiles, each with what the person has to know about it.
+        Add what the person has to know about the moved profiles, each thing once.
         """
+        names_by_note: dict[str, list[str]] = {}
+        for profile in transferred:
+            for note in profile.notes:
+                names_by_note.setdefault(note, []).append(profile.name)
+        if not names_by_note:
+            return
+
         with ui.element('div').classes('sheet moved-profiles'):
-            for profile in transferred:
-                ui.label(profile.name).classes('path')
-                for note in profile.notes:
-                    ui.label(say_finished(note)).classes('hint path')
+            for note, names in names_by_note.items():
+                with ui.element('div').classes('moved-note'):
+                    ui.label(say_finished(note)).classes('path')
+                    ui.label(Formatter.names(names)).classes('hint path')
+
+    def _download(self):
+        """
+        Give the file to the browser of the person.
+        """
+        ui.download.file(self.path, filename=self.path.name)
+
+    def _show_ready(
+        self,
+        transferred: list[TransferredProfile],
+        problems: list[str],
+    ):
+        """
+        Give the file and say what stays on this computer.
+        """
+        self.dialog.props(remove='persistent')
+        self.card.clear()
+        with self.card:
+            ui.label(say('The file is ready')).classes('dialog-title')
+            ui.label(say(EXPORT_READY_TEXT))
+            self._add_notes(transferred)
+            for problem in problems:
+                ui.label(say_finished(problem)).classes('bad path')
+            if transferred:
+                CookieTexts.add_warning(say(TWO_COMPUTERS_TEXT))
+            with ui.element('div').classes('dialog-buttons'):
+                Buttons.quiet(say('Download again'), on_click=self._download)
+                Buttons.close(on_click=self.dialog.close)
+            self._download()
 
 
 class ExportDialog(TransferDialog):
@@ -189,8 +263,7 @@ class ExportDialog(TransferDialog):
             for profile_id in profile_ids
         ]
         self.export: ProfileExport = ProfileExport(state.manager)
-        self.path: Path = self.folder / self._generate_name()
-        self.repeat_input: ui.input | None = None
+        self.path = self.folder / self._generate_name()
         self.logins_box: ui.checkbox | None = None
 
     def _generate_name(self) -> str:
@@ -203,27 +276,6 @@ class ExportDialog(TransferDialog):
             name = slug.strip('-.')[:80] or name
 
         return f'{name}{SEALED_FILE_SUFFIX}'
-
-    def _download(self):
-        """
-        Give the file to the browser of the person.
-        """
-        ui.download.file(self.path, filename=self.path.name)
-
-    def _show_ready(self):
-        """
-        Give the file and say what stays on this computer.
-        """
-        self.card.clear()
-        with self.card:
-            ui.label(say('The file is ready')).classes('dialog-title')
-            ui.label(say(EXPORT_READY_TEXT))
-            self._add_moved(self.task.result())
-            CookieTexts.add_warning(say(TWO_COMPUTERS_TEXT))
-            with ui.element('div').classes('dialog-buttons'):
-                Buttons.quiet(say('Download again'), on_click=self._download)
-                Buttons.close(on_click=self.dialog.close)
-            self._download()
 
     async def _write_file(self, password: str) -> list[TransferredProfile]:
         """
@@ -269,18 +321,8 @@ class ExportDialog(TransferDialog):
         """
         Write the file, a weak password stays in its field with the reason.
         """
-        password: str = self.password_input.value or ''
-        self.password_input.error = None
-        self.repeat_input.error = None
-        try:
-            self.export.check_password(password)
-
-        except TransferError as error:
-            self.password_input.error = say_finished(str(error))
-            return
-
-        if self.repeat_input.value != password:
-            self.repeat_input.error = say(PASSWORDS_DIFFER_TEXT)
+        password: str | None = self._read_new_password()
+        if password is None:
             return
 
         self._show_progress(say('Exporting…'))
@@ -293,7 +335,7 @@ class ExportDialog(TransferDialog):
         if error:
             self._show_error(title=say('Not exported'), error=error)
         else:
-            self._show_ready()
+            self._show_ready(transferred=self.task.result(), problems=[])
 
     def _generate_title(self) -> str:
         """
@@ -343,165 +385,10 @@ class ExportDialog(TransferDialog):
             ui.label(say(EXPORT_LOGINS_TEXT))
             ui.label(say(EXPORT_LOGINS_SITES_TEXT))
             self._add_logins()
-            with ui.element('div').classes('sheet'):
-                self.password_input = self.add_password(
-                    title=say('New password'),
-                    on_enter=self._export,
-                )
-                self.repeat_input = self.add_password(
-                    title=say('Repeat it'),
-                    on_enter=self._export,
-                )
-            self.password_input.props('autofocus')
-            ui.label(say(EXPORT_PASSWORD_HINT)).classes('hint')
+            self._add_new_password(self._export)
             CookieTexts.add_warning(say(EXPORT_LOGINS_SECRET_TEXT))
             with ui.element('div').classes('dialog-buttons'):
                 Buttons.quiet(say('Cancel'), on_click=self.dialog.close)
                 Buttons.primary(say('Export'), on_click=self._export)
         self.dialog.on('hide', self._finish)
         self.dialog.open()
-
-
-class ImportDialog(TransferDialog):
-    """
-    Import of the profiles of a file, they come beside those of this computer.
-    """
-
-    def __init__(self, state: GuiState, path: Path):
-        super().__init__(state=state, folder=path.parent)
-        self.path: Path = path
-        self.profile_import: ProfileImport = ProfileImport(self.manager)
-
-    def _show_done(self):
-        """
-        Show the new profiles and what of them did not come.
-        """
-        transferred: list[TransferredProfile] = self.task.result()
-        self.dialog.props(remove='persistent')
-        self.card.clear()
-        with self.card:
-            ui.label(
-                say('Imported {count} profiles', count=len(transferred)),
-            ).classes('dialog-title')
-            self._add_moved(transferred)
-            taken: TakenLogins = self.profile_import.taken_logins
-            login_count: int = taken.added_count + taken.united_count
-            if login_count:
-                ui.label(say('{count} logins came to the page Logins.', count=login_count))
-            if any(profile.is_from_other_system for profile in transferred):
-                ui.label(say(OTHER_SYSTEM_TEXT))
-            CookieTexts.add_warning(say(TWO_COMPUTERS_TEXT))
-            with ui.element('div').classes('dialog-buttons'):
-                Buttons.close(on_click=self.dialog.close)
-
-    def _show_question(self):
-        """
-        Show the field for the password of the file.
-        """
-        self.dialog.props(remove='persistent')
-        self.card.clear()
-        with self.card:
-            ui.label(say('Import profiles with logins')).classes('dialog-title')
-            ui.label(say(IMPORT_LOGINS_TEXT))
-            with ui.element('div').classes('sheet'):
-                self.password_input = self.add_password(
-                    title=say('Password'),
-                    on_enter=self._import,
-                )
-            self.password_input.props('autofocus')
-            with ui.element('div').classes('dialog-buttons'):
-                Buttons.quiet(say('Cancel'), on_click=self.dialog.close)
-                Buttons.primary(say('Import'), on_click=self._import)
-
-    async def _import(self):
-        """
-        Take the profiles of the file, a wrong password can be typed again.
-        """
-        password: str = self.password_input.value or ''
-        self.profile_import = ProfileImport(self.manager)
-        self._show_progress(say('Importing…'))
-        error: BaseException | None = await self._run(
-            self.profile_import.take(
-                path=self.path,
-                password=password,
-                progress=self.progress,
-            ),
-        )
-        self.state.mark_changed()
-        if not self._is_open():
-            return
-
-        if isinstance(error, WrongPasswordError):
-            self._show_question()
-            self.password_input.error = say_finished(str(error))
-        elif error:
-            self._show_error(title=say('Not imported'), error=error)
-        else:
-            self._show_done()
-
-    def show(self):
-        """
-        Ask for the password of the file.
-        """
-        with ui.dialog() as self.dialog:
-            self.card = ui.card().props('flat').classes('dialog')
-        self._show_question()
-        self.dialog.on('hide', self._finish)
-        self.dialog.open()
-
-
-class ProfileUpload:
-    """
-    File with profiles and their logins that a person chooses.
-    """
-
-    def __init__(self, state: GuiState):
-        self.state: GuiState = state
-        self.notice: ui.notification | None = None
-
-    def hide_reading(self):
-        """
-        Take the notice away once the file is here or its upload has failed.
-        """
-        if self.notice:
-            self.notice.dismiss()
-            self.notice = None
-
-    def show_reading(self):
-        """
-        Say that a file is on its way, a big one needs some seconds.
-        """
-        self.hide_reading()
-        self.notice = ui.notification(
-            say('Reading the file…'),
-            position='bottom-left',
-            timeout=None,
-        )
-
-    async def save_file(self, event: UploadEventArguments) -> Path | None:
-        """
-        Save a chosen file into a folder of its own, return None after an error on the screen.
-        """
-        folder: Path = TransferDialog.determine_folder(self.state.manager)
-        path: Path = folder / 'file'
-        try:
-            folder.mkdir(mode=0o700, parents=True)
-            await event.file.save(path)
-
-        except OSError as error:
-            shutil.rmtree(folder, ignore_errors=True)
-            Toast.error(say_finished(Formatter.save_error(error)))
-            return None
-
-        finally:
-            self.hide_reading()
-
-        return path
-
-    async def take_file(self, event: UploadEventArguments):
-        """
-        Keep a chosen file until its password is there.
-        """
-        path: Path | None = await self.save_file(event)
-        if path:
-            ImportDialog(state=self.state, path=path).show()

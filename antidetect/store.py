@@ -1812,15 +1812,24 @@ class Store:
                 for entry in self.proxy_by_id.values()
             }
             for entry in entries:
-                known_id: str = id_by_proxy.setdefault(
-                    self.parse_proxy(entry),
-                    entry.proxy_id,
-                )
-                id_by_id[entry.proxy_id] = known_id
-                if known_id == entry.proxy_id:
-                    self.proxy_by_id[known_id] = entry
-                else:
+                proxy: Proxy = self.parse_proxy(entry)
+                known_id: str | None = id_by_proxy.get(proxy)
+                if known_id:
+                    id_by_id[entry.proxy_id] = known_id
                     self.proxy_by_id[known_id].throwaway = False
+                    continue
+
+                # The proxy with this id can have a newer password here.
+                proxy_id: str = (
+                    generate_short_id()
+                    if entry.proxy_id in self.proxy_by_id
+                    else entry.proxy_id
+                )
+                id_by_id[entry.proxy_id] = proxy_id
+                id_by_proxy[proxy] = proxy_id
+                self.proxy_by_id[proxy_id] = entry.model_copy(
+                    update={'proxy_id': proxy_id},
+                )
 
         return id_by_id
 

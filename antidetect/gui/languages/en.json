@@ -327,10 +327,6 @@
     "one": "Export {count} profile with logins",
     "other": "Export {count} profiles with logins"
   },
-  "Imported {count} profiles": {
-    "one": "Imported {count} profile",
-    "other": "Imported {count} profiles"
-  },
   "{count} days": {
     "one": "{count} day",
     "other": "{count} days"
@@ -466,10 +462,6 @@
   "Take the other {count} logins of the page too": {
     "one": "Take the other login of the page too",
     "other": "Take the other {count} logins of the page too"
-  },
-  "{count} logins came to the page Logins.": {
-    "one": "{count} login came to the page Logins.",
-    "other": "{count} logins came to the page Logins."
   },
   "Import {count} logins": {
     "one": "Import {count} login",
@@ -614,5 +606,21 @@
   "{count} starts, {cost} for the AI": {
     "one": "{count} start, {cost} for the AI",
     "other": "{count} starts, {cost} for the AI"
+  },
+  "{count} proxies": {
+    "one": "{count} proxy",
+    "other": "{count} proxies"
+  },
+  "{count} tasks": {
+    "one": "{count} task",
+    "other": "{count} tasks"
+  },
+  "{count} names are taken here and get a number.": {
+    "one": "{count} name is taken here and gets a number.",
+    "other": "{count} names are taken here and get a number."
+  },
+  "{count} of them are here already.": {
+    "one": "{count} of them is here already.",
+    "other": "{count} of them are here already."
   }
 }

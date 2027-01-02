@@ -4,6 +4,7 @@ from pathlib import Path
 
 from antidetect.ai.structures import (
     AfterRun,
+    MovedKind,
     ResultFormat,
     RunStatus,
     TalkKind,
@@ -1315,13 +1316,13 @@ IMPORT_EMPTY_FOLDER_TEXT = 'This folder has no tables and no files with cookies'
 IMPORT_LARGE_FOLDER_TEXT = 'This folder has too many files: choose a smaller one inside it'
 IMPORT_FILTER_SCRIPT = f"""(files) => {{
   const size = files.reduce((sum, file) => sum + file.size, 0);
-  const isSealed = files.length === 1 && /\\.absprofiles$/i.test(files[0].name);
+  const isSealed = files.every((file) => /\\.abs(profiles|config)$/i.test(file.name));
   return isSealed || size <= {IMPORT_FILE_SIZE_LIMIT} ? files : [];
 }}"""
 # 'Shop 7/cookies.json' gets the name of its folder. Starlette, the server of the window, answers
 # 400 to a form with more than 1000 files.
 IMPORT_ADD_SCRIPT = """
-  const known = /\\.(xlsx|csv|tsv|txt|json|absprofiles)$/i;
+  const known = /\\.(xlsx|csv|tsv|txt|json|absprofiles|absconfig)$/i;
   const add = (fileByPath, isWhole) => {
     if (!isWhole || fileByPath.size > 900) return emit(true);
     if (!fileByPath.size) return emit(false);
@@ -2107,7 +2108,10 @@ PALETTE_WORDS: dict[str, str] = {
     'check-proxies': 'check test proxy working dead',
     'new-task': 'new create task ai automation agent',
     'import-task': 'import open automation shared file',
-    'config': 'import export backup save transfer move settings proxies tasks computer file',
+    'config': (
+        'import export backup save transfer move profiles logins settings proxies tasks results '
+        'computer file'
+    ),
     'save-table': 'save download export csv excel table list profiles',
     'columns': 'columns table width size reset show hide',
     'arrange-windows': 'arrange order tile grid windows',
@@ -2443,17 +2447,24 @@ WARM_UP_BLOCKED_TEXT = 'Warm-up waits: close the browser first'
 WARM_UP_STARTS_TEXT = 'Warm-up starts'
 WARM_UPS_STOP_TEXT = 'Quitting ends the warm-up of {names}.'
 
-CONFIG_WORDS = 'Settings, proxies and AI tasks in one file'
-CONFIG_TEXT = (
-    'Export the settings, AIs, proxies, AI tasks, lists and extensions into one file and import it '
-    'in the app on another computer. The profiles and the runs of the tasks stay here.'
+MOVED_TITLE_BY_KIND: dict[MovedKind, str] = {
+    MovedKind.PROFILES: 'Profiles with their logins',
+    MovedKind.PROXIES: 'Proxies',
+    MovedKind.TASKS: 'AI tasks',
+    MovedKind.RESULTS: 'Results',
+    MovedKind.SETTINGS: 'Settings',
+}
+CONFIG_WORDS = 'Everything in one file: profiles, tasks, proxies, settings'
+MOVE_EXPORT_TEXT = (
+    'All this goes into one file for a computer with Windows, macOS or Linux. Here it stays too.'
 )
-CONFIG_LOGINS_TEXT = (
-    'Profiles with their logins go into a file of their own: select them on the Profiles page and '
-    'choose Export with logins… under More. Import… here takes that file too.'
-)
-CONFIG_EXPORT_TEXT = (
-    'The file has the passwords of your proxies, the keys of your AIs and all of your lists.'
+MOVE_TASKS_HINT = 'With what the AI has learned in them and with their lists'
+MOVE_OPEN_TEXT = 'Open now, so they stay out: {names}.'
+MOVE_SETTINGS_WORDS = 'Your AIs with their keys, rules and extensions'
+MOVE_SETTINGS_HINT = 'They replace the settings here. Those go into a backup first.'
+MOVE_IMPORT_TEXT = (
+    'This is in the file. All of it comes beside what you have here. Import only a file that you '
+    'have exported yourself.'
 )
 CONFIG_PASSWORD_TEXT = (
     'It is the password that the export asked for. If you have lost it, export the file again.'
@@ -2475,19 +2486,11 @@ EXPORT_READY_TEXT = (
 )
 EXPORT_OPEN_TEXT = 'Close these profiles first: {names}'
 EXPORT_ONE_TIME_TEXT = '{names} vanish when they close. Press Keep beside their names first.'
-IMPORT_LOGINS_TEXT = (
-    'The profiles of the file come with their logins, those that are here stay as they are. Import '
-    'only a file that you trust: its extensions see every page.'
-)
 OTHER_SYSTEM_TEXT = (
     'The file comes from a computer with another system. Sites can notice the change and ask you '
     'to confirm the login.'
 )
 TWO_COMPUTERS_TEXT = 'Use a profile on one computer at a time: sites see two at once.'
-CONFIG_IMPORT_TEXT = (
-    'Import only a file that you have exported yourself. Its settings replace those here, the rest '
-    'is added. Proxies and tasks that you have imported from the same computer before are replaced.'
-)
 CONFIG_PLANS_TITLE = 'Start the tasks by their schedule on this computer too'
 CONFIG_PROFILES_TEXT = 'Choose profiles of this computer in these tasks: {titles}'
 CONFIG_BACKUP_TEXT = 'What was here before is in {path}, you can import it too.'

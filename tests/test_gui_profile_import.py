@@ -4,12 +4,12 @@ from pathlib import Path
 
 import pytest
 from nicegui import ui
-from nicegui.events import UploadEventArguments
+from nicegui.elements.upload_files import FileUpload
 from nicegui.testing import User, UserInteraction, user_simulation
 
 from antidetect.constants import SEALED_FILE_KIND
+from antidetect.gui.computer_move import ComputerUpload
 from antidetect.gui.constants import NO_PROXY_FORBIDDEN_TEXT
-from antidetect.gui.moved_profiles import ProfileUpload
 from antidetect.gui.profile_import import ProfileImportDialog
 from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.state import GuiState
@@ -217,34 +217,36 @@ async def test_import_knows_files(state: GuiState):
         assert [(row['name'], row['cookies']) for row in table.rows] == [('News', 1)]
 
 
-async def test_settings_file_is_named(state: GuiState):
-    """Файл настроек под паролем: сказано, где его импортировать, пароль не спрашивают."""
+async def test_settings_among_tables_are_named(state: GuiState):
+    """Файл настроек под паролем среди таблиц: сказано, где его импортировать, пароль не спрашивают."""
     dialog = ProfileImportDialog(state)
     sealed = b'{"kind":"%b","format_number":2,"version":"6.2.0"}\n' % SEALED_FILE_KIND.encode() + bytes(3000)
     async with user_simulation(lambda: None) as user:
         await user.open('/')
         with user:
             dialog.show()
-        await upload_files(user, {'settings.absconfig': sealed})
-        await user.should_see('import it in Settings', retries=20)
-    assert dialog.found is None
+        await upload_files(user, {'settings.absconfig': sealed, 'all.csv': b'name,proxy\nNews,203.0.113.5:80'})
+        await user.should_see('1 profile stays out', retries=20)
+        [table] = user.find(kind=ui.table).elements
+        assert 'import it in Settings' in table.rows[0]['note']
 
 
-async def test_import_opens_sealed_file(state: GuiState, monkeypatch: pytest.MonkeyPatch):
-    """Файл с логинами под паролем уходит в своё окно вместе с содержимым и под любым именем."""
+@pytest.mark.parametrize('count', [1, 2])
+async def test_import_opens_sealed_files(state: GuiState, monkeypatch: pytest.MonkeyPatch, count: int):
+    """Файлы с другого компьютера, один или вместе, уходят в своё окно с содержимым и под любым именем."""
     contents: list[bytes] = []
 
-    async def take_file(_: ProfileUpload, event: UploadEventArguments):
-        contents.append(await event.file.read())
+    async def take_files(_: ComputerUpload, files: list[FileUpload]):
+        contents.extend([await file.read() for file in files])
 
-    monkeypatch.setattr(ProfileUpload, 'take_file', take_file)
+    monkeypatch.setattr(ComputerUpload, 'take_files', take_files)
     sealed = b'{"kind":"%b","format_number":1}\n' % SEALED_FILE_KIND.encode() + bytes(3000)
     dialog = ProfileImportDialog(state)
     async with user_simulation(lambda: None) as user:
         await user.open('/')
         with user:
             dialog.show()
-        await upload_files(user, {'renamed.bin': sealed})
+        await upload_files(user, {f'renamed-{number}.bin': sealed for number in range(count)})
         await wait_until(lambda: contents, 'Файл не дошёл до своего окна')
-    assert contents == [sealed]
+    assert contents == [sealed] * count
     assert dialog.found is None

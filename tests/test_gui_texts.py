@@ -38,7 +38,7 @@ ENGLISH_TEXTS = frozenset({
     # Журнал, терминал и ответы сервера.
     'Port is busy: the app runs there already, or start it with --port', 'No such screenshot',
     'Profile not checked', 'Cookies not read', 'Extension not added', 'AI task not saved',
-    'Browsing history not imported', 'Profiles not moved', 'Cache-Control', 'private, max-age=3600',
+    'Browsing history not imported', 'File for another computer failed', 'Cache-Control', 'private, max-age=3600',
     'Cross-Origin-Resource-Policy',
     # Разметка, команды браузеру и поля таблиц.
     'title="{url}" target="_blank" rel="noopener noreferrer"', 'hint bad', 'hint warn',

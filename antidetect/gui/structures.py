@@ -8,7 +8,7 @@ from patchright.async_api import Page
 from pydantic import BaseModel, Field
 
 from antidetect.ai.pause_book import SourcePause
-from antidetect.ai.structures import AiRun, AiTask, ValueKind
+from antidetect.ai.structures import AiRun, AiTask, MovedKind, ValueKind
 from antidetect.constants import DEVICE_TABLE
 from antidetect.launcher import BrowserSession
 from antidetect.structures import (
@@ -668,6 +668,15 @@ class FirstWay(NamedTuple):
     text: str
     icon: str
     open_way: Callable[[], None] | None
+
+
+class MovedPart(NamedTuple):
+    """
+    Part of a computer in the window of the move, with its size and hints.
+    """
+    kind: MovedKind
+    words: str
+    hints: list[str]
 
 
 class WindowLayout(StrEnum):

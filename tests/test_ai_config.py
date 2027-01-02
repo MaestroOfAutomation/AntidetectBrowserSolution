@@ -8,11 +8,14 @@ from pathlib import Path
 import pytest
 
 import antidetect
+from antidetect.ai.computer_move import ComputerImport
 from antidetect.ai.config_files import ConfigFiles, ConfigFormatError
 from antidetect.ai.structures import (
     AiRun,
     AiTask,
+    ComputerImported,
     EntryKind,
+    MovedKind,
     NewProfiles,
     RunEntry,
     RunStatus,
@@ -22,10 +25,11 @@ from antidetect.ai.structures import (
 )
 from antidetect.gui.state import GuiState
 from antidetect.manager import ProfileManager
+from antidetect.profile_parts import TransferProgress
 from antidetect.sealed_file import SealedFileError, WrongPasswordError
 from antidetect.structures import AiSource, BrowserKind, Profile, ProxyEntry, utc_now
 from tests.test_extensions import MANIFEST, open_wallet
-from tests.transfer_files import PASSWORD, quicken_keys
+from tests.transfer_files import PASSWORD, quicken_keys, write_config
 
 SECRET = 'Kq7-secret'
 PROXY_URL = f'socks5://ann:{SECRET}@203.0.113.7:1080'
@@ -96,10 +100,21 @@ async def export(state: GuiState) -> bytes:
     return exported.text.encode()
 
 
+async def take(content: bytes, state: GuiState, keeps_plans: bool = False) -> ComputerImported:
+    """Импорт открытого файла: его писали версии до 6.2, и так же лежит копия прежнего."""
+    path = state.manager.store.data_path / 'moved.json'
+    path.write_bytes(content)
+    computer_import = ComputerImport(state.ai)
+    opened = await computer_import.open_file(path)
+
+    return await computer_import.take(
+        files=[opened], kinds=frozenset(MovedKind), keeps_plans=keeps_plans, progress=TransferProgress(),
+    )
+
+
 async def move(content: bytes, state: GuiState, keeps_plans: bool = False) -> Path:
-    """Импорт файла, ответ: где лежит копия прежнего."""
-    files = ConfigFiles(state.ai)
-    imported = await files.take(config=files.parse(content), keeps_plans=keeps_plans)
+    """Импорт без потерь, ответ: где лежит копия прежнего."""
+    imported = await take(content, state, keeps_plans=keeps_plans)
     assert imported.problems == []
 
     return imported.backup_path
@@ -189,15 +204,20 @@ async def test_known_proxy_and_ai_are_not_doubled(old: GuiState, new: GuiState):
 
 
 async def test_second_import_brings_changes(old: GuiState, new: GuiState):
-    """Импорт того же компьютера ещё раз: двойников нет, правка задачи и заметок пришла."""
-    await move(await export(old), new)
+    """Тот же файл ещё раз ничего не удваивает. Правленая задача встаёт рядом с номером: здешнюю файл не затирает."""
+    for _ in range(2):
+        await move(await export(old), new)
+    assert len(new.ai.list_tasks()) == 1
     task = old.ai.task_by_id['0000000a']
     task.prompt = 'Sign up with {email} again'
     old.ai.save_task(task)
     old.ai.sites.save(host='shop.example', text='No cookie window any more')
     old.ai.sites.notes_by_host['shop.example'].updated_at = utc_now() + timedelta(seconds=1)
     await move(await export(old), new)
-    assert [task.prompt for task in new.ai.list_tasks()] == ['Sign up with {email} again']
+    assert {(task.name, task.prompt) for task in new.ai.list_tasks()} == {
+        ('', 'Sign up with {email}'),
+        ('Sign up with {email} again 2', 'Sign up with {email} again'),
+    }
     assert new.ai.sites.find_text('shop.example') == 'No cookie window any more'
     assert len(new.manager.store.list_proxies()) == 1
     assert len(ConfigFiles(new.ai).catalog.list_extensions()) == 1
@@ -271,8 +291,7 @@ def change_file(content: bytes, **changes) -> bytes:
 async def test_line_that_is_no_proxy_comes_along(old: GuiState, new: GuiState):
     """Мусорная строка из списка прокси старого компьютера не мешает перенести остальное."""
     content = change_file(await export(old), proxies=[{'url': 'http://:8080'}, {'url': 'http://203.0.113.5:8080'}])
-    files = ConfigFiles(new.ai)
-    await files.take(config=files.parse(content), keeps_plans=False)
+    await take(content, new)
     assert {entry.url for entry in new.manager.store.list_proxies()} >= {'http://:8080', 'http://203.0.113.5:8080'}
 
 
@@ -312,12 +331,10 @@ async def test_file_under_password(old: GuiState, new: GuiState, tmp_path: Path,
     """В файле не видно ни ключей, ни прокси, а с паролем приезжает то же, что в прежнем открытом файле."""
     quicken_keys(monkeypatch)
     path = tmp_path / 'settings.absconfig'
-    assert await ConfigFiles(old.ai).write(path=path, password=PASSWORD) == []
-    content = path.read_bytes()
+    content = write_config(path, (await export(old)).decode()).read_bytes()
     assert all(secret not in content for secret in (SECRET.encode(), b'sk-old', b'sim-key', b'ann@mail.example'))
-    files = ConfigFiles(new.ai)
-    config = await files.read(path=path, password=PASSWORD)
-    open_config = files.parse(await export(old))
+    config = (await ComputerImport(new.ai).open_file(path, PASSWORD)).config
+    open_config = ConfigFiles(new.ai).parse(await export(old))
     assert config.model_dump(exclude={'created_at'}) == open_config.model_dump(exclude={'created_at'})
 
 
@@ -339,11 +356,10 @@ async def test_sealed_file_does_not_open(
     """Пароль не тот или файл скопирован не целиком: причина и что делать."""
     quicken_keys(monkeypatch)
     path = tmp_path / 'settings.absconfig'
-    files = ConfigFiles(old.ai)
-    await files.write(path=path, password=PASSWORD)
+    write_config(path, (await export(old)).decode())
     path.write_bytes(path.read_bytes()[:size])
     with pytest.raises(error, match=reason) as caught:
-        await files.read(path=path, password=password)
+        await ComputerImport(old.ai).open_file(path, password)
     assert type(caught.value) is error
 
 
