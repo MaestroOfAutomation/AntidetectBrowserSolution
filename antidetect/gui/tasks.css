@@ -1,6 +1,7 @@
 /* The list of the tasks and the page of a task with its runs. */
 body { --picture-width: 136px; --now-width: 30%; --next-width: 116px; --cost-width: 92px; --task-actions-width: 140px;
-       --outcome-width: 116px; --given-width: 112px; --found-width: 104px; --run-actions-width: 164px; --started-width: 124px; }
+       --outcome-width: 116px; --given-width: 112px; --found-width: 104px; --run-actions-width: 164px; --started-width: 124px;
+       --any-found-width: 240px; }
 body:not(:lang(en)) { --next-width: 132px; --cost-width: 120px; --task-actions-width: 156px; --outcome-width: 128px;
                       --run-actions-width: 180px; }
 body:is(:lang(ru), :lang(uk), :lang(tr)) { --task-actions-width: 176px; }
@@ -21,6 +22,7 @@ body:is(:lang(zh), :lang(ko)) { --run-actions-width: 164px; }
   .run-table .q-table:lang(de) { --run-actions-width: 176px; --outcome-width: 104px; }
   .run-table-bar .segments .q-btn { padding: 0 7px; }
 }
+@container (max-width: 700px) { .results .q-table { --any-found-width: 160px; } }
 .tasks.home { border-top: 0; }
 .task-home, .tasks.home > .task-view { flex: 1 1 0; min-width: 0; min-height: 0; display: flex; flex-direction: column; }
 .tasks.home > .hidden { display: none; }

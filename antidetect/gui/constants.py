@@ -357,12 +357,14 @@ TALK_TITLE_BY_KIND: dict[TalkKind, str] = {
     TalkKind.VERDICT: 'Check the result',
     TalkKind.NOTES: 'Write down the experience',
 }
-# '1 104 €', '$1,099.50', '4.90 kg': a phone, a date or a version is no amount.
+CURRENCY_SIGNS = '$€£¥₽₴₺₫₩₹'
+# '1 104 €', 'R$ 1,099.50', 'CHF 5', '4.90 kg': the order 'A-102', a phone or a date is no amount.
 AMOUNT_PATTERN = (
-    r'(?P<before>[^\d.,]{0,4})'
-    r'(?P<whole>[1-9]\d{0,2}(?:[\s.,’\']\d{3})+|\d+)'
+    r'(?P<sign>[-−]?)'
+    rf'(?P<before>[A-Z]{{0,3}}[{CURRENCY_SIGNS}]|[A-Z]{{3}}\s)?\s?'
+    r'(?P<whole>[1-9]\d{0,2}(?:[\s.,’\']\d{3})+|0|[1-9]\d*)'
     r'(?:[.,](?P<part>\d+))?'
-    r'(?P<after>[^\d]{0,5})'
+    rf'\s?(?P<after>[^\W\d_]{{1,5}}\.?|[%‰°{CURRENCY_SIGNS}]\D{{0,4}})?'
 )
 VERDICT_TITLES: dict[str, str] = {
     Verdict.SUCCESS.value: 'Success',
@@ -427,7 +429,7 @@ DELETE_BIG_RUNS_TEXT = (
 SECRET_DOTS = '••••••••'
 TRIAL_HINT = 'Starts the first run alone, the others wait until you have seen how it goes'
 TRIAL_FAILED_TEXT = (
-    'The first run did not succeed. Change the task with “Edit”, or start the others as it is.'
+    'The first run did not succeed. Change the task with “Edit task”, or start the others as it is.'
 )
 MAYBE_SENT_TEXT = (
     'It may have sent the form already, then this would send it twice. Look at its last page first.'

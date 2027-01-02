@@ -2739,7 +2739,6 @@
   "The runs are back.": "运行已恢复。",
   "It starts by itself again.": "它会重新自动启动。",
   "The task {name} is back.": "任务 {name} 已恢复。",
-  "The first run did not succeed. Change the task with “Edit”, or start the others as it is.": "第一个运行没有成功。请用“编辑”修改任务，或照原样启动其余的。",
   "It may have sent the form already, then this would send it twice. Look at its last page first.": "表单可能已经提交，再试会提交两次。请先看看最后的页面。",
   "It is paid, and no other one is rented. When a site sends a new code, the AI asks you for it.": "它已付费，不会再租新的。网站发来新验证码时，AI 会向您询问。",
   "The values that you type yourself change in the task too.": "您自己填写的值在任务中也会一起更改。",
@@ -3050,5 +3049,6 @@
   "What the AI finds comes here as soon as a run ends.": "运行结束后，AI 找到的内容会显示在这里。",
   "The AI at {host} does not answer: check its address or pick another AI": "位于 {host} 的 AI 没有响应：请检查地址或选择其他 AI",
   "Its page will show up here.": "网页会显示在这里。",
-  "{days} d": "{days} 天"
+  "{days} d": "{days} 天",
+  "The first run did not succeed. Change the task with “Edit task”, or start the others as it is.": "第一个运行没有成功。请用“编辑任务”进行修改，或照原样启动其余的。"
 }

@@ -974,9 +974,9 @@ takes the place of the earlier one, and a line above it leads to the tries befor
 **Try 3 failed again** does the same for all failed runs of a start. The unclear ones wait in **⋮ → Try 2 unclear
 again…**. When a task makes new profiles, **In new profiles…** opens the form with only these runs.
 
-After a success **Try again** on the page of a run begins it anew, **Start again** above the runs of a start does it for
-all of them. **Edit** opens the task, for one run it is **⋮ → Edit task**. **Run in them again** there takes the profiles
-that the runs have made, in place of new ones.
+After a success **Try again** on the page of a run begins it anew, **Start 12 runs** on the page of its task starts all
+of them. **Edit task** opens the task. **Run in them again** there takes the profiles that the runs have made, in place
+of new ones.
 
 ### Take control
 

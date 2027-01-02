@@ -220,7 +220,7 @@ RESULT_COLUMNS: list[dict] = [
         'field': 'found',
         'align': 'left',
         'sortable': True,
-        'headerStyle': 'min-width: 240px',
+        'headerStyle': 'min-width: var(--any-found-width)',
     },
     {
         'name': 'remark',

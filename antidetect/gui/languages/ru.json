@@ -3459,7 +3459,6 @@
   "The runs are back.": "Запуски вернулись.",
   "It starts by itself again.": "Она снова запускается сама.",
   "The task {name} is back.": "Задача {name} вернулась.",
-  "The first run did not succeed. Change the task with “Edit”, or start the others as it is.": "Первый запуск не удался. Измените задачу через «Изменить» или запустите остальные как есть.",
   "It may have sent the form already, then this would send it twice. Look at its last page first.": "Возможно, форма уже отправлена, тогда она уйдёт второй раз. Сначала посмотрите последнюю страницу.",
   "It is paid, and no other one is rented. When a site sends a new code, the AI asks you for it.": "Он уже оплачен, новый не берётся. Если сайт пришлёт новый код, ИИ спросит его у вас.",
   "The values that you type yourself change in the task too.": "Значения, которые вы вписываете сами, поменяются и в задаче.",
@@ -3880,5 +3879,6 @@
   "What the AI finds comes here as soon as a run ends.": "Что ИИ нашёл, появится здесь, как только запуск закончится.",
   "The AI at {host} does not answer: check its address or pick another AI": "ИИ по адресу {host} не отвечает: проверьте адрес или выберите другой ИИ",
   "Its page will show up here.": "Здесь появится его страница.",
-  "{days} d": "{days} д"
+  "{days} d": "{days} д",
+  "The first run did not succeed. Change the task with “Edit task”, or start the others as it is.": "Первый запуск не удался. Нажмите «Изменить задачу» и поправьте её или запустите остальные как есть."
 }

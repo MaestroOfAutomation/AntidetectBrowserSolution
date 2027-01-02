@@ -3207,7 +3207,6 @@
   "The runs are back.": "Las ejecuciones han vuelto.",
   "It starts by itself again.": "Vuelve a iniciarse sola.",
   "The task {name} is back.": "La tarea {name} ha vuelto.",
-  "The first run did not succeed. Change the task with “Edit”, or start the others as it is.": "La primera ejecución no salió bien. Cambia la tarea con “Editar” o inicia las demás tal como está.",
   "It may have sent the form already, then this would send it twice. Look at its last page first.": "Puede que el formulario ya se haya enviado, entonces se enviaría dos veces. Mira antes la última página.",
   "It is paid, and no other one is rented. When a site sends a new code, the AI asks you for it.": "Está pagado y no se alquila otro. Si un sitio envía un código nuevo, la IA te lo pide.",
   "The values that you type yourself change in the task too.": "Los valores que escribes tú también cambian en la tarea.",
@@ -3578,5 +3577,6 @@
   "What the AI finds comes here as soon as a run ends.": "Lo que encuentra la IA aparece aquí en cuanto termina una ejecución.",
   "The AI at {host} does not answer: check its address or pick another AI": "La IA en {host} no responde: comprueba su dirección o elige otra IA",
   "Its page will show up here.": "Su página aparecerá aquí.",
-  "{days} d": "{days} d"
+  "{days} d": "{days} d",
+  "The first run did not succeed. Change the task with “Edit task”, or start the others as it is.": "La primera ejecución no salió bien. Cambia la tarea con “Editar la tarea” o inicia las demás tal como está."
 }

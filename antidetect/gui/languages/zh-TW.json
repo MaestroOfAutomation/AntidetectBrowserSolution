@@ -2739,7 +2739,6 @@
   "The runs are back.": "已還原執行。",
   "It starts by itself again.": "它會再次自動啟動。",
   "The task {name} is back.": "已還原任務 {name}。",
-  "The first run did not succeed. Change the task with “Edit”, or start the others as it is.": "第一次執行沒有成功。請用「編輯」修改任務，或直接啟動其餘的。",
   "It may have sent the form already, then this would send it twice. Look at its last page first.": "表單可能已經送出，再試會送出兩次。請先看看最後的頁面。",
   "It is paid, and no other one is rented. When a site sends a new code, the AI asks you for it.": "這個號碼已付費，不會再租新的。網站傳來新驗證碼時，AI 會問您。",
   "The values that you type yourself change in the task too.": "您自己填寫的值在任務中也會一起變更。",
@@ -3050,5 +3049,6 @@
   "What the AI finds comes here as soon as a run ends.": "執行結束後，AI 找到的內容會顯示在這裡。",
   "The AI at {host} does not answer: check its address or pick another AI": "位於 {host} 的 AI 沒有回應：請檢查位址或選擇其他 AI",
   "Its page will show up here.": "頁面會顯示在這裡。",
-  "{days} d": "{days} 天"
+  "{days} d": "{days} 天",
+  "The first run did not succeed. Change the task with “Edit task”, or start the others as it is.": "第一次執行沒有成功。請用「編輯任務」修改，或直接啟動其餘的。"
 }

@@ -2739,7 +2739,6 @@
   "The runs are back.": "実行を復元しました。",
   "It starts by itself again.": "再び自動で起動します。",
   "The task {name} is back.": "タスク「{name}」を復元しました。",
-  "The first run did not succeed. Change the task with “Edit”, or start the others as it is.": "最初の実行がうまくいきませんでした。「編集」でタスクを直すか、このまま残りを開始してください。",
   "It may have sent the form already, then this would send it twice. Look at its last page first.": "フォームはすでに送信されているかもしれず、その場合は二重に送信されます。先に最後のページを確認してください。",
   "It is paid, and no other one is rented. When a site sends a new code, the AI asks you for it.": "支払い済みなので、新しい番号は借りません。サイトから新しいコードが届いたら、AIがあなたに尋ねます。",
   "The values that you type yourself change in the task too.": "自分で入力する値は、タスクの中でも変わります。",
@@ -3050,5 +3049,6 @@
   "What the AI finds comes here as soon as a run ends.": "実行が終わると、AIが見つけたものがここに表示されます。",
   "The AI at {host} does not answer: check its address or pick another AI": "{host}のAIが応答しません。アドレスを確認するか、別のAIを選んでください",
   "Its page will show up here.": "ページはここに表示されます。",
-  "{days} d": "{days}日"
+  "{days} d": "{days}日",
+  "The first run did not succeed. Change the task with “Edit task”, or start the others as it is.": "最初の実行がうまくいきませんでした。「タスクを編集」で直すか、このまま残りを開始してください。"
 }

@@ -2739,7 +2739,6 @@
   "The runs are back.": "Çalıştırmalar geri geldi.",
   "It starts by itself again.": "Yeniden kendiliğinden başlar.",
   "The task {name} is back.": "{name} görevi geri geldi.",
-  "The first run did not succeed. Change the task with “Edit”, or start the others as it is.": "İlk çalıştırma başarılı olmadı. “Düzenle” ile görevi değiştirin veya diğerlerini olduğu gibi başlatın.",
   "It may have sent the form already, then this would send it twice. Look at its last page first.": "Form zaten gönderilmiş olabilir, o zaman ikinci kez gider. Önce son sayfaya bakın.",
   "It is paid, and no other one is rented. When a site sends a new code, the AI asks you for it.": "Ücreti ödendi, yenisi kiralanmaz. Site yeni bir kod gönderirse AI onu size sorar.",
   "The values that you type yourself change in the task too.": "Kendi yazdığınız değerler görevde de değişir.",
@@ -3050,5 +3049,6 @@
   "What the AI finds comes here as soon as a run ends.": "Yapay zekânın buldukları, bir çalıştırma biter bitmez burada görünür.",
   "The AI at {host} does not answer: check its address or pick another AI": "{host} adresindeki yapay zekâ yanıt vermiyor: adresini kontrol edin ya da başka bir yapay zekâ seçin",
   "Its page will show up here.": "Sayfası burada görünecek.",
-  "{days} d": "{days} g"
+  "{days} d": "{days} g",
+  "The first run did not succeed. Change the task with “Edit task”, or start the others as it is.": "İlk çalıştırma başarılı olmadı. “Görevi düzenle” ile düzeltin veya diğerlerini olduğu gibi başlatın."
 }

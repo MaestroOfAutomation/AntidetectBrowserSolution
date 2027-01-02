@@ -10,7 +10,9 @@
 .form-body .sheet-label { padding-right: 0; }
 .form-body .sheet-control { gap: 6px; }
 .form-body .sheet-control > * + .hint { margin-top: 0; }
+/* A long name gives its room first. */
 .form-status { flex: 0 1 auto; min-width: 0; }
+.page-header:has(> .form-status) > .page-title { flex: 0 1000 auto; }
 @container (max-width: 1000px) {
   .form-body { --form-label: 84px; grid-template-columns: minmax(0, 1fr) 292px; gap: 20px; }
   .form-body:lang(pt) { --form-label: 92px; }

@@ -2739,7 +2739,6 @@
   "The runs are back.": "실행을 복원했습니다.",
   "It starts by itself again.": "다시 자동으로 시작됩니다.",
   "The task {name} is back.": "{name} 작업을 복원했습니다.",
-  "The first run did not succeed. Change the task with “Edit”, or start the others as it is.": "첫 실행이 잘 안 됐습니다. “편집”으로 작업을 고치거나, 그대로 나머지를 시작하세요.",
   "It may have sent the form already, then this would send it twice. Look at its last page first.": "양식이 이미 전송됐을 수 있고, 그러면 두 번 전송됩니다. 먼저 마지막 페이지를 확인하세요.",
   "It is paid, and no other one is rented. When a site sends a new code, the AI asks you for it.": "이미 결제한 번호라 새로 빌리지 않습니다. 사이트가 새 코드를 보내면 AI가 물어봅니다.",
   "The values that you type yourself change in the task too.": "직접 입력하는 값은 작업에서도 함께 바뀝니다.",
@@ -3050,5 +3049,6 @@
   "What the AI finds comes here as soon as a run ends.": "실행이 끝나면 AI가 찾은 내용이 여기에 표시됩니다.",
   "The AI at {host} does not answer: check its address or pick another AI": "{host}의 AI가 응답하지 않습니다. 주소를 확인하거나 다른 AI를 선택하세요",
   "Its page will show up here.": "페이지가 여기에 나타납니다.",
-  "{days} d": "{days}일"
+  "{days} d": "{days}일",
+  "The first run did not succeed. Change the task with “Edit task”, or start the others as it is.": "첫 실행이 잘 안 됐습니다. “작업 편집”으로 작업을 고치거나, 그대로 나머지를 시작하세요."
 }

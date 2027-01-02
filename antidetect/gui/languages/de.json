@@ -3204,7 +3204,6 @@
   "The runs are back.": "Die Durchläufe sind wieder da.",
   "It starts by itself again.": "Sie startet wieder von selbst.",
   "The task {name} is back.": "Die Aufgabe {name} ist wieder da.",
-  "The first run did not succeed. Change the task with “Edit”, or start the others as it is.": "Der erste Durchlauf hat nicht geklappt. Ändere die Aufgabe über „Bearbeiten“ oder starte die anderen unverändert.",
   "It may have sent the form already, then this would send it twice. Look at its last page first.": "Vielleicht ist das Formular schon abgeschickt, dann geht es zweimal raus. Sieh dir zuerst die letzte Seite an.",
   "It is paid, and no other one is rented. When a site sends a new code, the AI asks you for it.": "Sie ist bezahlt, es wird keine neue gemietet. Schickt eine Website einen neuen Code, fragt dich die KI danach.",
   "The values that you type yourself change in the task too.": "Werte, die du selbst eintippst, ändern sich auch in der Aufgabe.",
@@ -3578,5 +3577,6 @@
   "What the AI finds comes here as soon as a run ends.": "Was die KI findet, erscheint hier, sobald ein Durchlauf fertig ist.",
   "The AI at {host} does not answer: check its address or pick another AI": "Die KI unter {host} antwortet nicht: Prüfe ihre Adresse oder wähle eine andere KI",
   "Its page will show up here.": "Die Seite erscheint hier.",
-  "{days} d": "{days} T."
+  "{days} d": "{days} T.",
+  "The first run did not succeed. Change the task with “Edit task”, or start the others as it is.": "Der erste Durchlauf hat nicht geklappt. Ändere die Aufgabe über „Aufgabe bearbeiten“ oder starte die anderen unverändert."
 }

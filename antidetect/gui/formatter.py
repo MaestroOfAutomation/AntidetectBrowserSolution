@@ -426,11 +426,10 @@ class Formatter:
 
         whole: str = re.sub(r'\D', '', found['whole'])
         number: float = float(f'{whole}.{found["part"] or 0}')
-        before: str = found['before'].strip()
 
         return Amount(
-            number=-number if before[:1] in ('-', '−') else number,
-            unit=f'{before.lstrip("-−")}{found["after"].strip()}',
+            number=-number if found['sign'] else number,
+            unit=(found['before'] or found['after'] or '').strip(),
         )
 
     @staticmethod
