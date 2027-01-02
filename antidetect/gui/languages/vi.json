@@ -3008,6 +3008,7 @@
   "{count} starts, {cost} for the AI": "{count} lần chạy, {cost} cho AI",
   "No results yet": "Chưa có kết quả",
   "What the AI finds comes here as soon as a run ends.": "Những gì AI tìm được sẽ hiện ở đây ngay khi một lượt kết thúc.",
+  "The AI may not open {address}: name it in the task if it is yours": "AI không được mở {address}: hãy ghi địa chỉ này vào tác vụ nếu nó là của bạn",
   "The AI at {host} does not answer: check its address or pick another AI": "AI tại {host} không trả lời: hãy kiểm tra địa chỉ hoặc chọn AI khác",
   "Its page will show up here.": "Trang sẽ hiện ở đây.",
   "{days} d": "{days} ngày",

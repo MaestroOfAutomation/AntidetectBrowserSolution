@@ -3008,6 +3008,7 @@
   "{count} starts, {cost} for the AI": "{count} 次启动，AI 费用 {cost}",
   "No results yet": "还没有结果",
   "What the AI finds comes here as soon as a run ends.": "运行结束后，AI 找到的内容会显示在这里。",
+  "The AI may not open {address}: name it in the task if it is yours": "AI 不能打开 {address}：如果这是你的地址，请把它写进任务",
   "The AI at {host} does not answer: check its address or pick another AI": "位于 {host} 的 AI 没有响应：请检查地址或选择其他 AI",
   "Its page will show up here.": "网页会显示在这里。",
   "{days} d": "{days} 天",

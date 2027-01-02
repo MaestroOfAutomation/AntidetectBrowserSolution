@@ -3524,6 +3524,7 @@
   },
   "No results yet": "Noch keine Ergebnisse",
   "What the AI finds comes here as soon as a run ends.": "Was die KI findet, erscheint hier, sobald ein Durchlauf fertig ist.",
+  "The AI may not open {address}: name it in the task if it is yours": "Die KI darf {address} nicht öffnen: Nenne die Adresse in der Aufgabe, wenn sie dir gehört",
   "The AI at {host} does not answer: check its address or pick another AI": "Die KI unter {host} antwortet nicht: Prüfe ihre Adresse oder wähle eine andere KI",
   "Its page will show up here.": "Die Seite erscheint hier.",
   "{days} d": "{days} T.",

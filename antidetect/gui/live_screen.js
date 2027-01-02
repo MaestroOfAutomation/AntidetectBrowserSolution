@@ -15,12 +15,15 @@
   const isWatched = (canvas) => (
     document.visibilityState === 'visible' && Boolean(canvas.dataset.screen) && isSeen(canvas.parentElement)
   );
-  // Where the picture stands inside of its box, a page narrower than the box leaves room beside it.
+  // Where the picture stands inside of its box: a page narrower than a large box leaves room beside it, a small box is
+  // full of the page from its left corner, so that all small ones are of one height.
   const findPicture = (box) => {
     const [width, height] = sizeByBox.get(box) ?? [1.6, 1];
-    const scale = Math.min(box.clientWidth / width, box.clientHeight / height);
-    const left = (box.clientWidth - width * scale) / 2;
-    const top = (box.clientHeight - height * scale) / 2;
+    const isSmall = box.classList.contains('small-screen');
+    const fit = isSmall ? Math.max : Math.min;
+    const scale = fit(box.clientWidth / width, box.clientHeight / height);
+    const left = isSmall ? 0 : (box.clientWidth - width * scale) / 2;
+    const top = isSmall ? 0 : (box.clientHeight - height * scale) / 2;
     return {width, height, scale, left, top};
   };
   const put = (element, box, x, y) => {
