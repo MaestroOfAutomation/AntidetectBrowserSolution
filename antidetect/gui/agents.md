@@ -224,7 +224,7 @@ itself, as the prompt did not say it: show it to the person.
 | `success` | Take `result`. The app has checked it against the prompt |
 | `failed`, `unclear` | Read `reason` and `GET /api/runs/{run_id}/steps`, then make the prompt more exact |
 | `asking` | `POST /api/runs/{run_id}/answer` with `{"text": "Yes", "number": 1}`, the `number` of the `question`, then wait again |
-| `paused` | The AI needs money or another key: tell the person. After that `POST /api/runs/{run_id}/continue` |
+| `paused` | The AI needs money or another key, or the start has cost as much as the person allows: tell them. After that `POST /api/runs/{run_id}/continue` |
 | `stopped` | Somebody stopped it before its first step. After one it is `unclear` with the `reason` `Stopped` |
 
 - Name the site with its address and say what to write down: *write down the price and the delivery date*.

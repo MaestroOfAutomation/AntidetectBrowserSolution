@@ -3776,5 +3776,9 @@
   "Not warmed up": "Не прогрівся",
   "Warm-up ended early": "Прогрів перервано",
   "Same as {neighbours}": "Як у {neighbours}",
-  "column|Next start": "Наступний"
+  "column|Next start": "Наступний",
+  "Waits for your word": "Чекає на ваше слово",
+  "{cost} is spent, as much as you allow one start.": "Витрачено {cost}: стільки ви дозволили на один раз.",
+  "Allow {cost} more": "Дозволити ще {cost}",
+  "Stop them": "Зупинити їх"
 }

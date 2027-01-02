@@ -3478,5 +3478,9 @@
   "Not warmed up": "No se calentó",
   "Warm-up ended early": "Calentamiento cortado",
   "Same as {neighbours}": "Igual que {neighbours}",
-  "column|Next start": "Próximo"
+  "column|Next start": "Próximo",
+  "Waits for your word": "Espera tu palabra",
+  "{cost} is spent, as much as you allow one start.": "Se han gastado {cost}: es lo que permites por inicio.",
+  "Allow {cost} more": "Permitir {cost} más",
+  "Stop them": "Detenerlas"
 }

@@ -2971,5 +2971,9 @@
   "Not warmed up": "Chưa nuôi được",
   "Warm-up ended early": "Nuôi dừng sớm",
   "Same as {neighbours}": "Giống {neighbours}",
-  "column|Next start": "Lần tới"
+  "column|Next start": "Lần tới",
+  "Waits for your word": "Chờ bạn cho chạy",
+  "{cost} is spent, as much as you allow one start.": "Đã tiêu {cost}, đúng mức bạn cho phép mỗi lần chạy.",
+  "Allow {cost} more": "Cho phép thêm {cost}",
+  "Stop them": "Dừng chúng"
 }

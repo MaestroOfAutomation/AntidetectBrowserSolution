@@ -94,8 +94,16 @@ class TaskList:
         count_by_group: dict[str, int] = self.words.count(runs)
         now, look = self.words.describe(runs[0])
         detail: str = self.words.generate_text(runs[0])
+        has_working: bool = bool(
+            count_by_group['working'] or count_by_group['asking'],
+        )
+        is_stopped: bool = not has_working and any(
+            map(self.service.is_start_stopped, runs),
+        )
+        if is_stopped:
+            now, look = say('Waits for your word'), 'warn'
         if len(runs) > 1:
-            now = say('Working')
+            now = now if is_stopped else say('Working')
             if count_by_group['asking']:
                 now = Formatter.upper_start(
                     say('{count} need you', count=count_by_group['asking']),
@@ -108,7 +116,7 @@ class TaskList:
         return {
             'now': now,
             'look': 'warn' if count_by_group['asking'] else look if look == 'warn' else 'go',
-            'is_working': not count_by_group['asking'],
+            'is_working': not count_by_group['asking'] and not is_stopped,
             'detail': detail,
         }
 

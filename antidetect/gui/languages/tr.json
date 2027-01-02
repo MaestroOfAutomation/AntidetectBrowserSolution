@@ -2971,5 +2971,9 @@
   "Not warmed up": "Isıtılmadı",
   "Warm-up ended early": "Isıtma erken bitti",
   "Same as {neighbours}": "{neighbours} ile aynı",
-  "column|Next start": "Sonraki"
+  "column|Next start": "Sonraki",
+  "Waits for your word": "Sözünüzü bekliyor",
+  "{cost} is spent, as much as you allow one start.": "{cost} harcandı: tek başlatma için izin verdiğiniz tutar bu.",
+  "Allow {cost} more": "{cost} daha izin ver",
+  "Stop them": "Durdur"
 }

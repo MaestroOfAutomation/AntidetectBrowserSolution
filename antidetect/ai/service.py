@@ -162,6 +162,7 @@ class AiService:
         )
         self.queue: RunQueue = RunQueue(
             is_paused=lambda run: self.pauses.find(run) is not None,
+            is_start_full=self._is_start_full,
             on_work=partial(manager.sleep_guard.keep, reason='task'),
         )
         self.catalog: ModelCatalog = ModelCatalog()
@@ -608,6 +609,65 @@ class AiService:
         job: asyncio.Task[None] | None = self.job_by_run_id.get(run.run_id)
 
         return run.status in ACTIVE_STATUSES or bool(job and not job.done())
+
+    def calculate_start_cost(self, run: AiRun) -> float:
+        """
+        Calculate what a start has cost in dollars, with the earlier tries of its runs.
+        """
+        return sum(
+            other.cost_usd
+            for other in self.run_by_id.values()
+            if other.batch_id == run.batch_id
+        )
+
+    def _is_start_full(self, run: AiRun) -> bool:
+        """
+        Check if the runs of a start have cost as much as the person allows.
+        """
+        if run.start_limit_usd is None:
+            return False
+
+        return self.calculate_start_cost(run) >= run.start_limit_usd
+
+    def list_stopped_starts(self) -> list[list[AiRun]]:
+        """
+        Return the runs that wait until the person allows more money, a list for each start.
+        """
+        runs_by_batch: dict[str, list[AiRun]] = {}
+        for run in self.queue.list_stopped():
+            runs_by_batch.setdefault(run.batch_id, []).append(run)
+
+        return list(runs_by_batch.values())
+
+    def is_start_stopped(self, run: AiRun) -> bool:
+        """
+        Check if a run waits until the person allows its start more money.
+        """
+        if run.start_limit_usd is None:
+            return False
+
+        return any(run is other for other in self.queue.list_stopped())
+
+    def get_limit_step(self, run: AiRun) -> float:
+        """
+        Return how much more one word of the person allows a start.
+        """
+        task: AiTask | None = self.task_by_id.get(run.task_id)
+        if task and task.start_limit_usd:
+            return task.start_limit_usd
+
+        return run.start_limit_usd
+
+    def allow_more(self, run: AiRun):
+        """
+        Let the next runs of a start begin until they have cost as much again.
+        """
+        cost_usd: float = self.calculate_start_cost(run)
+        limit_usd: float = cost_usd + self.get_limit_step(run)
+        for other in self.list_batch(run):
+            other.start_limit_usd = limit_usd
+            self._save_run(other)
+        self._pass_places()
 
     def _list_left_runs(self) -> list[AiRun]:
         """
@@ -2204,6 +2264,7 @@ class AiService:
                 is_planned=is_planned,
                 is_headless=task.is_headless,
                 after_run=task.after_run,
+                start_limit_usd=task.start_limit_usd,
                 source_id=task.source_id,
                 source_name=self._get_source(task.source_id).name,
                 model=task.model,

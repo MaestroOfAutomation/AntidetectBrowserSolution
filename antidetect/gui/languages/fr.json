@@ -3466,5 +3466,9 @@
   "Not warmed up": "Pas chauffé",
   "Warm-up ended early": "Chauffe écourtée",
   "Same as {neighbours}": "Comme {neighbours}",
-  "column|Next start": "Prochain"
+  "column|Next start": "Prochain",
+  "Waits for your word": "Attend votre accord",
+  "{cost} is spent, as much as you allow one start.": "{cost} dépensés : c’est ce que vous autorisez par lancement.",
+  "Allow {cost} more": "Autoriser {cost} de plus",
+  "Stop them": "Les arrêter"
 }

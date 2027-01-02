@@ -2971,5 +2971,9 @@
   "Not warmed up": "未能預熱",
   "Warm-up ended early": "預熱提前結束",
   "Same as {neighbours}": "與 {neighbours} 相同",
-  "column|Next start": "下次"
+  "column|Next start": "下次",
+  "Waits for your word": "等你確認",
+  "{cost} is spent, as much as you allow one start.": "已花費 {cost}，達到你為單次啟動允許的金額。",
+  "Allow {cost} more": "再允許 {cost}",
+  "Stop them": "停止它們"
 }

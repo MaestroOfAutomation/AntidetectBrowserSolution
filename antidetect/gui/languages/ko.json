@@ -2971,5 +2971,9 @@
   "Not warmed up": "워밍업 실패",
   "Warm-up ended early": "워밍업 중단됨",
   "Same as {neighbours}": "{neighbours}와 같음",
-  "column|Next start": "다음"
+  "column|Next start": "다음",
+  "Waits for your word": "확인을 기다림",
+  "{cost} is spent, as much as you allow one start.": "{cost}를 썼습니다. 한 번 시작할 때 허용한 금액입니다.",
+  "Allow {cost} more": "{cost} 더 허용",
+  "Stop them": "중지"
 }

@@ -3761,5 +3761,9 @@
   "Not warmed up": "Не прогрелся",
   "Warm-up ended early": "Прогрев прерван",
   "Same as {neighbours}": "Как у {neighbours}",
-  "column|Next start": "Следующий"
+  "column|Next start": "Следующий",
+  "Waits for your word": "Ждёт вашего слова",
+  "{cost} is spent, as much as you allow one start.": "Потрачено {cost}: столько вы разрешили на один раз.",
+  "Allow {cost} more": "Разрешить ещё {cost}",
+  "Stop them": "Остановить их"
 }

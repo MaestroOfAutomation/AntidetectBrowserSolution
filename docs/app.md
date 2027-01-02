@@ -877,7 +877,7 @@ text, any other address gets JSON:
 }
 ```
 
-`event` is `question`, `paused` (the AI needs you: a key, money), `not_started`, `ended` or `check`. `state` is
+`event` is `question`, `paused` (the AI needs a key or money, or the start has cost as much as you allow), `not_started`, `ended` or `check`. `state` is
 `success`, `failed`, `unclear`, `stopped`, `asking`, `waiting` or `working`. An address that is busy or silent gets two
 more tries. One that answers with a redirect gets nothing: write the address that it leads to. Keep the address to
 yourself: whoever has it can write to your chat. The file for another computer does not have it.

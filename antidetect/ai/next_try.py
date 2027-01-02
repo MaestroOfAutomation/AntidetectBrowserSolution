@@ -175,6 +175,7 @@ class NextTry:
             first_run_id=self.run.place_id,
             kept_names=kept_names,
             waiting_row_ids=self.run.waiting_row_ids,
+            start_limit_usd=self.run.start_limit_usd,
             is_from_script=self.run.is_from_script,
             is_headless=self.origin.is_headless,
             after_run=self.origin.after_run,

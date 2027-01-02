@@ -2971,5 +2971,9 @@
   "Not warmed up": "ウォームアップ失敗",
   "Warm-up ended early": "ウォームアップ中断",
   "Same as {neighbours}": "{neighbours}と同じ",
-  "column|Next start": "次回"
+  "column|Next start": "次回",
+  "Waits for your word": "指示待ち",
+  "{cost} is spent, as much as you allow one start.": "{cost} 使いました。1 回の開始で許可した金額です。",
+  "Allow {cost} more": "さらに {cost} を許可",
+  "Stop them": "停止する"
 }

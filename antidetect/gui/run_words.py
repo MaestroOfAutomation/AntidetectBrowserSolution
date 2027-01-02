@@ -11,6 +11,7 @@ from antidetect.ai.structures import (
     RunEntry,
     RunStatus,
 )
+from antidetect.gui.ai_settings import ModelField
 from antidetect.gui.constants import (
     OPENING_RUN_TITLE,
     RUN_COUNT_TEXT_BY_GROUP,
@@ -58,6 +59,15 @@ class RunWords:
 
         return say('Starts after one of the {count} that work', count=working_count)
 
+    def generate_limit(self, run: AiRun) -> str:
+        """
+        Generate why no more runs of a start begin: '$2.01 is spent, as much as you allow.'.
+        """
+        return say(
+            '{cost} is spent, as much as you allow one start.',
+            cost=ModelField.format_cost(self.service.calculate_start_cost(run)),
+        )
+
     def generate_wait(self, run: AiRun) -> str:
         """
         Generate what a run waits for: 'Waits for OpenRouter', empty for one that works.
@@ -71,6 +81,9 @@ class RunWords:
 
         if run.status is not RunStatus.WAITING or run.is_opening:
             return ''
+
+        if self.service.is_start_stopped(run):
+            return say('Waits for your word')
 
         blocking_run: AiRun | None = self.service.find_blocking_run(run)
         if not blocking_run and self.service.queue.needs_answers():
@@ -107,6 +120,9 @@ class RunWords:
         if pause:
             look: str = 'warn' if pause.needs_person else 'muted'
             return say(RUN_TITLE_BY_STATUS[RunStatus.WAITING]), look
+
+        if self.service.is_start_stopped(run):
+            return say(RUN_TITLE_BY_STATUS[RunStatus.WAITING]), 'warn'
 
         if run.is_opening:
             return say(OPENING_RUN_TITLE), 'muted'
