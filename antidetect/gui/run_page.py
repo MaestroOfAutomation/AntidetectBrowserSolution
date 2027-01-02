@@ -47,7 +47,7 @@ from antidetect.launcher import BrowserSession
 
 class RunPage:
     """
-    One run: the live page of its browser, what it has found, its steps and the words to its AI.
+    Page of one run with its live browser, its results, its steps and the words to its AI.
     """
 
     def __init__(self, state: GuiState, actions: RunActions):
@@ -59,8 +59,14 @@ class RunPage:
         self.windows: ProfileWindows = ProfileWindows(state)
         self.run: AiRun | None = None
         self.has_details: bool = False
-        self.screen: LiveScreen = LiveScreen(state=state, on_change=self._show_now)
-        self.steps: StepList = StepList(words=self.words, on_pick=self._pick_step)
+        self.screen: LiveScreen = LiveScreen(
+            state=state,
+            on_change=self._show_now,
+        )
+        self.steps: StepList = StepList(
+            words=self.words,
+            on_pick=self._pick_step,
+        )
         self.details: RunDetails = RunDetails(state)
         self.trial_offer: TrialOffer = TrialOffer(
             service=self.service,
@@ -133,7 +139,8 @@ class RunPage:
         Describe how the run goes with its time and the colour of it: 'Works, 1:12'.
         """
         run: AiRun = self.run
-        time_text: str = Formatter.clock(self.agent.worked_s if self.agent else run.duration_s)
+        worked_s: float = self.agent.worked_s if self.agent else run.duration_s
+        time_text: str = Formatter.clock(worked_s)
         mode: ScreenMode = self.screen.mode
         if mode is ScreenMode.TAKING:
             return say('The AI ends its step…'), 'go'
@@ -234,7 +241,8 @@ class RunPage:
         Add the buttons of an ended run, a failed one has its next try beside the reason.
         """
         run: AiRun = self.run
-        if run.is_cut_short or (run.verdict is Verdict.FAILED and self.service.can_try_again(run)):
+        has_failed: bool = run.verdict is Verdict.FAILED
+        if run.is_cut_short or (has_failed and self.service.can_try_again(run)):
             Buttons.quiet(say('Edit task'), on_click=self.actions.edit_task)
             return
 
@@ -250,8 +258,14 @@ class RunPage:
         """
         Return the open browser of the run when its window is on the screen of the person.
         """
-        session: BrowserSession | None = self.state.manager.get_session(self.run.profile_id)
-        if not session or not self.state.is_local or not self.windows.has_window(session):
+        session: BrowserSession | None = self.state.manager.get_session(
+            self.run.profile_id,
+        )
+        if (
+            not session
+            or not self.state.is_local
+            or not self.windows.has_window(session)
+        ):
             return None
 
         return session
@@ -278,7 +292,9 @@ class RunPage:
         """
         runs: list[AiRun] = self.service.list_batch(self.run)[::-1]
         if len(runs) < 2:
-            batches: list[list[AiRun]] = self.service.list_batches(self.run.task_id)
+            batches: list[list[AiRun]] = self.service.list_batches(
+                self.run.task_id,
+            )
             runs = [other for batch in reversed(batches) for other in batch]
         run_ids: list[str] = [other.run_id for other in runs]
         if self.run.run_id not in run_ids:
@@ -290,7 +306,10 @@ class RunPage:
             (say('Previous run'), run_ids[max(index - 1, 0):index]),
         ):
             for run_id in other_ids:
-                ui.menu_item(title, on_click=partial(self.actions.open_run, run_id))
+                ui.menu_item(
+                    title,
+                    on_click=partial(self.actions.open_run, run_id),
+                )
 
     def _add_verdicts(self):
         """
@@ -376,7 +395,10 @@ class RunPage:
         """
         run: AiRun = self.run
         task: AiTask | None = self.service.task_by_id.get(run.task_id)
-        step_count: int = sum(entry.kind is EntryKind.STEP for entry in run.entries)
+        step_count: int = sum(
+            entry.kind is EntryKind.STEP
+            for entry in run.entries
+        )
         facts: list[str] = [
             task.title if task else '',
             say('{count} steps', count=step_count) if step_count else '',
@@ -403,7 +425,11 @@ class RunPage:
         for title, verdict in answers:
             Buttons.default(
                 title,
-                on_click=partial(self.service.set_verdict, run=self.run, verdict=verdict),
+                on_click=partial(
+                    self.service.set_verdict,
+                    run=self.run,
+                    verdict=verdict,
+                ),
             )
 
     def _add_reason(self, reason: str):
@@ -431,7 +457,9 @@ class RunPage:
         elif self.service.can_try_again(run):
             TryAgainForm(
                 service=self.service,
-                on_start=lambda next_run: self.actions.open_run(next_run.run_id),
+                on_start=lambda next_run: self.actions.open_run(
+                    next_run.run_id,
+                ),
                 on_new_profiles=self.actions.open_rows,
             ).render(run)
 
@@ -441,7 +469,10 @@ class RunPage:
         """
         run: AiRun = self.run
         reason: str = RunWords.generate_reason(run)
-        is_shown: bool = not self.words.is_working(run) and run.verdict is not Verdict.SUCCESS
+        is_shown: bool = (
+            not self.words.is_working(run)
+            and run.verdict is not Verdict.SUCCESS
+        )
         state: tuple[object, ...] = (
             is_shown,
             run.verdict,
@@ -472,7 +503,10 @@ class RunPage:
         cells: list[tuple[str, str]] = []
         for name, text in run.text_by_name.items():
             source: ValueSource = run.source_by_name.get(name, ValueSource())
-            is_from_list: bool = source.has_list and source.list_name in run.line_by_list
+            is_from_list: bool = (
+                source.has_list
+                and source.list_name in run.line_by_list
+            )
             title: str = say('{name}, from the list', name=name) if is_from_list else name
             cells.append((title, SECRET_DOTS if book.is_secret(name) else text))
         task: AiTask | None = self.service.task_by_id.get(run.task_id)
@@ -496,6 +530,28 @@ class RunPage:
                 'click',
                 js_handler='(event) => event.currentTarget.classList.toggle("whole")',
             )
+
+    def _show_heading(self):
+        """
+        Show the title over the steps with the way to the details and back.
+        """
+        is_ended_badly: bool = (
+            not self.words.is_working(self.run)
+            and self.run.verdict is not Verdict.SUCCESS
+        )
+        title: str = say('Steps until then') if is_ended_badly else say('Steps')
+        self.heading.set_text(say('Details') if self.has_details else title)
+        self.switch_button.set_text(say('Steps') if self.has_details else say('Details'))
+        self.steps.box.set_visibility(not self.has_details)
+        self.details.box.set_visibility(self.has_details)
+
+    def _show_details(self):
+        """
+        Show the details in place of the steps.
+        """
+        self.has_details = True
+        self._show_heading()
+        self.details.show(self.run)
 
     def _show_found(self):
         """
@@ -559,7 +615,8 @@ class RunPage:
         runs: list[AiRun] = [
             other
             for other in reversed(self.service.list_batch(self.run))
-            if other is not self.run and other.run_id in self.service.agent_by_run_id
+            if other is not self.run
+            and other.run_id in self.service.agent_by_run_id
         ]
         runs.sort(key=lambda other: not other.needs_person)
         text_by_id: dict[str, str] = {
@@ -664,8 +721,10 @@ class RunPage:
         run: AiRun = self.run
         question: RunEntry | None = self._find_question()
         mode: ScreenMode = self.screen.mode
-        # Another window gives the page back, an earlier try has the last one in its place.
-        is_shown: bool = self.service.is_last_try(run) and mode is not ScreenMode.HELD
+        is_shown: bool = (
+            self.service.is_last_try(run)
+            and mode is not ScreenMode.HELD
+        )
         state: tuple[object, ...] = (
             is_shown,
             self.is_driven,
@@ -683,28 +742,6 @@ class RunPage:
             with self.talk_box:
                 self._add_talk(question)
 
-    def _show_heading(self):
-        """
-        Show the title over the steps with the way to the details and back.
-        """
-        is_ended_badly: bool = (
-            not self.words.is_working(self.run)
-            and self.run.verdict is not Verdict.SUCCESS
-        )
-        title: str = say('Steps until then') if is_ended_badly else say('Steps')
-        self.heading.set_text(say('Details') if self.has_details else title)
-        self.switch_button.set_text(say('Steps') if self.has_details else say('Details'))
-        self.steps.box.set_visibility(not self.has_details)
-        self.details.box.set_visibility(self.has_details)
-
-    def _show_details(self):
-        """
-        Show the details in place of the steps.
-        """
-        self.has_details = True
-        self._show_heading()
-        self.details.show(self.run)
-
     def _switch_details(self):
         """
         Show the details in place of the steps, or the steps again.
@@ -720,7 +757,6 @@ class RunPage:
         """
         Show the screenshot of a step in place of the live page.
         """
-        # The page of the person stays in their hands.
         if not self.is_driven:
             self.screen.show_step(step)
 

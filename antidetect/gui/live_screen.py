@@ -50,7 +50,6 @@ class LiveScreen:
         self.state: GuiState = state
         self.drivers: PageDrivers = state.ai.drivers
         self.on_change: Callable[[], object] = on_change
-        # No page around it has the button that takes control.
         self.is_alone: bool = is_alone
         self.profile_id: str = ''
         self.run: AiRun | None = None
@@ -62,7 +61,6 @@ class LiveScreen:
         self.title_by_page: dict[Page, str] = {}
         self.pages: list[Page] = []
         self.titles_at: float = 0.0
-        # Another window and the end of the browser change it too.
         self.known_mode: ScreenMode | None = None
         self.looked_at: float = 0.0
         self.shown_state: tuple[object, ...] = ()
@@ -116,7 +114,7 @@ class LiveScreen:
     @property
     def is_left(self) -> bool:
         """
-        Check if the AI waits for its page and nobody drives it: the person has left the window.
+        Check if the AI waits for its page while nobody drives it.
         """
         return (
             self.is_open
@@ -141,7 +139,11 @@ class LiveScreen:
         if not self.is_open:
             return ScreenMode.ENDED
 
-        return ScreenMode.HELD if self.drivers.find_driver(self.profile_id) else ScreenMode.LIVE
+        return (
+            ScreenMode.HELD
+            if self.drivers.find_driver(self.profile_id)
+            else ScreenMode.LIVE
+        )
 
     @staticmethod
     def _describe_address(url: str) -> str:
@@ -207,7 +209,11 @@ class LiveScreen:
         shown_page: Page | None = self._find_page()
         if self.mode is ScreenMode.STEP or not shown_page:
             host: str = self._generate_address().partition('/')[0]
-            return [ScreenTab(title=host, is_shown=True, page=None)] if host else []
+            return (
+                [ScreenTab(title=host, is_shown=True, page=None)]
+                if host
+                else []
+            )
 
         return [
             ScreenTab(
@@ -236,13 +242,19 @@ class LiveScreen:
         Read the titles of the tabs when somebody looks at them.
         """
         is_early: bool = monotonic() - self.titles_at < self.watch_interval_s
-        self.pages = self.drivers.list_tabs(self.profile_id) if self.is_open else []
+        self.pages = (
+            self.drivers.list_tabs(self.profile_id)
+            if self.is_open
+            else []
+        )
         is_watched: bool = self.state.screens.is_watched(self.profile_id)
         if is_early or not self.pages or not is_watched:
             return
 
         self.titles_at = monotonic()
-        titles: list[str] = await asyncio.gather(*map(self._read_title, self.pages))
+        titles: list[str] = await asyncio.gather(
+            *map(self._read_title, self.pages),
+        )
         self.title_by_page = dict(zip(self.pages, titles, strict=True))
 
     async def take(self):
@@ -304,7 +316,6 @@ class LiveScreen:
             if not driver or self.is_taking:
                 return
 
-            # The text of this error has what the person types.
             try:
                 step: HandStep = HandStep.model_validate(raw_step)
 
@@ -327,7 +338,7 @@ class LiveScreen:
             return
 
         self.keys_field.run_method('focus')
-        await self.driver.open(address)
+        await self.driver.open_address(address)
 
     async def _move(self, move: Callable[[PageDriver], object]):
         """
@@ -407,7 +418,7 @@ class LiveScreen:
         with self.tabs_box:
             for tab in tabs:
                 self._add_tab(tab=tab, can_close=len(tabs) > 1)
-            # A new tab would bring the window of a profile over the other programs.
+            # Trap: Chrome brings its window over the other programs with a new tab.
             if self.driver and not self.driver.has_window:
                 Buttons.icon(
                     icon='add',
@@ -646,8 +657,16 @@ class LiveScreen:
             return
 
         mode: ScreenMode = self.mode
-        last_picture: str | None = RunPictures.find_last(self.run) if self.run else None
-        has_page: bool = not self.run or RunWords.is_working(self.run) or bool(last_picture)
+        last_picture: str | None = (
+            RunPictures.find_last(self.run)
+            if self.run
+            else None
+        )
+        has_page: bool = (
+            not self.run
+            or RunWords.is_working(self.run)
+            or bool(last_picture)
+        )
         self.box.set_visibility(has_page)
         tabs: list[ScreenTab] = self._list_tabs()
         address: str = self._generate_address()
@@ -694,7 +713,10 @@ class LiveScreen:
         """
         Show a profile or the work of its AI, call it again when something may have changed there.
         """
-        is_other: bool = profile_id != self.profile_id or (run is None) != (self.run is None)
+        is_other: bool = (
+            profile_id != self.profile_id
+            or (run is None) != (self.run is None)
+        )
         if is_other or (run and self.run and run.run_id != self.run.run_id):
             self.leave()
             self.step = None
@@ -717,7 +739,11 @@ class LiveScreen:
         Follow the page, its tabs and the person who drives it.
         """
         driver: PageDriver | None = self.driver
-        pause_s: float = self.drive_interval_s if driver else self.watch_interval_s
+        pause_s: float = (
+            self.drive_interval_s
+            if driver
+            else self.watch_interval_s
+        )
         is_early: bool = monotonic() - self.looked_at < pause_s * 0.9
         if is_early or not self.profile_id:
             return

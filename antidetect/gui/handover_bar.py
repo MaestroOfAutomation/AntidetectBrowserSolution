@@ -93,7 +93,6 @@ class HandoverBar:
         """
         Show the requests as they are now.
         """
-        # The person who drives a page needs no line about it, programs wait for them too.
         handovers: dict[str, Handover] = {
             profile_id: handover
             for profile_id, handover in self.handovers.handover_by_profile.items()

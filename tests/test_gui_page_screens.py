@@ -109,7 +109,7 @@ class Driver(SimpleNamespace):
             on_copy=None,
             taken=[],
         )
-        for name in ('open', 'show_tab', 'add_tab', 'close_tab', 'go_back', 'choose_line', 'answer_dialog', 'give_files'):
+        for name in ('open_address', 'show_tab', 'add_tab', 'close_tab', 'go_back', 'choose_line', 'answer_dialog', 'give_files'):
             setattr(self, name, AsyncMock())
         self.take = self.taken.append
 
@@ -515,10 +515,10 @@ async def test_address_opens_in_tab_of_person(state: GuiState):
         screen.address_input.set_value('file:///etc/passwd')
         await screen._open_address()
         await user.should_see('Only the addresses of sites open here.')
-        drivers.driver.open.assert_not_awaited()
+        drivers.driver.open_address.assert_not_awaited()
         screen.address_input.set_value('other.example')
         await screen._open_address()
-        drivers.driver.open.assert_awaited_once_with('https://other.example')
+        drivers.driver.open_address.assert_awaited_once_with('https://other.example')
 
 
 async def test_typed_text_stays_out_of_log(state: GuiState):

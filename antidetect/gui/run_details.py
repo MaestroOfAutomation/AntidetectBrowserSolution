@@ -106,7 +106,9 @@ class RunFacts:
         Add a password as dots with the buttons that show and copy it.
         """
         with ui.element('div').classes('fact-secret'):
-            label: ui.label = ui.label(text if name in self.revealed_names else SECRET_DOTS)
+            label: ui.label = ui.label(
+                text if name in self.revealed_names else SECRET_DOTS,
+            )
             label.classes('fact-value')
             Buttons.icon(
                 icon='visibility',

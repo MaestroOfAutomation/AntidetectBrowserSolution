@@ -89,7 +89,7 @@ from antidetect.structures import replace_half_emoji
 
 T = TypeVar('T')
 FINAL_ACTIONS: frozenset[ActionKind] = frozenset({ActionKind.DONE, ActionKind.FAIL})
-# A half of a click can send an order, a half of a text sends nothing.
+# Trap: a click that stops after its mousedown can still send an order, a text sends nothing.
 STOPPABLE_ACTIONS: frozenset[ActionKind] = frozenset({
     ActionKind.LOOK,
     ActionKind.SCROLL,
@@ -163,7 +163,6 @@ class Agent:
         self.page_poll_s: float = 0.1
         self.started_at: float = monotonic()
         self.waited_s: float = 0.0
-        # The clock of the run stands since then: the person is asked or drives the page.
         self.stands_since: float | None = None
         self.driven_s: float = 0.0
         self.max_cost_usd: float = max_cost_usd
@@ -203,7 +202,11 @@ class Agent:
         """
         Return how long the run has worked, without the time when it waited.
         """
-        now: float = monotonic() if self.stands_since is None else self.stands_since
+        now: float = (
+            monotonic()
+            if self.stands_since is None
+            else self.stands_since
+        )
         waited_s: float = self.waited_s + self.model.paused_s
 
         return self.run.duration_s + now - self.started_at - waited_s
@@ -233,7 +236,6 @@ class Agent:
         """
         Show a question to the person and wait for the answer.
         """
-        # The person can have taken the page before this question.
         if self.stands_since is None:
             self.stands_since = monotonic()
         self.answer = asyncio.get_running_loop().create_future()
@@ -255,7 +257,6 @@ class Agent:
             self.reader.release_choosers()
         try:
             text: str = await self.answer
-            # A script can answer while the person still drives the page.
             await self.is_given_back.wait()
 
         finally:
@@ -290,7 +291,6 @@ class Agent:
         self.is_given_back.clear()
         self.on_change()
         await self.is_page_free.wait()
-        # The way of the person does not get into the last screenshot of the AI.
         self.reader.mouse.trail.is_over = True
 
     def take_page(self, text: str):
@@ -307,7 +307,11 @@ class Agent:
         self.on_change()
         question: RunEntry = self.run.entries[-1]
         # An open 'Yes' or 'No' stays open: it is about the AI and not about the page.
-        if not self.answer or self.answer.done() or question.answers not in ((), DRIVEN_ANSWERS):
+        if (
+            not self.answer
+            or self.answer.done()
+            or question.answers not in ((), DRIVEN_ANSWERS)
+        ):
             return
 
         self.driver_text = ''
@@ -331,7 +335,11 @@ class Agent:
         self.driver_text = ''
         self.was_driven = False
 
-    async def _use_page(self, step: Coroutine[None, None, T], can_stop: bool) -> T:
+    async def _use_page(
+        self,
+        step: Coroutine[None, None, T],
+        can_stop: bool,
+    ) -> T:
         """
         Do a step on the page, one that can stop ends at once when the person takes the page.
         """
@@ -343,7 +351,6 @@ class Agent:
                 if job.done() or not self.actions.is_page_taken:
                     continue
 
-                # A number is rented or the person is asked: the page waits meanwhile.
                 if self.actions.is_page_idle:
                     self.is_page_free.set()
                 elif can_stop:
@@ -1189,7 +1196,6 @@ class Agent:
             has_looked: bool = self.has_looked
             self.has_looked = False
             self._keep_found(text_by_name=turn.found, view=view)
-            # The answer is about the page before the person took it.
             if self.was_driven:
                 continue
 

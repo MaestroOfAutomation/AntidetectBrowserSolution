@@ -1,4 +1,5 @@
 from collections.abc import Callable
+from datetime import datetime
 from functools import partial
 from typing import NamedTuple
 
@@ -23,7 +24,7 @@ from antidetect.gui.structures import ShownStep
 
 class StepLine(NamedTuple):
     """
-    Line of the steps: when, what was done and what was seen before it.
+    Line of the steps with its time, the deed and what the AI saw before it.
     """
     time_text: str
     done: str
@@ -37,7 +38,11 @@ class StepList:
     Steps of a run from the last one down, a pressed one shows its screenshot over the page.
     """
 
-    def __init__(self, words: RunWords, on_pick: Callable[[ShownStep | None], object]):
+    def __init__(
+        self,
+        words: RunWords,
+        on_pick: Callable[[ShownStep | None], object],
+    ):
         self.words: RunWords = words
         self.on_pick: Callable[[ShownStep | None], object] = on_pick
         self.run: AiRun | None = None
@@ -55,7 +60,9 @@ class StepList:
         if entry.at_s is not None:
             return entry.at_s
 
-        return (entry.created_at - self.run.entries[0].created_at).total_seconds()
+        started_at: datetime = self.run.entries[0].created_at
+
+        return (entry.created_at - started_at).total_seconds()
 
     def _is_taken_now(self, index: int) -> bool:
         """
@@ -63,7 +70,11 @@ class StepList:
         """
         is_last: bool = index == len(self.run.entries) - 1
 
-        return is_last and self.run.is_page_taken and self.run.entries[index].text == DRIVEN_TEXT
+        return (
+            is_last
+            and self.run.is_page_taken
+            and self.run.entries[index].text == DRIVEN_TEXT
+        )
 
     def _describe_question(self, index: int) -> str:
         """
@@ -115,7 +126,10 @@ class StepList:
             seen = say('You drove for {time}', time=Formatter.clock(entry.driven_s))
         close_up_url: str = ''
         if entry.close_up:
-            close_up_url = RunPictures.generate_url(run=self.run, name=entry.close_up)
+            close_up_url = RunPictures.generate_url(
+                run=self.run,
+                name=entry.close_up,
+            )
 
         return StepLine(
             time_text=Formatter.clock(self._calculate_time(entry)),
@@ -127,7 +141,7 @@ class StepList:
 
     def _generate_top_line(self) -> StepLine | None:
         """
-        Generate the line over the steps: what the run does now, or how its work was checked.
+        Generate the line over the steps with what the run does now or how its work was checked.
         """
         run: AiRun = self.run
         if run.entries and self._is_taken_now(len(run.entries) - 1):
@@ -210,12 +224,13 @@ class StepList:
             return
 
         self._mark_picked(index)
+        close_up: str | None = self.run.entries[index].close_up
         self.on_pick(
             ShownStep(
                 number=index,
                 picture_url=RunPictures.generate_url(
                     run=self.run,
-                    name=self.run.entries[index].close_up or entry.picture or entry.close_up,
+                    name=close_up or entry.picture or entry.close_up,
                 ),
                 address=entry.page_url.partition('://')[2],
                 time_text=self.shown_lines[index].time_text,
@@ -233,7 +248,11 @@ class StepList:
         Show the step above or below the picked one.
         """
         last_index: int = len(self.rows) - 1
-        index: int = last_index if self.picked_index is None else self.picked_index + step
+        index: int = (
+            last_index
+            if self.picked_index is None
+            else self.picked_index + step
+        )
         if not 1 <= index <= last_index:
             return
 
@@ -291,23 +310,29 @@ class StepList:
             self.top_line = None
             self.picked_index = None
         self.run = run
-        lines: list[StepLine] = list(map(self._generate_line, range(len(run.entries))))
+        lines: list[StepLine] = list(
+            map(self._generate_line, range(len(run.entries))),
+        )
         # Trap: Chrome drops the words that the person has selected in a line that is drawn again.
         for index, line in enumerate(lines):
-            if index < len(self.shown_lines) and line == self.shown_lines[index]:
+            if (
+                index < len(self.shown_lines)
+                and line == self.shown_lines[index]
+            ):
                 continue
 
             with self.box:
                 row: ui.element = self._add_row(line)
             row.on('click', partial(self._press, index))
-            # The task itself is no step.
             row.set_visibility(index > 0)
             if index < len(self.rows):
                 self.rows[index].delete()
                 self.rows[index] = row
             else:
                 self.rows.append(row)
-            row.move(target_index=len(self.rows) - 1 - index + bool(self.top_row))
+            row.move(
+                target_index=len(self.rows) - 1 - index + bool(self.top_row),
+            )
         self.shown_lines = lines
         self._show_top_line()
         if self.picked_index is not None:

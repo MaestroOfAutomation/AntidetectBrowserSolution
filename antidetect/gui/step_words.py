@@ -23,7 +23,11 @@ class StepWords:
         Describe a step, one without words of its own stays as the AI has done it.
         """
         for pattern, words in STEP_TITLE_BY_START.items():
-            found: re.Match[str] | None = re.search(pattern, text, flags=re.DOTALL)
+            found: re.Match[str] | None = re.search(
+                pattern,
+                text,
+                flags=re.DOTALL,
+            )
             if found:
                 parts: dict[str, str] = {
                     name: cls._shorten(part)

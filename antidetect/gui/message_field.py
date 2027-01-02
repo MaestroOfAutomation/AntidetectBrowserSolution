@@ -109,9 +109,19 @@ class MessageField:
         """
         Add the field with the button that sends its words.
         """
-        text_input: ui.textarea = self._add_input(placeholder=placeholder, on_send=on_send)
-        add_button: Callable[..., ui.button] = Buttons.primary if is_main else Buttons.default
-        send_button: ui.button = add_button(button_title, on_click=partial(on_send, text_input))
+        text_input: ui.textarea = self._add_input(
+            placeholder=placeholder,
+            on_send=on_send,
+        )
+        add_button: Callable[..., ui.button] = (
+            Buttons.primary
+            if is_main
+            else Buttons.default
+        )
+        send_button: ui.button = add_button(
+            button_title,
+            on_click=partial(on_send, text_input),
+        )
         send_button.props['title'] = say(SEND_HINT)
 
         return send_button
@@ -183,7 +193,6 @@ class MessageField:
             for source in self.state.manager.store.settings.ai_sources
         }
         with ui.element('div').classes('say-line') as line_box:
-            # The card with the reason has the same button.
             if self.run.is_cut_short:
                 line_box.classes('quiet')
             self._add_line(

@@ -302,7 +302,9 @@ class WallView:
             return
 
         if not self._has_window(session):
-            self.screen_dialog.show(self.state.manager.store.get_profile(profile_id))
+            self.screen_dialog.show(
+                self.state.manager.store.get_profile(profile_id),
+            )
             return
 
         try:
