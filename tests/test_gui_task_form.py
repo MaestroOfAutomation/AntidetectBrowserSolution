@@ -96,7 +96,7 @@ async def test_long_start_says_how_many_are_below(state: GuiState):
 
 
 async def test_silent_ai_is_named_at_button(state: GuiState, monkeypatch: pytest.MonkeyPatch):
-    """ИИ не отвечает: причина стоит и у кнопки «Start», а не только внизу формы."""
+    """ИИ не отвечает: причина стоит один раз, у кнопки «Start», и рядом с ней дорога к выбору другого ИИ."""
     async def refuse(self: ModelCatalog, url: str, key: str) -> list[ModelInfo]:
         raise ModelError('The AI does not answer: timeout')
 
@@ -108,7 +108,12 @@ async def test_silent_ai_is_named_at_button(state: GuiState, monkeypatch: pytest
         with user:
             page.open_form(task)
         await wait_until(lambda: page.form.card.ai_label.text, 'У кнопки нет причины')
-        assert page.form.card.ai_label.text == page.form.runs.source_field.model_field.problem_label.text
+        reason = page.form.card.ai_label.text
+        assert not page.form.runs.fields_box.visible
+        user.find('Choose another AI…').click()
+        assert page.form.runs.fields_box.visible
+        labels = [label for label in page.form.card.ai_label.client.elements.values() if getattr(label, 'text', '') == reason]
+        assert [label for label in labels if label.visible] == [page.form.card.ai_label]
 
 
 def read_rows(card: StartCard) -> list[tuple[str, str]]:

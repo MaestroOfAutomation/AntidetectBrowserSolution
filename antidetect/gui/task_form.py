@@ -69,6 +69,7 @@ class TaskForm:
             state=state,
             on_start=on_start,
             on_include=self._include_all,
+            on_choose_ai=self.runs.show_fields,
             on_stop_download=self._stop_download,
         )
         self.task: AiTask = AiTask()

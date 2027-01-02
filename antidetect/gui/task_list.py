@@ -64,6 +64,7 @@ class TaskList:
         self.search: str = ''
         self.unfiltered_count: int = 12
         self.prompt_limit: int = 240
+        self.has_pictures: bool = True
         self.filter: Segments = Segments(
             titles=say_titles(TASK_FILTER_TITLES),
             on_pick=self._pick,
@@ -131,8 +132,10 @@ class TaskList:
         Return how a start has ended: '2 failed, 18 success', '2 h ago: “The site wants a code”'.
         """
         now, look = self.words.describe(runs[0])
+        outcomes: str = ''
         if len(runs) > 1:
-            now = self.words.generate_outcomes(runs)
+            now = self.words.generate_outcomes(runs, most_count=2)
+            outcomes = self.words.generate_outcomes(runs)
             look = self.words.determine_look(runs)
         ago: str = self.formatter.ago(self.words.find_end(runs))
         detail: str = say(
@@ -156,7 +159,7 @@ class TaskList:
             'now': now,
             'look': look,
             'is_working': False,
-            'is_crowded': len(set(map(self.words.determine_group, runs))) > 3,
+            'outcomes': outcomes if outcomes != now else '',
             'detail': detail,
         }
 
@@ -184,19 +187,17 @@ class TaskList:
                 'plan': days,
             }
 
-        if not task.planned.next_at:
-            return {
-                'next': days,
-                'next_look': '',
-                'plan': '',
-            }
-
+        next_start: str = days
+        if task.planned.next_at:
+            next_start = Formatter.upper_start(
+                self.formatter.at(task.planned.next_at),
+            )
+        else:
+            days = ''
         refusal: str = self.service.find_refusal(task)
 
         return {
-            'next': Formatter.upper_start(
-                self.formatter.at(task.planned.next_at),
-            ),
+            'next': next_start,
             'next_look': 'warn' if refusal else '',
             'plan': say('would not start') if refusal else days,
             'plan_reason': say(
@@ -297,7 +298,7 @@ class TaskList:
         is_working: bool = any(map(self.words.is_working, runs))
         state: dict[str, object] = {
             'now': say('Not started yet'),
-            'look': '',
+            'look': 'muted',
             'is_working': False,
             'detail': '',
         }
@@ -383,9 +384,12 @@ class TaskList:
 
     def _show_columns(self):
         """
-        Show the columns that the person wants to see.
+        Show the columns that the person wants to see, pictures once a task has one.
         """
-        self.table.columns = self.columns.arrange(say_columns(TASK_COLUMNS))
+        columns: list[dict] = say_columns(TASK_COLUMNS)
+        self.table.columns = self.columns.arrange(
+            columns if self.has_pictures else columns[1:],
+        )
 
     def show(self):
         """
@@ -420,6 +424,10 @@ class TaskList:
             ))
         self.table.set_visibility(bool(rows))
         self.empty_label.set_visibility(not rows)
+        has_pictures: bool = any(row['picture'] for row in rows)
+        if rows and has_pictures is not self.has_pictures:
+            self.has_pictures = has_pictures
+            self._show_columns()
         # Chrome takes the focus of the keyboard away from a row that is drawn again.
         if rows != self.table.rows:
             self.table.rows = rows
@@ -492,6 +500,7 @@ class TaskList:
             self.month_label = ui.label()
         with ui.element('div').classes('page-words') as self.filter_box:
             self.filter.render('all')
+        self.has_pictures = True
         self.table = ui.table(
             columns=self.columns.arrange(say_columns(TASK_COLUMNS)),
             rows=[],

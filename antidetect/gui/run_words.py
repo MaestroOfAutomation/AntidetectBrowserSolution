@@ -282,22 +282,30 @@ class RunWords:
             if count_by_group[group]
         )
 
-    def generate_outcomes(self, runs: list[AiRun]) -> str:
+    def generate_outcomes(
+        self,
+        runs: list[AiRun],
+        most_count: int | None = None,
+    ) -> str:
         """
         Generate how the ended runs went, the failed ones first: '1 failed, 1 unclear, 8 success'.
         """
         count_by_group: dict[str, int] = self.count(runs)
+        groups: list[str] = [
+            group
+            for group in sorted(
+                RUN_COUNT_TEXT_BY_GROUP,
+                key=RUN_RANK_BY_GROUP.get,
+            )
+            if count_by_group[group]
+        ]
 
         return Formatter.join(
             Formatter.glue(say(
                 RUN_COUNT_TEXT_BY_GROUP[group],
                 count=count_by_group[group],
             ))
-            for group in sorted(
-                RUN_COUNT_TEXT_BY_GROUP,
-                key=RUN_RANK_BY_GROUP.get,
-            )
-            if count_by_group[group]
+            for group in groups[:most_count]
         )
 
     def determine_look(self, runs: list[AiRun]) -> str:

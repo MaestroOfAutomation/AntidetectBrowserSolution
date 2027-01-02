@@ -162,6 +162,18 @@ class NetworkGuard:
 
 
 @pytest.fixture(autouse=True)
+def forgotten_log_readers() -> Iterator[None]:
+    """
+    Каждое окно приложения подписывается на журнал навсегда. Без отписки журнал держит окна всех прошлых тестов вместе с их
+    страницами, и следующие тесты идут в несколько раз дольше.
+    """
+    known_ids = set(logger._core.handlers)
+    yield
+    for sink_id in set(logger._core.handlers) - known_ids:
+        logger.remove(sink_id)
+
+
+@pytest.fixture(autouse=True)
 def network_guard(monkeypatch: pytest.MonkeyPatch) -> Iterator[NetworkGuard]:
     """Роняет тест, который вышел в сеть, даже если код проглотил отказ: так ни один не дойдёт до провайдера."""
     guard = NetworkGuard()
