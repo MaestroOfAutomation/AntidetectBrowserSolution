@@ -125,7 +125,7 @@
 .first-form .sheet-row { grid-template-columns: 88px minmax(0, 1fr); column-gap: var(--gap-l); }
 .first-form > .q-btn { margin-left: 104px; }
 .first-columns .first-ways { grid-template-columns: minmax(0, 1fr); gap: var(--gap-xs); margin-top: var(--gap-s); }
-.first-columns .first-way { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 0 var(--gap-m); margin: 0 -12px;
+.first-columns .first-way { display: grid; grid-template-columns: 20px minmax(0, 1fr); gap: 0 var(--gap-m);
                             padding: 10px 12px; border: 0; border-radius: 8px; }
 .first-columns .first-way > .q-icon { grid-row: span 2; }
 .first-profile .card-links:not(:has(> *)) { display: none; }

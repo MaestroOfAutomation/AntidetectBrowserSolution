@@ -561,6 +561,7 @@ class CommandBook:
             ('phone-numbers', say('Phone numbers')),
             ('webhook', say('Messages about AI tasks')),
             ('api', say('Scripts and API')),
+            ('agent-files', say('Files for sites')),
             ('folders', say('Folders')),
             ('paths', say('Use another binary')),
         ]

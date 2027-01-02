@@ -227,6 +227,10 @@ class ProfilePage(ProfileFields):
             and not run_title
             and self._find_window() is not None,
         )
+        self.start_button.classes(
+            add='btn-default' if run_title else 'btn-primary',
+            remove='btn-primary' if run_title else 'btn-default',
+        )
         self.run_button.set_visibility(bool(run_title))
         self.run_button.set_text(run_title)
         self.run_button.set_icon(RUN_BUTTON_ICON_BY_ACTION.get(row['action']))

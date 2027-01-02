@@ -531,6 +531,7 @@ NUMBER_LIMITS_TEXT = (
     'gives the number back, 5sim returns the money, and the AI tries another one, {count} in a '
     'run. More of them, or one above ${price}, only after your yes.'
 )
+FIVE_SIM_NOTE = 'Numbers of 5sim for sites that send a code'
 FIVE_SIM_TEXT = (
     'A phone number and the code that comes to it can be values of a task: write {phone} and '
     '{code} there and choose “5sim number” and “5sim code” for them. The money is yours.'
@@ -1881,6 +1882,7 @@ WEBHOOK_HELP_URL_BY_NAME: dict[str, str] = {
     'Slack': 'https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/',
     'Discord': 'https://support.discord.com/hc/en-us/articles/228383668-Intro-to-Webhooks',
 }
+WEBHOOK_NOTE = 'To Slack, Discord or your server when a task ends, fails or waits for you'
 WEBHOOK_TEXT = (
     'The app writes to this address when an AI task ends, fails, does not start or waits for you: '
     'Slack, Discord, n8n or your own server. It sends the profile, the task and the state, '
@@ -1956,6 +1958,18 @@ document.addEventListener('keydown', (event) => {
 });
 </script>
 """
+# Trap: a word that is picked with two clicks gives a 'click' first, text that the mouse drags over
+# gives one at its end. On text the row waits for the second click.
+ROW_CLICK_HANDLER = """(event, row) => {
+  const cell = event.target.closest('td');
+  const isTool = event.target.closest('a, button, input, [role=button], .tag');
+  if (isTool || cell.matches('.col-actions') || cell.querySelector('.q-checkbox')) return;
+  clearTimeout(window.rowClickTimer);
+  const isWord = (node) => node.nodeType === 3 && node.data.trim();
+  const isText = [...event.target.childNodes].some(isWord);
+  const open = () => { if (getSelection().isCollapsed) emit(row); };
+  if (event.detail === 1) window.rowClickTimer = setTimeout(open, isText ? 250 : 0);
+}"""
 # Trap: Chrome on macOS selects the word under a right click before 'contextmenu'.
 # Shift+F10 and the menu key send 'contextmenu' too, to the focused element.
 ROW_MENU_SCRIPT = """
@@ -2041,7 +2055,7 @@ PLAIN_LETTERS: dict[int, str] = str.maketrans({'ı': 'i', 'đ': 'd'})
 JOINED_SIGN_PATTERN = '[々\u3040-\u30ff\u3400-\u9fff]'
 JOINED_PARTS_PATTERN = rf'{JOINED_SIGN_PATTERN}|(?:(?!{JOINED_SIGN_PATTERN}).)+'
 JOINED_PARTICLES: frozenset[str] = frozenset('をのにでがはと的')
-DEVELOPER_PARTS: frozenset[str] = frozenset({'api', 'folders', 'paths'})
+DEVELOPER_PARTS: frozenset[str] = frozenset({'api', 'agent-files', 'folders', 'paths'})
 PALETTE_WORDS: dict[str, str] = {
     'open': 'start open run launch',
     'show': 'show window open focus front',
@@ -2119,6 +2133,7 @@ PALETTE_WORDS: dict[str, str] = {
     'webhook': 'webhook messages notify notifications slack discord n8n',
     'ai': 'connect ai model key api openai openrouter gemini ollama',
     'phone-numbers': 'phone numbers sms code 5sim',
+    'agent-files': 'ai agents files folders network router',
     'browsers': 'browser abs google chrome chromium',
     'api': 'api scripts token port python curl developers',
     'folders': 'folder data path disk developers',
@@ -2432,6 +2447,7 @@ WARM_UP_BLOCKED_TEXT = 'Warm-up waits: close the browser first'
 WARM_UP_STARTS_TEXT = 'Warm-up starts'
 WARM_UPS_STOP_TEXT = 'Quitting ends the warm-up of {names}.'
 
+CONFIG_WORDS = 'Settings, proxies and AI tasks in one file'
 CONFIG_TEXT = (
     'Export the settings, AIs, proxies, AI tasks, lists and extensions into one file and import it '
     'in the app on another computer. The profiles and the runs of the tasks stay here.'
@@ -2439,9 +2455,6 @@ CONFIG_TEXT = (
 CONFIG_LOGINS_TEXT = (
     'Profiles with their logins go into a file of their own: select them on the Profiles page and '
     'choose Export with logins… under More. Import… here takes that file too.'
-)
-CONFIG_SECRET_TEXT = (
-    'The file has your passwords and keys, so it gets a password: the other computer asks for it.'
 )
 CONFIG_EXPORT_TEXT = (
     'The file has the passwords of your proxies, the keys of your AIs and all of your lists.'

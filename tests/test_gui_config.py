@@ -17,7 +17,7 @@ from antidetect.gui.constants import (
     CONFIG_FILE_SIZE_ERROR,
     CONFIG_PASSWORD_TEXT,
     CONFIG_PLANS_TITLE,
-    CONFIG_SECRET_TEXT,
+    CONFIG_WORDS,
     EXTENSION_TRUST_TEXT,
 )
 from antidetect.gui.state import GuiState
@@ -65,7 +65,7 @@ async def open_section(state: GuiState) -> AsyncIterator[User]:
 async def test_export_gives_file_with_everything(old: GuiState, tmp_path: Path):
     """Слабый пароль и опечатка остаются в своих полях, с хорошим паролем кнопка отдаёт файл, который читает импорт."""
     async with open_section(old) as user:
-        await user.should_see(CONFIG_SECRET_TEXT)
+        await user.should_see(CONFIG_WORDS)
         press_button(user, title='Export…')
         await user.should_see(CONFIG_EXPORT_TEXT)
         type_password(user, password='short')

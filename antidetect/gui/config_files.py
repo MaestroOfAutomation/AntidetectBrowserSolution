@@ -20,8 +20,8 @@ from antidetect.gui.constants import (
     CONFIG_PASSWORD_TEXT,
     CONFIG_PLANS_TITLE,
     CONFIG_PROFILES_TEXT,
-    CONFIG_SECRET_TEXT,
     CONFIG_TEXT,
+    CONFIG_WORDS,
     EXPORT_PASSWORD_HINT,
     EXTENSION_TRUST_TEXT,
     FILE_PICK_HANDLER,
@@ -214,7 +214,11 @@ class ConfigExportDialog(NewPasswordDialog):
         """
         self._show(
             title=say('Export for another computer'),
-            texts=[say(CONFIG_EXPORT_TEXT), say(EXPORT_PASSWORD_HINT)],
+            texts=[
+                say(CONFIG_TEXT),
+                say(CONFIG_EXPORT_TEXT),
+                say(EXPORT_PASSWORD_HINT),
+            ],
             button_title=say('Export'),
         )
 
@@ -359,7 +363,7 @@ class ConfigSection:
 
     def render(self):
         """
-        Add the section to the current container.
+        Add the row to the current container.
         """
         self.upload = ui.upload(
             max_file_size=TRANSFER_FILE_SIZE_LIMIT,
@@ -370,13 +374,14 @@ class ConfigSection:
         self.upload.classes('hidden')
         self.upload.on('uploading', self.profile_upload.show_reading, args=[])
         self.upload.on('failed', self.profile_upload.hide_reading, args=[])
-        with PropertySheet.add_section(title=say('Another computer'), part='config'):
-            ui.label(say(CONFIG_TEXT))
-            with ui.element('div').classes('sheet-line'):
-                Buttons.default(say('Export…'), on_click=self._ask_new_password)
-                Buttons.default(say('Import…')).on(
-                    'click',
-                    js_handler=FILE_PICK_HANDLER.replace('UPLOAD_ID', str(self.upload.id)),
-                )
-            ui.label(say(CONFIG_SECRET_TEXT)).classes('hint')
-            ui.label(say(CONFIG_LOGINS_TEXT)).classes('hint')
+        with ui.element('div').classes('folded-row') as row:
+            row.props['data-part'] = 'config'
+            with PropertySheet.add_row(say('Another computer')):
+                with ui.element('div').classes('sheet-line words-line'):
+                    ui.label(say(CONFIG_WORDS)).classes('words')
+                    Buttons.link(say('Export…'), on_click=self._ask_new_password)
+                    Buttons.link(say('Import…')).on(
+                        'click',
+                        js_handler=FILE_PICK_HANDLER.replace('UPLOAD_ID', str(self.upload.id)),
+                    )
+                ui.label(say(CONFIG_LOGINS_TEXT)).classes('hint')
