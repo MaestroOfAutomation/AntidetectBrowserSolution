@@ -2,7 +2,6 @@ import sys
 import time
 from collections.abc import Callable
 from functools import partial
-from pathlib import Path
 
 from nicegui import ui
 from pydantic import JsonValue
@@ -48,6 +47,7 @@ from antidetect.gui.state import GuiState
 from antidetect.gui.sticky_field import StickyActions
 from antidetect.gui.structures import (
     FingerprintSummary,
+    PlannedLaunch,
     SummaryLine,
     SummaryNote,
 )
@@ -289,24 +289,22 @@ class FingerprintSummarizer:
 
         return notes
 
-    def summarize(self, profile: Profile) -> FingerprintSummary:
+    def plan_launch(self, profile: Profile) -> PlannedLaunch:
         """
-        Summarize what sites see of a profile with the last check of its proxy.
+        Plan the next start of a profile with the last check of its proxy.
         """
         proxy: Proxy | None = None
         geo: GeoInfo | None = None
-        has_no_place: bool = self.manager.own_ip.is_forbidden(profile)
+        has_place: bool = not self.manager.own_ip.is_forbidden(profile)
         try:
             proxy, geo = self.manager.determine_proxy(profile)
 
         except ProxyNotFoundError:
-            has_no_place = True
+            has_place = False
 
-        browser_path: Path = self.store.determine_browser_path(profile)
-        setup: ChromeSetup = ChromeSetup(self.store.settings)
-        plan: LaunchPlan = setup.generate_plan(
+        plan: LaunchPlan = ChromeSetup(self.store.settings).generate_plan(
             profile=profile,
-            user_data_dir=browser_path,
+            user_data_dir=self.store.determine_browser_path(profile),
             proxy=proxy,
             browser_proxy=proxy.server if proxy else None,
             geo=geo,
@@ -314,6 +312,15 @@ class FingerprintSummarizer:
             cdp=False,
             extension_paths=[],
         )
+
+        return PlannedLaunch(plan=plan, geo=geo, has_place=has_place)
+
+    def summarize(self, profile: Profile) -> FingerprintSummary:
+        """
+        Summarize what sites see of a profile with the last check of its proxy.
+        """
+        plan, geo, has_place = self.plan_launch(profile)
+        setup: ChromeSetup = ChromeSetup(self.store.settings)
         lines: list[SummaryLine] = []
         if setup.is_identity_enabled(profile):
             lines = self.generate_device_lines(
@@ -324,7 +331,7 @@ class FingerprintSummarizer:
         is_claimed: bool = bool(setup.determine_device_platform(profile))
         if not is_claimed and sys.platform == 'linux':
             notes.append(SummaryNote(text=say(NO_GPU_NOTE), tone='warn'))
-        if has_no_place:
+        if not has_place:
             return FingerprintSummary(lines=lines, notes=notes)
 
         is_own_place: bool = not (plan.proxy or plan.timezone or plan.languages)

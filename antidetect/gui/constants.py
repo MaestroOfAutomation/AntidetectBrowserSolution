@@ -873,6 +873,28 @@ TIMEZONE_FORMAT_ERROR = 'No such time zone. Write one like Europe/Berlin.'
 DEVICE_PROBLEM_FIELDS: frozenset[str] = frozenset({'gpu_renderer', 'screen'})
 LOCATION_PROBLEM_FIELDS: frozenset[str] = frozenset({'language', 'timezone'})
 MORE_PROBLEM_FIELDS: frozenset[str] = frozenset({'fingerprint_config', 'seed', 'window'})
+OWN_DEVICE_TEXT = 'Each profile gets a device of its own.'
+SAME_COMPUTER_TEXT = 'Shows this computer, the same one in every such profile.'
+# 'de-DE' is 'Немецкий (Германия)' in a Russian window, the browser of the window has the names.
+LANGUAGE_NAME_TEMPLATE = (
+    '{{ new Intl.DisplayNames([window], {type: "language", languageDisplay: "standard",'
+    ' style: "short"}).of([shown]) }}'
+)
+SETTING_TITLE_BY_NAME: dict[str, str] = {
+    'logins': 'Logins',
+    'pages': 'Opens with',
+    'extensions': 'Extensions',
+    'cookies': 'Cookies',
+    'warm_up': 'Warm-up',
+    'tasks': 'AI tasks',
+    'window': 'Window',
+    'developers': 'For developers',
+}
+RUN_BUTTON_TITLE_BY_ACTION: dict[str, str] = {
+    'watch': 'Watch',
+    'answer': 'Answer',
+    'give_back': 'Give back',
+}
 SEED_HINT = 'The device and the noise of canvas and WebGL come from this number.'
 SEED_DEVICE_HINT = 'The device comes from this number.'
 CANVAS_NOISE_TEXT = 'Noise of this profile'
@@ -1875,6 +1897,10 @@ document.addEventListener('keydown', (event) => {
   if (event.code === 'Escape') {
     const clear = document.querySelector('.bulk-clear');
     if (clear?.offsetParent) clear.click();
+    const back = [...document.querySelectorAll('.page-back')].find((shown) => shown.offsetParent);
+    if (!back || event.target.closest('.screen') || document.querySelector('.screen.large')) return;
+    if (event.target.matches('input, textarea')) event.target.blur();
+    else back.click();
     return;
   }
   if (event.target.closest('input, textarea, select, [contenteditable="true"]')) return;

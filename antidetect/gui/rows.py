@@ -245,7 +245,7 @@ class RowGenerator:
         if not status:
             return self._generate_place_cells(entry) | copy_cells
 
-        child: ProxyChild = self.families.get_child(profile.profile_id)
+        child: ProxyChild = self._generate_child(profile)
         if child.is_alive is False and not self.state.find_exit_news(profile):
             return copy_cells | self._generate_failed_cells(child)
 
@@ -267,6 +267,14 @@ class RowGenerator:
             'location_sort': '~',
         }
 
+    def _generate_child(self, profile: Profile) -> ProxyChild:
+        """
+        Generate the exit of a profile as the data folder knows it, a new one is not there yet.
+        """
+        return self.families.generate_child(
+            self.store.profile_by_id.get(profile.profile_id, profile),
+        )
+
     def has_own_exit(self, profile: Profile) -> bool:
         """
         Check if a profile has a session or a port of its own on its proxy.
@@ -278,7 +286,7 @@ class RowGenerator:
         Check if the last check of the exit IP of a profile failed.
         """
         if self.has_own_exit(profile):
-            return self.families.get_child(profile.profile_id).is_alive is False
+            return self._generate_child(profile).is_alive is False
 
         entry: ProxyEntry | None = self.store.proxy_by_id.get(
             profile.proxy_id or '',
@@ -355,7 +363,7 @@ class RowGenerator:
         Check if a proxy has refused its login, another IP of it does not help then.
         """
         if self.has_own_exit(profile):
-            error: str = self.families.get_child(profile.profile_id).error
+            error: str = self._generate_child(profile).error
         else:
             error = self.store.get_proxy(profile.proxy_id).check.error
 
@@ -482,26 +490,40 @@ class RowGenerator:
 
         return say('Same device as {neighbours}', neighbours=neighbours)
 
-    def _generate_browser_name(self, browser: BrowserKind) -> str:
+    def generate_browser_name(self, browser: BrowserKind) -> str:
         """
         Generate a browser with its version: 'ABS 160', 'ABS' when it is not installed.
         """
         if browser not in self.browser_name_by_kind:
             setup: ChromeSetup = ChromeSetup(self.store.settings)
-            version: str = setup.find_browser_version(browser) or ''
+            # Trap: patchright knows the version of its Chromium before the download.
+            version: str = (
+                ''
+                if self.state.is_download_needed(browser)
+                else setup.find_browser_version(browser) or ''
+            )
             title: str = BROWSER_SHORT_TITLE_BY_KIND[browser]
             major: str = version.split('.', maxsplit=1)[0]
             self.browser_name_by_kind[browser] = f'{title} {major}'.strip()
 
         return self.browser_name_by_kind[browser]
 
-    def _generate_browser_note(self, profile: Profile) -> str:
+    def is_browser_missing(self, browser: BrowserKind) -> bool:
+        """
+        Check if a browser is not installed.
+        """
+        title: str = BROWSER_SHORT_TITLE_BY_KIND[browser]
+
+        return self.generate_browser_name(browser) == title
+
+    def generate_browser_note(self, profile: Profile) -> str:
         """
         Generate the browser of a profile when it is not what people expect: 'ABS · not installed',
         'ABS 159' while ABS 160 is installed.
         """
-        name: str = self._generate_browser_name(profile.browser)
-        if name == BROWSER_SHORT_TITLE_BY_KIND[profile.browser]:
+        if self.is_browser_missing(profile.browser):
+            name: str = BROWSER_SHORT_TITLE_BY_KIND[profile.browser]
+
             return f'{name} · {Formatter.lower_start(say("Not installed"))}'
 
         session: BrowserSession | None = self.state.manager.get_session(
@@ -525,8 +547,8 @@ class RowGenerator:
         setup: ChromeSetup = ChromeSetup(self.store.settings)
         device: ShownDevice = setup.describe_device(profile)
         name: str = Formatter.device_names(device.title)[0]
-        browser_name: str = self._generate_browser_name(profile.browser)
-        problem: str = self._generate_browser_note(profile)
+        browser_name: str = self.generate_browser_name(profile.browser)
+        problem: str = self.generate_browser_note(profile)
         note: str = problem or browser_name
         is_abs: bool = profile.browser is BrowserKind.ABS
         if is_abs and device.gpu_name and not problem:

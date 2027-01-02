@@ -19,7 +19,7 @@ from antidetect.gui.widgets import Toast
 from antidetect.manager import ProfileManager
 from antidetect.profile_templates import ProfileTemplates
 from antidetect.structures import BrowserKind, FingerprintPlatform, Profile
-from tests.conftest import needs_posix, wait_until
+from tests.conftest import needs_posix, show_editor, wait_until
 from tests.test_gui_proxies import add_proxy
 
 
@@ -308,7 +308,7 @@ async def test_new_profile_takes_template(state: GuiState):
     """В панели нового профиля шаблон меняет настройки, а имя, заметки и прокси человека остаются."""
     entry = add_proxy(state, '203.0.113.7:8080')
     editor = ProfileEditor(state=state, starter=ProfileStarter(state), on_created=lambda profile_id: None)
-    async with user_simulation(lambda: editor.show(None)) as user:
+    async with user_simulation(partial(show_editor, editor, None)) as user:
         await user.open('/')
         editor.form.name = 'Anna'
         editor.form.notes = 'mine'
@@ -333,7 +333,7 @@ async def test_no_template_row_without_templates(state: GuiState):
     """Пока шаблонов нет, в панели нового профиля нет и строки про них."""
     ProfileTemplates(state.manager.store).delete('Germany')
     editor = ProfileEditor(state=state, starter=ProfileStarter(state), on_created=lambda profile_id: None)
-    async with user_simulation(lambda: editor.show(None)) as user:
+    async with user_simulation(partial(show_editor, editor, None)) as user:
         await user.open('/')
         await user.should_see('Notes')
         await user.should_not_see('Template')

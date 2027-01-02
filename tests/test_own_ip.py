@@ -1,4 +1,5 @@
 import json
+from functools import partial
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
@@ -32,7 +33,7 @@ from antidetect.store import ProxyNotFoundError
 from antidetect.structures import BrowserKind, GeoInfo, Profile, ProfileStatus, StickyExit
 from antidetect.warm_up.service import NewExitError, WarmUpService
 from antidetect.warm_up.structures import WarmUpRequest
-from tests.conftest import add_browser_data, wait_until
+from tests.conftest import add_browser_data, show_editor, wait_until
 
 BERLIN = GeoInfo(ip='198.51.100.1', country_code='DE', city='Berlin', timezone='Europe/Berlin')
 LOST_TEXT = (
@@ -408,7 +409,7 @@ async def test_editor_offers_exception(
         stand.forbid()
     state = GuiState(stand.manager)
     editor = ProfileEditor(state=state, starter=ProfileStarter(state), on_created=lambda profile_id: None)
-    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
+    async with user_simulation(partial(show_editor, editor, profile.profile_id)) as user:
         await user.open('/')
         if not is_shown:
             await user.should_not_see(ALLOWS_OWN_IP_TITLE)

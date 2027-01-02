@@ -1,5 +1,6 @@
 import asyncio
 from collections.abc import AsyncIterator, Callable
+from functools import partial
 from pathlib import Path
 from unittest.mock import AsyncMock
 
@@ -30,6 +31,7 @@ from antidetect.structures import (
 from antidetect.subscription import SubscriptionError, Subscriptions
 from antidetect.tunnel_engine import EngineInstallError, TunnelEngine
 from antidetect.warm_up.structures import WarmUpPlan, WarmUpRun, WarmUpStatus
+from tests.conftest import show_editor
 from tests.test_gui_cookies import wait_for
 from tests.test_links import WIREGUARD_FILE
 
@@ -244,7 +246,7 @@ async def test_wireguard_file_goes_into_profile(state: GuiState, checked_ids: li
     """В поле профиля вставлен целый файл WireGuard: он сохранён и выбран, под полем предложена загрузка."""
     profile = state.manager.store.save_profile(Profile(name='Shop'))
     editor = ProfileEditor(state=state, starter=ProfileStarter(state), on_created=lambda profile_id: None)
-    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
+    async with user_simulation(partial(show_editor, editor, profile.profile_id)) as user:
         await user.open('/')
         await user.should_not_see('Download, 23 MB')
         with user:

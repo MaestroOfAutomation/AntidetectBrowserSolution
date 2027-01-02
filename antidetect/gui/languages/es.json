@@ -46,7 +46,6 @@
   "Saved. Applies after a restart.": "Guardado. Se aplicará al reiniciar.",
   "Saved": "Guardado",
   "Stopping": "Cerrando",
-  "What sites see after a restart": "Lo que verán los sitios al reiniciar",
   "What sites see": "Lo que ven los sitios",
   "New fingerprint…": "Nueva huella…",
   "New fingerprint": "Nueva huella",
@@ -2797,7 +2796,6 @@
   "Delete the template": "Eliminar la plantilla",
   "Save as a template": "Guardar como plantilla",
   "A number is added to each one.": "A cada uno se le añade un número.",
-  "Each profile gets a device of its own.": "Cada perfil recibe su propio dispositivo.",
   "Empty the trash?": "¿Vaciar la papelera?",
   "Download, {megabytes} MB": "Descargar, {megabytes} MB",
   "About Mihomo": "Sobre Mihomo",
@@ -3246,6 +3244,40 @@
   "Reset columns": "Restablecer las columnas",
   "Reset the columns of all tables": "Restablecer las columnas de todas las tablas",
   "Add a note": "Añadir una nota",
+  "Device and browser": "Dispositivo y navegador",
+  "Language and time": "Idioma y hora",
+  "Not known yet": "Aún no se sabe",
+  "Both follow the IP of the proxy": "Ambos siguen la IP del proxy",
+  "Chosen by you: {names}": "Elegido por ti: {names}",
+  "Screen {size}": "Pantalla {size}",
+  "Shows this computer, the same one in every such profile.": "Muestra este equipo, el mismo en todos los perfiles así.",
+  "Each profile gets a device of its own.": "Cada perfil recibe su propio dispositivo.",
+  "Paste another proxy": "Pega otro proxy",
+  "What happened": "Qué pasó",
+  "All {count} starts": {
+    "one": "{count} inicio",
+    "other": "Los {count} inicios"
+  },
+  "Opens with": "Se abre con",
+  "Warm-up": "Calentamiento",
+  "{count} saved tabs": {
+    "one": "{count} pestaña guardada",
+    "other": "{count} pestañas guardadas"
+  },
+  "{count} in every profile": {
+    "one": "{count} en todos los perfiles",
+    "other": "{count} en todos los perfiles"
+  },
+  "{count} with a 2FA code": {
+    "one": "{count} con código 2FA",
+    "other": "{count} con código 2FA"
+  },
+  "Counted when the profile is closed": "Se cuentan con el perfil cerrado",
+  "Not warmed up yet": "Aún sin calentar",
+  "Any size": "Cualquier tamaño",
+  "CDP port": "Puerto CDP",
+  "Add a tag": "Añadir una etiqueta",
+  "profile|Opened": "Se abrió",
   "The note of {name} is saved.": "La nota de {name} se ha guardado.",
   "columns table width size reset show hide": "columnas tabla ancho tamaño restablecer mostrar ocultar",
   "The AI finds it": "Lo encuentra la IA",
@@ -3266,7 +3298,6 @@
   "runs|{count} work": "{count} en marcha",
   "runs|{count} wait": "{count} en espera",
   "Now and last time": "Ahora y la última vez",
-  "What happened": "Qué pasó",
   "Took {length}": "Duró {length}",
   "ended {moment}": "terminó {moment}",
   "Schedule off": "Horario apagado",
@@ -3535,5 +3566,7 @@
   "Open shop.example and create an account with {email} and {password}. Make up the name, accept the terms, refuse the newsletter. When the site sends a code to the email, ask me for it. Write down the name of the account.": "Abre shop.example y crea una cuenta con {email} y {password}. Inventa el nombre, acepta las condiciones y rechaza el boletín. Cuando el sitio envíe un código al correo, pídemelo. Anota el nombre de la cuenta.",
   "Open shop.example/contact and send the form there with {name}, {email} and {question}. Write down the number of the request.": "Abre shop.example/contact y envía el formulario con {name}, {email} y {question}. Anota el número de la solicitud.",
   "Open shop.example and look if this profile is still logged in. If it is, write down the name of the account. If the site asks for a login, do not log in: the task has failed.": "Abre shop.example y mira si este perfil sigue con la sesión iniciada. Si es así, anota el nombre de la cuenta. Si el sitio pide iniciar sesión, no lo hagas: la tarea ha fallado.",
-  "Without a window.": "Sin ventana."
+  "Without a window.": "Sin ventana.",
+  "Not started": "Sin iniciar",
+  "Starts {moment}": "Próximo inicio: {moment}"
 }

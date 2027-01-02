@@ -602,5 +602,13 @@
   "{count} lines are added to {name}.": {
     "one": "{count} line is added to {name}.",
     "other": "{count} lines are added to {name}."
+  },
+  "All {count} starts": {
+    "one": "{count} start",
+    "other": "All {count} starts"
+  },
+  "{count} saved tabs": {
+    "one": "{count} saved tab",
+    "other": "{count} saved tabs"
   }
 }

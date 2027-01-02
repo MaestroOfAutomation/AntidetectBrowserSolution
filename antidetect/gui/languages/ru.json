@@ -49,7 +49,6 @@
   "Saved. Applies after a restart.": "Сохранено. Сработает после перезапуска.",
   "Saved": "Сохранено",
   "Stopping": "Закрывается",
-  "What sites see after a restart": "Что увидят сайты после перезапуска",
   "What sites see": "Что видят сайты",
   "New fingerprint…": "Новый отпечаток…",
   "New fingerprint": "Новый отпечаток",
@@ -3020,7 +3019,6 @@
   "Delete the template": "Удалить шаблон",
   "Save as a template": "Сохранить как шаблон",
   "A number is added to each one.": "К каждому имени добавится номер.",
-  "Each profile gets a device of its own.": "У каждого профиля будет своё устройство.",
   "Empty the trash?": "Очистить корзину?",
   "Download, {megabytes} MB": "Скачать, {megabytes} МБ",
   "About Mihomo": "О Mihomo",
@@ -3500,6 +3498,48 @@
   "Reset columns": "Вернуть столбцы как были",
   "Reset the columns of all tables": "Вернуть столбцы всех таблиц как были",
   "Add a note": "Добавить заметку",
+  "Device and browser": "Устройство и браузер",
+  "Language and time": "Язык и время",
+  "Not known yet": "Пока неизвестно",
+  "Both follow the IP of the proxy": "Оба следуют за IP прокси",
+  "Chosen by you: {names}": "Выбрано вами: {names}",
+  "Screen {size}": "Экран {size}",
+  "Shows this computer, the same one in every such profile.": "Показывает этот компьютер, один и тот же во всех таких профилях.",
+  "Each profile gets a device of its own.": "У каждого профиля будет своё устройство.",
+  "Paste another proxy": "Вставьте другой прокси",
+  "What happened": "Что произошло",
+  "All {count} starts": {
+    "one": "Все запуски: {count}",
+    "few": "Все запуски: {count}",
+    "many": "Все запуски: {count}",
+    "other": "Все запуски: {count}"
+  },
+  "Opens with": "Открывает",
+  "Warm-up": "Прогрев",
+  "{count} saved tabs": {
+    "one": "{count} сохранённая вкладка",
+    "few": "{count} сохранённые вкладки",
+    "many": "{count} сохранённых вкладок",
+    "other": "{count} сохранённые вкладки"
+  },
+  "{count} in every profile": {
+    "one": "{count} во всех профилях",
+    "few": "{count} во всех профилях",
+    "many": "{count} во всех профилях",
+    "other": "{count} во всех профилях"
+  },
+  "{count} with a 2FA code": {
+    "one": "с кодом 2FA: {count}",
+    "few": "с кодом 2FA: {count}",
+    "many": "с кодом 2FA: {count}",
+    "other": "с кодом 2FA: {count}"
+  },
+  "Counted when the profile is closed": "Посчитаем, когда профиль закроется",
+  "Not warmed up yet": "Ещё не прогрет",
+  "Any size": "Любого размера",
+  "CDP port": "Порт CDP",
+  "Add a tag": "Добавить тег",
+  "profile|Opened": "Открылся",
   "The note of {name} is saved.": "Заметка профиля {name} сохранена.",
   "columns table width size reset show hide": "столбцы колонки таблица ширина размер вернуть сбросить показать скрыть",
   "The AI finds it": "Находит ИИ",
@@ -3530,7 +3570,6 @@
     "other": "{count} ждут"
   },
   "Now and last time": "Сейчас и в прошлый раз",
-  "What happened": "Что произошло",
   "Took {length}": "Заняло {length}",
   "ended {moment}": "закончено {moment}",
   "Schedule off": "Расписание выкл.",
@@ -3827,5 +3866,7 @@
   "Open shop.example and create an account with {email} and {password}. Make up the name, accept the terms, refuse the newsletter. When the site sends a code to the email, ask me for it. Write down the name of the account.": "Открой shop.example и создай аккаунт с {email} и {password}. Имя придумай, условия прими, от рассылки откажись. Когда сайт пришлёт код на почту, спроси его у меня. Запиши имя аккаунта.",
   "Open shop.example/contact and send the form there with {name}, {email} and {question}. Write down the number of the request.": "Открой shop.example/contact и отправь там форму: {name}, {email} и {question}. Запиши номер обращения.",
   "Open shop.example and look if this profile is still logged in. If it is, write down the name of the account. If the site asks for a login, do not log in: the task has failed.": "Открой shop.example и посмотри, вошёл ли ещё этот профиль в аккаунт. Если да, запиши имя аккаунта. Если сайт просит войти, не входи: задача не удалась.",
-  "Without a window.": "Без окна."
+  "Without a window.": "Без окна.",
+  "Not started": "Не запускалась",
+  "Starts {moment}": "Запуск {moment}"
 }

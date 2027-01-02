@@ -46,7 +46,6 @@
   "Saved. Applies after a restart.": "Salvo. Vale depois de reiniciar.",
   "Saved": "Salvo",
   "Stopping": "Fechando",
-  "What sites see after a restart": "O que os sites vão ver depois de reiniciar",
   "What sites see": "O que os sites veem",
   "New fingerprint…": "Novo fingerprint…",
   "New fingerprint": "Novo fingerprint",
@@ -2791,7 +2790,6 @@
   "Delete the template": "Excluir o modelo",
   "Save as a template": "Salvar como modelo",
   "A number is added to each one.": "Cada um recebe um número.",
-  "Each profile gets a device of its own.": "Cada perfil recebe um dispositivo próprio.",
   "Empty the trash?": "Esvaziar a lixeira?",
   "Download, {megabytes} MB": "Baixar, {megabytes} MB",
   "About Mihomo": "Sobre o Mihomo",
@@ -3240,6 +3238,40 @@
   "Reset columns": "Redefinir as colunas",
   "Reset the columns of all tables": "Redefinir as colunas de todas as tabelas",
   "Add a note": "Adicionar uma nota",
+  "Device and browser": "Dispositivo e navegador",
+  "Language and time": "Idioma e hora",
+  "Not known yet": "Ainda não se sabe",
+  "Both follow the IP of the proxy": "Os dois seguem o IP do proxy",
+  "Chosen by you: {names}": "Escolhido por você: {names}",
+  "Screen {size}": "Tela {size}",
+  "Shows this computer, the same one in every such profile.": "Mostra este computador, o mesmo em todos os perfis assim.",
+  "Each profile gets a device of its own.": "Cada perfil recebe um dispositivo próprio.",
+  "Paste another proxy": "Cole outro proxy",
+  "What happened": "O que aconteceu",
+  "All {count} starts": {
+    "one": "{count} início",
+    "other": "Todos os {count} inícios"
+  },
+  "Opens with": "Abre com",
+  "Warm-up": "Aquecimento",
+  "{count} saved tabs": {
+    "one": "{count} aba salva",
+    "other": "{count} abas salvas"
+  },
+  "{count} in every profile": {
+    "one": "{count} em todos os perfis",
+    "other": "{count} em todos os perfis"
+  },
+  "{count} with a 2FA code": {
+    "one": "{count} com código 2FA",
+    "other": "{count} com código 2FA"
+  },
+  "Counted when the profile is closed": "Contados quando o perfil está fechado",
+  "Not warmed up yet": "Ainda não aquecido",
+  "Any size": "Qualquer tamanho",
+  "CDP port": "Porta CDP",
+  "Add a tag": "Adicionar uma tag",
+  "profile|Opened": "Aberto",
   "The note of {name} is saved.": "A nota de {name} foi salva.",
   "columns table width size reset show hide": "colunas tabela largura tamanho redefinir mostrar ocultar",
   "The AI finds it": "A IA encontra",
@@ -3263,7 +3295,6 @@
   },
   "runs|{count} wait": "{count} na fila",
   "Now and last time": "Agora e da última vez",
-  "What happened": "O que aconteceu",
   "Took {length}": "Levou {length}",
   "ended {moment}": "terminou {moment}",
   "Schedule off": "Agenda desligada",
@@ -3529,5 +3560,7 @@
   "Open shop.example and create an account with {email} and {password}. Make up the name, accept the terms, refuse the newsletter. When the site sends a code to the email, ask me for it. Write down the name of the account.": "Abra shop.example e crie uma conta com {email} e {password}. Invente o nome, aceite os termos e recuse a newsletter. Quando o site enviar um código por e-mail, peça-o para mim. Anote o nome da conta.",
   "Open shop.example/contact and send the form there with {name}, {email} and {question}. Write down the number of the request.": "Abra shop.example/contact e envie o formulário com {name}, {email} e {question}. Anote o número da solicitação.",
   "Open shop.example and look if this profile is still logged in. If it is, write down the name of the account. If the site asks for a login, do not log in: the task has failed.": "Abra shop.example e veja se este perfil ainda está conectado. Se estiver, anote o nome da conta. Se o site pedir login, não entre: a tarefa falhou.",
-  "Without a window.": "Sem janela."
+  "Without a window.": "Sem janela.",
+  "Not started": "Não iniciada",
+  "Starts {moment}": "Próximo início: {moment}"
 }

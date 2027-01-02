@@ -38,7 +38,10 @@ from antidetect.gui.constants import (
 )
 from antidetect.gui.cookies import CookiesDialog
 from antidetect.gui.editor import ProfileEditor
-from antidetect.gui.fingerprint import FingerprintActions
+from antidetect.gui.fingerprint import (
+    FingerprintActions,
+    FingerprintSummarizer,
+)
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.history import HistoryDialog
 from antidetect.gui.language import say, say_finished
@@ -46,6 +49,7 @@ from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.missed_warm_ups import MissedWarmUps
 from antidetect.gui.moved_profiles import ExportDialog
 from antidetect.gui.one_time import OneTimeProfile
+from antidetect.gui.profile_cards import CardView, ProfileCards
 from antidetect.gui.profile_import import ProfileImportDialog
 from antidetect.gui.proxy_children import ChildActions
 from antidetect.gui.proxy_dialog import ProxyDialog
@@ -74,7 +78,13 @@ from antidetect.gui.sticky_field import (
     SessionStateLine,
     StickyActions,
 )
-from antidetect.gui.structures import Deletion, FirstWay, PagePlace, ProfileForm
+from antidetect.gui.structures import (
+    Deletion,
+    FirstWay,
+    PagePlace,
+    PlannedLaunch,
+    ProfileForm,
+)
 from antidetect.gui.table_page import TablePage
 from antidetect.gui.tag_dialog import TagDialog
 from antidetect.gui.tag_row import TagRow
@@ -151,7 +161,12 @@ class FirstRun:
         self.form: ProfileForm = ProfileForm(
             browser=state.determine_default_browser(),
         )
-        self.profile: Profile = Profile(name='')
+        self.cards: ProfileCards = ProfileCards(
+            state=state,
+            rows=RowGenerator(state),
+            summarizer=FingerprintSummarizer(state.manager),
+        )
+        self.profile: Profile = self._draw_profile()
         self.proxy_field: ProxyField = ProxyField(state=state, form=self.form)
         self.proxy_field.state_line = SessionStateLine(
             state=state,
@@ -168,6 +183,14 @@ class FirstRun:
             form=self.form,
         )
         self.create_button: ui.button | None = None
+
+    def _draw_profile(self) -> Profile:
+        """
+        Draw the seed of the first profile, its device stands in a card before the profile is there.
+        """
+        profile: Profile = Profile(name='')
+
+        return profile.model_copy(update={'seed': self.store.draw_seed(profile)})
 
     def _generate_profile(self) -> Profile:
         """
@@ -195,9 +218,30 @@ class FirstRun:
                 setattr(self.form, name, changes[name])
         self.session_line.show()
 
+    def _show_cards(self):
+        """
+        Show what sites will see of the profile.
+        """
+        profile: Profile = self.store.complete_fingerprint(
+            self._generate_profile(),
+        )
+        row: dict = self.cards.rows.generate_profile_row(
+            profile=profile,
+            new_profile_id=None,
+        )
+        launch: PlannedLaunch = self.cards.summarizer.plan_launch(profile)
+        self.place_card.show(self.cards.generate_place(
+            row=row,
+            state_line=self.proxy_field.state_line,
+        ))
+        self.device_card.show(
+            self.cards.generate_device(row=row, launch=launch),
+        )
+        self.clock_card.show(self.cards.generate_clock(launch))
+
     def refresh(self):
         """
-        Show the saved proxies and the browser again after a change of them.
+        Show the saved proxies, the browser and what sites will see after a change of them.
         """
         self.proxy_field.refresh()
         self.proxy_field.picker_line.set_visibility(
@@ -212,6 +256,7 @@ class FirstRun:
                 browser=BROWSER_TITLE_BY_KIND[self.form.browser],
             )
         self.create_button.set_text(title)
+        self._show_cards()
 
     async def _create(self):
         """
@@ -226,7 +271,7 @@ class FirstRun:
                 update={'name': self.store.generate_name('Profile')},
             ),
         )
-        self.profile = Profile(name='')
+        self.profile = self._draw_profile()
         if profile.browser is not self.state.determine_default_browser():
             self.store.update_settings({
                 'default_browser': profile.browser,
@@ -252,33 +297,48 @@ class FirstRun:
                     ui.label(way.title).classes('name')
                     ui.label(way.text).classes('hint')
 
+    def _add_form(self):
+        """
+        Add the browser, the proxy and the button that creates the profile.
+        """
+        with ui.element('div').classes('sheet'):
+            with PropertySheet.add_row(say('Browser')):
+                self.browser_field.on_pick = self.refresh
+                self.browser_field.render()
+                self.browser_field.add_unsupported_hint()
+            with PropertySheet.add_row(say('Proxy')):
+                self.proxy_field.empty_text = (
+                    say('Optional. Without a proxy sites see your own IP.')
+                )
+                self.proxy_field.render()
+                self.session_line.render()
+        self.create_button = Buttons.primary(
+            say('Create and start'),
+            on_click=self._create,
+        )
+        self.create_button.classes('self-start')
+
     def render(self):
         """
         Add the form to the current container.
         """
-        with PageParts.add_empty(
+        box: ui.element = PageParts.add_empty(
             title=say('Create your first profile'),
             text=say(
                 'Each profile is a separate browser: its own cookies, proxy and device.',
             ),
-        ):
-            with ui.element('div').classes('sheet'):
-                with PropertySheet.add_row(say('Browser')):
-                    self.browser_field.on_pick = self.refresh
-                    self.browser_field.render()
-                    self.browser_field.add_unsupported_hint()
-                with PropertySheet.add_row(say('Proxy')):
-                    self.proxy_field.empty_text = (
-                        say('Optional. Without a proxy sites see your own IP.')
-                    )
-                    self.proxy_field.render()
-                    self.session_line.render()
-            self.create_button = Buttons.primary(
-                say('Create and start'),
-                on_click=self._create,
-            )
-            self.create_button.classes('self-start')
-            self._add_ways()
+        )
+        with box.classes('first-profile'):
+            with ui.element('div').classes('first-columns'):
+                with ui.element('div').classes('first-form'):
+                    self._add_form()
+                with ui.element('div'):
+                    self._add_ways()
+            ui.label(say('What sites see')).classes('section-title')
+            with ui.element('div').classes('fact-cards'):
+                self.place_card = CardView(say('Location'))
+                self.device_card = CardView(say('Device and browser'))
+                self.clock_card = CardView(say('Language and time'))
         self.refresh()
 
 
@@ -326,6 +386,8 @@ class ProfilesPage(TablePage):
             state=state,
             starter=self.starter,
             on_created=self._show_created,
+            run_action=self.run_action,
+            open_run=open_run,
         )
         self.check_dialog: CheckDialog = CheckDialog(
             state=state,
@@ -779,6 +841,7 @@ class ProfilesPage(TablePage):
         """
         if self.open_profiles:
             self.open_profiles()
+        self.editor.show_list()
         self.failed_ids = profile_ids
         self.view = 'list'
         self.view_button.show('list')
@@ -1524,6 +1587,7 @@ class ProfilesPage(TablePage):
         """
         Add the page to the current container.
         """
+        self.editor.render()
         self._add_legacy_notice()
         self._add_header()
         self._add_words()

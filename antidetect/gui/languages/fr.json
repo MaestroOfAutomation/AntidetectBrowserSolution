@@ -46,7 +46,6 @@
   "Saved. Applies after a restart.": "Enregistré. Pris en compte après un redémarrage.",
   "Saved": "Enregistré",
   "Stopping": "Arrêt en cours",
-  "What sites see after a restart": "Ce que verront les sites après un redémarrage",
   "What sites see": "Ce que voient les sites",
   "New fingerprint…": "Nouvelle empreinte…",
   "New fingerprint": "Nouvelle empreinte",
@@ -2785,7 +2784,6 @@
   "Delete the template": "Supprimer le modèle",
   "Save as a template": "Enregistrer comme modèle",
   "A number is added to each one.": "Chacun reçoit un numéro.",
-  "Each profile gets a device of its own.": "Chaque profil reçoit son propre appareil.",
   "Empty the trash?": "Vider la corbeille ?",
   "Download, {megabytes} MB": "Télécharger, {megabytes} Mo",
   "About Mihomo": "À propos de Mihomo",
@@ -3234,6 +3232,40 @@
   "Reset columns": "Réinitialiser les colonnes",
   "Reset the columns of all tables": "Réinitialiser les colonnes de tous les tableaux",
   "Add a note": "Ajouter une note",
+  "Device and browser": "Appareil et navigateur",
+  "Language and time": "Langue et heure",
+  "Not known yet": "Pas encore connu",
+  "Both follow the IP of the proxy": "Les deux suivent l’IP du proxy",
+  "Chosen by you: {names}": "Choisi par vous : {names}",
+  "Screen {size}": "Écran {size}",
+  "Shows this computer, the same one in every such profile.": "Montre cet ordinateur, le même dans tous ces profils.",
+  "Each profile gets a device of its own.": "Chaque profil reçoit son propre appareil.",
+  "Paste another proxy": "Collez un autre proxy",
+  "What happened": "Ce qui s’est passé",
+  "All {count} starts": {
+    "one": "{count} lancement",
+    "other": "Les {count} lancements"
+  },
+  "Opens with": "S’ouvre avec",
+  "Warm-up": "Chauffe",
+  "{count} saved tabs": {
+    "one": "{count} onglet enregistré",
+    "other": "{count} onglets enregistrés"
+  },
+  "{count} in every profile": {
+    "one": "{count} dans tous les profils",
+    "other": "{count} dans tous les profils"
+  },
+  "{count} with a 2FA code": {
+    "one": "{count} avec un code 2FA",
+    "other": "{count} avec un code 2FA"
+  },
+  "Counted when the profile is closed": "Comptés quand le profil est fermé",
+  "Not warmed up yet": "Pas encore chauffé",
+  "Any size": "Toute taille",
+  "CDP port": "Port CDP",
+  "Add a tag": "Ajouter un tag",
+  "profile|Opened": "Ouvert",
   "The note of {name} is saved.": "La note de {name} est enregistrée.",
   "columns table width size reset show hide": "colonnes tableau largeur taille réinitialiser afficher masquer",
   "The AI finds it": "L’IA le trouve",
@@ -3254,7 +3286,6 @@
   "runs|{count} work": "{count} en cours",
   "runs|{count} wait": "{count} en attente",
   "Now and last time": "Maintenant et la dernière fois",
-  "What happened": "Ce qui s’est passé",
   "Took {length}": "A duré {length}",
   "ended {moment}": "terminé {moment}",
   "Schedule off": "Planning arrêté",
@@ -3523,5 +3554,7 @@
   "Open shop.example and create an account with {email} and {password}. Make up the name, accept the terms, refuse the newsletter. When the site sends a code to the email, ask me for it. Write down the name of the account.": "Ouvre shop.example et crée un compte avec {email} et {password}. Invente le nom, accepte les conditions, refuse la newsletter. Quand le site envoie un code par e-mail, demande-le-moi. Note le nom du compte.",
   "Open shop.example/contact and send the form there with {name}, {email} and {question}. Write down the number of the request.": "Ouvre shop.example/contact et envoie le formulaire avec {name}, {email} et {question}. Note le numéro de la demande.",
   "Open shop.example and look if this profile is still logged in. If it is, write down the name of the account. If the site asks for a login, do not log in: the task has failed.": "Ouvre shop.example et regarde si ce profil est encore connecté. Si oui, note le nom du compte. Si le site demande de se connecter, ne te connecte pas : la tâche a échoué.",
-  "Without a window.": "Sans fenêtre."
+  "Without a window.": "Sans fenêtre.",
+  "Not started": "Non lancée",
+  "Starts {moment}": "Prochain lancement : {moment}"
 }

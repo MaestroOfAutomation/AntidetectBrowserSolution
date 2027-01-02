@@ -49,7 +49,6 @@
   "Saved. Applies after a restart.": "Збережено. Запрацює після перезапуску.",
   "Saved": "Збережено",
   "Stopping": "Закривається",
-  "What sites see after a restart": "Що побачать сайти після перезапуску",
   "What sites see": "Що бачать сайти",
   "New fingerprint…": "Новий відбиток…",
   "New fingerprint": "Новий відбиток",
@@ -3030,7 +3029,6 @@
   "Delete the template": "Видалити шаблон",
   "Save as a template": "Зберегти як шаблон",
   "A number is added to each one.": "До кожної назви додасться номер.",
-  "Each profile gets a device of its own.": "Кожен профіль отримає власний пристрій.",
   "Empty the trash?": "Очистити кошик?",
   "Download, {megabytes} MB": "Завантажити, {megabytes} МБ",
   "About Mihomo": "Про Mihomo",
@@ -3515,6 +3513,48 @@
   "Reset columns": "Повернути стовпці як були",
   "Reset the columns of all tables": "Повернути стовпці всіх таблиць як були",
   "Add a note": "Додати нотатку",
+  "Device and browser": "Пристрій і браузер",
+  "Language and time": "Мова й час",
+  "Not known yet": "Поки невідомо",
+  "Both follow the IP of the proxy": "Обидва відповідають IP проксі",
+  "Chosen by you: {names}": "Вибрано вами: {names}",
+  "Screen {size}": "Екран {size}",
+  "Shows this computer, the same one in every such profile.": "Показує цей комп’ютер, той самий у всіх таких профілях.",
+  "Each profile gets a device of its own.": "Кожен профіль матиме свій пристрій.",
+  "Paste another proxy": "Вставте інший проксі",
+  "What happened": "Що сталося",
+  "All {count} starts": {
+    "one": "Усі запуски: {count}",
+    "few": "Усі запуски: {count}",
+    "many": "Усі запуски: {count}",
+    "other": "Усі запуски: {count}"
+  },
+  "Opens with": "Відкриває",
+  "Warm-up": "Прогрів",
+  "{count} saved tabs": {
+    "one": "{count} збережена вкладка",
+    "few": "{count} збережені вкладки",
+    "many": "{count} збережених вкладок",
+    "other": "{count} збережені вкладки"
+  },
+  "{count} in every profile": {
+    "one": "{count} в усіх профілях",
+    "few": "{count} в усіх профілях",
+    "many": "{count} в усіх профілях",
+    "other": "{count} в усіх профілях"
+  },
+  "{count} with a 2FA code": {
+    "one": "з кодом 2FA: {count}",
+    "few": "з кодом 2FA: {count}",
+    "many": "з кодом 2FA: {count}",
+    "other": "з кодом 2FA: {count}"
+  },
+  "Counted when the profile is closed": "Порахуємо, коли профіль закриється",
+  "Not warmed up yet": "Ще не прогрітий",
+  "Any size": "Будь-якого розміру",
+  "CDP port": "Порт CDP",
+  "Add a tag": "Додати тег",
+  "profile|Opened": "Відкрився",
   "The note of {name} is saved.": "Нотатку профілю {name} збережено.",
   "columns table width size reset show hide": "стовпці колонки таблиця ширина розмір повернути скинути показати сховати",
   "The AI finds it": "Знаходить ШІ",
@@ -3545,7 +3585,6 @@
     "other": "{count} чекають"
   },
   "Now and last time": "Зараз і минулого разу",
-  "What happened": "Що сталося",
   "Took {length}": "Тривало {length}",
   "ended {moment}": "закінчено {moment}",
   "Schedule off": "Розклад вимкнено",
@@ -3842,5 +3881,7 @@
   "Open shop.example and create an account with {email} and {password}. Make up the name, accept the terms, refuse the newsletter. When the site sends a code to the email, ask me for it. Write down the name of the account.": "Відкрий shop.example і створи акаунт з {email} та {password}. Ім’я придумай, умови прийми, від розсилки відмовся. Коли сайт надішле код на пошту, спитай його в мене. Запиши ім’я акаунта.",
   "Open shop.example/contact and send the form there with {name}, {email} and {question}. Write down the number of the request.": "Відкрий shop.example/contact і надішли там форму: {name}, {email} і {question}. Запиши номер звернення.",
   "Open shop.example and look if this profile is still logged in. If it is, write down the name of the account. If the site asks for a login, do not log in: the task has failed.": "Відкрий shop.example і подивися, чи цей профіль ще ввійшов в акаунт. Якщо так, запиши ім’я акаунта. Якщо сайт просить увійти, не входь: завдання не вдалося.",
-  "Without a window.": "Без вікна."
+  "Without a window.": "Без вікна.",
+  "Not started": "Не запускалося",
+  "Starts {moment}": "Запуск {moment}"
 }

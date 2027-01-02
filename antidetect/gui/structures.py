@@ -15,7 +15,9 @@ from antidetect.structures import (
     BrowserKind,
     Extension,
     ExtensionRecord,
+    GeoInfo,
     GuiTheme,
+    LaunchPlan,
     StartPageKind,
     WebRtcPolicy,
 )
@@ -501,6 +503,45 @@ class FingerprintSummary(NamedTuple):
     """
     lines: list[SummaryLine]
     notes: list[SummaryNote]
+
+
+class PlannedLaunch(NamedTuple):
+    """
+    Launch plan of a profile with its exit, without a place the profile stays closed.
+    """
+    plan: LaunchPlan
+    geo: GeoInfo | None
+    has_place: bool
+
+
+class ProfileCard(NamedTuple):
+    """
+    Card of a profile, the value in large letters and lines under it: 'Berlin, DE', '203.0.113.7'.
+    """
+    value: str
+    lines: list[SummaryNote]
+    tone: str = ''
+    # 'en-GB', the browser of the person knows its name in their language.
+    language: str = ''
+
+
+class SettingText(NamedTuple):
+    """
+    Words of a closed row of settings: 'shop.example, mail.example', '3 logins'.
+    """
+    text: str
+    note: str = ''
+    tone: str = ''
+
+
+class ProfileEvent(NamedTuple):
+    """
+    Line of what happened in a profile, a run of the AI opens from it.
+    """
+    at: datetime
+    text: str
+    tone: str = ''
+    run_id: str = ''
 
 
 class ScheduleLine(NamedTuple):

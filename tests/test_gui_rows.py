@@ -331,6 +331,7 @@ def test_row_shows_graphics(
 ):
     """Под устройством стоит его видеокарта. Браузер там, где железо этого компьютера или браузер просит внимания."""
     monkeypatch.setattr(ChromeSetup, '_find_chrome_version', lambda _: (160, 0, 8201, 77))
+    monkeypatch.setattr(state, 'is_download_needed', lambda _: abs_build == 'no abs')
     if abs_build == 'no abs':
         monkeypatch.setattr(ChromeSetup, 'find_browser_version', lambda *_: None)
     profile = state.manager.store.save_profile(Profile.model_validate({'name': 'Shop', 'browser': BrowserKind.ABS} | fields))

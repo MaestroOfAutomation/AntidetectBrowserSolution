@@ -46,7 +46,6 @@
   "Saved. Applies after a restart.": "Gespeichert. Gilt nach einem Neustart.",
   "Saved": "Gespeichert",
   "Stopping": "Wird geschlossen",
-  "What sites see after a restart": "Was Websites nach einem Neustart sehen",
   "What sites see": "Was Websites sehen",
   "New fingerprint…": "Neuer Fingerabdruck…",
   "New fingerprint": "Neuer Fingerabdruck",
@@ -2791,7 +2790,6 @@
   "Delete the template": "Vorlage löschen",
   "Save as a template": "Als Vorlage speichern",
   "A number is added to each one.": "Jeder Name bekommt eine Nummer.",
-  "Each profile gets a device of its own.": "Jedes Profil bekommt ein eigenes Gerät.",
   "Empty the trash?": "Papierkorb leeren?",
   "Download, {megabytes} MB": "Herunterladen, {megabytes} MB",
   "About Mihomo": "Über Mihomo",
@@ -3243,6 +3241,40 @@
   "Reset columns": "Spalten zurücksetzen",
   "Reset the columns of all tables": "Spalten aller Tabellen zurücksetzen",
   "Add a note": "Notiz hinzufügen",
+  "Device and browser": "Gerät und Browser",
+  "Language and time": "Sprache und Zeit",
+  "Not known yet": "Noch nicht bekannt",
+  "Both follow the IP of the proxy": "Beides folgt der IP des Proxys",
+  "Chosen by you: {names}": "Von dir gewählt: {names}",
+  "Screen {size}": "Bildschirm {size}",
+  "Shows this computer, the same one in every such profile.": "Zeigt diesen Computer, in jedem solchen Profil denselben.",
+  "Each profile gets a device of its own.": "Jedes Profil bekommt ein eigenes Gerät.",
+  "Paste another proxy": "Anderen Proxy einfügen",
+  "What happened": "Was passiert ist",
+  "All {count} starts": {
+    "one": "{count} Start",
+    "other": "Alle {count} Starts"
+  },
+  "Opens with": "Öffnet mit",
+  "Warm-up": "Aufwärmen",
+  "{count} saved tabs": {
+    "one": "{count} gespeicherter Tab",
+    "other": "{count} gespeicherte Tabs"
+  },
+  "{count} in every profile": {
+    "one": "{count} in jedem Profil",
+    "other": "{count} in jedem Profil"
+  },
+  "{count} with a 2FA code": {
+    "one": "{count} mit 2FA-Code",
+    "other": "{count} mit 2FA-Code"
+  },
+  "Counted when the profile is closed": "Wird gezählt, wenn das Profil geschlossen ist",
+  "Not warmed up yet": "Noch nicht aufgewärmt",
+  "Any size": "Beliebige Größe",
+  "CDP port": "CDP-Port",
+  "Add a tag": "Tag hinzufügen",
+  "profile|Opened": "Geöffnet",
   "The note of {name} is saved.": "Die Notiz von {name} ist gespeichert.",
   "columns table width size reset show hide": "spalten tabelle breite größe zurücksetzen zeigen ausblenden",
   "The AI finds it": "Die KI findet es",
@@ -3269,7 +3301,6 @@
     "other": "{count} warten"
   },
   "Now and last time": "Jetzt und letztes Mal",
-  "What happened": "Was passiert ist",
   "Took {length}": "Dauerte {length}",
   "ended {moment}": "{moment} beendet",
   "Schedule off": "Zeitplan aus",
@@ -3535,5 +3566,7 @@
   "Open shop.example and create an account with {email} and {password}. Make up the name, accept the terms, refuse the newsletter. When the site sends a code to the email, ask me for it. Write down the name of the account.": "Öffne shop.example und erstelle ein Konto mit {email} und {password}. Denk dir den Namen aus, akzeptiere die Bedingungen, lehne den Newsletter ab. Wenn die Website einen Code per E-Mail schickt, frag mich danach. Notiere den Namen des Kontos.",
   "Open shop.example/contact and send the form there with {name}, {email} and {question}. Write down the number of the request.": "Öffne shop.example/contact und sende dort das Formular mit {name}, {email} und {question} ab. Notiere die Nummer der Anfrage.",
   "Open shop.example and look if this profile is still logged in. If it is, write down the name of the account. If the site asks for a login, do not log in: the task has failed.": "Öffne shop.example und sieh nach, ob dieses Profil noch angemeldet ist. Wenn ja, notiere den Namen des Kontos. Wenn die Website eine Anmeldung verlangt, melde dich nicht an: Die Aufgabe ist gescheitert.",
-  "Without a window.": "Ohne Fenster."
+  "Without a window.": "Ohne Fenster.",
+  "Not started": "Noch nie gestartet",
+  "Starts {moment}": "Startet {moment}"
 }

@@ -24,6 +24,48 @@ from antidetect.structures import HistoryEvent, HistoryEventKind, Profile
 from antidetect.warm_up.structures import DeedCounts
 
 
+class HistoryWords:
+    """
+    Words about the events of a profile that are no starts.
+    """
+
+    @staticmethod
+    def _describe_warm_up(event: HistoryEvent) -> str:
+        """
+        Describe a warm-up: '4 searches, 1 site, 143 new cookies'.
+        """
+        counts: DeedCounts = DeedCounts(
+            searches=event.search_count,
+            sites=event.site_count,
+            videos=event.video_count,
+        )
+
+        return Formatter.deeds(counts=counts, cookie_count=event.cookie_count)
+
+    @classmethod
+    def describe(cls, event: HistoryEvent) -> str:
+        """
+        Describe an event: '120 cookies imported', empty for a start.
+        """
+        if event.event is HistoryEventKind.COOKIES_IMPORTED:
+            return say(
+                '{number} cookies imported',
+                number=Formatter.number(event.cookie_count),
+                count=event.cookie_count,
+            )
+
+        if event.event is HistoryEventKind.VISITS_IMPORTED:
+            return say(
+                '{visits} of another browser imported',
+                visits=Formatter.visits(event.visit_count),
+            )
+
+        if event.event is HistoryEventKind.WARMED_UP:
+            return say('Warmed up: {warm_up}', warm_up=cls._describe_warm_up(event))
+
+        return say(HISTORY_TEXT_BY_EVENT.get(event.event, ''))
+
+
 class HistoryDialog:
     """
     Table of the starts of a profile with what sites saw and what changed for them.
@@ -122,19 +164,6 @@ class HistoryDialog:
             'extensions': extensions,
         }
 
-    @staticmethod
-    def _describe_warm_up(event: HistoryEvent) -> str:
-        """
-        Describe a warm-up: '4 searches, 1 site, 143 new cookies'.
-        """
-        counts: DeedCounts = DeedCounts(
-            searches=event.search_count,
-            sites=event.site_count,
-            videos=event.video_count,
-        )
-
-        return Formatter.deeds(counts=counts, cookie_count=event.cookie_count)
-
     def _generate_row(self, event: HistoryEvent, is_open: bool) -> dict:
         """
         Generate the row of an event.
@@ -142,34 +171,16 @@ class HistoryDialog:
         row: dict = {
             'key': event.at.isoformat(),
             'time': f'{event.at.astimezone():%H:%M}',
-            'text': say(HISTORY_TEXT_BY_EVENT.get(event.event, '')),
+            'text': HistoryWords.describe(event),
         }
-        if event.event is HistoryEventKind.RESET:
-            return row
-
-        if event.event is HistoryEventKind.COOKIES_IMPORTED:
-            row['text'] = say(
-                '{number} cookies imported',
-                number=Formatter.number(event.cookie_count),
-                count=event.cookie_count,
-            )
-            return row
-
-        if event.event is HistoryEventKind.VISITS_IMPORTED:
-            row['text'] = say(
-                '{visits} of another browser imported',
-                visits=Formatter.visits(event.visit_count),
-            )
-            return row
-
-        if event.event is HistoryEventKind.WARMED_UP:
-            row['text'] = say('Warmed up: {warm_up}', warm_up=self._describe_warm_up(event))
-            return row
-
-        row |= self._generate_exit_cells(event)
-        row |= self._generate_change_cells(event)
         if event.event is HistoryEventKind.STARTED:
             row |= self._generate_start_cells(event=event, is_open=is_open)
+        if event.event in {
+            HistoryEventKind.STARTED,
+            HistoryEventKind.EXIT_CHANGED,
+        }:
+            row |= self._generate_exit_cells(event)
+            row |= self._generate_change_cells(event)
 
         return row
 
