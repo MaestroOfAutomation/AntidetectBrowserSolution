@@ -103,6 +103,10 @@
   .setting-body { padding-left: 160px; }
 }
 @media (max-width: 859px) {
+  .profile-header .state-note { display: none; }
+  .profile-name { flex-shrink: 0; max-width: 32%; }
+  .about-button:has(.about-tags) { flex: 0 0 auto; max-width: 36%; }
+  .profile-header[data-tight~='main'] .btn-stopping .on-left { margin: 0; }
   .fact-cards, .profile-columns { grid-template-columns: minmax(0, 1fr); }
   .event-list { max-height: none !important; }
 }
@@ -125,3 +129,6 @@
 .first-profile .card-links:not(:has(> *)) { display: none; }
 @media (max-width: 1239px) { .first-columns { grid-template-columns: minmax(0, 1fr) 292px; gap: 24px; } }
 @media (max-width: 859px) { .first-columns { grid-template-columns: minmax(0, 1fr); } }
+@layer overrides {
+  @media (max-width: 859px) { .profile-header[data-tight~='main'] .btn-stopping .block { display: none !important; } }
+}

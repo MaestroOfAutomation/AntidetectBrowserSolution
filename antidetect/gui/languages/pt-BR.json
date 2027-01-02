@@ -276,13 +276,11 @@
   "Answer in {name}": "Responder em {name}",
   "Show": "Mostrar",
   "Note": "Nota",
-  "Works · {checked}": "Funciona · {checked}",
   "{count} IPs": {
     "one": "{count} IP",
     "other": "{count} IPs"
   },
   "After a restart": "Após reiniciar",
-  "Failed · {checked}": "Falhou · {checked}",
   "port {port}": "porta {port}",
   "Keep one IP off": "Manter o IP: não",
   "IP of the address": "IP do endereço",

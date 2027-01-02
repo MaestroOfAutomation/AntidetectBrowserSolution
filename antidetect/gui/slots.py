@@ -653,17 +653,7 @@ PROFILE_ACTIONS_SLOT = """
 </q-td>
 """
 
-CHILD_LOCATION_TEMPLATE = """
-      <span v-if="child.country_code" class="code" :class="child.place_class">
-        {{ child.country_code }}</span>
-      <span v-if="child.city" class="cut" :class="child.place_class">
-        {{ child.city }}</span>
-      <span v-if="child.location_text" class="cut" :class="child.location_class">
-        {{ child.location_text }}</span>
-      <span v-else class="mono muted ip">{{ child.ip }}</span>
-"""
-
-# A long list draws only the rows in sight, 36 px each.
+# A long list draws only the rows in sight, 48 px each.
 # Trap: a cell that spans a column hidden by theme.css makes Chrome add an empty column, and the
 # table gets narrower than the page.
 PROXY_COLUMN_WIDTH_BY_CLASS: dict[str, str] = {
@@ -705,22 +695,36 @@ PROXY_CHILDREN_TEMPLATE = f"""
                @click="() => $parent.$emit('use', props.row)"></q-btn>
       </div>
       <q-virtual-scroll v-if="props.row.children.length" :key="props.row.proxy_id"
-                        :items="props.row.children" :virtual-scroll-item-size="36"
+                        :items="props.row.children" :virtual-scroll-item-size="48"
                         class="children-list" v-slot="{{ item: child }}">
         <div class="child" :key="child.profile_id">
-          <div class="cell">
+          <div class="child-name">
             <span class="state" :title="child.is_running ? '[[Running]]' : ''">
               <span v-if="child.is_running" class="dot"></span>
             </span>
             <button type="button" class="text-button name cut"
                     @click="() => $parent.$emit('open_child', child)">{{{{ child.name }}}}</button>
           </div>
-          <div class="cell" :title="child.location_title">
-            <q-spinner v-if="child.is_busy" size="12px"></q-spinner>{CHILD_LOCATION_TEMPLATE}
+          <div class="two-lines" :title="child.location_title">
+            <div class="first-line">
+              <q-spinner v-if="child.is_busy" size="12px"></q-spinner>
+              <span class="cut" :class="child.location_class">{{{{ child.location_text }}}}</span>
+            </div>
+            <div v-if="child.ip || child.session_text" class="second-line">
+              <span class="cut">{{{{ child.ip }}}}<template
+                v-if="child.ip && child.session_text"> · </template><span
+                :class="child.session_class">{{{{ child.session_text }}}}</span></span>
+            </div>
           </div>
-          <span class="muted cut" :class="child.session_class">{{{{ child.session_text }}}}</span>
-          <span class="cut" :class="child.check_class">{{{{ child.check_text }}}}</span>
-          <div class="cell row-actions">
+          <div class="two-lines">
+            <div class="first-line">
+              <span class="cut" :class="child.check_class">{{{{ child.check_text }}}}</span>
+            </div>
+            <div v-if="child.check_note" class="second-line">
+              <span class="cut">{{{{ child.check_note }}}}</span>
+            </div>
+          </div>
+          <div class="row-actions">
             <q-btn v-if="props.row.has_own_exits" flat no-caps label="[[New IP]]"
                    class="btn-row" :disable="child.is_busy" :title="child.renew_title"
                    :aria-label="'[[New IP for {{name}}]]'.replace('{{name}}', () => child.name)"

@@ -311,7 +311,6 @@
   "Answer in {name}": "Відповісти в {name}",
   "Show": "Показати",
   "Note": "Нотатка",
-  "Works · {checked}": "Працює · {checked}",
   "{count} IPs": {
     "one": "IP: {count}",
     "few": "IP: {count}",
@@ -319,7 +318,6 @@
     "other": "IP: {count}"
   },
   "After a restart": "Після перезапуску",
-  "Failed · {checked}": "Збій · {checked}",
   "port {port}": "порт {port}",
   "Keep one IP off": "Не тримати один IP",
   "IP of the address": "IP з адреси",

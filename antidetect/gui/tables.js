@@ -142,6 +142,23 @@ const tableColumns = (() => {
     return {columns, left};
   };
 
+  // Where the text of each column begins, for the rows under a row. A hidden column begins halfway
+  // to the next one, the buttons of a wide table stay at the edge of the window.
+  const showPlaces = (table) => {
+    const start = table.querySelector('.q-table').getBoundingClientRect().left;
+    const middle = findMiddle(table);
+    const edge = middle.getBoundingClientRect().left + parseFloat(getComputedStyle(middle).paddingLeft);
+    const titles = [...table.querySelectorAll('thead th[data-column]')];
+    const places = titles.map((title) => title.offsetWidth
+      && title.getBoundingClientRect().left + parseFloat(getComputedStyle(title).paddingLeft)
+      - (title.dataset.column === 'actions' ? edge : start));
+    titles.forEach((title, index) => {
+      const next = places.find((place, other) => place && other > index);
+      places[index] ||= ((places[index - 1] ?? 0) + (next ?? 0)) / 2;
+      table.style.setProperty(`--at-${title.dataset.column}`, `${Math.round(places[index])}px`);
+    });
+  };
+
   const show = (table, columns) => {
     const name = table.dataset.table;
     const look = lookByTable[name] ?? {};
@@ -160,6 +177,7 @@ const tableColumns = (() => {
     const style = findStyle(name);
     if (style.textContent !== text) style.textContent = text;
     table.toggleAttribute('data-wide', total > space);
+    showPlaces(table);
     return Math.max(total - space, 0);
   };
 

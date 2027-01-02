@@ -907,8 +907,9 @@ class RowGenerator:
             }
 
         return {
-            'country_code': child.country_code,
-            'city': child.city,
+            'location_text': Formatter.city(
+                f'{child.country_code or ""} {child.city or ""}',
+            ),
             'ip': self.formatter.short_ip(child.ip),
             'location_title': say('Exit {ip}', ip=child.ip),
         }
@@ -927,13 +928,14 @@ class RowGenerator:
         if not child.checked_at:
             return {'check_text': ''}
 
-        checked: str = self.formatter.age(child.checked_at)
-        if child.is_alive:
-            return {'check_text': say('Works · {checked}', checked=checked)}
-
         return {
-            'check_text': say('Failed · {checked}', checked=checked),
-            'check_class': 'bad',
+            'check_text': (
+                say('Works')
+                if child.is_alive
+                else Formatter.upper_start(say('failed'))
+            ),
+            'check_class': '' if child.is_alive else 'bad',
+            'check_note': self.formatter.ago(child.checked_at),
         }
 
     def _generate_child_row(

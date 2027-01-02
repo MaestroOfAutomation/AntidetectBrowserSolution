@@ -24,7 +24,7 @@ body { --start-width: 104px; }
 body { --gap-xs: 4px; --gap-s: 8px; --gap-m: 12px; --gap-l: 16px; --gap-xl: 24px;
        --switch-indent: 35px; --check-indent: 24px; --side-width: 224px; --page-pad: 24px; }
 body:not(:lang(en)) { --start-width: 112px; }
-body:is(:lang(ru), :lang(uk)) { --start-width: 134px; }
+body:is(:lang(ru), :lang(uk), :lang(fr)) { --start-width: 134px; }
 body:lang(de) { --start-width: 126px; }
 body:is(:lang(zh), :lang(ko)) { --start-width: 96px; }
 /* Korean has spaces: without keep-all Chrome breaks a word anywhere, '추/천합니다'. */
@@ -486,8 +486,7 @@ a:hover, .nicegui-link:hover { text-decoration: underline; opacity: 1; }
 .warm-up-times .toggles { gap: var(--gap-xs) var(--gap-m); }
 .warm-up-clock { width: 120px; }
 .schedules { width: 100%; }
-.schedule-line { display: flex; align-items: center; gap: var(--gap-m); padding: var(--gap-m) 0; }
-.schedule-line + * { border-top: 1px solid var(--line); }
+.schedule-line { display: flex; align-items: center; gap: var(--gap-m); padding: var(--gap-s) 0; }
 .schedule-line + :not(.schedule-line) { padding-top: var(--gap-m); }
 .schedule-text { flex: 1 1 0; min-width: 0; }
 .facts .fact-label { color: var(--text-2); padding: 2px var(--gap-m) 2px 0; overflow-wrap: anywhere; }
@@ -591,18 +590,19 @@ tr:hover .line-tool, .line-tool:focus-visible { opacity: 1; }
 .toggle:focus-visible { outline-offset: -2px; }
 .text-button.toggle:hover { text-decoration: none; }
 .ledger .q-table tbody tr.row-children td { height: auto; padding: 0; border-radius: 8px; background: var(--hover); }
-.children { padding: 4px 12px 8px 56px; }
-.children-bar { display: flex; align-items: center; gap: 16px; height: 32px; }
-.children-list { max-height: 360px; }
-.child { display: grid; align-items: center; gap: 12px; height: 36px;
-         grid-template-columns: minmax(100px, 1fr) minmax(210px, 1.4fr) 140px 104px 148px; }
-.child .cell { height: 35px; }
-@media (min-width: 1260px) {
-  .child { grid-template-columns: minmax(100px, 1fr) minmax(210px, 1.4fr) 120px 230px 148px; }
-}
-@media (max-width: 1049px) {
-  .child { grid-template-columns: minmax(80px, 1fr) minmax(190px, 1.4fr) 124px 104px 148px; }
-}
+/* The columns of a row under a proxy are those of the table, 'tables.js' tells where their texts begin. */
+.children { padding: 4px 0 8px; }
+.children-bar { display: flex; align-items: center; gap: 16px; height: 32px;
+                padding: 0 var(--gap-m) 0 calc(var(--at-location, 36px) + 24px); }
+.children-list { max-height: 384px; }
+.child { --name: var(--at-location, 36px); --place: var(--at-address, 36%);
+         --tools: var(--at-actions, 80%); --check: min(var(--at-last_check, 62%), var(--tools));
+         display: grid; align-items: center; height: 48px; padding: 0 var(--gap-m) 0 var(--name);
+         grid-template-columns: calc(var(--place) - var(--name)) calc(var(--check) - var(--place))
+                                calc(var(--tools) - var(--check)) minmax(0, 1fr); }
+.child > * { min-width: 0; padding-right: var(--gap-s); }
+.child > .row-actions { padding-right: 0; }
+.child-name { display: flex; align-items: center; gap: var(--gap-s); }
 .ledger .row-new td { animation: row-new 2.4s ease-out 1; }
 @keyframes row-new { from { background: var(--selected); } 60% { background: var(--selected); } }
 .ledger .q-table__bottom { min-height: 32px; padding: 0 16px; font-size: 12px; color: var(--text-2);
@@ -616,7 +616,6 @@ tr:hover .line-tool, .line-tool:focus-visible { opacity: 1; }
                cursor: pointer; max-width: 100%; }
 .text-button:hover { text-decoration: underline; text-underline-offset: 3px; }
 .name { font-weight: 500; }
-.child .name { height: 28px; line-height: 28px; }
 .ip { flex: none; white-space: nowrap; }
 .host { flex: 0 1 auto; min-width: 0; display: flex; white-space: nowrap; }
 .path { overflow-wrap: anywhere; min-width: 0; }
@@ -883,8 +882,7 @@ body:has(.tasks:not(.one, .hidden, .hidden *)) .q-notification { max-width: 220p
 @media (max-width: 929px) or ((min-width: 1000px) and (max-width: 1111px)) { .col-device { display: none; } }
 @media (max-width: 779px) { .col-location { display: none; } }
 @media (max-width: 829px) {
-  .col-spent, .child > span { display: none; }
-  .child { grid-template-columns: minmax(100px, 1fr) minmax(170px, 1.4fr) 148px; }
+  .col-spent { display: none; }
 }
 @media (max-width: 759px) {
   .page-header .search { min-width: 56px; }
