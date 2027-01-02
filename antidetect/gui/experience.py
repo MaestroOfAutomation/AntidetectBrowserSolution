@@ -137,7 +137,7 @@ class ExperienceView:
                 save=self._save_rules,
             )
             ui.label(say(RULES_HINT)).classes('hint')
-            PropertySheet.add_title(say('What the AI knows about sites'))
+            PropertySheet.add_title(say('Experience with sites'))
             ui.label(say(EXPERIENCE_TEXT)).classes('hint')
             self.empty_label = ui.label(
                 say('Nothing yet: the AI writes here after its runs.'),

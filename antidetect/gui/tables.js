@@ -436,6 +436,9 @@ const tableColumns = (() => {
   const findCut = (target) => {
     const typed = target.closest('[data-table] input[data-cell]:not(.secret)');
     if (typed) return isCut(typed) ? typed : null;
+    // '24 profiles' stands for their names, an open list shows them itself.
+    const list = target.closest('.full-list');
+    if (list) return list.dataset.full && !list.querySelector('.q-field--focused') ? list : null;
     let element = target.closest('.cut');
     while (element && !isCut(element)) element = element.parentElement.closest('.cut');
     return element;

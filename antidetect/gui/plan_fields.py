@@ -5,7 +5,7 @@ from functools import partial
 from nicegui import ui
 from nicegui.events import ValueChangeEventArguments
 
-from antidetect.ai.service import AiService, AiUnavailableError
+from antidetect.ai.service import AiService
 from antidetect.ai.structures import AiTask, StartPlan
 from antidetect.gui.constants import (
     CLOCK_TIME_PATTERN,
@@ -50,19 +50,14 @@ class PlanFields:
         """
         Return why the task could not start now.
         """
-        try:
-            self.service.raise_if_unready(
-                task=self.task,
-                row_ids=self.task.row_ids,
-            )
+        refusal: str = self.service.find_refusal(self.task)
+        if not refusal:
+            return ''
 
-        except AiUnavailableError as error:
-            return say(
-                'It could not start now: {reason}.',
-                reason=say_finished(str(error)),
-            )
-
-        return ''
+        return say(
+            'It could not start now: {reason}.',
+            reason=say_finished(refusal),
+        )
 
     def _find_saved_start(self) -> datetime | None:
         """
@@ -107,7 +102,7 @@ class PlanFields:
         is_on: bool = self.plan_switch.value
         has_interval: bool = self.choice in INTERVAL_MIN_BY_PLAN
         self.words_label.set_text(
-            self.formatter.plan(plan) if is_on else say('Starts by hand'),
+            self.formatter.plan(plan) if is_on else say('By hand'),
         )
         self.change_button.set_visibility(is_on)
         self.change_button.set_text(say('Done') if self.is_open else say('Change'))
@@ -387,51 +382,3 @@ class PlanFields:
         self._show_interval()
         self._show_hours()
         self.show()
-
-
-class PlanLine:
-    """
-    Schedule of a task in one line with its switch, for the page of the task.
-    """
-
-    def __init__(self, service: AiService):
-        self.service: AiService = service
-        self.formatter: Formatter = Formatter()
-        self.task_id: str = ''
-        self.shown_plan: StartPlan | None = None
-        self.box: ui.element | None = None
-        self.label: ui.label | None = None
-        self.plan_switch: ui.switch | None = None
-
-    def _switch(self, event: ValueChangeEventArguments):
-        """
-        Turn the schedule of the task on or off.
-        """
-        task: AiTask | None = self.service.task_by_id.get(self.task_id)
-        if task and task.plan.is_on is not event.value:
-            self.service.switch_plan(task_id=self.task_id, is_on=event.value)
-
-    def show(self, task_id: str):
-        """
-        Show when a task starts by itself, one that never did so has no line.
-        """
-        plan: StartPlan = self.service.task_by_id[task_id].plan
-        self.box.set_visibility(plan.is_set)
-        if task_id == self.task_id and plan == self.shown_plan:
-            return
-
-        self.task_id = task_id
-        self.shown_plan = plan
-        self.label.set_text(self.formatter.plan(plan) if plan.is_set else '')
-        self.label.classes(replace='' if plan.is_on else 'muted')
-        self.plan_switch.set_value(plan.is_on)
-
-    def render(self):
-        """
-        Add the line to the current container.
-        """
-        self.task_id = ''
-        with ui.element('div').classes('run-offer same plan-state') as self.box:
-            self.label = ui.label()
-            self.plan_switch = ui.switch(on_change=self._switch).props('dense')
-            PropertySheet.name_control(self.plan_switch, say('Starts by itself'))

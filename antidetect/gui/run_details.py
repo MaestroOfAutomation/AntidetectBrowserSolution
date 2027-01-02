@@ -346,7 +346,7 @@ class RunDetails:
             say('AI'): f'{run.source_name} · {run.model}',
             say('Limit'): say('Asks you after {cost}', cost=ModelField.format_cost(limit_usd)),
             say('Answers of the AI'): say(
-                '{turn_count}, {count} steps from memory',
+                '{turn_count}, {count} steps from experience',
                 turn_count=run.turn_count,
                 count=run.recalled_count,
             ),

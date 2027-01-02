@@ -123,6 +123,13 @@ class Formatter:
         return say('list|, ').join(parts)
 
     @staticmethod
+    def glue(text: str) -> str:
+        """
+        Return a number with its word that stay in one line: '1 stopped'.
+        """
+        return text.replace(' ', '\u00a0')
+
+    @staticmethod
     def visits(count: int) -> str:
         """
         Return a number of visits: '1 visit', '4,120 visits'.

@@ -249,7 +249,6 @@ VALUE_KIND_TITLES: dict[str, str] = {
 NEW_LIST_KEY = '/new'
 SHOWN_NEXT_LINE_COUNT = 3
 SHOWN_RUN_COUNT = 100
-SHOWN_PROFILE_NAME_COUNT = 30
 CELLS_HINT = 'Paste cells from Excel or Google Sheets into any cell, or'
 ONE_RUN_CELLS_HINT = 'Several runs? Paste rows of a spreadsheet into a field, or'
 NO_RUN_CELLS_HINT = 'A file with a column “profile” chooses the profiles and fills the values:'
@@ -1223,8 +1222,8 @@ TRASH_TEXT = (
     'good.'
 )
 TRASH_EMPTY_TEXT = (
-    'The trash is empty. Deleted profiles, logins, AI tasks and their runs wait here for {days} '
-    'days and can come back.'
+    'The trash is empty. Deleted profiles, logins, AI tasks, their runs and lists wait here for '
+    '{days} days and can come back.'
 )
 TRASH_KEEPS_TEXT = 'The trash keeps it all for {days} days.'
 ERASE_TASK_TEXT = (
@@ -1233,8 +1232,10 @@ ERASE_TASK_TEXT = (
 ERASE_RUNS_TEXT = (
     'Their results and screenshots are deleted from this computer. There is no undo.'
 )
+ERASE_LIST_TEXT = 'Its lines are deleted from this computer. There is no undo.'
 LOGIN_ROW_PREFIX = 'login:'
 TASK_ROW_PREFIX = 'task:'
+LIST_ROW_PREFIX = 'list:'
 TEMPLATE_TEXT = (
     'New profiles can take these settings, but not the cookies, the proxy and the notes. Each one '
     'gets a device of its own.'
@@ -2112,7 +2113,10 @@ PALETTE_WORDS: dict[str, str] = {
     ),
     'check-proxies': 'check test proxy working dead',
     'new-task': 'new create task ai automation agent',
-    'import-task': 'import open automation shared file',
+    'edit-task': 'edit change rename task',
+    'task-notes': 'experience memory remembers knows learned task',
+    'share-task': 'share send export file task',
+    'import-task': 'import open task automation shared file',
     'config': (
         'import export backup save transfer move profiles logins settings proxies tasks results '
         'computer file'
@@ -2500,7 +2504,7 @@ CONFIG_PLANS_TITLE = 'Start the tasks by their schedule on this computer too'
 CONFIG_PROFILES_TEXT = 'Choose profiles of this computer in these tasks: {titles}'
 CONFIG_BACKUP_TEXT = 'What was here before is in {path}, you can import it too.'
 SHARE_TEXT = (
-    'Another person adds it with “Import automation…” and gets the same task. Your keys, proxies '
+    'Another person adds it with “Import a task…” and gets the same task. Your keys, proxies '
     'and profiles stay here.'
 )
 SHARE_EXPERIENCE_HINT = (
@@ -2515,12 +2519,12 @@ SHARE_LONG_CODE_TEXT = (
 )
 # Trap: Telegram splits a text over 4096 letters into two messages, 'abs-aut…' and '…x4Kz'.
 SHARE_CODE_LIMIT = 4000
-SHARED_TASK_PLACEHOLDER = 'Paste the automation here: abs-automation:…'
+SHARED_TASK_PLACEHOLDER = 'Paste the task here: abs-automation:…'
 SHARED_TASK_WARNING = (
     'Import it only from a person you trust: the AI does what this text says, with your values.'
 )
 SHARED_TASK_SIZE_LIMIT = 20_000_000
-SHARED_TASK_SIZE_ERROR = 'The file is over 20 MB: this is no automation.'
+SHARED_TASK_SIZE_ERROR = 'The file is over 20 MB: this is no task.'
 RESULT_FORMAT_TITLES: dict[ResultFormat, str] = {
     ResultFormat.CSV: 'CSV',
     ResultFormat.EXCEL: 'Excel',

@@ -63,7 +63,7 @@ class ValueLists:
 
         return free_name
 
-    def _get_path(self, list_name: str) -> Path:
+    def get_path(self, list_name: str) -> Path:
         """
         Return the file of a list.
         """
@@ -83,7 +83,7 @@ class ValueLists:
         """
         Return the text of a list, None for one in the letters of another computer.
         """
-        path: Path = self._get_path(list_name)
+        path: Path = self.get_path(list_name)
         if not path.is_file():
             return ''
 
@@ -114,7 +114,7 @@ class ValueLists:
         if problem:
             raise ValueListError(problem)
 
-        Store.write_atomic(path=self._get_path(list_name), text='\n'.join([*lines, '']))
+        Store.write_atomic(path=self.get_path(list_name), text='\n'.join([*lines, '']))
 
     def add(self, list_name: str, text: str) -> int:
         """
@@ -136,12 +136,6 @@ class ValueLists:
         self.save(list_name=list_name, lines=[*lines, *new_lines])
 
         return len(new_lines)
-
-    def delete(self, list_name: str):
-        """
-        Delete a list.
-        """
-        self._get_path(list_name).unlink(missing_ok=True)
 
     @staticmethod
     def determine_format(lines: list[str]) -> LineFormat:
@@ -218,10 +212,11 @@ class ValueLists:
 
         return usable[0]
 
-    def put_back(self, list_name: str, line: str):
+    def put_back(self, list_name: str, line: str, place: int = 0):
         """
-        Return a line that a run has not needed to the start of its list.
+        Return a line to its place in a list, one that a run has not needed is the first again.
         """
         lines: list[str] = self.read(list_name)
         if line not in lines:
-            self.save(list_name=list_name, lines=[line, *lines])
+            lines.insert(place, line)
+            self.save(list_name=list_name, lines=lines)

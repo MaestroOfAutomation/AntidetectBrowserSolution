@@ -62,14 +62,15 @@ class ResultExport:
     @staticmethod
     def _list_last_runs(runs: list[AiRun]) -> list[AiRun]:
         """
-        Return the newest run of each profile in each task.
+        Return the newest run of each profile in each task, one that has not begun hides no other.
         """
         last_by_place: dict[tuple[str, str], AiRun] = {}
-        for run in runs:
-            place: tuple[str, str] = (run.task_id, run.profile_id)
-            other: AiRun | None = last_by_place.get(place)
-            if not other or run.created_at > other.created_at:
-                last_by_place[place] = run
+        oldest_runs: list[AiRun] = sorted(
+            runs,
+            key=lambda run: (run.has_begun, run.created_at),
+        )
+        for run in oldest_runs:
+            last_by_place[run.task_id, run.profile_id] = run
         last_ids: set[str] = {run.run_id for run in last_by_place.values()}
 
         return [run for run in runs if run.run_id in last_ids]

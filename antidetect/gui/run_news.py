@@ -130,7 +130,7 @@ class RunNews:
         runs: list[AiRun] = self.service.list_paused_runs(pause)
 
         return RunNotice(
-            title=say('{count} runs wait for you', count=len(runs)),
+            title=say('{count} runs need you', count=len(runs)),
             text=say_finished(pause.text),
             tag=f'pause {pause.source_id}',
             run_id=runs[0].run_id,
@@ -143,7 +143,7 @@ class RunNews:
         task: AiTask = self.service.task_by_id[runs[0].task_id]
 
         return RunNotice(
-            title=say('{count} runs wait for you', count=len(runs)),
+            title=say('{count} runs need you', count=len(runs)),
             text=say(
                 '{title}: {details}',
                 title=Formatter.cut(text=task.title, limit=60),

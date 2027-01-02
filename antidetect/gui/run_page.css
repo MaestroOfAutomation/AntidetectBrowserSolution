@@ -12,7 +12,7 @@
 .run-about { flex: none; display: flex; align-items: center; gap: 0 20px; height: 28px; padding: var(--gap-xs) var(--page-pad) 0;
              color: var(--text-2); white-space: nowrap; overflow: hidden; }
 .run-about > * { flex: none; }
-.run-about > :first-child { flex: 0 1 auto; min-width: 120px; max-width: 50%; }
+.run-about > :first-child { flex: 0 1 auto; min-width: 40px; max-width: 50%; }
 .run-sheet > .run-offer { min-height: 40px; margin: var(--gap-s) var(--page-pad) 0; padding: 4px var(--gap-m); border: 0;
                           border-radius: 10px; background: var(--chip); }
 
@@ -38,10 +38,8 @@
 .run-found { flex: none; display: flex; flex-wrap: wrap; gap: var(--gap-m) var(--gap-xl); padding-top: 14px; }
 .found-cell { flex: 1 1 110px; min-width: 0; max-width: 280px; }
 .found-cell:only-child { max-width: none; }
-.found-value { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; font-size: 16px;
-               line-height: 24px; font-weight: 600; overflow-wrap: anywhere; white-space: pre-line; }
+.found-value.clamped { -webkit-line-clamp: 1; font-size: 16px; line-height: 24px; font-weight: 600; white-space: pre-line; }
 .found-cell:only-child > .found-value { -webkit-line-clamp: 4; }
-.found-value.whole { display: block; max-height: 192px; overflow-y: auto; }
 .found-value.none { font-weight: 400; font-size: 14px; color: var(--text-2); }
 .run-more { flex: none; display: flex; flex-wrap: wrap; gap: 0 var(--gap-l); padding-top: var(--gap-s); }
 .run-others { flex: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--gap-l); padding-top: 18px; }

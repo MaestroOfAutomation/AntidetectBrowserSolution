@@ -17,6 +17,8 @@ from antidetect.ai.structures import (
     RunEntry,
     RunStatus,
     StartPlan,
+    ValueKind,
+    ValueSource,
     Verdict,
 )
 from antidetect.gui.state import GuiState
@@ -127,7 +129,7 @@ async def test_long_list_has_filter(state: GuiState, count: int, has_filter: boo
         if not has_filter:
             return
 
-        for word, places in (('asking', [1]), ('working', [2, 1]), ('failed', [0]), ('planned', [3])):
+        for word, places in (('asking', [1]), ('working', [1, 2]), ('failed', [0]), ('planned', [3])):
             with user:
                 page.task_list.filter._pick(word)
             assert list_titles(page) == [tasks[place].title for place in places], word
@@ -138,6 +140,49 @@ async def test_long_list_has_filter(state: GuiState, count: int, has_filter: boo
         assert (page.task_list.filter_box.visible, len(list_titles(page))) == (False, 12)
 
 
+async def test_what_needs_look_stands_first(state: GuiState):
+    """Сверху задача, что ждёт человека, за ней идущая и неудачная. Удачные и незапущенные по последнему использованию."""
+    tasks = save_tasks(state, count=5)
+    save_run(state, task=tasks[1], verdict=Verdict.SUCCESS)
+    save_run(state, task=tasks[2], verdict=Verdict.FAILED)
+    save_run(state, task=tasks[3], status=RunStatus.RUNNING, verdict=None)
+    save_run(state, task=tasks[4], status=RunStatus.ASKING, verdict=None)
+    usual = [task.title for task in state.ai.list_tasks() if task in (tasks[0], tasks[1])]
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        assert list_titles(page) == [tasks[4].title, tasks[3].title, tasks[2].title, *usual]
+
+
+async def test_schedule_that_cannot_start_is_seen(state: GuiState):
+    """Список для расписания кончился: об этом говорят и строка задачи, и её страница, а не только форма."""
+    [task] = save_tasks(state, count=1)
+    state.ai.save_source(AiSource(source_id='s1', name='AI', url='http://ai.example/v1', key='k', model='cheap'))
+    state.manager.store.save_profile(Profile(profile_id='p1', name='ann'))
+    task.prompt, task.model, task.profile_ids = 'Sign up with {email}', 'cheap', ['p1']
+    task.source_by_name = {'email': ValueSource(kind=ValueKind.LIST, list_name='emails')}
+    task.plan = StartPlan(week_days=[0], is_on=True)
+    task.planned.next_at = utc_now() + timedelta(days=1)
+    save_run(state, task=task, verdict=Verdict.SUCCESS)
+    state.ai.lists.save('emails', [])
+    reason = 'It could not start now: {email}: the list emails has 0 fitting lines for 1 run.'
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        [row] = page.task_list.table.rows
+        assert (row['plan'], row['next_look'], row['plan_reason']) == ('would not start', 'warn', reason)
+        with user:
+            page._open_task_page(task.task_id)
+        assert page.batch_view.facts.plan_fact.text_label.text == reason
+        state.ai.lists.save('emails', ['ann@mail.example'])
+        with user:
+            page._show_batch()
+            page.open_list()
+        assert 'could not' not in page.batch_view.facts.plan_fact.text_label.text
+        [row] = page.task_list.table.rows
+        assert (row['plan_reason'], row['next_look']) == (None, '')
+
+
 @pytest.mark.parametrize(('changes', 'button', 'now', 'detail'), [
     ([], 'start', 'Not started yet', ''),
     ([{'verdict': Verdict.SUCCESS}], 'start', 'Success', 'Just now, took under 1 min'),
@@ -145,7 +190,7 @@ async def test_long_list_has_filter(state: GuiState, count: int, has_filter: boo
     ([{'verdict': Verdict.UNCLEAR, 'verdict_reason': 'Half a page'}], 'start', 'Unclear', 'Just now: “Half a page”'),
     ([{'verdict': Verdict.SUCCESS, 'waiting_row_ids': ['p2', 'p3']}], 'others', 'Success', '2 more wait for your word'),
     ([{'status': RunStatus.RUNNING, 'verdict': None}], 'watch', 'Working', ''),
-    ([{'status': RunStatus.RUNNING, 'verdict': None}, {'status': RunStatus.WAITING, 'verdict': None}], 'watch', 'Working', '0 of 2 done, 1 works, 1 waits'),
+    ([{'status': RunStatus.RUNNING, 'verdict': None}, {'status': RunStatus.WAITING, 'verdict': None}], 'watch', 'Working', '0 of 2 done, 1\u00a0works, 1\u00a0waits'),
     ([{'status': RunStatus.ASKING, 'verdict': None}, {'verdict': Verdict.SUCCESS}], 'answer', '1 needs you', '1 of 2 done'),
 ])
 async def test_row_has_one_button(state: GuiState, changes: list[dict], button: str, now: str, detail: str):
@@ -220,7 +265,7 @@ async def test_facts_stand_above_list(state: GuiState):
     async with user_simulation(page.render) as user:
         await user.open('/')
         labels = [page.task_list.asking_label, page.task_list.next_label, page.task_list.month_label]
-        assert [label.text for label in labels] == ['1 run waits for you', '', '2 runs in 30 days for $0.75']
+        assert [label.text for label in labels] == ['1 run needs you', '', '2 runs in 30 days for $0.75']
 
 
 async def test_big_list_has_pages(state: GuiState):

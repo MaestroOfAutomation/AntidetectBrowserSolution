@@ -20,10 +20,10 @@ class NextTry:
 
     def __init__(self, run: AiRun, task: AiTask, profile: Profile):
         self.run: AiRun = run
-        self.task: AiTask = task
+        self.task: AiTask = self._fit_found_values(run=run, task=task)
         self.profile: Profile = profile
-        self.origin: AiRun | AiTask = task
-        self.prompt: str = task.run_prompt
+        self.origin: AiRun | AiTask = self.task
+        self.prompt: str = self.task.run_prompt
         if run.is_from_script:
             self.origin = run
             self.prompt = run.entries[0].text
@@ -34,6 +34,22 @@ class NextTry:
             name: self._find_value(name)
             for name in ValueBook.list_names(self.prompt)
         }
+
+    @staticmethod
+    def _fit_found_values(run: AiRun, task: AiTask) -> AiTask:
+        """
+        Return the task with the values that a run finds itself, an old one asks for them.
+        """
+        found_source: ValueSource = ValueSource(kind=ValueKind.FOUND)
+        source_by_name: dict[str, ValueSource] = {
+            name: found_source
+            for name in ValueBook.list_old_found(task)
+            if name not in run.text_by_name
+        }
+
+        return task.model_copy(
+            update={'source_by_name': task.source_by_name | source_by_name},
+        )
 
     def _find_usual_source(self, name: str) -> ValueSource:
         """

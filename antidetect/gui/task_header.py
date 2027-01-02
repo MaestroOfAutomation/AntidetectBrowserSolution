@@ -21,11 +21,8 @@ class TaskHeader:
         self.service: AiService = service
         self.actions: TaskActions = actions
         self.words: RunWords = RunWords(service)
-        self.formatter: Formatter = Formatter()
         self.main_action: Callable[[], object] = actions.start_all
         self.title_label: ui.label | None = None
-        self.earlier_label: ui.label | None = None
-        self.last_button: ui.button | None = None
         self.stop_button: ui.button | None = None
         self.main_button: ui.button | None = None
         self.item_by_name: dict[str, ui.menu_item] = {}
@@ -39,16 +36,6 @@ class TaskHeader:
         count: int = len(task.row_ids)
 
         return say('Start {count} runs', count=count) if count > 1 else say('Start')
-
-    def _list_retries(self, runs: list[AiRun]) -> list[AiRun]:
-        """
-        Return the failed and the stopped runs that can try again, the unclear ones are others.
-        """
-        return [
-            run
-            for run in filter(self.service.can_try_again, runs)
-            if run.verdict is not Verdict.UNCLEAR or run.is_cut_short
-        ]
 
     def _choose_main(
         self,
@@ -65,12 +52,12 @@ class TaskHeader:
                 self.actions.start_waiting,
             )
 
-        retry_runs: list[AiRun] = self._list_retries(runs)
+        retry_runs: list[AiRun] = self.words.list_retries(runs)
         if not retry_runs:
             return self._generate_start_title(task), self.actions.start_all
 
         title: str = say('Try {count} again', count=len(retry_runs))
-        if len(retry_runs) == 1:
+        if len(runs) == 1:
             title = say('Try again')
         elif all(run.verdict is Verdict.FAILED for run in retry_runs):
             title = say('Try {count} failed again', count=len(retry_runs))
@@ -90,14 +77,6 @@ class TaskHeader:
         task: AiTask = self.service.task_by_id[runs[0].task_id]
         title: str = Formatter.cut(text=task.title, limit=200)
         self.title_label.set_text(title)
-        self.earlier_label.set_visibility(not is_last)
-        self.earlier_label.set_text(
-            say(
-                'started {moment}',
-                moment=self.formatter.full_date(runs[0].created_at),
-            ),
-        )
-        self.last_button.set_visibility(not is_last)
         is_working: bool = any(map(self.words.is_working, runs))
         main_title, self.main_action = self._choose_main(task=task, runs=runs)
         is_start: bool = self.main_action == self.actions.start_all
@@ -150,11 +129,6 @@ class TaskHeader:
             )
             back_button.classes('back')
             self.title_label = ui.label().classes('page-title cut')
-            self.earlier_label = ui.label().classes('hint')
-            self.last_button = Buttons.link(
-                say('Show the last one'),
-                on_click=self.actions.show_last,
-            )
             ui.element('div').classes('space')
             self.stop_button = Buttons.default(
                 say('Stop all'),

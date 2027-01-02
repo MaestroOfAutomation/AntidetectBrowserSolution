@@ -85,7 +85,7 @@ class RunWebhook:
             return say('Did not start')
 
         if change.kind is RunChangeKind.PAUSED:
-            return say('{count} runs wait for you', count=len(change.runs))
+            return say('{count} runs need you', count=len(change.runs))
 
         if len(change.runs) > 1:
             return self.words.generate_counts(change.runs)

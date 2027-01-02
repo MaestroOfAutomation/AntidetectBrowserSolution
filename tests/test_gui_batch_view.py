@@ -112,7 +112,7 @@ async def test_runs_that_wait_for_person_stand_first(state: GuiState):
         assert list_names(page.batch_view) == ['Shop 2', 'Shop 3', 'Shop 1', 'Shop 5', 'Shop 4']
         row_by_name = {row['profile']: row for row in page.batch_view.table.table.rows}
         assert {name: row['button'] for name, row in row_by_name.items() if row['button']} == {'Shop 2': 'answer', 'Shop 3': 'answer'}
-        assert (row_by_name['Shop 1']['words'], row_by_name['Shop 5']['found_0']) == ('Shop 1 sees the shop', '3 EUR')
+        assert (row_by_name['Shop 1']['words'], row_by_name['Shop 5']['found_0']) == ('Now: Shop 1 sees the shop', '3 EUR')
         for text in ('Shop 3 needs you', 'Rent it?', 'Shop 1 sees the shop'):
             await user.should_see(text)
         user.find(kind=ui.button, content='Yes').click()
@@ -141,7 +141,7 @@ async def test_long_start_has_filter(state: GuiState, count: int, is_long: bool)
             view.filter.segments._pick('failed')
         assert list_names(view) == ['Shop 0', 'Shop 1']
         with user:
-            view.show(state.ai.list_batches('t1')[0])
+            view.show(runs=state.ai.list_batches('t1')[0], is_last=True)
         assert len(view.table.table.rows) == (2 if is_long else count)
 
 
@@ -246,7 +246,7 @@ async def test_taken_page_is_given_back(state: GuiState):
         with user:
             page.open_task('t1')
         [row] = [row for row in page.batch_view.table.table.rows if row['profile'] == 'Shop 1']
-        assert (row['outcome'], row['words'], row['button']) == ('Waits for you', 'You took control', 'give_back')
+        assert (row['outcome'], row['words'], row['button']) == ('Needs you', 'You took control', 'give_back')
         with user:
             await page.batch_view.table._act(SimpleNamespace(args={'run_id': run.run_id, 'name': 'give_back'}))
         user.find('Give back to the AI').click()
@@ -360,26 +360,27 @@ async def test_earlier_starts_are_chosen(state: GuiState):
         with user:
             page._open_task_page('t1')
             assert list_names(page.batch_view) == ['Shop 119']
-            assert not page.task_header.earlier_label.visible
+            assert not page.batch_view.facts.last_button.visible
+            assert page.batch_view.facts.time_fact.text_label.text.startswith('ended ')
             page._show_shown_starts()
         lines = [element for element in user.client.elements.values() if 'start-line' in element.classes]
         assert len(lines) == 50
         user.find('Show more, 70 left').click()
         user.find('Show more, 20 left').click()
         lines = [element for element in user.client.elements.values() if 'start-line' in element.classes]
-        assert [label.text for label in lines[-1].default_slot.children[1:]] == ['1 failed', '$0.010']
+        assert [label.text for label in lines[-1].default_slot.children[1:]] == ['1\u00a0failed', '$0.010']
         UserInteraction(user=user, elements={lines[-1]}, target=None).trigger('click')
         assert (page.batch_id, list_names(page.batch_view)) == ('b0', ['Shop 0'])
-        assert page.task_header.earlier_label.text.startswith('started ')
+        assert page.batch_view.facts.time_fact.text_label.text.startswith('started ')
         user.find('Show the last one').click()
         assert page.batch_id == 'b119'
 
 
 @pytest.mark.parametrize(('durations', 'waiting_count', 'facts'), [
-    ([], 4, ('4 wait', '')),
-    ([60.0, 180.0], 5, ('About 5 min left', '5 wait')),
-    ([20.0], 1, ('Under 1 min left', '1 waits')),
-    ([20.0], 0, ('Waits for you', '')),
+    ([], 4, ('4\u00a0wait', '')),
+    ([60.0, 180.0], 5, ('About 5 min left', '5\u00a0wait')),
+    ([20.0], 1, ('Under 1 min left', '1\u00a0waits')),
+    ([20.0], 0, ('Needs you', '')),
 ])
 async def test_money_and_time_of_start(state: GuiState, durations: list[float], waiting_count: int, facts: tuple[str, str]):
     """Остаток времени считается по законченным прогонам задачи, ждущие человека в него не входят."""
@@ -388,11 +389,11 @@ async def test_money_and_time_of_start(state: GuiState, durations: list[float], 
     runs = [make_run(state, 'Asks', cost_usd=0.01)]
     ask(runs[0], text='Which code?')
     runs += [make_run(state, f'Next {index}', status=RunStatus.WAITING) for index in range(waiting_count)]
-    view = BatchFacts(state.ai)
+    view = BatchFacts(service=state.ai, on_show_last=lambda: None, on_show_starts=lambda: None)
     async with user_simulation(view.render) as user:
         await user.open('/')
         with user:
-            view.show(runs)
+            view.show(runs=runs, is_last=True)
         assert (view.time_fact.title_label.text, view.time_fact.text_label.text) == facts
         assert (view.cost_fact.title_label.text, view.cost_fact.text_label.text) == ('$0.010', 'for the AI')
         assert view.done_fact.title_label.text == f'0 of {len(runs)} done'
@@ -428,6 +429,87 @@ async def test_failures_stand_by_reason(state: GuiState):
         user.find('Try 2 again').click()
         user.find('Change proxy…').click()
         assert retried == [['Shop 1', 'Shop 2'], ['Shop 3']]
+
+
+async def test_earlier_starts_are_counted(state: GuiState):
+    """У задачи с тремя пусками их число стоит ссылкой рядом с временем, у единственного пуска его нет."""
+    make_run(state, 'Now', status=RunStatus.DONE, verdict=Verdict.SUCCESS)
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page._open_task_page('t1')
+        button = page.batch_view.facts.starts_button
+        assert not button.visible
+        for name in ('first', 'second'):
+            make_run(state, name, batch_id=name, status=RunStatus.DONE, created_at=utc_now() - timedelta(days=1))
+        with user:
+            page._show_batch()
+        assert (button.visible, button.text) == (True, '3 starts')
+        user.find('3 starts').click()
+        await user.should_see('Starts of the task')
+
+
+async def test_same_reason_has_one_button(state: GuiState):
+    """Причина одна на всех: повтор в шапке, вторая такая же кнопка в карточке не нужна. Снимка нет, и серого места нет."""
+    for index in range(3):
+        make_run(
+            state, f'Shop {index}', status=RunStatus.DONE, verdict=Verdict.FAILED, is_reason_by_ai=True,
+            verdict_reason='The shop is closed', entries=[RunEntry(kind=EntryKind.PERSON, text='Buy bread')],
+        )
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_task('t1')
+        assert page.task_header.main_button.text == 'Try 3 failed again'
+        [card] = page.batch_view.failures.box.default_slot.children
+        await user.should_see('The shop is closed')
+        assert [element for element in card.descendants() if isinstance(element, ui.button)] == []
+        assert not any('small-screen' in element.classes for element in card.descendants())
+
+
+async def test_changed_proxy_offers_new_try(state: GuiState):
+    """Прокси сменили из карточки: она больше не красная и сразу зовёт повторить. В строке причина та же, что в карточке."""
+    text = 'Proxy http://ann:***@203.0.113.7:8080 does not work: 407 Proxy Authentication Required'
+    make_run(state, 'Shop 1', status=RunStatus.DONE, verdict=Verdict.SUCCESS)
+    make_run(state, 'Shop 2', status=RunStatus.DONE, verdict=Verdict.FAILED, verdict_reason=text)
+    page = TasksPage(state)
+    retried: list[list[str]] = []
+    page.batch_view.failures.on_retry = lambda runs: retried.append([run.profile_name for run in runs])
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_task('t1')
+        [words] = [row['words'] for row in page.batch_view.table.table.rows if row['profile'] == 'Shop 2']
+        assert words.startswith('The proxy does not work: ')
+        assert 'http://' not in words
+        await user.should_see(words)
+        user.find('Change proxy…').click()
+        await user.should_see('Proxy for ann')
+        user.find(kind=ui.button, content='Use').click()
+        await user.should_see('Proxy changed')
+        await user.should_not_see('Change proxy…')
+        user.find(kind=ui.button, content='Try again').click()
+        assert retried == [['Shop 2']]
+
+
+async def test_queue_says_nothing_under_finds(state: GuiState):
+    """Цена уже найдена, и столбец зовётся Price: «Starts after…» в нём не стоит. До первой находки столбец общий."""
+    first = make_run(state, 'Shop 1')
+    make_run(state, 'Shop 2', status=RunStatus.WAITING, entries=[RunEntry(kind=EntryKind.PERSON, text='Buy bread')])
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_task('t1')
+        table = page.batch_view.table
+        assert [row['words'] for row in table.table.rows] == ['Shop 1 sees the shop', 'Waits for its turn']
+        first.status, first.verdict, first.result_by_name = RunStatus.DONE, Verdict.SUCCESS, {'price': '3 EUR'}
+        with user:
+            page._show_batch()
+        assert table.values.names_by_kind['found'] == ['price']
+        assert [row['words'] for row in table.table.rows] == ['', '']
 
 
 @pytest.mark.parametrize(('is_by_ai', 'texts', 'count'), [

@@ -542,6 +542,7 @@ a:hover, .nicegui-link:hover { text-decoration: underline; opacity: 1; }
                             background: var(--bg); border: 0; }
 .ledger .q-table thead th.sortable:hover { color: var(--text); }
 .ledger .q-table thead th .q-table__sort-icon { font-size: 14px; }
+.ledger .q-table thead th.text-right .q-table__sort-icon { margin-left: -18px; }
 /* The background lies in the cells: the one of a row has no round corners. */
 .ledger tbody tr { --row-bg: var(--bg); }
 .ledger tbody tr:hover { --row-bg: var(--hover); }
@@ -829,6 +830,7 @@ tr:hover .line-tool, .line-tool:focus-visible { opacity: 1; }
 
 body:has(.bulk:not(.hidden)) .q-notifications__list--bottom { bottom: 68px; }
 body:has(.tasks:not(.one, .hidden, .hidden *)) .q-notification { max-width: 220px; }
+.q-notification__message { min-width: 0; overflow-wrap: anywhere; }
 .q-notification .q-btn { color: #7cc0da !important; }
 .q-notification__icon { font-size: 18px; color: #ff8a7a; }
 

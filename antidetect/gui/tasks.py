@@ -6,6 +6,7 @@ from nicegui import ui
 
 from antidetect.ai.service import AiService, AiUnavailableError
 from antidetect.ai.structures import AiRun, AiTask, Verdict
+from antidetect.ai.value_book import ValueBook
 from antidetect.constants import TRASH_DAYS
 from antidetect.gui.batch_view import BatchView
 from antidetect.gui.constants import (
@@ -79,14 +80,14 @@ class TasksPage:
                 'watch': self.open_task,
                 'answer': self.open_task,
                 'give_back': self._give_back,
-                'edit': self._edit_task,
+                'edit': self.edit_task,
                 'start': self._ask_start,
                 'others': self._start_others,
                 'trial': self._start_trial,
                 'plan': self._switch_plan,
                 'starts': self._show_starts,
                 'results': self._show_results,
-                'share': self._share_task,
+                'share': self.share_task,
                 'script': self._show_task_script,
                 'delete': self._ask_delete_task,
             },
@@ -121,7 +122,6 @@ class TasksPage:
             service=self.service,
             actions=TaskActions(
                 go_back=self.open_list,
-                show_last=self._open_last,
                 stop_all=self._stop_all,
                 start_all=self._start_shown,
                 start_trial=self._start_shown_trial,
@@ -145,6 +145,8 @@ class TasksPage:
             on_change_proxy=self._change_proxy,
             on_export=self._export,
             on_delete=self._ask_delete_run,
+            on_show_last=self._open_last,
+            on_show_starts=self._show_shown_starts,
         )
         self.earlier_starts: EarlierStarts = EarlierStarts(
             service=self.service,
@@ -182,8 +184,13 @@ class TasksPage:
             on_open=self.show_run,
             on_retry=self._ask_retries,
             on_delete=self._move_runs_to_trash,
+            on_example=self._open_examples,
         )
-        self.lists: ValueListsView = ValueListsView(state)
+        self.lists: ValueListsView = ValueListsView(
+            state=state,
+            on_restore=self.trash_dialog.restore,
+            on_open_task=self.show_task,
+        )
         self.experience: ExperienceView = ExperienceView(state)
         self.tabs: Segments = Segments(
             titles=say_titles(AUTOMATION_TAB_TITLES),
@@ -244,6 +251,7 @@ class TasksPage:
             self.form.runs.source_field.source_dialog.show(None)
             return
 
+        self.form.values.take_waiting_lines()
         row_ids: list[str] = self.form.list_row_ids()
         first_count: int = len(row_ids)
         pressed_button: ui.button = self.form.card.start_button
@@ -324,9 +332,9 @@ class TasksPage:
         tasks_box.classes(add='run-open') if is_run else tasks_box.classes(remove='run-open')
         self._show_parts()
 
-    def _save_form(self):
+    def _keep_form(self):
         """
-        Save the open form, a task that was not started stays in the list too.
+        Save what the open form has now, a task that was not started stays in the list too.
         """
         if not self.is_form_open:
             return
@@ -335,7 +343,15 @@ class TasksPage:
         if self.form.task.task_id in self.service.task_by_id:
             self.task_id = self.form.task.task_id
 
-    def _share_task(self, task_id: str):
+    def _save_form(self):
+        """
+        Save the form that the person leaves, with the lines that wait in its fields.
+        """
+        if self.is_form_open:
+            self.form.values.take_waiting_lines()
+        self._keep_form()
+
+    def share_task(self, task_id: str):
         """
         Ask what goes to another person with a task.
         """
@@ -349,7 +365,7 @@ class TasksPage:
         Share the shown task with what its form has now.
         """
         self._save_form()
-        self._share_task(self.task_id)
+        self.share_task(self.task_id)
 
     def _show_task_script(self, task_id: str):
         """
@@ -587,7 +603,11 @@ class TasksPage:
                 Toast.error(say('These profiles were deleted.'))
                 return
 
-            ProxyDialog(state=self.state, profiles=profiles).show()
+            ProxyDialog(
+                state=self.state,
+                profiles=profiles,
+                on_used=partial(self.batch_view.failures.mark_mended, runs),
+            ).show()
 
     def _open_rows(self, runs: list[AiRun]):
         """
@@ -639,11 +659,16 @@ class TasksPage:
 
     async def _ask_start(self, task_id: str):
         """
-        Start a task, several runs only after a question.
+        Start a task, several runs only after a question and only when they can start.
         """
         task: AiTask = self.service.task_by_id[task_id]
         count: int = len(task.row_ids)
-        if count < 2:
+        # Workaround: a task of 6.2 has no value for what the AI finds, its form takes care of it.
+        is_refused: bool = (
+            bool(self.service.find_refusal(task))
+            and not ValueBook.list_old_found(task)
+        )
+        if count < 2 or is_refused:
             await self._start_task(task_id)
             return
 
@@ -670,7 +695,7 @@ class TasksPage:
         """
         await self._start_trial(self.task_id)
 
-    def _edit_task(self, task_id: str):
+    def edit_task(self, task_id: str):
         """
         Open the form of a task.
         """
@@ -694,11 +719,9 @@ class TasksPage:
             return
 
         last_run: AiRun = self.service.list_runs(self.task_id)[0]
-        self.task_header.show(
-            runs=runs,
-            is_last=last_run.batch_id == self.batch_id,
-        )
-        self.batch_view.show(runs)
+        is_last: bool = last_run.batch_id == self.batch_id
+        self.task_header.show(runs=runs, is_last=is_last)
+        self.batch_view.show(runs=runs, is_last=is_last)
 
     def _show_run(self):
         """
@@ -760,7 +783,7 @@ class TasksPage:
         """
         Show what has changed since the last look.
         """
-        self._save_form()
+        self._keep_form()
         self.notices.show()
         if self.is_form_open:
             self.form.show_download()
@@ -1090,6 +1113,15 @@ class TasksPage:
         self._press_tab('tasks')
         self.open_form(self.form.generate_task())
 
+    def _open_examples(self):
+        """
+        Show the examples, the first page has them until there is a task.
+        """
+        if self.service.task_by_id:
+            self._open_new()
+        else:
+            self.open_tab('tasks')
+
     def _open_first(self, text: str, example: TaskExample | None):
         """
         Show the form of the first task with the text that the person has typed.
@@ -1222,7 +1254,7 @@ class TasksPage:
             )
             with Buttons.icon(icon='more_vert', label=say('More')), ui.menu():
                 ui.menu_item(
-                    say('Import automation…'),
+                    say('Import a task…'),
                     on_click=self.import_dialog.show,
                 )
                 ui.menu_item(say('Trash'), on_click=self.trash_dialog.show)

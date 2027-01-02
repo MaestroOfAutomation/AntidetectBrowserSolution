@@ -297,7 +297,7 @@ async def test_line_that_is_no_proxy_comes_along(old: GuiState, new: GuiState):
 
 @pytest.mark.parametrize(('changes', 'reason'), [
     ({'kind': 'other'}, 'not a file of Settings'),
-    ({'kind': 'abs-automation'}, 'one automation'),
+    ({'kind': 'abs-automation'}, 'one task'),
     ({'version': '99.0.0'}, 'from version 99.0.0: update the app'),
     ({'proxies': [{'label': SECRET}]}, 'damaged'),
     ({'tasks': [{'task_id': '../../x', 'prompt': 'Hi'}]}, 'damaged'),

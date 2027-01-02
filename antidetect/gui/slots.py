@@ -1149,19 +1149,21 @@ TASK_BODY_SLOT = """
       @click="() => $parent.$emit('open', props.row)"
       @keydown.enter.self="() => $parent.$emit('open', props.row)">
   <q-td key="picture" :props="props">
-    <div class="task-picture">
-      <img v-if="props.row.picture" :src="props.row.picture" alt="" loading="lazy">
-      <q-icon v-else name="sym_o_smart_toy"></q-icon>
+    <div v-if="props.row.picture" class="task-picture">
+      <img :src="props.row.picture" alt="" loading="lazy">
     </div>
   </q-td>
   <q-td key="task" :props="props">
-    <div class="first-line"><span class="cut task-name">{{ props.row.title }}</span></div>
+    <div class="first-line">
+      <span class="cut task-name"
+            :class="{clamped: !props.row.prompt_start}">{{ props.row.title }}</span>
+    </div>
     <div class="hint cut clamped" :data-full="props.row.prompt">{{ props.row.prompt_start }}</div>
   </q-td>
   <q-td key="now" :props="props">
-    <div class="state-line first-line" :class="props.row.look">
+    <div class="state-line first-line" :class="[props.row.look, {crowded: props.row.is_crowded}]">
       <i class="state-dot" :class="{beats: props.row.is_working}"></i>
-      <span class="cut">{{ props.row.now }}</span>
+      <span class="cut clamped">{{ props.row.now }}</span>
     </div>
     <div class="hint cut clamped" :data-full="props.row.detail">{{ props.row.detail }}</div>
   </q-td>
@@ -1169,8 +1171,8 @@ TASK_BODY_SLOT = """
     <div class="first-line">
       <span class="cut" :class="props.row.next_look">{{ props.row.next }}</span>
     </div>
-    <div v-if="props.row.plan" class="second-line">
-      <span class="cut">{{ props.row.plan }}</span>
+    <div v-if="props.row.plan" class="second-line" :class="{warn: props.row.plan_reason}">
+      <span class="cut" :data-full="props.row.plan_reason">{{ props.row.plan }}</span>
     </div>
   </q-td>
   <q-td key="cost" :props="props">

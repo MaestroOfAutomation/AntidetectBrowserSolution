@@ -52,6 +52,7 @@ from antidetect.ai.five_sim import (
     FiveSimSilentError,
 )
 from antidetect.ai.handover import HandoverBook
+from antidetect.ai.list_trash import ListTrash
 from antidetect.ai.login_values import LoginValues
 from antidetect.ai.model import ModelClient, ModelError, ProviderError
 from antidetect.ai.next_try import NextTry
@@ -179,6 +180,10 @@ class AiService:
         self.sites: SiteBook = SiteBook(self.folder / SITES_FILE)
         self.logins: LoginValues = LoginValues(manager.logins)
         self.trash: TaskTrash = TaskTrash(manager.store)
+        self.list_trash: ListTrash = ListTrash(
+            store=manager.store,
+            lists=self.lists,
+        )
         self.version: int = 0
         self.trash_interval_s: float = 3600.0
         self.max_start_delay_s: float = 4.0
@@ -1252,6 +1257,19 @@ class AiService:
             ),
         )
 
+    def list_takers(self, list_name: str) -> list[AiTask]:
+        """
+        Return the tasks whose runs take lines of a list, the last used first.
+        """
+        return [
+            task
+            for task in self.list_tasks()
+            if list_name in self._group_list_sources(
+                prompt=task.prompt,
+                source_by_name=task.source_by_name,
+            )
+        ]
+
     def _take_lines(self, run: AiRun) -> dict[str, str]:
         """
         Take one line out of each list of a run and return the values that are in them.
@@ -2012,6 +2030,7 @@ class AiService:
             ),
         )
         self.job_by_run_id[run.run_id] = job
+        job.add_done_callback(lambda _job: self.mark_changed())
         # Trap: a full disk raises '[Errno 28] No space left on device' here, and a run without its
         # job would wait for ever.
         self._save_run(run)
@@ -2089,6 +2108,11 @@ class AiService:
         if source.kind is not ValueKind.OWN:
             return
 
+        if name in ValueBook.list_old_found(task):
+            raise AiUnavailableError(
+                f'{{{name}}} has no value: open the task and save it, then the AI finds it',
+            )
+
         empty_count: int = sum(
             not task.get_typed_text(row_id=row_id, name=name)
             for row_id in row_ids
@@ -2130,6 +2154,18 @@ class AiService:
         for name in ValueBook.list_names(task.prompt):
             self._raise_if_empty(task=task, name=name, row_ids=row_ids)
         self._raise_if_no_login(task=task, row_ids=row_ids)
+
+    def find_refusal(self, task: AiTask) -> str:
+        """
+        Find why a task cannot start now, empty when it can.
+        """
+        try:
+            self.raise_if_unready(task=task, row_ids=task.row_ids)
+
+        except AiUnavailableError as error:
+            return str(error)
+
+        return ''
 
     def list_browsers(self, task: AiTask, row_ids: list[str]) -> list[BrowserKind]:
         """
@@ -2778,11 +2814,12 @@ class AiService:
 
     async def trash_worker(self):
         """
-        Delete the tasks and runs for good whose days in the trash are over.
+        Delete the tasks, runs and lists for good whose days in the trash are over.
         """
         while not self.is_closing:
             try:
                 count: int = await asyncio.to_thread(self.trash.clean)
+                count += await asyncio.to_thread(self.list_trash.clean)
                 if count:
                     logger.info('Old deleted tasks are gone for good', count=count)
 

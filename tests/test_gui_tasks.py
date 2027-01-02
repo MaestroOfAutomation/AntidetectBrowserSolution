@@ -380,7 +380,7 @@ async def test_failed_run_offers_another_model(state: GuiState):
         await user.should_see('Or tell the AI something and go on')
         with user:
             page.run_page.actions.edit_task()
-        await user.should_see('What the AI remembers')
+        await user.should_see('Experience of this task')
 
 
 def make_offers() -> list[CountryOffer]:
@@ -734,6 +734,63 @@ async def test_folder_opens_only_on_this_computer(state: GuiState):
             await user.should_not_see(LIST_FILE_HINT)
 
 
+async def test_list_says_who_needs_it(state: GuiState):
+    """Пустой список красный, только когда его ждёт задача, и говорит какая. Ничей пустой список никого не держит."""
+    connect(state)
+    state.ai.lists.save(list_name='emails', lines=['ann@mail.example'])
+    state.ai.lists.save(list_name='old', lines=[])
+    task = AiTask(
+        task_id='t9',
+        name='Accounts',
+        prompt='Sign up with {email}',
+        profile_ids=['p1', 'p2'],
+        source_by_name={'email': ValueSource(kind=ValueKind.LIST, list_name='emails')},
+    )
+    state.ai.save_task(task)
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_tab('lists')
+            page.lists.open_list('emails')
+        labels = {label.text: 'bad' in label.classes for label in page.lists.names_box.descendants() if isinstance(label, ui.label)}
+        assert labels == {'emails': False, '1 line': True, 'old': False, '0 lines': False}
+        await user.should_see('takes 2 lines for each start')
+        with user:
+            state.ai.lists.save(list_name='emails', lines=['ann@mail.example', 'bob@mail.example'])
+            page.lists.refresh()
+        assert not any('bad' in element.classes for element in page.lists.view_box.descendants() if element.visible)
+        user.find(kind=ui.button, content='Accounts').click()
+        assert (page.tabs.value, page.form.task.task_id) == ('tasks', 't9')
+
+
+async def test_start_that_cannot_be_asks_nothing(state: GuiState):
+    """Список кончился: сначала форма с причиной, вопроса «Start 2 runs?» перед ней нет. Строк хватает, и вопрос есть."""
+    connect(state)
+    for profile_id in ('p1', 'p2'):
+        state.manager.store.save_profile(Profile(profile_id=profile_id, name=profile_id))
+    state.ai.lists.save(list_name='emails', lines=[])
+    state.ai.save_task(AiTask(
+        task_id='t9',
+        prompt='Sign up with {email}',
+        profile_ids=['p1', 'p2'],
+        source_id='s1',
+        model='dear',
+        source_by_name={'email': ValueSource(kind=ValueKind.LIST, list_name='emails')},
+    ))
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            await page._ask_start('t9')
+        await user.should_not_see('Start 2 runs?')
+        assert (page.is_form_open, 'fitting lines' in page.form.card.refusal_label.text) == (True, True)
+        state.ai.lists.save(list_name='emails', lines=['ann@mail.example', 'bob@mail.example'])
+        with user:
+            await page._ask_start('t9')
+        await user.should_see('Start 2 runs?')
+
+
 async def test_results_add_up_money(state: GuiState):
     """Сумма считается по показанным прогонам, прогоны запуска стоят по порядку."""
     connect(state)
@@ -991,7 +1048,7 @@ async def test_passwords_are_shown_as_dots(state: GuiState):
 async def test_outcome_is_marked_by_person(state: GuiState):
     """«Mark as…» предлагает другие итоги. Отмеченный успехом прогон успешен сразу, и путь к цели остаётся."""
     connect(state)
-    run = save_run(state, status=RunStatus.DONE, verdict=Verdict.UNCLEAR, verdict_reason='No answer')
+    run = save_run(state, status=RunStatus.DONE, verdict=Verdict.UNCLEAR, verdict_reason='No answer', is_reason_by_ai=True)
     task = state.ai.task_by_id[run.task_id]
     task.path = TaskPath(run_id=run.run_id)
     page = TasksPage(state)
@@ -1185,6 +1242,39 @@ async def test_empty_list_of_task_without_profiles(state: GuiState):
         with user:
             page.form.refresh()
         await user.should_see('Each run takes the top line out: ann@mail.example')
+
+
+@pytest.mark.parametrize('kind', [ValueKind.LIST, ValueKind.TWO_FACTOR])
+async def test_deleted_list_is_not_replaced(state: GuiState, kind: ValueKind):
+    """
+    Список задачи удалили, а рядом лежит чужой: форма говорит, что строк нет, и чужие не берёт. Вернули список, и задача
+    прежняя. Строки, вставленные в форме, заводят его заново.
+    """
+    connect(state)
+    state.ai.lists.save('emails', ['ann@mail.example:pw1'])
+    state.ai.lists.save('watches', ['diver', 'chrono'])
+    source = ValueSource(kind=kind, list_name='watches')
+    task = make_task(prompt='Find {product}', profile_ids=['p1'], source_by_name={'product': source})
+    state.ai.save_task(task)
+    trash_id = state.ai.list_trash.put('watches')
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_form(state.ai.task_by_id[task.task_id])
+        await user.should_see('0 left, 1 needed.')
+        page.form.save()
+        assert state.ai.task_by_id[task.task_id].source_by_name['product'].list_name == 'watches'
+        state.ai.list_trash.restore(trash_id)
+        with user:
+            page.form.refresh()
+        await user.should_see('Each run takes the top line out:')
+        state.ai.list_trash.put('watches')
+        with user:
+            page.form.values._open_lines('product')
+            page.form.values.text_by_pasted_name['product'] = 'gmt'
+            page.form.values._add_lines('product')
+    assert (state.ai.lists.read('watches'), state.ai.lists.read('emails')) == (['gmt'], ['ann@mail.example:pw1'])
 
 
 async def test_new_list_keeps_the_one_of_its_name(state: GuiState):
@@ -1511,7 +1601,7 @@ async def test_last_letters_of_fields_are_saved(state: GuiState, shop: SimpleNam
             for name, value in {
                 'Rules for all tasks': 'Never subscribe',
                 'Notes about shop.example': 'Fast',
-                'What the AI remembers': 'It closes at 9',
+                'Experience of this task': 'It closes at 9',
                 'Money for one run': 7.5,
                 '5sim key': 'other-key',
             }.items():
@@ -1651,7 +1741,22 @@ async def test_runs_of_one_start_are_seen_together(state: GuiState):
         with user:
             page.open_list()
         [row] = [row for row in page.task_list.table.rows if row['task_id'] == task_id]
-        assert row['now'] == '1 failed, 1 stopped, 1 success'
+        assert row['now'] == '1\u00a0failed, 1\u00a0stopped, 1\u00a0success'
+        assert not row['is_crowded']
+
+
+async def test_four_outcomes_keep_numbers_with_words(state: GuiState):
+    """Строка итога рвётся только по запятой, а подсказке под четырьмя итогами остаётся одна строка."""
+    first_run = save_run(state, status=RunStatus.DONE)
+    runs = [first_run, *(save_run(state, status=RunStatus.DONE) for _ in range(2)), save_run(state, status=RunStatus.STOPPED)]
+    for run, verdict in zip(runs, (Verdict.SUCCESS, Verdict.FAILED, Verdict.UNCLEAR, None), strict=True):
+        run.task_id, run.batch_id, run.verdict = first_run.task_id, 'b1', verdict
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        [row] = [row for row in page.task_list.table.rows if row['task_id'] == first_run.task_id]
+        assert sorted(row['now'].split(', ')) == ['1\u00a0failed', '1\u00a0stopped', '1\u00a0success', '1\u00a0unclear']
+        assert row['is_crowded']
 
 
 async def test_new_step_leaves_earlier_ones(state: GuiState):
@@ -2739,7 +2844,7 @@ async def test_corrected_notes_forget_way(state: GuiState, text: str, is_kept: b
             page.open_form(task)
             page._show_notes()
         with user:
-            find_area(user, 'What the AI remembers').set_value(text)
+            find_area(user, 'Experience of this task').set_value(text)
             state.typed_saves.flush()
     saved = AiService(state.manager).task_by_id[run.task_id]
     assert (saved.notes.strip(), bool(saved.path.run_id)) == (text.strip(), is_kept)

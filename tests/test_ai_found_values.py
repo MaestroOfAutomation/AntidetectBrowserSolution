@@ -116,6 +116,20 @@ async def test_next_try_does_not_ask_for_it(service: AiService):
     assert next_try.prompt == runs[0].entries[0].text
 
 
+async def test_next_try_of_earlier_version(service: AiService):
+    """Задача 6.2 держит {price} как «впечатываю сам»: новая попытка о цене не спрашивает, сама задача прежняя."""
+    runs = await service.start(make_task())
+    await asyncio.gather(*service.job_by_run_id.values())
+    task = make_task(source_by_name={'price': ValueSource()})
+    profile = service.manager.store.get_profile('ann')
+    next_try = NextTry(run=runs[0], task=task, profile=profile)
+    assert list(next_try.value_by_name) == ['product']
+    assert next_try.prompt == 'Open the page of {product} and write down price.'
+    assert task.source_by_name == {'price': ValueSource()}
+    runs[0].text_by_name['price'] = '5 €'
+    assert list(NextTry(run=runs[0], task=task, profile=profile).value_by_name) == ['product', 'price']
+
+
 def test_name_of_profile_cannot_have_it(service: AiService):
     """Имя нового профиля нужно до прогона, а цену ИИ ещё не нашёл."""
     task = make_task(uses_new_profiles=True, new_profiles=NewProfiles(name='Shop {price}'))
@@ -136,9 +150,11 @@ def test_shared_task_keeps_it(service: AiService):
 
 
 def test_task_of_earlier_version(service: AiService):
-    """Задача 6.3 с пустым {price}: источник прежний, сама она ничего не меняет."""
+    """Нетронутая задача 6.2 с пустым {price} прежняя: по расписанию она, как и там, не запускается."""
     task = make_task(source_by_name={'price': ValueSource()})
     service.save_task(task)
     saved = AiService(service.manager).task_by_id['t1']
     assert saved.run_prompt == saved.prompt == task.prompt
     assert json.loads(saved.model_dump_json())['source_by_name']['price']['kind'] == 'own'
+    with pytest.raises(AiUnavailableError, match='{price} has no value'):
+        service.raise_if_unready(saved, row_ids=['ann'])

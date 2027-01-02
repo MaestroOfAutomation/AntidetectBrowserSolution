@@ -1,7 +1,6 @@
-from antidetect.ai.constants import SILENT_PROXY_TEXT
 from antidetect.ai.structures import AiRun, Verdict
 from antidetect.gui.formatter import Formatter
-from antidetect.gui.language import say, say_finished
+from antidetect.gui.language import say_finished
 from antidetect.gui.run_words import RunWords
 from antidetect.gui.structures import FailureGroup
 
@@ -14,18 +13,6 @@ class FailureReasons:
     def __init__(self, words: RunWords):
         self.words: RunWords = words
 
-    @staticmethod
-    def _find_proxy_reason(reason: str) -> str:
-        """
-        Find why a proxy has failed: 'Proxy http://… does not work: timeout' -> 'timeout'.
-        """
-        advice: str = SILENT_PROXY_TEXT.rpartition('{reason}')[2]
-        start, mark, proxy_reason = reason.partition(' does not work: ')
-        if not mark or 'proxy' not in start.casefold():
-            return ''
-
-        return proxy_reason.removesuffix(advice)
-
     def _generate_key(self, run: AiRun) -> tuple[str, str]:
         """
         Generate what runs with one reason have in common, the words of a model count as a whole.
@@ -35,7 +22,7 @@ class FailureReasons:
         if run.is_reason_by_ai:
             return 'model', run.verdict_reason
 
-        proxy_reason: str = self._find_proxy_reason(run.verdict_reason)
+        proxy_reason: str = self.words.find_proxy_reason(run)
         if proxy_reason:
             return 'proxy', proxy_reason
 
@@ -46,14 +33,8 @@ class FailureReasons:
         Generate the reason of some runs: 'The browser of Shop DE, Ads PL was closed'.
         """
         source, reason = self._generate_key(runs[0])
-        if source == 'model':
-            return reason
-
-        if source == 'proxy':
-            return say(
-                'The proxy does not work: {reason}',
-                reason=Formatter.proxy_error(reason),
-            )
+        if source != 'app':
+            return self.words.generate_reason(runs[0])
 
         names: str = Formatter.names([run.profile_name for run in runs])
 

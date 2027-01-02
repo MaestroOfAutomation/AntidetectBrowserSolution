@@ -63,10 +63,15 @@
 .place-line .new-count { flex: 0 0 72px; }
 .place-hints { display: flex; flex-direction: column; gap: var(--gap-xs); }
 .place-hints > .hint:empty { display: none; }
+.typed-line > .own-profiles { flex: 1 1 0; min-width: 0; }
 .own-profiles .q-field__native { flex-wrap: nowrap; }
 .own-profiles .q-field__native > span { flex: 0 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .own-profiles .q-field__input { flex: 1 0 24px; min-width: 24px; }
-.own-profiles:not(.q-field--focused) .q-field__input { flex: 0 0 0; min-width: 0; }
+.own-profiles > :not(.q-field--focused) .q-field__input { flex: 0 0 0; min-width: 0; }
+/* The words of a search take the place of '24 profiles'. */
+.own-profiles > .q-field--focused .q-field__native > span { display: none; }
+/* Quasar gives the list the width of its field as the least one. */
+.own-options { width: min-content; }
 .option-links { display: flex; flex-wrap: wrap; gap: 2px var(--gap-s); padding: var(--gap-s) var(--gap-l) var(--gap-xs); }
 
 .words-line > .words { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
@@ -92,13 +97,15 @@
 .start-card > .start-rows { flex: 0 1 auto; overflow-y: auto; }
 .start-card > .start-rows:has(> :nth-child(3)) { min-height: 84px; }
 .start-head > .section-title { font-size: 16px; line-height: 24px; }
+.start-card > .btn-link { align-self: start; }
+.start-card > .hint:empty { display: none; }
 .start-row { display: grid; grid-template-columns: 4px minmax(0, 1fr) minmax(0, 1.1fr); gap: 10px; align-items: center; height: 28px; }
 .start-rows.only-names > .start-row { grid-template-columns: 4px minmax(0, 1fr); }
 .start-row > .run-color { height: 16px; }
 .start-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px var(--gap-l); margin: var(--gap-s) 0 10px; }
 .start-facts > .hint { grid-column: 1 / -1; grid-row: 1; }
 .start-facts > :nth-child(3) { grid-column: 1 / -1; }
-.start-card > .q-btn { width: 100%; min-height: 36px; }
+.start-card > .q-btn:not(.btn-link) { width: 100%; min-height: 36px; }
 .start-card > .btn-default { background: var(--bg); }
 .start-card > .sheet-line.hint { flex-wrap: wrap; min-height: 20px; }
 /* No room for a card beside the fields: it lies below them without the lines of the runs. */
@@ -106,7 +113,7 @@
   .form-body { display: flex; flex-direction: column; gap: var(--gap-m); }
   .form-fields { flex: 1 1 0; }
   .start-card { align-self: stretch; flex: none; }
-  .start-head, .start-card > .start-rows, .start-facts { display: none; }
+  .start-head, .start-card > :is(.start-rows, .btn-link), .start-facts { display: none; }
 }
 
 /* The page without tasks. */

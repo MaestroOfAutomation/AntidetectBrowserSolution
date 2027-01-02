@@ -174,13 +174,13 @@ async def test_taken_page_is_given_back_from_row(tmp_path: Path, monkeypatch: py
         await user.open('/')
         with user:
             page._set_filter('problems')
-            assert [(row['state_text'], row['action']) for row in page.table.rows] == [('Waits for you', 'give_back')]
+            assert [(row['state_text'], row['action']) for row in page.table.rows] == [('Needs you', 'give_back')]
             await page._handle_row_event('give_back', SimpleNamespace(args={'profile_id': 'p1'}))
     assert given == ['p1']
 
 
 async def test_row_says_who_drives(tmp_path: Path):
-    """Человек взял управление, пока модель думает: строка тут же говорит «You drive» и попадает в «Needs you», после ухода «Waits for you»."""
+    """Человек взял управление, пока модель думает: строка тут же говорит «You drive» и попадает в «Needs you», после ухода «Needs you»."""
     state = GuiState(ProfileManager(tmp_path))
     state.ai.save_task(AiTask(task_id='t1', name='Compare prices', prompt='Find the price'))
     state.manager.store.save_profile(Profile(profile_id='p1', name='Shop'))
@@ -202,7 +202,7 @@ async def test_row_says_who_drives(tmp_path: Path):
             state.ai.drivers.driver_by_profile['p1'] = SimpleNamespace()
             assert read_row() == ('You drive', 'Compare prices', 'give_back', True)
             state.ai.drivers.driver_by_profile.clear()
-            assert read_row() == ('Waits for you', 'You took control', 'give_back', True)
+            assert read_row() == ('Needs you', 'You took control', 'give_back', True)
             run.is_page_taken = False
             assert read_row() == ('AI task', 'Compare prices', 'watch', False)
 

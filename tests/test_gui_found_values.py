@@ -1,15 +1,22 @@
 from pathlib import Path
 
 import pytest
+from nicegui import ui
 from nicegui.testing import user_simulation
 
 from antidetect.ai.catalog import ModelCatalog
-from antidetect.ai.service import AiService
-from antidetect.ai.structures import AiTask, ModelInfo, ValueKind, ValueSource
+from antidetect.ai.service import AiService, AiUnavailableError
+from antidetect.ai.structures import (
+    AiTask,
+    ModelInfo,
+    PlannedStart,
+    ValueKind,
+    ValueSource,
+)
 from antidetect.gui.state import GuiState
 from antidetect.gui.tasks import TasksPage
 from antidetect.manager import ProfileManager
-from antidetect.structures import AiSource, Profile
+from antidetect.structures import AiSource, Profile, utc_now
 
 
 @pytest.fixture
@@ -76,18 +83,77 @@ async def test_choice_follows_text_until_person_chooses(state: GuiState):
 
 
 @pytest.mark.parametrize(('changes', 'kind'), [
-    ({'source_by_name': {'price': ValueSource()}}, 'own'),
+    ({'source_by_name': {'price': ValueSource()}}, 'found'),
+    ({'source_by_name': {'price': ValueSource()}, 'text_by_name_by_profile': {'ann': {'price': '5 €'}}}, 'own'),
+    ({'source_by_name': {'price': ValueSource(kind=ValueKind.LIST)}}, 'list'),
     ({'text_by_name_by_profile': {'ann': {'price': '5 €'}}}, 'own'),
     ({}, 'found'),
 ])
 async def test_saved_choice_stays(state: GuiState, changes: dict, kind: str):
-    """Задача 6.3: записанный выбор и набранный текст прежние, без них форма выбирает сама."""
+    """Прежняя задача: «впечатываю сам» без единого текста писала сама 6.2, остальное выбрал человек."""
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await user.open('/')
         with user:
             page.open_form(save_task(state, prompt='Write down {price}', **changes))
         assert read_kinds(page) == {'price': kind}
+
+
+async def test_old_task_changes_only_with_person(state: GuiState):
+    """Задачу 6.2 открыли и закрыли: записана она по-прежнему. Поправили имя, и записан выбор формы."""
+    task = save_task(state, prompt='Write down {price}', source_by_name={'price': ValueSource()})
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_form(task)
+            page._refresh()
+            page.open_list()
+        assert state.ai.task_by_id['t1'].source_by_name == {'price': ValueSource()}
+        with user:
+            page.open_form(task)
+            page.form.task.name = 'Prices'
+            page.open_list()
+        assert state.ai.task_by_id['t1'].source_by_name['price'].kind is ValueKind.FOUND
+
+
+async def test_schedule_of_old_task_leads_to_form(state: GuiState):
+    """Задача 6.2 не запустилась по расписанию: полоса ведёт в форму, там её сохраняют, и она готова к запуску."""
+    task = save_task(state, prompt='Write down {price}', source_by_name={'price': ValueSource()})
+    with pytest.raises(AiUnavailableError) as refusal:
+        state.ai.raise_if_unready(task, row_ids=['ann'])
+    problem = '{price} has no value: open the task and save it, then the AI finds it'
+    assert str(refusal.value) == problem
+    task.planned = PlannedStart(missed_at=utc_now(), problem=problem)
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        await user.should_see(problem)
+        await user.should_not_see('Start now')
+        user.find('Open the task').click()
+        await user.should_see('The saved task still asks you for them.')
+        with user:
+            page._refresh()
+        assert state.ai.task_by_id['t1'].source_by_name == {'price': ValueSource()}
+        user.find(kind=ui.button, content='Save').click()
+        with user:
+            page._refresh()
+        await user.should_not_see('The saved task still asks you for them.')
+        assert state.ai.task_by_id['t1'].source_by_name['price'].kind is ValueKind.FOUND
+        state.ai.raise_if_unready(state.ai.task_by_id['t1'], row_ids=['ann'])
+
+
+async def test_emptied_cell_stays(state: GuiState):
+    """Человек стёр свой текст, чтобы набрать другой: ячейка от него не уходит."""
+    texts = {'ann': {'price': '5 €'}}
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_form(save_task(state, prompt='Write down {price}', source_by_name={'price': ValueSource()}, text_by_name_by_profile=texts))
+            page.form.task.set_typed_text(row_id='ann', name='price', text='')
+            page.form.values.refresh()
+        assert read_kinds(page) == {'price': 'own'}
 
 
 async def test_undo_of_choice(state: GuiState):

@@ -115,6 +115,32 @@ async def test_full_disk_leaves_no_waiting_run(service: AiService, monkeypatch: 
     assert service.queue.slots[1:] == []
 
 
+async def test_closed_browser_is_news_for_window(service: AiService, monkeypatch: pytest.MonkeyPatch):
+    """Остановленный прогон ещё закрывает браузер, и повторить его нельзя. Закрыл: окно узнаёт об этом и даёт «Try again»."""
+    service.manager.store.save_profile(Profile(profile_id='p1', name='ann 1'))
+    run, _ = end_run(service, number=1, verdict=None)
+    is_closed = asyncio.Event()
+
+    async def work(**options):
+        await asyncio.Event().wait()
+
+    async def close(**options):
+        await is_closed.wait()
+
+    monkeypatch.setattr(service, '_work', work)
+    monkeypatch.setattr(service, '_end_job', close)
+    service._start_job(run=run, limit=1, is_continued=False, start_delay_s=0.0)
+    await asyncio.sleep(0.01)
+    stop = asyncio.create_task(service.stop(run))
+    await asyncio.sleep(0.01)
+    version = service.version
+    assert (run.status, service.can_try_again(run)) == (RunStatus.STOPPED, False)
+    is_closed.set()
+    await stop
+    assert service.can_try_again(run)
+    assert service.version > version
+
+
 async def test_run_takes_browser_opened_meanwhile(service: AiService, monkeypatch: pytest.MonkeyPatch):
     """Человек запускал профиль в тот же миг: прогон работает в его браузере и не считает его своим."""
     profile = service.manager.store.save_profile(Profile(profile_id='p1', name='ann'))

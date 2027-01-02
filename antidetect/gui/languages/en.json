@@ -167,10 +167,6 @@
     "one": "{count} run needs you",
     "other": "{count} runs need you"
   },
-  "{count} runs wait for you": {
-    "one": "{count} run waits for you",
-    "other": "{count} runs wait for you"
-  },
   "{count} runs have ended": {
     "one": "{count} run has ended",
     "other": "{count} runs have ended"
@@ -182,10 +178,6 @@
   "Delete these {count} runs?": {
     "one": "Delete this run?",
     "other": "Delete these {count} runs?"
-  },
-  "{turn_count}, {count} steps from memory": {
-    "one": "{turn_count}, {count} step from memory",
-    "other": "{turn_count}, {count} steps from memory"
   },
   "{count} need you": {
     "one": "{count} needs you",
@@ -606,6 +598,18 @@
   "{count} starts, {cost} for the AI": {
     "one": "{count} start, {cost} for the AI",
     "other": "{count} starts, {cost} for the AI"
+  },
+  "{turn_count}, {count} steps from experience": {
+    "one": "{turn_count}, {count} step from experience",
+    "other": "{turn_count}, {count} steps from experience"
+  },
+  "takes {count} lines for each start": {
+    "one": "takes {count} line for each start",
+    "other": "takes {count} lines for each start"
+  },
+  "task|{count} starts": {
+    "one": "{count} start",
+    "other": "{count} starts"
   },
   "{count} proxies": {
     "one": "{count} proxy",

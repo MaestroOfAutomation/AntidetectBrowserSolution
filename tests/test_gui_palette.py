@@ -227,7 +227,10 @@ async def test_palette_runs_commands(shell: GuiShell):
     [
         ('import', 'Import profiles'),
         ('excel', 'Import profiles'),
-        ('import automation', 'Import an automation'),
+        ('import automation', 'Import a task'),
+        ('edit task', 'Edit the task Collect prices'),
+        ('memory', 'Experience of Collect prices'),
+        ('share task', 'Share the task Collect prices'),
         ('restore', 'Trash'),
         ('undo', 'Trash'),
         ('export', 'Move to another computer'),

@@ -236,6 +236,7 @@ class RunResults(TablePage):
         on_open: Callable[[AiRun], object],
         on_retry: Callable[[list[AiRun]], object],
         on_delete: Callable[[list[AiRun]], object],
+        on_example: Callable[[], object],
     ):
         super().__init__(
             state=state,
@@ -247,6 +248,7 @@ class RunResults(TablePage):
         self.on_open: Callable[[AiRun], object] = on_open
         self.on_retry: Callable[[list[AiRun]], object] = on_retry
         self.on_delete: Callable[[list[AiRun]], object] = on_delete
+        self.on_example: Callable[[], object] = on_example
         self.words: RunWords = RunWords(self.service)
         self.formatter: Formatter = Formatter()
         self.colors: ProfileColors = ProfileColors()
@@ -308,7 +310,7 @@ class RunResults(TablePage):
 
     def _list_runs(self) -> list[AiRun]:
         """
-        Return the ended tries of the search, the newest start first, its runs as they were started.
+        Return the ended tries of the search, the newest first, runs of one start in their order.
         """
         newest_runs: list[AiRun] = self.service.keep_last_tries(
             self.service.run_by_id.values(),
@@ -319,11 +321,18 @@ class RunResults(TablePage):
             if is_picked and self._has_ended(run) and self._is_found(run):
                 runs_by_batch.setdefault(run.batch_id, []).append(run)
 
-        return [
+        runs: list[AiRun] = [
             run
-            for runs in reversed(runs_by_batch.values())
-            for run in runs
+            for batch_runs in reversed(runs_by_batch.values())
+            for run in batch_runs
         ]
+
+        # Another try belongs to an old start and has the time of its own in 'Started'.
+        return sorted(
+            runs,
+            key=lambda run: run.created_at.replace(second=0, microsecond=0),
+            reverse=True,
+        )
 
     def _list_shown(self) -> list[AiRun]:
         """
@@ -741,8 +750,13 @@ class RunResults(TablePage):
         self.table.add_slot('body', say_template(RESULT_BODY_SLOT))
         self.table.on('open', self._open, args=['run_id'])
         self.table.on('act', self._act, args=['run_id', 'name'])
-        self.empty_box = PageParts.add_empty(
-            title=say('No results yet'),
-            text=say('What the AI finds comes here as soon as a run ends.'),
-        )
+        with (
+            ui.element('div').classes('page-body') as self.empty_box,
+            PageParts.add_empty(
+                title=say('No results yet'),
+                text=say('What the AI finds comes here as soon as a run ends.'),
+            ),
+            ui.element('div').classes('sheet-line'),
+        ):
+            Buttons.primary(say('Start from an example'), on_click=self.on_example)
         self._add_bulk_bar()

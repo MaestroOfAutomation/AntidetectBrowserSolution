@@ -2,11 +2,14 @@ import re
 from datetime import time
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 from nicegui.testing import user_simulation
 
 from antidetect.ai.catalog import ModelCatalog
+from antidetect.ai.model import ModelError
+from antidetect.ai.service import AiService, AiUnavailableError
 from antidetect.ai.structures import (
     AiRun,
     AiTask,
@@ -24,8 +27,10 @@ from antidetect.gui.prompt_field import PromptField
 from antidetect.gui.start_card import StartCard
 from antidetect.gui.state import GuiState
 from antidetect.gui.tasks import TasksPage
+from antidetect.gui.value_fields import ValueFields
 from antidetect.manager import ProfileManager
 from antidetect.structures import AiSource, Profile
+from tests.conftest import wait_until
 from tests.test_gui_extension_page import pick_menu
 
 
@@ -69,6 +74,41 @@ def save_run(state: GuiState, **changes):
         'duration_s': 120.0,
     }
     state.ai._save_run(AiRun(**(fields | changes)))
+
+
+async def test_long_start_says_how_many_are_below(state: GuiState):
+    """Двадцать четыре прогона: видны десять и ссылка на остальные, нажал, и видны все. Двенадцать видны сразу."""
+    for index in range(24):
+        state.manager.store.save_profile(Profile(profile_id=f's{index:02}', name=f'Shop {index:02}'))
+    task = save_task(state, profile_ids=[f's{index:02}' for index in range(24)])
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_form(task)
+        card = page.form.card
+        assert (len(card.rows_box.default_slot.children), card.rest_button.text) == (10, 'and 14 more')
+        user.find('and 14 more').click()
+        assert (len(card.rows_box.default_slot.children), card.rest_button.visible) == (24, False)
+        with user:
+            page.open_form(save_task(state, profile_ids=task.profile_ids[:12]))
+        assert (len(card.rows_box.default_slot.children), card.rest_button.visible) == (12, False)
+
+
+async def test_silent_ai_is_named_at_button(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """ИИ не отвечает: причина стоит и у кнопки «Start», а не только внизу формы."""
+    async def refuse(self: ModelCatalog, url: str, key: str) -> list[ModelInfo]:
+        raise ModelError('The AI does not answer: timeout')
+
+    monkeypatch.setattr(ModelCatalog, 'fetch', refuse)
+    task = save_task(state)
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_form(task)
+        await wait_until(lambda: page.form.card.ai_label.text, 'У кнопки нет причины')
+        assert page.form.card.ai_label.text == page.form.runs.source_field.model_field.problem_label.text
 
 
 def read_rows(card: StartCard) -> list[tuple[str, str]]:
@@ -154,7 +194,7 @@ async def test_lines_are_pasted_in_form(state: GuiState):
             values.pick_kind('the city', ValueKind.LIST)
         await user.should_see('Create the list')
         with user:
-            values._take_lines('the city', SimpleNamespace(value='Berlin\nOslo\n\nBerlin'))
+            type_lines(values, 'Berlin\nOslo\n\nBerlin')
         await user.should_see('2 lines are added to the city.')
         assert state.ai.lists.read('the city') == ['Berlin', 'Oslo']
         assert read_rows(page.form.card) == [('ann', 'Berlin'), ('bob', 'Oslo'), ('eve', '')]
@@ -162,13 +202,64 @@ async def test_lines_are_pasted_in_form(state: GuiState):
             values._open_lines('the city')
         await user.should_see('Add the lines')
         with user:
-            values._take_lines('the city', SimpleNamespace(value='Rome'))
+            type_lines(values, 'Rome')
         assert read_rows(page.form.card)[2] == ('eve', 'Rome')
         with user:
             values._pick_list('the city', SimpleNamespace(value=NEW_LIST_KEY))
-            values._take_lines('the city', SimpleNamespace(value='Paris'))
+            type_lines(values, 'Paris')
         assert page.form.task.source_by_name['the city'].list_name == 'the city 2'
     assert state.ai.lists.read('the city') == ['Berlin', 'Oslo', 'Rome']
+
+
+def type_lines(values: ValueFields, text: str):
+    """Строки вставлены в поле, и нажата кнопка под ним."""
+    values._set_lines('the city', SimpleNamespace(value=text))
+    values._take_lines('the city', Mock())
+
+
+@pytest.mark.parametrize('leave', ['start', 'list', 'closed tab'])
+async def test_waiting_lines_are_not_lost(state: GuiState, monkeypatch: pytest.MonkeyPatch, leave: str):
+    """Строки вставлены, а кнопка не нажата: их берёт и запуск, и уход к списку, и закрытая вкладка. Пока человек здесь, поле не трогают."""
+    started = []
+    monkeypatch.setattr(AiService, 'raise_if_unready', lambda self, task, row_ids: started.append(self.lists.read('the city')))
+    monkeypatch.setattr(AiService, 'start', AsyncMock(side_effect=AiUnavailableError('stop here')))
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        client = await user.open('/')
+        with user:
+            page.open_form(save_task(state, prompt='Find {the city} and wait'))
+            page.form.values.pick_kind('the city', ValueKind.LIST)
+            [field] = [element for element in client.elements.values() if element.props.get('placeholder') == 'One line for each run']
+            field.set_value('Berlin\nOslo\nRome')
+            page._refresh()
+            page.form.values.show()
+            assert state.ai.lists.list_names() == []
+            if leave == 'start':
+                await page._start(is_trial=False)
+                assert started == [['Berlin', 'Oslo', 'Rome']]
+                page._keep_form()
+            elif leave == 'list':
+                page.open_list()
+        if leave == 'closed tab':
+            client.delete()
+    assert state.ai.lists.read('the city') == ['Berlin', 'Oslo', 'Rome']
+    assert state.ai.task_by_id['t1'].source_by_name['the city'].list_name == 'the city'
+
+
+@pytest.mark.parametrize(('profile_ids', 'text', 'full_text'), [
+    ([], 'Choose the profiles', ''),
+    (['ann'], 'ann', ''),
+    (['ann', 'bob', 'eve'], '3 profiles', 'ann\nbob\neve'),
+])
+async def test_field_counts_profiles(state: GuiState, profile_ids: list[str], text: str, full_text: str):
+    """В закрытом поле число профилей, а все имена в карточке под мышью. Один профиль назван по имени."""
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_form(save_task(state, profile_ids=profile_ids))
+        places = page.form.places
+        assert (places.profile_select.props['display-value'], places.own_box.props['data-full']) == (text, full_text)
 
 
 @pytest.mark.parametrize(('name', 'free_name'), [

@@ -27,13 +27,19 @@ class BatchView:
         on_change_proxy: Callable[[list[AiRun]], object],
         on_export: Callable[[], object],
         on_delete: Callable[[AiRun], object],
+        on_show_last: Callable[[], object],
+        on_show_starts: Callable[[], object],
     ):
         self.state: GuiState = state
         self.on_retry: Callable[[list[AiRun]], object] = on_retry
         self.on_export: Callable[[], object] = on_export
         self.on_delete: Callable[[AiRun], object] = on_delete
         self.words: RunWords = RunWords(state.ai)
-        self.facts: BatchFacts = BatchFacts(state.ai)
+        self.facts: BatchFacts = BatchFacts(
+            service=state.ai,
+            on_show_last=on_show_last,
+            on_show_starts=on_show_starts,
+        )
         self.live_row: LiveRow = LiveRow(state=state, on_open=on_open)
         self.failures: FailureCards = FailureCards(
             state=state,
@@ -100,13 +106,13 @@ class BatchView:
         self.table.table.set_visibility(bool(shown_runs))
         self.empty_label.set_visibility(not shown_runs)
 
-    def show(self, runs: list[AiRun]):
+    def show(self, runs: list[AiRun], is_last: bool):
         """
-        Show the runs of a start.
+        Show the runs of the last start or of an earlier one.
         """
         self.runs = runs
         is_working: bool = any(map(self.words.is_working, runs))
-        self.facts.show(runs)
+        self.facts.show(runs=runs, is_last=is_last)
         self.live_row.show(runs if is_working else [])
         self.failures.show([] if is_working else runs)
         self.filter.show(runs)

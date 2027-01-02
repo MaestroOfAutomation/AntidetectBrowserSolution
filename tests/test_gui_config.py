@@ -365,7 +365,7 @@ async def test_wrong_file_is_named(state: GuiState):
         await give_file(user, content=b'name,email')
         await user.should_see('This is not a file of Settings → Another computer → Export.')
         await give_file(user, content=json.dumps({'kind': 'abs-automation', 'version': '4.1.0'}).encode())
-        await user.should_see('This is one automation: import it in AI automation.')
+        await user.should_see('This is one task: import it in AI automation.')
         user.find(ui.upload).trigger('rejected')
         await user.should_see(CONFIG_FILE_SIZE_ERROR)
         await user.should_not_see('Import from another computer')

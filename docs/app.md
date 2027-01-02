@@ -12,7 +12,7 @@
 - [AI automation](#ai-automation), [connect an AI](#connect-an-ai), [write a task](#write-a-task),
   [values for many runs](#values-for-many-runs), [schedule](#start-by-a-schedule),
   [start from a script](#start-from-a-script), [watch and answer](#watch-and-answer), [take control](#take-control),
-  [results](#compare-the-results), [what it learns](#what-it-learns), [share an automation](#share-an-automation),
+  [results](#compare-the-results), [what it learns](#what-it-learns), [share a task](#share-a-task),
   [codes by SMS](#codes-by-sms), [what the AI gets](#what-the-ai-gets)
 - [Use with your AI agent](#use-with-your-ai-agent)
 - [Proxies](#proxies), [proxy formats](#proxy-formats), [links of your own VPN server](#links-of-your-own-vpn-server)
@@ -308,8 +308,8 @@ a folder on its bookmarks bar, from its next start.
 brings it back at once. **⋮ → Trash** beside **New profile** lists the deleted ones with the days that are left:
 **Restore** or **Delete forever**, and **Restore all** brings every one back. After 30 days the app deletes them for good.
 On Windows a profile stays there while another program holds one of its files, and the app names it.
-Deleted logins, tasks of AI automation and their runs wait in the same list, also under **⋮ → Trash** of AI automation. A
-task comes back with its runs, results, notes and schedule.
+Deleted logins, tasks of AI automation, their runs and lists wait in the same place, also under **⋮ → Trash** of AI
+automation. A task comes back with its runs, results, notes and schedule, a list with its lines.
 The cache of the browser goes at once, so a deleted profile takes little space. Before it deletes five profiles or more the
 app asks.
 
@@ -759,7 +759,8 @@ row of their own, where you choose where they come from:
 - **a list**, one line for each run. A line that a run takes leaves the list, so no email is used twice. A list can hold
   `email:password`, and each value takes its part of the line. **Put back into the list** in the run returns it. The run
   keeps the whole line, a password and a 2FA key too, until you delete the run: the list no longer has it. **Paste
-  lines** puts more lines into the list in the form itself, **New list…** makes another one;
+  lines** puts more lines into the list in the form itself, **New list…** makes another one. **Lists** says under each list
+  which tasks take from it and how much. A task whose list you have deleted takes no other one in its place;
 - **the AI makes it up** from your words, such as *a random home address in London*, another one for each run;
 - **a password**, a new one for each run. You set the shortest and the longest length and the symbols that it may have;
 - **a phone number from 5sim**, and **the code** that the site sends to it, see [codes by SMS](#codes-by-sms);
@@ -801,8 +802,9 @@ and the time that they need, such as *Start the other 29: about $0.03, 4 min*.
 **Tasks** is a table of all tasks, also of those that you have not started yet: the last page, how the last start went
 and why it failed, when the next one begins and what it has cost. Each line has one button, the one that fits now:
 **Answer**, **Watch** or **Start**. The rest is under **⋮** in the line: edit it, turn its schedule off, earlier starts,
-results, share, delete. Above the table are the runs that wait for you, the next start and the money of 30 days. A list
-of more than twelve tasks also has the words **Needs you**, **Working**, **With failures** and **On a schedule**.
+results, share, delete. Tasks that need you stand first, then those at work and those with failures. Above the table are
+the runs that wait for you, the next start and the money of 30 days. A list of more than twelve tasks also has the words
+**Needs you**, **Working**, **With failures** and **On a schedule**.
 
 ### Values for many runs
 
@@ -853,8 +855,8 @@ the tasks shows the next start.
   again at its next time.
 - A deleted profile is left out, the others start as before, and once you restore it, it starts again too. A task without
   any profile left says so on the page.
-- When a list has run out of lines or a proxy is gone, the page says why the task did not start. The form shows the same
-  before: *It could not start now*.
+- When a list has run out of lines or a proxy is gone, the page says why the task did not start. The table of tasks, the
+  page and the form say it before too: *would not start*, *It could not start now*.
 
 ### Start from a script
 
@@ -935,7 +937,7 @@ need you stand first, then those at work and the failed ones. The button of a li
 again** or **Is it right?** for an unclear one. A click on the line opens the run.
 
 After the end the reasons that several runs share stand above the table, each with **Try 3 again**, and a proxy that
-does not work has **Change proxy…**. **⋮ → Earlier starts…** opens any start before the last one.
+does not work has **Change proxy…**, then **Try again**. **30 starts** beside the time opens any start before the last one.
 
 <p>
 <picture>
@@ -1051,10 +1053,10 @@ correct or delete them. **Rules for all tasks** there go into every task, such a
 Five pairs of a first run and its repeat on our test site, 24 December 2026: on average the first took 9.4 questions to
 the AI and 35 seconds, the second 4 and 26.
 
-### Share an automation
+### Share a task
 
 **⋮ → Share…** of a task, in the list, on its page or in its form, gives the task to another person: **Copy** makes a text for a
-messenger, **Download** makes a file. The other person presses **⋮ → Import automation…**, pastes the text or drops the
+messenger, **Download** makes a file. The other person presses **⋮ → Import a task…**, pastes the text or drops the
 file there and has the same task with its experience: your rules for all tasks, the notes about the task and its sites, and
 the steps of the last good run.
 

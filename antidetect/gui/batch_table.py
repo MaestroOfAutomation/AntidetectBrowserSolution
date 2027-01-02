@@ -4,7 +4,7 @@ from nicegui import ui
 from nicegui.events import GenericEventArguments
 
 from antidetect.ai.agent import Agent
-from antidetect.ai.structures import AiRun, AiTask, RunStatus, Verdict
+from antidetect.ai.structures import AiRun, RunStatus, Verdict
 from antidetect.gui.constants import RUN_RANK_BY_GROUP, RUN_TITLE_BY_STATUS
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_columns, say_template
@@ -49,6 +49,7 @@ class BatchTable:
             on_choose=self._show_columns,
         )
         self.values: ValueColumns = ValueColumns()
+        self.header_run_id: str = ''
         self.table: ui.table | None = None
 
     def _generate_columns(self) -> list[dict]:
@@ -86,7 +87,8 @@ class BatchTable:
         if run.verdict is Verdict.UNCLEAR and not run.is_cut_short:
             return 'check', ''
 
-        if self.state.ai.can_try_again(run):
+        is_in_header: bool = run.run_id == self.header_run_id
+        if self.state.ai.can_try_again(run) and not is_in_header:
             return 'retry', say('Try again')
 
         return '', ''
@@ -121,6 +123,19 @@ class BatchTable:
 
         return agent.worked_s if agent else run.duration_s
 
+    def _name_work(self, run: AiRun, text: str) -> str:
+        """
+        Name the words of a run under 'Order number': 'A login form' -> 'Now: A login form'.
+        """
+        if text == self.words.generate_start_text(run):
+            return ''
+
+        is_work: bool = self.words.determine_group(run) == 'working'
+        if not text or not is_work or self.words.generate_wait(run):
+            return text
+
+        return say('Now: {text}', text=text)
+
     def _generate_row(self, run: AiRun, place: int) -> dict[str, object]:
         """
         Generate the cells of a run.
@@ -132,6 +147,8 @@ class BatchTable:
             outcome, text = say(RUN_TITLE_BY_STATUS[RunStatus.RUNNING]), outcome
         if run.verdict and run.result_by_name:
             text = self.words.generate_reason(run)
+        elif self.values.names_by_kind['found']:
+            text = self._name_work(run=run, text=text)
         profile: Profile | None = self.state.manager.store.profile_by_id.get(
             run.profile_id,
         )
@@ -164,10 +181,9 @@ class BatchTable:
         """
         Show some runs of a start, the columns come from all of them.
         """
-        task: AiTask = self.state.ai.task_by_id[runs[0].task_id]
+        retry_runs: list[AiRun] = self.words.list_retries(runs)
+        self.header_run_id = retry_runs[0].run_id if len(retry_runs) == 1 else ''
         found_names: list[str] = self.state.ai.list_result_names(runs)
-        if not found_names and any(map(self.words.is_working, runs)):
-            found_names = task.result_names.names
         if self.values.fit(runs=runs, found_names=found_names):
             self._show_columns()
         place_by_id: dict[str, int] = {

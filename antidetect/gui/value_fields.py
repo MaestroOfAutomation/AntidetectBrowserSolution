@@ -81,28 +81,16 @@ class ValueFields:
         self.guess_by_name: dict[str, ValueSource] = {}
         self.list_select_by_name: dict[str, ui.select] = {}
         self.lines_label_by_name: dict[str, ui.label] = {}
+        self.text_by_pasted_name: dict[str, str] = {}
         self.pasted_name: str = ''
         self.is_new_list: bool = False
         self.box: ui.element | None = None
-
-    def _is_typed(self, name: str) -> bool:
-        """
-        Check if the person has typed a value for a run.
-        """
-        return any(
-            text_by_name.get(name)
-            for text_by_name in self.task.text_by_name_by_profile.values()
-        )
 
     def _generate_source(self, name: str) -> ValueSource:
         """
         Generate the source of a new value: a run finds {price} of 'Write down {price}' itself.
         """
-        is_found: bool = (
-            not self._is_typed(name)
-            and not ValueBook.is_secret_name(name)
-            and ValueBook.is_found_name(prompt=self.task.prompt, name=name)
-        )
+        is_found: bool = ValueBook.is_left_to_run(task=self.task, name=name)
 
         return ValueSource(kind=ValueKind.FOUND if is_found else ValueKind.OWN)
 
@@ -151,7 +139,7 @@ class ValueFields:
             return
 
         for name in self.list_kind_names(ValueKind.OWN):
-            is_typed: bool = self._is_typed(name)
+            is_typed: bool = self.task.has_typed_text(name)
             if re.fullmatch(name_pattern, name, re.IGNORECASE) and not is_typed:
                 self._change(name=name, changes={'kind': kind})
                 return
@@ -282,6 +270,27 @@ class ValueFields:
             say('Part of the line for {name}', name=name),
         )
 
+    def _list_list_names(self) -> list[str]:
+        """
+        Return the values that come out of lists, 2FA keys too.
+        """
+        return [
+            *self.list_kind_names(ValueKind.LIST),
+            *self.list_kind_names(ValueKind.TWO_FACTOR),
+        ]
+
+    def _list_shown_lists(self) -> list[str]:
+        """
+        Return the lists to choose from, a deleted one that the task takes from is among them.
+        """
+        names: list[str] = self.lists.list_names()
+        for name in self._list_list_names():
+            list_name: str = self._get_source(name).list_name
+            if list_name and list_name not in names:
+                names.append(list_name)
+
+        return names
+
     def _generate_list_titles(self) -> dict[str, str]:
         """
         Generate the lists to choose from: {'emails': 'emails, 12 lines left'}.
@@ -292,22 +301,42 @@ class ValueFields:
                 name=list_name,
                 count=len(self.lists.read(list_name)),
             )
-            for list_name in self.lists.list_names()
+            for list_name in self._list_shown_lists()
         }
 
         return title_by_name | {NEW_LIST_KEY: say('New list…')}
 
-    def _take_lines(self, name: str, lines_input: ui.textarea):
+    def _fit_list(self, name: str, list_name: str):
+        """
+        Take a value from its part of 'ann@mail.example:password:2FA key' lines.
+        """
+        lines: list[str] = self.lists.read(list_name) if list_name else []
+        line_format: LineFormat = self.lists.determine_format(lines)
+        is_key: bool = self._get_source(name).kind is ValueKind.TWO_FACTOR
+        part: int = 0
+        if line_format.separator and is_key:
+            part = min(line_format.part_count, max(LIST_PART_TITLES))
+        elif line_format.separator:
+            part = 2 if ValueBook.is_secret_name(name) else 1
+        self._change(
+            name=name,
+            changes={'list_name': list_name, 'line_format': line_format, 'part': part},
+        )
+
+    def _set_lines(self, name: str, event: ValueChangeEventArguments):
+        """
+        Remember the lines that wait in the field of a value.
+        """
+        self.text_by_pasted_name[name] = event.value or ''
+
+    def _add_lines(self, name: str):
         """
         Put the pasted lines into the list of a value, a new list gets the name of the value.
         """
-        text: str = lines_input.value or ''
-        if not text.strip():
-            lines_input.run_method('focus')
-            return
-
+        text: str = self.text_by_pasted_name[name]
         list_name: str = self._get_source(name).list_name
-        if self.is_new_list or not list_name:
+        is_shown: bool = name == self.pasted_name
+        if not list_name or (is_shown and self.is_new_list):
             list_name = self.lists.find_free_name(name)
         try:
             count: int = self.lists.add(list_name=list_name, text=text)
@@ -317,7 +346,9 @@ class ValueFields:
             return
 
         self._fit_list(name=name, list_name=list_name)
-        self.pasted_name = ''
+        self.text_by_pasted_name.pop(name)
+        if is_shown:
+            self.pasted_name = ''
         self.service.mark_changed()
         # Trap: NiceGUI shows no notice from a field that is gone, 'show' draws it again.
         with self.box.parent_slot:
@@ -326,6 +357,27 @@ class ValueFields:
             )
         self.show()
         self.on_lines()
+
+    def _take_lines(self, name: str, lines_input: ui.textarea):
+        """
+        Put the lines of a field into the list of its value, an empty field asks for them.
+        """
+        if self.text_by_pasted_name.get(name, '').strip():
+            self._add_lines(name)
+        else:
+            lines_input.run_method('focus')
+
+    def take_waiting_lines(self):
+        """
+        Put the lines that still wait in the fields into their lists, a start needs them there.
+        """
+        for name in self._list_list_names():
+            has_field: bool = (
+                name == self.pasted_name
+                or not self._get_source(name).list_name
+            )
+            if has_field and self.text_by_pasted_name.get(name, '').strip():
+                self._add_lines(name)
 
     def _open_lines(self, name: str):
         """
@@ -349,7 +401,11 @@ class ValueFields:
         """
         is_new: bool = self.is_new_list or not self._get_source(name).list_name
         with ui.element('div').classes('lines-box'):
-            lines_input: ui.textarea = ui.textarea(placeholder=say('One line for each run'))
+            lines_input: ui.textarea = ui.textarea(
+                value=self.text_by_pasted_name.get(name, ''),
+                placeholder=say('One line for each run'),
+                on_change=partial(self._set_lines, name),
+            )
             lines_input.props('outlined dense input-style="min-height: 72px; max-height: 160px"')
             PropertySheet.name_control(lines_input, say('Lines for {name}', name=name))
             Buttons.default(
@@ -401,15 +457,6 @@ class ValueFields:
             return SECRET_DOTS
 
         return f'{text[0]}{SECRET_DOTS}{text[-1]}'
-
-    def _list_list_names(self) -> list[str]:
-        """
-        Return the values that come out of lists, 2FA keys too.
-        """
-        return [
-            *self.list_kind_names(ValueKind.LIST),
-            *self.list_kind_names(ValueKind.TWO_FACTOR),
-        ]
 
     def _list_next_parts(self, name: str) -> list[str]:
         """
@@ -511,35 +558,15 @@ class ValueFields:
 
         return [', '.join(texts) for texts in texts_by_row]
 
-    def _fit_list(self, name: str, list_name: str):
-        """
-        Take a value from its part of 'ann@mail.example:password:2FA key' lines.
-        """
-        lines: list[str] = self.lists.read(list_name) if list_name else []
-        line_format: LineFormat = self.lists.determine_format(lines)
-        is_key: bool = self._get_source(name).kind is ValueKind.TWO_FACTOR
-        part: int = 0
-        if line_format.separator and is_key:
-            part = min(line_format.part_count, max(LIST_PART_TITLES))
-        elif line_format.separator:
-            part = 2 if ValueBook.is_secret_name(name) else 1
-        self._change(
-            name=name,
-            changes={'list_name': list_name, 'line_format': line_format, 'part': part},
-        )
-
     def _fit_lists(self):
         """
         Choose a list for the values that have none, and a part once their lines have parts.
         """
         self.login_fields.offer_codes()
         list_names: list[str] = self.lists.list_names()
-        for name in self.list_kind_names(ValueKind.TWO_FACTOR):
-            if self._get_source(name).list_name not in ('', *list_names):
-                self._change(name=name, changes={'list_name': ''})
         for name in self.list_kind_names(ValueKind.LIST):
             source: ValueSource = self._get_source(name)
-            if source.list_name not in list_names:
+            if not source.list_name:
                 self._fit_list(name=name, list_name=list_names[0] if list_names else '')
             # The list was empty when it was chosen, its lines have parts: 'ann@mail.example:pw'.
             elif not source.line_format.separator:
@@ -744,7 +771,7 @@ class ValueFields:
         """
         source: ValueSource = self._get_source(name)
         titles: dict[str, str] = {'': say('From Logins')}
-        for list_name in self.lists.list_names():
+        for list_name in self._list_shown_lists():
             titles[list_name] = say('List {name}', name=list_name)
         with ui.element('div').classes('typed-line'):
             key_select: ui.select = ui.select(
@@ -763,6 +790,24 @@ class ValueFields:
             self._add_lines_row(name)
         else:
             self.login_fields.add(name)
+
+    def _list_unsaved_found(self) -> list[str]:
+        """
+        Return the values that a run finds in this form only, the saved task asks for them.
+        """
+        saved: AiTask | None = self.service.task_by_id.get(self.task.task_id)
+        old_names: list[str] = ValueBook.list_old_found(saved) if saved else []
+        found_names: list[str] = self.list_kind_names(ValueKind.FOUND)
+
+        return [name for name in found_names if name in old_names]
+
+    def _keep_found(self):
+        """
+        Let the form save the values that a run finds now.
+        """
+        for name in self._list_unsaved_found():
+            self.guess_by_name.pop(name, None)
+        self.on_kind()
 
     def _add_found_names(self, names: list[str]):
         """
@@ -785,6 +830,10 @@ class ValueFields:
                             if kind is ValueKind.FOUND:
                                 item.props('active disable')
             ui.label(say('They become columns in Results')).classes('hint')
+            if self._list_unsaved_found():
+                with ui.element('div').classes('sheet-line hint'):
+                    ui.label(say('The saved task still asks you for them.'))
+                    Buttons.link(say('Save'), on_click=self._keep_found)
 
     def _add_value(self, name: str):
         """
@@ -835,6 +884,7 @@ class ValueFields:
                 for name in names
             ],
             self.task.number,
+            self._list_unsaved_found(),
             self.lists.list_names(),
             self.login_fields.generate_state(),
         )
@@ -877,10 +927,15 @@ class ValueFields:
         """
         Add the values of a task to the current container.
         """
-        if task is not self.task:
-            self.guess_by_name = {}
-            self.pasted_name = ''
+        is_other: bool = task is not self.task
         self.task = task
+        if is_other:
+            self.guess_by_name = {
+                name: self._get_source(name)
+                for name in ValueBook.list_old_found(task)
+            }
+            self.text_by_pasted_name = {}
+            self.pasted_name = ''
         self.login_fields.task = task
         self.box = ui.element('div').classes('sheet')
         self.login_fields.box = self.box
