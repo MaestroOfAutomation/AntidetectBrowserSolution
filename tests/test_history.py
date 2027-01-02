@@ -144,6 +144,21 @@ def test_time_on_coarse_clock(history: ProfileHistory, history_path: Path, monke
     assert 'checked_at' in lines[1]['geo']
 
 
+def test_last_open_is_read_from_end(history: ProfileHistory):
+    """Строка таблицы берёт последний запуск из конца файла, перечитывает его после перемены, а без файла молчит."""
+    assert history.find_last_open('shop') is None
+    start(history, started_at=utc_now() - timedelta(minutes=5))
+    history.tail_size = 64
+    assert history.find_last_open('shop') is None
+    history.tail_size = 16 * 1024
+    second_at = start(history)
+    assert history.find_last_open('shop').stopped_at is None
+    history.add_stop(profile_id='shop', started_at=second_at)
+    event = history.find_last_open('shop')
+    assert event.at == second_at
+    assert event.stopped_at >= second_at
+
+
 def test_file_has_no_secrets(history: ProfileHistory, history_path: Path):
     """В файле нет логина и адреса прокси, адресов вкладок и заметок."""
     start(history, tabs=['https://bank.example/account'], notes='pin of the card')

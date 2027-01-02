@@ -51,6 +51,40 @@ def count_widths(columns: list[tuple[str, int, bool]], look: dict, space: int) -
     """)
 
 
+@pytest.mark.parametrize(
+    ('columns', 'widths'),
+    [
+        # Всё помещается: ширины обычные.
+        ([(300, 250, 180, 0), (180, 120, 0, 300), (160, 100, 0, 250)], [300, 180, 160]),
+        # Ошибка прокси берёт лишнее у имён и у соседа поровну по запасу.
+        ([(300, 250, 180, 0), (180, 230, 0, 300), (160, 110, 0, 250)], [275, 230, 135]),
+        # Длинное имя уступает место причине, но не меньше своего предела.
+        ([(300, 500, 180, 0), (180, 290, 0, 300), (160, 160, 0, 250)], [190, 290, 160]),
+        ([(200, 500, 180, 0), (180, 290, 0, 300), (160, 160, 0, 250)], [180, 200, 160]),
+        # Сосед со своим пределом отдаёт место раньше имени, сам у имени не берёт.
+        ([(200, 500, 180, 0), (180, 290, 0, 300), (160, 400, 96, 250)], [180, 264, 96]),
+        ([(300, 500, 180, 0), (180, 100, 0, 300), (160, 400, 96, 250)], [300, 100, 240]),
+        # Длиннее предела столбец не растёт, лишнее соседа забирает имя.
+        ([(300, 500, 180, 0), (180, 900, 0, 200), (160, 100, 0, 250)], [340, 200, 100]),
+        # Узкое окно: имя уже своего предела, соседи отдают ему лишнее первым.
+        ([(150, 500, 180, 0), (180, 120, 0, 300), (160, 200, 0, 250)], [180, 120, 190]),
+    ],
+)
+def test_long_text_takes_spare_room(columns: list[tuple[int, int, int, int]], widths: list[int]):
+    """Обрезанный текст берёт место там, где оно пустует: сколько есть, сколько надо, меньше нельзя, больше не растёт."""
+    shown = [
+        {'width': width, 'need': need, 'least': least, 'most': most, 'isFree': not index}
+        for index, (width, need, least, most) in enumerate(columns)
+    ]
+    script = (GUI_PATH / 'tables.js').read_text(encoding='utf-8').replace('LOOK_BY_TABLE', '{}', 1)
+    shared = run_node(f"""
+        {EMPTY_PAGE}
+        {script}
+        console.log(JSON.stringify(tableColumns.shareRoom({json.dumps(shown)})));
+    """)
+    assert shared == widths
+
+
 def test_columns_survive_restart(tmp_path: Path):
     """Ширины и выбранные столбцы лежат в папке данных, «Reset columns» убирает таблицу из файла."""
     book = ColumnBook(tmp_path)
@@ -110,7 +144,7 @@ async def test_menu_hides_and_returns_column(tmp_path: Path):
 
 
 async def test_same_column_hides_until_choice(tmp_path: Path):
-    """У всех профилей один браузер и нет тегов: столбцы спрятаны сами, выбор человека сильнее и запоминается."""
+    """Теги и заметка уже стоят под именем: их столбцы спрятаны сами, выбор человека сильнее и запоминается."""
     manager = ProfileManager(tmp_path)
     for index in range(3):
         manager.store.save_profile(Profile(profile_id=f'p{index}', name=f'Shop {index}', notes='' if index else 'Ask Anna'))
@@ -127,17 +161,13 @@ async def test_same_column_hides_until_choice(tmp_path: Path):
     async with user_simulation(render) as user:
         await user.open('/')
         page = pages[-1]
-        assert list_hidden() == {'tags', 'browser'}
-        page.columns._choose('browser', FakeEvent([False, True]))
+        assert list_hidden() == {'tags', 'notes'}
+        page.columns._choose('notes', FakeEvent([False, True]))
         assert list_hidden() == {'tags'}
-        manager.store.update_profile(profile_id='p1', changes={'tags': ['work']})
-        page.refresh()
-        assert list_hidden() == set()
-        manager.store.update_profile(profile_id='p1', changes={'tags': []})
         await user.open('/')
         assert list_hidden() == {'tags'}
         pages[-1].columns.show_usual()
-        assert list_hidden() == {'tags', 'browser'}
+        assert list_hidden() == {'tags', 'notes'}
 
 
 async def test_note_is_saved_from_table(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

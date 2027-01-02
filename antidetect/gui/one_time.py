@@ -231,7 +231,7 @@ class OneTimeProfile:
         Add the button with the choice beside it.
         """
         with ui.element('div').classes('split-button'):
-            self.button = Buttons.default(
+            self.button = Buttons.quiet(
                 say('One-time'),
                 on_click=self.start,
                 icon='hourglass_empty',

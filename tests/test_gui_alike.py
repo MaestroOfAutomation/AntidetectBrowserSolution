@@ -83,13 +83,15 @@ async def test_filter_closes_when_devices_differ(state: GuiState, undos: dict[st
     page = ProfilesPage(state=state, open_proxies=lambda: None, connect_script=lambda profile_id: None, open_run=print, open_logins=print)
     async with user_simulation(page.render) as user:
         await user.open('/')
+        # Поддельные устройства совпали: строка говорит об этом и без отбора.
+        assert [row.get('device_note_class') for row in page.table.rows].count('warn') == 2
         user.find('Same device').click()
         await user.should_see('New devices…')
-        assert {row['name']: row['reason'] for row in page.table.rows} == {
-            'A': 'Same device and IP as B',
-            'B': 'Same device and IP as A',
+        cells = {row['name']: (row['device_note'], row['device_title'], row['device_note_class']) for row in page.table.rows}
+        assert cells == {
+            'A': ('Same as B', 'Same device and IP as B', 'warn'),
+            'B': ('Same as A', 'Same device and IP as A', 'warn'),
         }
-        assert {row['row_class'] for row in page.table.rows} == {'row-tall'}
         user.find('New devices…').click()
         await user.should_see('Which profiles get a new device?')
         user.find('Change 1 device').click()

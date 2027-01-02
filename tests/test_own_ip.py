@@ -326,7 +326,7 @@ async def test_window_start(
         await wait_until(lambda: error_text in state.find_problem(profile_id), 'В строке нет причины')
         profile = stand.manager.store.get_profile(name)
         row = RowGenerator(state).generate_profile_row(profile=profile, new_profile_id=None)
-        assert row['is_proxy_offered'] is error_text.startswith('Settings')
+        assert row.get('is_repair_offered', False) is error_text.startswith('Settings')
 
 
 @pytest.mark.parametrize('way', ['settings', 'profile', 'proxy'])
@@ -345,7 +345,7 @@ async def test_refusal_goes_with_its_cause(stand: SimpleNamespace, way: str, is_
     store.update_profile(profile_id=profile.profile_id, changes={'name': 'renamed'})
     row = RowGenerator(state).generate_profile_row(profile=profile, new_profile_id=None)
     assert row['status'] == 'failed'
-    assert row['reason'].startswith('Settings never') is is_throwaway
+    assert row['place_text'].startswith('Settings never') is is_throwaway
     if way == 'settings':
         store.update_settings({'never_own_ip': False})
     elif way == 'profile':
@@ -357,7 +357,7 @@ async def test_refusal_goes_with_its_cause(stand: SimpleNamespace, way: str, is_
         profile=store.get_profile('renamed'),
         new_profile_id=None,
     )
-    assert (row['status'], row['reason_class']) != ('failed', 'bad')
+    assert (row['status'], row['place_text_class']) != ('failed', 'bad')
     assert state.find_problem(profile.profile_id) == ''
     state.problem_by_profile[profile.profile_id] = 'The browser closed'
     assert state.find_problem(profile.profile_id) == 'The browser closed'

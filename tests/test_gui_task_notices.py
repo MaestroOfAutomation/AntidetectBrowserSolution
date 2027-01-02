@@ -369,9 +369,9 @@ async def test_standing_start_has_no_time_left(state: GuiState):
         assert (view.time_fact.title_label.text, view.time_fact.text_label.text) == ('1 works, 1 waits', '')
 
 
-@pytest.mark.parametrize(('kind', 'look'), [(TroubleKind.MONEY, 'warn'), (TroubleKind.LIMIT, 'muted')])
+@pytest.mark.parametrize(('kind', 'look'), [(TroubleKind.MONEY, 'asks'), (TroubleKind.LIMIT, 'go')])
 async def test_profile_says_why_ai_stands(state: GuiState, kind: TroubleKind, look: str):
-    """На странице профилей видно, что нейросеть здесь стоит и почему, а не «AI works here»."""
+    """На странице профилей видно, что нейросеть здесь стоит и почему, а не её задание."""
     run = make_run(state, 1)
     stopped = pause(state, run=run, kind=kind)
     row = RowGenerator(state).generate_profile_row(
@@ -379,4 +379,4 @@ async def test_profile_says_why_ai_stands(state: GuiState, kind: TroubleKind, lo
         new_profile_id=None,
         run=run,
     )
-    assert (row['reason'], row['reason_class'], row['run_title']) == (stopped.text, look, 'Show')
+    assert (row['state_note'], row['state_look'], row['action']) == (stopped.text, look, 'watch')

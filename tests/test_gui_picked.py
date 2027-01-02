@@ -164,7 +164,9 @@ def test_reason_of_proxy_stands_once(state: GuiState, monkeypatch: pytest.Monkey
     problem = f'Proxy http://bob:***@203.0.113.7:8080 does not work: {REFUSED}'
     monkeypatch.setattr(state, 'find_problem', lambda profile_id: problem)
     row = RowGenerator(state).generate_profile_row(profile=profile, new_profile_id=None)
-    assert (row['reason'], row['location_text']) == ('', 'Failed: wrong login or password')
+    assert (row['place_text'], row['place_text_class']) == ('Wrong login or password', 'bad')
+    assert row['state_text'] == 'Did not open'
+    assert 'password' not in row['state_note']
     assert row['is_repair_offered']
 
 

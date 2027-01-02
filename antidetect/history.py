@@ -1,5 +1,6 @@
 import hashlib
 import json
+import os
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from functools import partial
@@ -25,6 +26,7 @@ from antidetect.structures import (
     HistoryChangeCode,
     HistoryEvent,
     HistoryEventKind,
+    LastOpen,
     LaunchPlan,
     Profile,
     ProxyCheck,
@@ -43,6 +45,8 @@ class ProfileHistory:
         self.store: Store = store
         self.max_count: int = 200
         self.max_age: timedelta = timedelta(days=90)
+        self.tail_size: int = 16 * 1024
+        self.last_open_by_id: dict[str, LastOpen] = {}
 
     def _determine_path(self, profile_id: str) -> Path:
         """
@@ -383,6 +387,50 @@ class ProfileHistory:
         Return the events of a profile, newest first.
         """
         return self._read_events(self._determine_path(profile_id))[::-1]
+
+    def _read_last_open(self, path: Path) -> HistoryEvent | None:
+        """
+        Read the last start from the end of a history file, the cut line before it is left out.
+        """
+        with path.open('rb') as file:
+            file.seek(max(path.stat().st_size - self.tail_size, 0))
+            text: str = file.read().decode(encoding='utf-8', errors='replace')
+        for line in reversed(text.split('\n')):
+            if not line.startswith('{') or '"started"' not in line:
+                continue
+
+            events: list[HistoryEvent] = self._parse_events(line)
+            event: HistoryEvent | None = self.find_last_start(events)
+            if event:
+                return event
+
+        return None
+
+    def find_last_open(self, profile_id: str) -> HistoryEvent | None:
+        """
+        Find the last start of a profile, a file is read again only after a change.
+        """
+        path: Path = self._determine_path(profile_id)
+        try:
+            file_state: os.stat_result = path.stat()
+            known: LastOpen | None = self.last_open_by_id.get(profile_id)
+            # Workaround: two writes within 15.6 ms have one time on Windows.
+            if (
+                known is None
+                or known.changed_at_ns != file_state.st_mtime_ns
+                or known.size_bytes != file_state.st_size
+            ):
+                known = LastOpen(
+                    changed_at_ns=file_state.st_mtime_ns,
+                    size_bytes=file_state.st_size,
+                    event=self._read_last_open(path),
+                )
+                self.last_open_by_id[profile_id] = known
+
+        except OSError:
+            return None
+
+        return known.event
 
     def add_start(
         self,

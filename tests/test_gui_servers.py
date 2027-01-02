@@ -296,13 +296,13 @@ async def test_row_downloads_and_opens_profile(state: GuiState, profiles: list[P
     await wait_for(lambda: shop.profile_id in state.waiting_profile_ids)
     for profile in profiles:
         row = make_row(state, profile)
-        assert (row['reason'], row['reason_class']) == ('Downloading Mihomo, 10 of 23 MB', 'muted')
+        assert 'Downloading Mihomo, 10 of 23 MB' in (row.get('state_note'), row['place_note'])
         assert not row.get('tunnel_title')
     finish.set()
     await opening
     assert state.find_problem(shop.profile_id) == 'went on'
     assert state.find_problem(mail.profile_id) == ''
-    assert not make_row(state, mail)['reason']
+    assert make_row(state, mail)['state_text'] == 'Never started'
 
 
 async def test_start_waits_for_running_download(state: GuiState, profiles: list[Profile], install: Callable):
@@ -381,7 +381,7 @@ async def test_download_after_warm_up_opens_no_window(state: GuiState, profiles:
     await ProfileStarter(state).start_with_tunnel(shop.profile_id)
     await wait_for(lambda: state.tunnel.engine.is_installed)
     assert not state.waiting_profile_ids
-    assert not make_row(state, shop)['reason']
+    assert make_row(state, shop)['state_text'] == 'Never started'
 
 
 async def test_unsupported_computer_gets_no_button(state: GuiState, profiles: list[Profile], monkeypatch: pytest.MonkeyPatch):
@@ -389,5 +389,5 @@ async def test_unsupported_computer_gets_no_button(state: GuiState, profiles: li
     monkeypatch.setattr(TunnelEngine, 'file', None)
     await ProfileStarter(state).start(profiles[0].profile_id)
     row = make_row(state, profiles[0])
-    assert row['reason'] == ENGINE_UNSUPPORTED_TEXT
+    assert (row['state_text'], row['state_note']) == ('Did not open', ENGINE_UNSUPPORTED_TEXT)
     assert not row.get('tunnel_title')

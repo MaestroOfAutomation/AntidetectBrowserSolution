@@ -158,6 +158,7 @@ from antidetect.structures import (
     BrowserKind,
     ClientHints,
     DevicePreset,
+    DisplayCard,
     Extension,
     FieldTrial,
     FingerprintPlatform,
@@ -169,6 +170,7 @@ from antidetect.structures import (
     Profile,
     Proxy,
     Settings,
+    ShownDevice,
     WebRtcPolicy,
 )
 from antidetect.windows import WindowsIdentity
@@ -1519,16 +1521,41 @@ class ChromeSetup:
         """
         return 'This Mac' if sys.platform == 'darwin' else 'This computer'
 
-    def generate_device_title(self, profile: Profile) -> str:
+    @staticmethod
+    def _find_own_gpu_name(profile: Profile) -> str | None:
         """
-        Generate the device that sites see: 'Windows · Laptop · Core i7-13650HX',
-        'MacBook Pro 16″ · M3 Pro', 'This Mac'.
+        Find the graphics card that the own keys of a profile name.
         """
+        renderer: JsonValue = profile.fingerprint_config.get('gpu_renderer')
+        is_abs: bool = profile.browser is BrowserKind.ABS
+        if not is_abs or not isinstance(renderer, str):
+            return None
+
+        return DeviceCatalog.generate_gpu_label(renderer)
+
+    @staticmethod
+    def _find_host_gpu_name() -> str:
+        """
+        Find the graphics card of this computer, empty on Linux.
+        """
+        card: DisplayCard | None = HostDevice.find_main_card()
+
+        return HostDevice.find_apple_chip() or (card.name if card else '')
+
+    def describe_device(self, profile: Profile) -> ShownDevice:
+        """
+        Return the device that sites see: 'Windows · Laptop · Core i7-13650HX' with 'NVIDIA GeForce
+        RTX 4060 Laptop GPU', 'MacBook Pro 16″ · M3 Pro' with 'Apple M3 Pro'.
+        """
+        own_gpu_name: str | None = self._find_own_gpu_name(profile)
         platform: FingerprintPlatform | None = self.determine_device_platform(
             profile,
         )
         if not platform:
-            return self.generate_computer_title()
+            return ShownDevice(
+                title=self.generate_computer_title(),
+                gpu_name=own_gpu_name or self._find_host_gpu_name(),
+            )
 
         catalog: DeviceCatalog = DeviceCatalog()
         device: DevicePreset = catalog.determine_device(
@@ -1539,17 +1566,29 @@ class ChromeSetup:
         if self.is_other_pc(profile):
             label = catalog.generate_pc_label(device)
         parts: list[str] = label.split(' · ')
+        gpu_label: str = catalog.generate_gpu_label(device.gpu_renderer)
         if self.is_other_mac(profile):
             # A site sees 18 GB as 16, and a window has the real display.
             model: str = re.sub(r' (\d+)$', r' \1″', parts[0])
 
-            return f'{model} · {parts[1]}'
+            return ShownDevice(
+                title=f'{model} · {parts[1]}',
+                gpu_name=own_gpu_name or gpu_label,
+            )
 
-        gpu_label: str = catalog.generate_gpu_label(device.gpu_renderer)
         # Some labels name the graphics: 'Laptop · Intel UHD Graphics 620' -> 'Laptop'.
         titles: list[str] = [part for part in parts if part != gpu_label]
 
-        return ' · '.join([PLATFORM_TITLE_BY_NAME[platform], *titles])
+        return ShownDevice(
+            title=' · '.join([PLATFORM_TITLE_BY_NAME[platform], *titles]),
+            gpu_name=own_gpu_name or gpu_label,
+        )
+
+    def generate_device_title(self, profile: Profile) -> str:
+        """
+        Generate the device that sites see: 'MacBook Pro 16″ · M3 Pro', 'This Mac'.
+        """
+        return self.describe_device(profile).title
 
     def determine_window(
         self,

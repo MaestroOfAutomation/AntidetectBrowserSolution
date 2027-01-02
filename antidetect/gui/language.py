@@ -46,6 +46,7 @@ class Catalog:
         self.text_by_english: dict[str, str | dict[str, str]] = {}
         self.patterns: list[MessagePattern] = []
         self.country_by_code: dict[str, str] = {}
+        self.finished_by_text: dict[str, str] = {}
         self.read()
 
     @staticmethod
@@ -155,7 +156,6 @@ class Language:
     def __init__(self):
         self.catalog: Catalog = self.load('en')
         self.title_by_code: dict[str, str] = self._find_titles()
-        self.finished_by_text: dict[str, str] = {}
         self.finished_limit: int = 5000
         self.longest_message: int = 600
 
@@ -200,7 +200,6 @@ class Language:
         Speak a language from now on.
         """
         self.catalog = self.load(code)
-        self.finished_by_text = {}
 
     @contextmanager
     def speak_english(self) -> Iterator[None]:
@@ -381,14 +380,13 @@ class Language:
         if not text or len(text) > self.longest_message:
             return text
 
-        if text not in self.finished_by_text:
-            if len(self.finished_by_text) >= self.finished_limit:
-                self.finished_by_text = {}
-            self.finished_by_text[text] = self._translate(
-                self.hide_commands(text),
-            )
+        finished_by_text: dict[str, str] = self.catalog.finished_by_text
+        if text not in finished_by_text:
+            if len(finished_by_text) >= self.finished_limit:
+                finished_by_text.clear()
+            finished_by_text[text] = self._translate(self.hide_commands(text))
 
-        return self.finished_by_text[text]
+        return finished_by_text[text]
 
 
 LANGUAGE: Language = Language()
