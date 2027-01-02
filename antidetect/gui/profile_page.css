@@ -80,14 +80,16 @@
   .now-screen .screen:not(.large, [data-mode=driven]) .screen-take .btn-primary { background: transparent !important; color: var(--accent) !important; }
 }
 .event-title { display: flex; align-items: center; justify-content: space-between; gap: var(--gap-m); margin-bottom: -12px; }
-/* A line that has no room goes into a second column behind the edge, so the last one is never cut in half. */
-.event-list { columns: 1; column-fill: auto; overflow: hidden; max-height: max(112px, 100vh - 376px); }
-.now-screen:not(.hidden) ~ .event-list { max-height: max(112px, 100vh - 656px); }
-.event-lines { display: table; width: 100%; margin: 0; padding: 0; list-style: none; }
-.event-line { display: table-row; break-inside: avoid; }
-.event-line > * { display: table-cell; padding: 4px 0; vertical-align: top; }
-.event-time { width: 1px; padding-right: var(--gap-m); color: var(--text-2); white-space: nowrap; }
-.event-text { overflow-wrap: anywhere; }
+/* A line that has no room goes into a second column behind the edge, so the last one is never cut in half. Trap: WebKit cuts
+   a row of a table there. Each time has all times of the list in it, unseen, and the texts begin on one line. */
+.event-list { --room: max(112px, 100vh - 396px); overflow: hidden; }
+.now-screen:not(.hidden) ~ .event-list { --room: max(112px, 100vh - 676px); }
+.event-lines { display: flex; flex-flow: column wrap; align-content: flex-start; max-height: var(--room); margin: 0; padding: 0;
+               list-style: none; }
+.event-line { flex: none; width: 100%; display: flex; gap: var(--gap-m); padding: 4px 0; }
+.event-time { flex: none; color: var(--text-2); white-space: nowrap; }
+.event-time::before { content: attr(data-moments); display: block; height: 0; overflow: hidden; visibility: hidden; white-space: pre; }
+.event-text { flex: 1 1 0; min-width: 0; overflow-wrap: anywhere; }
 .event-text > .text-button { white-space: normal; text-align: left; }
 
 @media (max-width: 1239px) {
@@ -108,7 +110,7 @@
   .about-button:has(.about-tags) { flex: 0 0 auto; max-width: 36%; }
   .profile-header[data-tight~='main'] .btn-stopping .on-left { margin: 0; }
   .fact-cards, .profile-columns { grid-template-columns: minmax(0, 1fr); }
-  .event-list { max-height: none !important; }
+  .event-lines { max-height: none; }
 }
 @media (max-width: 639px) {
   .profile-header { flex-wrap: nowrap; height: 52px; padding-block: var(--gap-l) 0; }

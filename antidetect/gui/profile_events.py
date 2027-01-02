@@ -228,12 +228,13 @@ class EventList:
         self.box: ui.element | None = None
         self.all_button: ui.button | None = None
 
-    def _add_line(self, moment: str, event: ProfileEvent):
+    def _add_line(self, moment: str, moments: str, event: ProfileEvent):
         """
         Add a line, a run of the AI opens from it.
         """
         with ui.element('li').classes('event-line'):
-            ui.label(moment).classes('event-time')
+            moment_label: ui.label = ui.label(moment).classes('event-time')
+            moment_label.props['data-moments'] = moments
             if not event.run_id:
                 ui.label(event.text).classes(f'event-text {event.tone}'.strip())
                 return
@@ -264,9 +265,10 @@ class EventList:
 
         self.lines = lines
         self.box.clear()
+        moments: str = '\n'.join({moment for moment, _ in lines})
         with self.box:
             for moment, event in lines:
-                self._add_line(moment=moment, event=event)
+                self._add_line(moment=moment, moments=moments, event=event)
 
     def render(self):
         """

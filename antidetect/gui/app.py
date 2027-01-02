@@ -76,6 +76,7 @@ from antidetect.gui.constants import (
     REFRESH_INTERVAL_S,
     REPORT_BUTTON_TITLE,
     ROW_MENU_SCRIPT,
+    SCROLLBAR_SCRIPT,
     SHORTCUTS_SCRIPT,
     START_CSS_BY_THEME,
     TAG_ROW_SCRIPT,
@@ -1391,6 +1392,7 @@ class GuiServer:
         ui.add_body_html(PAGE_CLOSED_SCRIPT, shared=True)
         ui.add_body_html(CONNECTION_LOST_SCRIPT, shared=True)
         ui.add_body_html(HEADER_FIT_SCRIPT, shared=True)
+        ui.add_body_html(SCROLLBAR_SCRIPT, shared=True)
         ui.add_body_html(TAG_ROW_SCRIPT, shared=True)
         ui.add_body_html(ROW_MENU_SCRIPT, shared=True)
         # A window that is minimized for 5 minutes sleeps on macOS, a tab in the background in

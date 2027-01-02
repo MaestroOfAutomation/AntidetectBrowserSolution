@@ -163,7 +163,7 @@ async def test_panel_shows_ip_of_session(state: GuiState):
     editor = ProfileEditor(state=state, starter=ProfileStarter(state), on_created=lambda profile_id: None)
     async with user_simulation(partial(show_editor, editor, profile.profile_id)) as user:
         await user.open('/')
-        assert editor.proxy_field.state_line.label.text == 'DE 203.0.113.7 · checked just now'
+        assert editor.proxy_field.state_line.label.text == 'DE · 203.0.113.7 · checked just now'
 
 
 @pytest.mark.parametrize(

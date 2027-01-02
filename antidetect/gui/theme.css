@@ -23,6 +23,9 @@ body { --start-width: 104px; }
    dialogs, links in one line, xl: sections. */
 body { --gap-xs: 4px; --gap-s: 8px; --gap-m: 12px; --gap-l: 16px; --gap-xl: 24px;
        --switch-indent: 35px; --check-indent: 24px; --side-width: 224px; --page-pad: 24px; }
+/* A scrollbar that takes room stands in the edge of its page: the content does not move when the page gets longer.
+   Trap: its width is 0, 11, 15 or 17 by the system and the mouse, a script measures it into '--bar'. */
+.page-body, .panel-body, .ledger:not(.values) .q-table__middle { scrollbar-gutter: stable; scrollbar-width: thin; }
 body:not(:lang(en)) { --start-width: 112px; }
 body:is(:lang(ru), :lang(uk), :lang(fr)) { --start-width: 134px; }
 body:lang(de) { --start-width: 126px; }
@@ -118,7 +121,8 @@ a:hover, .nicegui-link:hover { text-decoration: underline; opacity: 1; }
 .tag-more::before { content: attr(data-count); position: absolute; left: 10px; line-height: 32px;
                     pointer-events: none; }
 .tag-more .q-field__control { padding-right: 8px; }
-.page-body { flex: 1 1 0; min-height: 0; width: 100%; overflow: auto; padding: var(--gap-l) var(--page-pad) var(--gap-xl); }
+.page-body { flex: 1 1 0; min-height: 0; width: 100%; overflow: auto;
+             padding: var(--gap-l) max(0px, var(--page-pad) - var(--bar, 0px)) var(--gap-xl) var(--page-pad); }
 .page-notice { flex: none; width: 100%; padding: var(--gap-s) var(--page-pad); display: flex; align-items: center;
                gap: var(--gap-m); background: var(--hover); }
 .page-notice.urgent { background: color-mix(in srgb, var(--warn) 10%, transparent); }
@@ -461,7 +465,8 @@ a:hover, .nicegui-link:hover { text-decoration: underline; opacity: 1; }
                 align-items: center; gap: var(--gap-s); border-bottom: 1px solid var(--line); }
 .panel-header .sheet-line { min-height: 16px; }
 .panel-header .btn-link { min-height: 16px; font-size: 12px; line-height: 16px; }
-.panel-body { flex: 1 1 0; min-height: 0; width: 100%; overflow-y: auto; padding: var(--gap-l) var(--gap-l) var(--gap-xl);
+.panel-body { flex: 1 1 0; min-height: 0; width: 100%; overflow-y: auto;
+              padding: var(--gap-l) max(0px, var(--gap-l) - var(--bar, 0px)) var(--gap-xl) var(--gap-l);
               display: flex; flex-direction: column; gap: var(--gap-xl); }
 .panel-footer { flex: none; width: 100%; height: 56px; padding: 0 var(--gap-l); display: flex;
                 align-items: center; gap: var(--gap-s); border-top: 1px solid var(--line); }
@@ -516,6 +521,8 @@ a:hover, .nicegui-link:hover { text-decoration: underline; opacity: 1; }
                              border-radius: 0; box-shadow: none; container-type: inline-size;
                              display: flex; flex-direction: column; }
 .ledger .q-table__middle { flex: 1 1 0; min-height: 0; padding: 0 var(--gap-m) var(--gap-xl); overflow-x: hidden; }
+.ledger:not(.values) { --edge: max(0px, var(--gap-m) - var(--bar, 0px)); }
+.ledger:not(.values) .q-table__middle { padding-right: var(--edge); }
 .ledger:has(> .q-table__bottom--nodata) .q-table__middle { flex: none; padding-bottom: 0; }
 .ledger .q-table { table-layout: fixed; font-size: 14px; line-height: 20px;
                    font-variant-numeric: tabular-nums; }
