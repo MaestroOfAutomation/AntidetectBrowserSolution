@@ -1,10 +1,11 @@
 """Человек за рулём: его щелчки и клавиши идут через руку профиля, страница с человеком одна."""
 import asyncio
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, call
 
 import pytest
 
+from antidetect.ai.constants import LEFT_CUT_TEXT, LEFT_TYPED_TEXT
 from antidetect.ai.handover import HandoverBook
 from antidetect.ai.page_driver import PageDriver
 from antidetect.ai.page_drivers import PageDrivers, PageNotGivenError
@@ -199,6 +200,82 @@ async def test_letters_are_typed_together(driver: PageDriver, page: StubPage):
     assert page.hand.deeds == [('type', 'hi €'), ('press', 'Enter')]
 
 
+def sign_in(driver: PageDriver):
+    """Быстрый вход: почта, Tab, пароль, Enter."""
+    for step in ({'text': 'ann@mail.example'}, {'key': 'Tab'}, {'text': 'Kq7-violet'}, {'key': 'Enter'}):
+        driver.take(HandStep(kind='text' if 'text' in step else 'key', **step))
+
+
+SIGNED_IN = [('type', 'ann@mail.example'), ('press', 'Tab'), ('type', 'Kq7-violet'), ('press', 'Enter')]
+
+
+async def test_fast_typing_loses_nothing(driver: PageDriver, page: StubPage):
+    """Человек печатает быстрее руки: ждёт сколько угодно букв и клавиш, копится только одна и та же клавиша."""
+    page.hand.hung.add('type')
+    driver.take(HandStep(kind='text', text='a'))
+    await wait_until(lambda: page.hand.deeds, 'рука не печатает')
+    for index in range(80):
+        driver.take(HandStep(kind='key', key='Tab'))
+        for letter in f'n{index}':
+            driver.take(HandStep(kind='text', text=letter))
+    for _ in range(200):
+        driver.take(HandStep(kind='key', key='Backspace'))
+    page.hand.hung.clear()
+    await finish(driver)
+    assert ''.join(deed[1] for deed in page.hand.deeds if deed[0] == 'type') == 'a' + ''.join(f'n{index}' for index in range(80))
+    assert page.hand.deeds.count(('press', 'Tab')) == 80
+    assert page.hand.deeds.count(('press', 'Backspace')) < 80
+
+
+async def test_hand_ends_typing_before_it_goes(driver: PageDriver, page: StubPage):
+    """Страницу отдают сразу после Enter: рука допечатывает всё, новых нажатий не берёт, за указателем не едет."""
+    page.hand.hung.add('type')
+    sign_in(driver)
+    driver.take(HandStep(kind='rest', x=10.0, y=10.0))
+    ending = asyncio.create_task(driver.finish(limit_s=5.0))
+    await wait_until(lambda: driver.is_ending, 'рука не заканчивает')
+    assert driver.had_typing
+    driver.take(HandStep(kind='text', text='late'))
+    press(driver, 10.0, 10.0)
+    page.hand.hung.clear()
+    assert await ending
+    assert page.hand.deeds == SIGNED_IN
+
+
+async def test_cut_typing_ends_at_once(driver: PageDriver, page: StubPage):
+    """«Stop the run» посреди набора: остальное до страницы не доходит."""
+    page.hand.hung.add('type')
+    sign_in(driver)
+    ending = asyncio.create_task(driver.finish(limit_s=5.0))
+    await wait_until(lambda: page.hand.deeds, 'рука не печатает')
+    driver.drop()
+    assert not await asyncio.wait_for(ending, timeout=1.0)
+    await driver.stop()
+    page.hand.hung.clear()
+    await asyncio.sleep(0.05)
+    assert page.hand.deeds == SIGNED_IN[:1]
+
+
+@pytest.mark.parametrize(('limit_s', 'step_limit_s'), [(0.05, 20.0), (5.0, 0.05)])
+async def test_page_that_hangs_is_not_waited_for(driver: PageDriver, page: StubPage, limit_s: float, step_limit_s: float):
+    """Страница не берёт клавиши: рука ждёт до предела или до первого шага без ответа, и говорит, что набрано не всё."""
+    driver.step_limit_s = step_limit_s
+    page.hand.hung.add('press')
+    sign_in(driver)
+    assert not await asyncio.wait_for(driver.finish(limit_s=limit_s), timeout=2.0)
+    await driver.stop()
+    assert ('type', 'Kq7-violet') not in page.hand.deeds
+
+
+async def test_window_of_site_ends_typing(driver: PageDriver, page: StubPage):
+    """Последний Enter открыл alert(): он держит клавишу, пока на него не ответят, ждать нечего."""
+    page.hand.hung.add('press')
+    driver.take(HandStep(kind='key', key='Enter'))
+    await wait_until(lambda: page.hand.deeds, 'Enter не нажат')
+    driver.reader.dialog = SimpleNamespace(type='alert', message='Hi')
+    assert await asyncio.wait_for(driver.finish(limit_s=5.0), timeout=1.0)
+
+
 @pytest.mark.parametrize(('is_mac_person', 'is_mac_profile', 'modifiers', 'key', 'chord'), [
     (True, False, ('Meta',), 'a', 'Control+a'),
     (False, True, ('Control',), 'a', 'Meta+a'),
@@ -324,6 +401,7 @@ class Stand:
             reader=self.reader,
             actions=SimpleNamespace(is_page_taken=False),
             driven_s=0.0,
+            note_driving=Mock(),
             give_page=AsyncMock(side_effect=self._give),
             take_page=Mock(side_effect=self._take),
         )
@@ -402,6 +480,97 @@ async def test_silent_window_loses_page(monkeypatch: pytest.MonkeyPatch):
     await wait_until(lambda: not stand.drivers.find_driver(profile_id), 'руль не отпущен')
     assert stand.agent.actions.is_page_taken
     assert not stand.agent.take_page.called
+
+
+@pytest.mark.parametrize('has_agent', [True, False])
+async def test_page_is_given_back_after_typing(monkeypatch: pytest.MonkeyPatch, has_agent: bool):
+    """Почта, Tab, пароль, Enter и сразу «Give back» или «Done»: сначала набрано всё, потом страница уходит."""
+    stand = Stand(monkeypatch, has_agent=has_agent)
+    profile_id = stand.profile.profile_id
+    stand.page.hand.hung.add('press')
+    driver = await stand.take()
+    sign_in(driver)
+    giving = asyncio.create_task(stand.drivers.give_back(profile_id, 'I have logged in'))
+    await wait_until(lambda: ('press', 'Tab') in stand.page.hand.deeds, 'рука не печатает')
+    assert stand.drivers.find_driver(profile_id) is driver
+    assert (profile_id in stand.handovers.handover_by_profile) is not has_agent
+    stand.agent.take_page.assert_not_called()
+    stand.agent.take_page.side_effect = lambda text: stand.page.hand.deeds.append(('given', text))
+    stand.page.hand.hung.clear()
+    await asyncio.wait_for(giving, timeout=5.0)
+    assert stand.page.hand.deeds == SIGNED_IN + [('given', 'I have logged in')] * has_agent
+    assert stand.drivers.find_driver(profile_id) is None
+    assert not stand.handovers.handover_by_profile
+    stand.agent.note_driving.assert_has_calls([call('')] * has_agent)
+
+
+@pytest.mark.parametrize(('is_hung', 'text'), [(False, LEFT_TYPED_TEXT), (True, LEFT_CUT_TEXT)])
+async def test_typing_of_closed_window(monkeypatch: pytest.MonkeyPatch, is_hung: bool, text: str):
+    """Вкладку приложения закрыли посреди набора: рука допечатывает, но не дольше предела, ИИ ждёт, в шагах сказано, чем кончилось."""
+    stand = Stand(monkeypatch, has_agent=True)
+    stand.drivers.left_limit_s = 0.2
+    stand.page.hand.hung.add('press')
+    sign_in(await stand.take())
+    stand.drivers.leave_soon(stand.profile.profile_id)
+    await wait_until(lambda: ('press', 'Tab') in stand.page.hand.deeds, 'рука не печатает')
+    if not is_hung:
+        stand.page.hand.hung.clear()
+    await wait_until(lambda: not stand.drivers.driver_by_profile, 'страница не отпущена')
+    assert (stand.page.hand.deeds == SIGNED_IN) is not is_hung
+    await wait_until(lambda: stand.agent.note_driving.called, 'в шагах ничего нет')
+    stand.agent.note_driving.assert_called_once_with(text)
+    stand.agent.take_page.assert_not_called()
+
+
+async def test_stopped_run_cuts_typing(monkeypatch: pytest.MonkeyPatch):
+    """«Stop the run», пока рука допечатывает после «Give back»: набор обрывается, ИИ страницу не получает."""
+    stand = Stand(monkeypatch, has_agent=True)
+    profile_id = stand.profile.profile_id
+    stand.page.hand.hung.add('type')
+    sign_in(await stand.take())
+    giving = asyncio.create_task(stand.drivers.give_back(profile_id))
+    await wait_until(lambda: stand.page.hand.deeds, 'рука не печатает')
+    stand.agent.run.status = RunStatus.STOPPED
+    await asyncio.wait_for(stand.drivers.cut(profile_id), timeout=1.0)
+    await asyncio.wait_for(giving, timeout=1.0)
+    assert stand.page.hand.deeds == SIGNED_IN[:1]
+    stand.agent.take_page.assert_not_called()
+    stand.agent.note_driving.assert_not_called()
+
+
+async def test_next_window_waits_for_typing(monkeypatch: pytest.MonkeyPatch):
+    """Окно закрыли, открыли новое и снова «Take control»: новое получает страницу после набора первого."""
+    stand = Stand(monkeypatch, has_agent=True)
+    stand.page.hand.hung.add('type')
+    first = await stand.take()
+    sign_in(first)
+    stand.drivers.leave_soon(stand.profile.profile_id)
+    await wait_until(lambda: first.is_ending, 'рука не заканчивает')
+    taking = asyncio.create_task(stand.take(holder='other'))
+    await asyncio.sleep(0.05)
+    assert not taking.done()
+    stand.page.hand.hung.clear()
+    second = await asyncio.wait_for(taking, timeout=5.0)
+    assert stand.page.hand.deeds == SIGNED_IN
+    assert stand.drivers.find_driver(stand.profile.profile_id) is second
+    await stand.drivers.cut(stand.profile.profile_id)
+
+
+async def test_window_closed_while_page_is_taken(monkeypatch: pytest.MonkeyPatch):
+    """Вкладку закрыли раньше, чем профиль без задачи отдал страницу: программы MCP снова могут работать."""
+    stand = Stand(monkeypatch, has_agent=False)
+    find_front_page = stand.drivers.find_front_page
+
+    async def close_window(profile_id: str) -> StubPage | None:
+        await stand.drivers.leave(profile_id=profile_id, is_left=True)
+
+        return await find_front_page(profile_id)
+
+    stand.drivers.find_front_page = close_window
+    with pytest.raises(PageNotGivenError, match='not free'):
+        await stand.take()
+    assert not stand.handovers.handover_by_profile
+    assert not stand.drivers.driver_by_profile
 
 
 async def test_programs_wait_for_person(monkeypatch: pytest.MonkeyPatch):

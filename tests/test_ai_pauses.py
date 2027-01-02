@@ -629,6 +629,19 @@ async def test_planned_start_skips_lost_proxy(stand: Stand, monkeypatch: pytest.
     await stand.service.stop(runs[0])
 
 
+async def test_time_of_run_goes_on_after_stop(stand: Stand, monkeypatch: pytest.MonkeyPatch):
+    """Прогон остановили и продолжили: его строки идут по времени работы, часы между ними в него не попадают."""
+    give_known_exit(stand, monkeypatch=monkeypatch, proxy_id=None)
+    [run] = await stand.start(['p1'])
+    await wait_for_question(run, count=1)
+    await stand.service.stop(run)
+    run.duration_s = 72.4
+    stand.service.say(run=run, text='Go on', source_id='s1', model='m')
+    await wait_for_question(run, count=2)
+    await stand.service.stop(run)
+    assert [entry.at_s for entry in run.entries] == [0.0, 0.0, 0.0, 72.4, 72.4, 72.4]
+
+
 async def test_forbidden_own_ip_asks_nothing(stand: Stand, monkeypatch: pytest.MonkeyPatch):
     """Настройки не пускают профиль со своим IP: спрашивать нечего, прогон говорит причину."""
     give_known_exit(stand, monkeypatch=monkeypatch, proxy_id=None)

@@ -235,7 +235,7 @@ async def test_taken_page_is_given_back(state: GuiState):
     run.is_page_taken = True
     given: list[str] = []
 
-    async def give_back(profile_id: str):
+    async def give_back(profile_id: str, text: str):
         given.append(profile_id)
 
     state.ai.drivers.give_back = give_back

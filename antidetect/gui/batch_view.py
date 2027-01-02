@@ -77,7 +77,7 @@ class BatchView:
         """
         Let the AI go on with the page that the person has taken.
         """
-        await self.state.ai.drivers.give_back(run.profile_id)
+        await self.state.give_page_back(run.profile_id)
 
     def _mark_success(self, run: AiRun):
         """

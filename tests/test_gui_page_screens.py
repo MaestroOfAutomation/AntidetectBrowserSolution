@@ -16,6 +16,7 @@ from nicegui.events import GenericEventArguments
 from nicegui.testing import User, UserInteraction, user_simulation
 from patchright.async_api import Error as PlaywrightError
 
+from antidetect.ai.constants import ERROR_PAGE_URL, GIVEN_CUT_TEXT
 from antidetect.ai.page_drivers import PageNotGivenError
 from antidetect.ai.structures import (
     AiRun,
@@ -101,6 +102,9 @@ class Driver(SimpleNamespace):
             has_window=has_window,
             is_lost=False,
             is_silent=False,
+            is_working=False,
+            is_ending=False,
+            had_typing=False,
             dialog=None,
             chooser=None,
             lines=[],
@@ -112,6 +116,10 @@ class Driver(SimpleNamespace):
             setattr(self, name, AsyncMock())
         self.take = self.taken.append
 
+    def close(self):
+        """Рука больше ничего не берёт."""
+        self.is_ending = True
+
 
 class Drivers:
     """Страницы одного открытого профиля."""
@@ -119,13 +127,15 @@ class Drivers:
     def __init__(self, tab: Tab, secrets: dict[str, str] | None = None):
         mouse = SimpleNamespace(is_shown=False, page=tab, place=None, press_count=0)
         self.reader: SimpleNamespace | None = SimpleNamespace(page=tab, mouse=mouse, book=ValueBook(secrets or {}))
-        self.agent: object | None = object()
+        self.agent: object | None = SimpleNamespace(run=SimpleNamespace(run_id='r1'))
         self.driver: Driver | None = None
         self.is_left = False
         self.front: Tab | None = None
         self.agent_by_run_id: dict[str, object] = {'r1': self.agent}
         self.error: PageNotGivenError | None = None
         self.given: list[str] = []
+        self.is_whole = True
+        self.is_typed = asyncio.Event()
 
     def find_reader(self, profile_id: str) -> SimpleNamespace | None:
         """Глаза на страницу."""
@@ -165,9 +175,13 @@ class Drivers:
         self.driver, self.is_left = None, False
         self.given.append(text)
 
-    async def leave(self, profile_id: str):
-        """Встать из-за руля."""
+    async def leave(self, profile_id: str) -> bool:
+        """Встать из-за руля, когда рука допечатает."""
+        if self.driver and self.driver.is_working:
+            await self.is_typed.wait()
         self.driver, self.is_left = None, True
+
+        return self.is_whole
 
     def leave_soon(self, profile_id: str):
         """Окно закрыли."""
@@ -433,6 +447,80 @@ async def test_person_takes_page_and_gives_it_back(state: GuiState):
         await user.should_see('Live')
         send(user, screen, {'kind': 'text', 'text': 'late'})
         assert (drivers.given, len(driver.taken)) == ([''], 2)
+
+
+@pytest.mark.parametrize(('had_typing', 'text'), [(True, 'Finishing your typing…'), (False, 'One moment…')])
+async def test_window_says_that_typing_ends(state: GuiState, had_typing: bool, text: str):
+    """После «Give back» рука ещё допечатывает: это сказано, кнопок нет, новые нажатия и адрес никто не берёт."""
+    drivers = Drivers(Tab())
+    async with open_screen(state, drivers, make_run(state)) as (user, screen):
+        await screen.take()
+        driver = drivers.driver
+        driver.is_working, driver.had_typing = True, had_typing
+        user.find(kind=ui.button, content='Give back to the AI').click()
+        await user.should_see(text)
+        assert (screen.mode, screen.box.props['data-mode']) == (ScreenMode.FINISHING, 'finishing')
+        await user.should_not_see(kind=ui.button, content='Give back to the AI')
+        await user.should_not_see(kind=ui.button, content='Take control')
+        send(user, screen, {'kind': 'text', 'text': 'late'})
+        screen.address_input.set_value('other.example')
+        await screen._open_address()
+        assert (driver.taken, drivers.given) == ([], [])
+        driver.open_address.assert_not_awaited()
+        drivers.is_typed.set()
+        await user.should_see('Live')
+        assert drivers.given == ['']
+
+
+@pytest.mark.parametrize('has_agent', [True, False])
+async def test_page_that_has_not_taken_typing(state: GuiState, has_agent: bool):
+    """Страница зависла посреди набора: человек узнаёт, что набрано не всё, и с задачей, и без неё."""
+    drivers = Drivers(Tab())
+    drivers.is_whole = False
+    if not has_agent:
+        drivers.agent = None
+    async with open_screen(state, drivers, make_run(state) if has_agent else None) as (user, screen):
+        screen.state.manager.is_running = lambda profile_id: True
+        screen.show(profile_id='p1', run=screen.run)
+        await screen.take()
+        user.find(kind=ui.button, content='Give back to the AI' if has_agent else 'Done').click()
+        await user.should_see(GIVEN_CUT_TEXT)
+
+
+async def test_note_goes_with_page(state: GuiState):
+    """Записка для ИИ уходит и с большого экрана, где её поля не видно, и второй раз не уходит."""
+    run = make_run(state)
+    state.draft_by_run[run.run_id] = ' I signed in \n'
+    drivers = Drivers(Tab())
+    async with open_screen(state, drivers, run) as (user, screen):
+        for _ in range(2):
+            await screen.take()
+            screen._switch_size()
+            user.find(kind=ui.button, content='Give back to the AI').click()
+            await user.should_see('Live')
+        assert drivers.given == ['I signed in', '']
+
+
+async def test_address_that_did_not_open(state: GuiState):
+    """Сайт не открылся, Chrome называет страницу chrome-error://: в адресе и на вкладке то, что набрали, и для следующего адреса тоже."""
+    tab = Tab(ERROR_PAGE_URL)
+    tab.title = AsyncMock(return_value='')
+    history = {'currentIndex': 1, 'entries': [{'url': 'about:blank'}, {'url': 'https://nope.example/a?key=s3cret-key'}]}
+
+    async def answer(method: str, options: dict | None = None) -> dict:
+        return history if method == 'Page.getNavigationHistory' else {}
+
+    tab.send = answer
+    drivers = Drivers(tab, {'api key': 's3cret-key'})
+    async with open_screen(state, drivers, make_run(state)) as (_, screen):
+        state.screens.is_watched = lambda profile_id: True
+        screen.watch_interval_s = screen.drive_interval_s = 0.05
+        await wait_until(lambda: screen.address_label.text == 'nope.example/a?key={api key}', 'адрес не тот')
+        assert [shown.title for shown in screen._list_tabs()] == ['nope.example']
+        await screen.take()
+        assert screen.address_input.value == 'nope.example/a?key=s3cret-key'
+        history['entries'][1] = {'url': 'https://also-no.example/'}
+        await wait_until(lambda: screen.address_input.value == 'also-no.example/', 'адрес прежний')
 
 
 async def test_second_window_only_looks(state: GuiState):

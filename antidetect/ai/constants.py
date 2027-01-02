@@ -1,6 +1,11 @@
 import re
 
-from antidetect.ai.structures import AiProvider, RunStatus, TroubleKind
+from antidetect.ai.structures import (
+    AiProvider,
+    HandStepKind,
+    RunStatus,
+    TroubleKind,
+)
 
 FIVE_SIM_URL = 'https://5sim.net/v1'
 FIVE_SIM_ERROR_BY_ANSWER: dict[str, str] = {
@@ -515,6 +520,9 @@ LIMIT_ANSWERS: tuple[str, ...] = ('Yes, go on', 'No')
 DRIVEN_ANSWERS: tuple[str, ...] = ('Go on',)
 DRIVEN_TEXT = 'You drive the page now. The AI waits until you give it back.'
 DRIVEN_LOG_TEXT = 'The person has used the page by hand.'
+LEFT_TYPED_TEXT = 'Left while typing, the rest was typed to the end.'
+LEFT_CUT_TEXT = 'Left while typing, the page did not take all of it.'
+GIVEN_CUT_TEXT = 'The page did not take all of the typing.'
 STOCK_ANSWERS: tuple[str, ...] = ('Try again', 'No')
 # A run of 6.1 can have this question: 'The IP of ann has changed: 203.0.113.7 (DE) → …'.
 EXIT_ANSWERS: tuple[str, ...] = ('Yes, take the new IP', 'No')
@@ -1021,6 +1029,11 @@ EXCEL_SHEET = (
 )
 
 # Keys that a person can press over the live picture of a page, letters come as texts.
+TYPED_KINDS: frozenset[HandStepKind] = frozenset({
+    HandStepKind.TEXT,
+    HandStepKind.KEY,
+    HandStepKind.PASTE,
+})
 DRIVEN_KEYS: frozenset[str] = frozenset({
     'ArrowDown',
     'ArrowLeft',

@@ -2,7 +2,7 @@
 .screen { --bar: var(--chip, color-mix(in srgb, var(--text) 7%, var(--bg))); position: relative; min-width: 0;
           display: flex; flex-direction: column; border-radius: 10px; background: var(--bar);
           box-shadow: 0 0 0 1px var(--line); overflow: hidden; }
-.screen[data-mode=driven] { --bar: var(--accent); box-shadow: 0 0 0 3px var(--accent); }
+.screen:is([data-mode=driven], [data-mode=finishing]) { --bar: var(--accent); box-shadow: 0 0 0 3px var(--accent); }
 .screen-tabs { flex: none; display: flex; align-items: center; gap: var(--gap-s); height: 36px; padding: 4px 8px 0;
                font-size: 12px; line-height: 16px; }
 .screen-tab-list { flex: 1 1 0; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: 4px;
@@ -13,7 +13,8 @@
 .screen-tab.shown { flex-shrink: 1; background: var(--bg); color: var(--text); }
 .screen-tabs .q-btn.btn-icon { flex: none; width: 22px; min-width: 22px; height: 22px; min-height: 22px; font-size: 8px; }
 .screen-tab .q-btn.btn-icon { margin-right: -6px; }
-[data-mode=driven] .screen-tab:not(.shown) { color: var(--on-accent); cursor: pointer; }
+:is([data-mode=driven], [data-mode=finishing]) .screen-tab:not(.shown) { color: var(--on-accent); }
+[data-mode=driven] .screen-tab:not(.shown) { cursor: pointer; }
 [data-mode=driven] .screen-tab:not(.shown):hover { background: color-mix(in srgb, var(--on-accent) 16%, transparent); }
 [data-mode=driven] :is(.screen-tab:not(.shown), .screen-tab-list) > .q-btn.btn-icon .q-icon { color: var(--on-accent); }
 .screen-mark, .screen-take { flex: none; display: flex; align-items: center; gap: 6px; padding: 0 5px; font-weight: 600;
@@ -23,7 +24,7 @@
 .screen-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--bad); }
 .screen-take .q-btn.btn-primary { height: 24px; min-height: 24px; padding: 0 10px; border-radius: 6px;
                                   font-size: 12px; }
-[data-mode=driven] .screen-mark { color: var(--on-accent); }
+:is([data-mode=driven], [data-mode=finishing]) .screen-mark { color: var(--on-accent); }
 [data-mode=driven] .screen-take .q-btn.btn-primary { background: var(--on-accent) !important; color: var(--accent) !important; }
 .screen-take:empty { display: none; }
 
@@ -52,7 +53,7 @@
 .screen-mouse::before { content: ''; position: absolute; inset: 0; background: var(--hand, #ffa24d);
   filter: drop-shadow(0 0 1px #ffffff) drop-shadow(0 1px 2px rgb(0 0 0 / 0.4));
   clip-path: path('M4.6 2.8v14.7l4.1-3.7 2.6 5.7 2.8-1.3-2.6-5.5h5.9Z'); }
-[data-mode=driven] .screen-mouse { --hand: #0f5c7a; }
+:is([data-mode=driven], [data-mode=finishing]) .screen-mouse { --hand: #0f5c7a; }
 .screen-mouse::after, .screen-ring { border: 2px solid var(--hand, #ffa24d); border-radius: 50%; opacity: 0; }
 .screen-mouse::after { content: ''; position: absolute; left: -8px; top: -9px; width: 24px; height: 24px; }
 .screen-mouse.pressed::after { animation: screen-press 0.7s ease-out; }
@@ -91,7 +92,7 @@
 /* Trap: an ancestor with 'transform' would hold a fixed element, no page of the app has one. */
 .screen.large { position: fixed; z-index: 2000; inset: 12px; border-radius: 12px;
                 box-shadow: 0 0 0 1px var(--line), 0 0 0 100vmax rgb(16 24 27 / 0.5); }
-.screen.large[data-mode=driven] { box-shadow: 0 0 0 3px var(--accent), 0 0 0 100vmax rgb(16 24 27 / 0.5); }
+.screen.large:is([data-mode=driven], [data-mode=finishing]) { box-shadow: 0 0 0 3px var(--accent), 0 0 0 100vmax rgb(16 24 27 / 0.5); }
 .screen.large .screen-page { flex: 1 1 0; min-height: 0; aspect-ratio: auto; }
 
 .dialog.screen-dialog { width: min(1180px, calc(100vw - 48px), calc((100vh - 200px) * 1.9)); }

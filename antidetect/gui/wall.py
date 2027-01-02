@@ -5,7 +5,7 @@ from urllib.parse import urlsplit
 from nicegui import ui
 from patchright.async_api import Error as PlaywrightError
 
-from antidetect.ai.structures import AiRun, RunStatus
+from antidetect.ai.structures import AiRun
 from antidetect.gui.constants import THROWAWAY_NOTE
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_finished
@@ -229,7 +229,7 @@ class WallView:
             return Worker(
                 icon='sym_o_auto_awesome',
                 text=say_finished(self.rows.generate_run_text(run)),
-                needs_person=run.status is RunStatus.ASKING,
+                needs_person=run.needs_person,
             )
 
         agent_text: str = self.state.find_agent_text(profile_id)

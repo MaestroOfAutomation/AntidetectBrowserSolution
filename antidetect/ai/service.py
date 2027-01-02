@@ -1003,6 +1003,7 @@ class AiService:
                 kind=EntryKind.QUESTION,
                 text=question,
                 answers=START_ANSWERS,
+                at_s=run.duration_s,
             ),
         )
         self._save_run(run)
@@ -1013,7 +1014,9 @@ class AiService:
         finally:
             del self.start_answer_by_run_id[run.run_id]
             run.status = RunStatus.WAITING
-        run.entries.append(RunEntry(kind=EntryKind.PERSON, text=text))
+        run.entries.append(
+            RunEntry(kind=EntryKind.PERSON, text=text, at_s=run.duration_s),
+        )
         self._save_run(run)
         await slot.acquire()
         run.is_opening = True
@@ -1758,7 +1761,7 @@ class AiService:
                 run.duration_s = agent.worked_s
                 run.is_page_taken = False
                 files.detach()
-                await self.drivers.leave(run.profile_id)
+                await self.drivers.cut(run.profile_id)
                 reader.detach()
                 del self.agent_by_run_id[run.run_id]
                 session.login_ids_by_run_id.pop(run.run_id, None)
@@ -1816,7 +1819,9 @@ class AiService:
             return
 
         run.status = status
-        run.entries.append(RunEntry(kind=EntryKind.NOTE, text=text))
+        run.entries.append(
+            RunEntry(kind=EntryKind.NOTE, text=text, at_s=run.duration_s),
+        )
         run.verdict_reason = text
         # The last step can have done its work on the site before the error.
         if run.has_steps:
@@ -1905,7 +1910,11 @@ class AiService:
             # on the page changed'.
             run.entries.insert(
                 -1,
-                RunEntry(kind=EntryKind.NOTE, text=MANY_WINDOWS_TEXT),
+                RunEntry(
+                    kind=EntryKind.NOTE,
+                    text=MANY_WINDOWS_TEXT,
+                    at_s=run.duration_s,
+                ),
             )
             self._save_run(run)
 
@@ -2293,7 +2302,13 @@ class AiService:
                 source_by_name=task.source_by_name,
                 number=task.number,
                 text_by_name=self._list_typed_values(task=task, row_id=row_id),
-                entries=[RunEntry(kind=EntryKind.PERSON, text=task.run_prompt)],
+                entries=[
+                    RunEntry(
+                        kind=EntryKind.PERSON,
+                        text=task.run_prompt,
+                        at_s=0.0,
+                    ),
+                ],
                 # The clock of Windows stands still for 16 ms at a time in Python 3.11.
                 created_at=task.used_at + timedelta(microseconds=len(runs)),
             )
@@ -2480,7 +2495,9 @@ class AiService:
         run.is_reason_by_ai = False
         run.is_verdict_by_person = False
         run.is_planned = False
-        run.entries.append(RunEntry(kind=EntryKind.PERSON, text=text))
+        run.entries.append(
+            RunEntry(kind=EntryKind.PERSON, text=text, at_s=run.duration_s),
+        )
         task: AiTask = self.task_by_id[run.task_id]
         if not run.is_from_script:
             run.is_headless = task.is_headless

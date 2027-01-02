@@ -126,13 +126,13 @@ class MessageField:
 
         return send_button
 
-    def _go_on(self, text_input: ui.textarea):
+    def go_on(self):
         """
-        Let an ended run go on, the person can say nothing about it.
+        Let an ended run go on with the words of the field, the person can say nothing about it.
         """
-        text: str = (text_input.value or '').strip()
+        text: str = self.state.draft_by_run.get(self.run.run_id, '').strip()
         if self.say(text or 'Go on'):
-            text_input.set_value('')
+            self.state.draft_by_run.pop(self.run.run_id, None)
 
     def render_answer(self):
         """
@@ -183,7 +183,7 @@ class MessageField:
             self._add_line(
                 placeholder=placeholder,
                 button_title=say('Go on'),
-                on_send=self._go_on,
+                on_send=lambda _: self.go_on(),
                 is_main=False,
             )
         if not set(source_titles) - {self.run.source_id}:

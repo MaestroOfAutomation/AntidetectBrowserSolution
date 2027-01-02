@@ -201,7 +201,7 @@ class QuestionCard:
                 Buttons.primary(
                     say('Give back to the AI'),
                     on_click=partial(
-                        self.state.ai.drivers.give_back,
+                        self.state.give_page_back,
                         self.run.profile_id,
                     ),
                 )

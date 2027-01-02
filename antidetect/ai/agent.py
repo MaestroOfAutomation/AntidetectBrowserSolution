@@ -156,6 +156,7 @@ class Agent:
         self.answer: asyncio.Future[str] | None = None
         self.was_driven: bool = False
         self.driver_text: str = ''
+        self.driving_note: str = ''
         self.is_page_free: asyncio.Event = asyncio.Event()
         self.is_page_free.set()
         self.is_given_back: asyncio.Event = asyncio.Event()
@@ -229,6 +230,9 @@ class Agent:
         if entry.kind is EntryKind.PERSON or entry.text == DRIVEN_LOG_TEXT:
             entry.driven_s = self.driven_s
             self.driven_s = 0.0
+        if entry.text in (DRIVEN_TEXT, DRIVEN_LOG_TEXT):
+            entry.outcome = self.driving_note
+            self.driving_note = ''
         self.run.entries.append(entry)
         self.on_change()
 
@@ -316,6 +320,21 @@ class Agent:
 
         self.driver_text = ''
         self.answer.set_result(text or DRIVEN_ANSWERS[0])
+
+    def note_driving(self, text: str):
+        """
+        Write down what became of the typing of the person, beside the line that they drive.
+        """
+        if not text:
+            return
+
+        last_entry: RunEntry = self.run.entries[-1]
+        if last_entry.text != DRIVEN_TEXT:
+            self.driving_note = text
+            return
+
+        last_entry.outcome = text
+        self.on_change()
 
     async def _wait_page(self):
         """
@@ -457,8 +476,8 @@ class Agent:
             if entry.kind is EntryKind.STEP:
                 number += 1
                 lines.append(f'{number}. {entry.text} -> {entry.outcome}')
-            elif entry.answers == DRIVEN_ANSWERS:
-                lines.append(DRIVEN_LOG_TEXT)
+            elif entry.text in (DRIVEN_TEXT, DRIVEN_LOG_TEXT):
+                lines.append(f'{DRIVEN_LOG_TEXT} {entry.outcome}'.strip())
             elif entry.answers in (EXIT_ANSWERS, START_ANSWERS):
                 # 'The IP of ann has changed: 203.0.113.7 → …' is not for the provider.
                 continue
@@ -1195,8 +1214,10 @@ class Agent:
             turn: AgentTurn = recalled or await self._ask_model(view=view, picture=picture)
             has_looked: bool = self.has_looked
             self.has_looked = False
+            was_driven: bool = self.was_driven
+            await self._wait_page()
             self._keep_found(text_by_name=turn.found, view=view)
-            if self.was_driven:
+            if was_driven:
                 continue
 
             first: AgentAction = turn.actions[0]

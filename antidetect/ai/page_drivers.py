@@ -10,7 +10,12 @@ from patchright.async_api import (
 )
 
 from antidetect.ai.agent import Agent
-from antidetect.ai.constants import ACTIVE_STATUSES
+from antidetect.ai.constants import (
+    ACTIVE_STATUSES,
+    GIVEN_CUT_TEXT,
+    LEFT_CUT_TEXT,
+    LEFT_TYPED_TEXT,
+)
 from antidetect.ai.handover import HandoverBook
 from antidetect.ai.page_driver import PageDriver
 from antidetect.ai.page_reader import PageReader
@@ -46,10 +51,13 @@ class PageDrivers:
         self.driver_by_profile: dict[str, PageDriver] = {}
         self.reader_by_profile: dict[str, PageReader] = {}
         self.held_ids: set[str] = set()
-        self.jobs: set[asyncio.Task[None]] = set()
+        self.jobs: set[asyncio.Task[object]] = set()
         self.folder_by_profile: dict[str, TemporaryDirectory[str]] = {}
         self.answer_timeout_s: float = 1.0
         self.watch_interval_s: float = 0.5
+        self.settle_s: float = 0.05
+        self.end_limit_s: float = 300.0
+        self.left_limit_s: float = 60.0
 
     def find_agent(self, profile_id: str) -> Agent | None:
         """
@@ -188,26 +196,18 @@ class PageDrivers:
 
         return reader
 
-    def _run_soon(self, work: Coroutine[None, None, None]):
+    def _run_soon(self, work: Coroutine[None, None, object]):
         """
         Do some work without waiting for it.
         """
-        job: asyncio.Task[None] = asyncio.create_task(work)
+        job: asyncio.Task[object] = asyncio.create_task(work)
         self.jobs.add(job)
         job.add_done_callback(self.jobs.discard)
 
-    async def leave(self, profile_id: str):
+    async def _let_go(self, profile_id: str, driver: PageDriver):
         """
-        End the driving, the AI of the profile goes on waiting for its page.
+        Let the programs into a profile without a task again, its mouse belongs to nobody.
         """
-        driver: PageDriver | None = self.driver_by_profile.pop(profile_id, None)
-        if not driver:
-            return
-
-        await driver.stop()
-        agent: Agent | None = self.find_agent(profile_id)
-        if agent:
-            agent.driven_s += monotonic() - driver.started_at
         if profile_id in self.held_ids:
             self.held_ids.discard(profile_id)
             self.handovers.give_back(profile_id)
@@ -215,13 +215,88 @@ class PageDrivers:
             driver.reader.detach()
             await driver.reader.mouse.leave()
 
+    @staticmethod
+    def _describe_end(driver: PageDriver, is_left: bool, is_whole: bool) -> str:
+        """
+        Describe what became of letters that were not on the page yet, empty when there were none.
+        """
+        if not driver.had_typing or driver.is_cut:
+            return ''
+
+        if not is_left:
+            return '' if is_whole else GIVEN_CUT_TEXT
+
+        return LEFT_TYPED_TEXT if is_whole else LEFT_CUT_TEXT
+
+    async def _end(
+        self,
+        profile_id: str,
+        driver: PageDriver,
+        is_left: bool,
+    ) -> bool:
+        """
+        Do what the person has begun, then take the page from them.
+        """
+        is_whole: bool = False
+        try:
+            is_whole = await driver.finish(
+                self.left_limit_s if is_left else self.end_limit_s,
+            )
+            await driver.stop()
+
+        finally:
+            if self.find_driver(profile_id) is driver:
+                del self.driver_by_profile[profile_id]
+        agent: Agent | None = self.find_agent(profile_id)
+        if agent:
+            agent.driven_s += monotonic() - driver.started_at
+            agent.note_driving(
+                self._describe_end(
+                    driver=driver,
+                    is_left=is_left,
+                    is_whole=is_whole,
+                ),
+            )
+        await self._let_go(profile_id=profile_id, driver=driver)
+
+        return is_whole
+
+    async def leave(self, profile_id: str, is_left: bool = False) -> bool:
+        """
+        End the driving after the typing that waits, return if the page has taken all of it.
+        """
+        driver: PageDriver | None = self.find_driver(profile_id)
+        if not driver:
+            return True
+
+        if not driver.ending:
+            driver.close()
+            driver.ending = asyncio.create_task(
+                self._end(
+                    profile_id=profile_id,
+                    driver=driver,
+                    is_left=is_left,
+                ),
+            )
+
+        return await asyncio.shield(driver.ending)
+
+    async def cut(self, profile_id: str):
+        """
+        End the driving at once, the rest of the typing is left out.
+        """
+        driver: PageDriver | None = self.find_driver(profile_id)
+        if driver:
+            driver.drop()
+            await self.leave(profile_id)
+
     async def _watch_worker(self, profile_id: str, driver: PageDriver):
         """
         End the driving of a window that is silent for too long, the person looks elsewhere.
         """
         while self.find_driver(profile_id) is driver:
             if driver.is_lost:
-                await self.leave(profile_id)
+                await self.leave(profile_id=profile_id, is_left=True)
                 return
 
             await asyncio.sleep(self.watch_interval_s)
@@ -241,7 +316,7 @@ class PageDrivers:
         if (
             known
             and known.holder != holder
-            and not (known.is_lost or known.is_idle)
+            and not (known.is_lost or known.is_idle or known.is_ending)
         ):
             raise PageNotGivenError('Another window of the app drives this page now')
 
@@ -272,11 +347,10 @@ class PageDrivers:
             self.driver_by_profile.pop(profile_id, None)
             raise PageNotGivenError(str(error).splitlines()[0]) from error
 
-        if (
-            self.find_driver(profile_id) is not driver
-            or self.find_agent(profile_id) is not agent
-        ):
+        is_same_agent: bool = self.find_agent(profile_id) is agent
+        if driver.is_ending or not is_same_agent:
             await self.leave(profile_id)
+            await self._let_go(profile_id=profile_id, driver=driver)
             raise PageNotGivenError('The page is not free now: try again')
 
         driver.start()
@@ -288,16 +362,18 @@ class PageDrivers:
         """
         End the driving and let the AI of the profile go on, with the words of the person.
         """
-        agent: Agent | None = self.find_agent(profile_id)
         await self.leave(profile_id)
+        agent: Agent | None = self.find_agent(profile_id)
         if agent and agent.actions.is_page_taken:
             agent.take_page(text)
+            # Trap: 'answer.set_result()' changes the status of the run only some turns later.
+            await asyncio.sleep(self.settle_s)
 
     def leave_soon(self, profile_id: str):
         """
         End the driving of a window that is gone.
         """
-        self._run_soon(self.leave(profile_id))
+        self._run_soon(self.leave(profile_id=profile_id, is_left=True))
 
     def get_files_folder(self, profile_id: str) -> Path:
         """
@@ -313,7 +389,7 @@ class PageDrivers:
         Forget the page of a browser that has closed.
         """
         if self.find_driver(profile_id):
-            self.leave_soon(profile_id)
+            self._run_soon(self.cut(profile_id))
         self.reader_by_profile.pop(profile_id, None)
         # Chrome reads a chosen file only when the site sends it.
         folder: TemporaryDirectory[str] | None = self.folder_by_profile.pop(

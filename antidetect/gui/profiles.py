@@ -1340,7 +1340,7 @@ class ProfilesPage(TablePage):
         elif event_name == 'open_run':
             self._show_run(profile_id)
         elif event_name == 'give_back':
-            await self.state.ai.drivers.give_back(profile_id)
+            await self.state.give_page_back(profile_id)
         elif event_name == 'edit':
             self.editor.show(profile_id)
         elif event_name == 'check':
