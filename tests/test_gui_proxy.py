@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock
 import pytest
 from nicegui.testing.user_simulation import user_simulation
 
+from antidetect.gui.constants import UNCHECKED_PLACE_NOTE
 from antidetect.gui.editor import ProfileEditor
 from antidetect.gui.launch import ProfileStarter
 from antidetect.gui.profiles import FirstRun
@@ -139,6 +140,27 @@ async def test_first_profile_keeps_one_ip(state: GuiState):
         first_run.proxy_field.paste_input.set_value(SESSION_TEXT)
         await first_run._create()
     assert [profile.sticky_session for profile in state.manager.store.list_profiles()] == [True]
+
+
+async def test_first_screen_waits_for_check(state: GuiState):
+    """Прокси вставлен или выбран, но не проверен: карточки не говорят «This computer», место станет известно после проверки."""
+    first_run = FirstRun(
+        state=state,
+        starter=ProfileStarter(state),
+        open_proxies=lambda: None,
+        open_import=lambda: None,
+    )
+    async with user_simulation(first_run.render) as user:
+        await user.open('/')
+        assert first_run.place_card.card.value == 'This computer'
+        first_run.proxy_field.paste_input.set_value(SESSION_TEXT)
+        for _ in range(2):
+            assert first_run.place_card.card.value == 'Not checked'
+            assert first_run.place_card.card.lines[-1].text == UNCHECKED_PLACE_NOTE
+            assert first_run.clock_card.card.value == 'Not known yet'
+            first_run.form.proxy_id = add_proxy(state)
+            first_run.proxy_field.paste_input.set_value('')
+            first_run.refresh()
 
 
 async def test_new_template_turns_sessions_on(state: GuiState):

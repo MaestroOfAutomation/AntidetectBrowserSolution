@@ -84,7 +84,9 @@ from antidetect.gui.structures import (
     FirstWay,
     PagePlace,
     PlannedLaunch,
+    ProfileCard,
     ProfileForm,
+    SummaryNote,
 )
 from antidetect.gui.table_page import TablePage
 from antidetect.gui.tag_dialog import TagDialog
@@ -239,6 +241,14 @@ class FirstRun:
             self.cards.generate_device(row=row, launch=launch),
         )
         self.clock_card.show(self.cards.generate_clock(launch))
+        if self.proxy_field.typed_text:
+            self.place_card.show(self.cards.generate_typed_place())
+            self.clock_card.show(
+                ProfileCard(
+                    value=say('Not known yet'),
+                    lines=[SummaryNote(say('Both follow the IP of the proxy'))],
+                ),
+            )
 
     def refresh(self):
         """
@@ -340,6 +350,7 @@ class FirstRun:
                 self.place_card = CardView(say('Location'))
                 self.device_card = CardView(say('Device and browser'))
                 self.clock_card = CardView(say('Language and time'))
+        self.proxy_field.paste_input.on_value_change(self._show_cards)
         self.refresh()
 
 
