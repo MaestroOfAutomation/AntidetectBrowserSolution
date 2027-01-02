@@ -52,7 +52,7 @@ class Computer(ThreadingHTTPServer):
     def __init__(self):
         super().__init__(('127.0.0.1', MODEL_PORT), ComputerHandler)
         self.logins: list[dict[str, bytes]] = []
-        self.may_finish: bool = False
+        self.can_finish: threading.Event = threading.Event()
         threading.Thread(target=self.serve_forever, daemon=True).start()
 
     def handle_error(self, request, client_address):
@@ -93,9 +93,9 @@ class Computer(ThreadingHTTPServer):
         if not order:
             return {'seen': 'An empty tab', 'actions': [{'do': 'open', 'text': SHOP_URL}]}
 
-        action = {'do': 'wait', 'text': '1'}
-        if self.may_finish:
-            action = {'do': 'done', 'text': 'Logged in', 'values': {'order number': order[0]}}
+        # Второй профиль может печатать на 10 секунд дольше, а шесть одинаковых пауз кончают прогон.
+        self.can_finish.wait(timeout=60.0)
+        action = {'do': 'done', 'text': 'Logged in', 'values': {'order number': order[0]}}
 
         return {'seen': f'The order {order[0]}', 'actions': [action]}
 
@@ -320,7 +320,7 @@ class TasksCheck:
         self.desktop.take_screenshot(screen_path)
         share = self.measure_shop(screen_path)
         self.expect('the shop on the screen', share > 0.2, share)
-        self.computer.may_finish = True
+        self.computer.can_finish.set()
         # Приложение закрывает браузер после успеха само.
         await self.wait_until('both browsers are closed', self.is_closed)
         self.check_logins()
