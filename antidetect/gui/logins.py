@@ -599,12 +599,12 @@ class LoginsPage:
                     label=say('Show the logins of all profiles'),
                     on_click=self._show_all,
                 )
+            ui.element('div').classes('space')
             self.search_input = PageParts.add_search(
                 label=say('Search site, login, profile'),
                 on_change=self.refresh,
             )
             self.search_input.props('debounce=200')
-            ui.element('div').classes('space')
             import_button: ui.button = Buttons.quiet(
                 say('Import…'),
                 on_click=self.open_import_dialog,

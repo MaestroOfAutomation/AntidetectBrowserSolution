@@ -184,11 +184,10 @@ def test_describe_proxy_first_line_for_picker():
 @pytest.mark.parametrize('text', [
     ABS_MISSING_HINT, HEADLESS_ABS_WARNING, HEADLESS_TRACE_ABS_WARNING, ENGINE_MISSING_TEXT.format(megabytes=23),
 ])
-def test_window_names_no_command(text: str, code: str, monkeypatch: pytest.MonkeyPatch):
+def test_window_names_no_command(text: str, code: str):
     """Скрипту нужна команда установки, а в окне для этого кнопка: команды там нет ни на одном языке."""
     assert ' install' in text
     LANGUAGE.choose(code)
-    monkeypatch.setattr(LANGUAGE, 'finished_by_text', {})
     shown = say_finished(text)
     LANGUAGE.choose('en')
     assert 'antidetect' not in shown

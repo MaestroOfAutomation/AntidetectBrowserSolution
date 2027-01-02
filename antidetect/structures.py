@@ -101,6 +101,14 @@ class DisplayShare(NamedTuple):
     weight: int
 
 
+class ShownDevice(NamedTuple):
+    """
+    Device that sites see with its graphics card: 'This Mac', 'Apple M4 Pro'.
+    """
+    title: str
+    gpu_name: str
+
+
 class DisplayCard(NamedTuple):
     """
     Graphics card of a Windows PC: 'NVIDIA', '2882', 'NVIDIA GeForce RTX 4060'.
@@ -1405,6 +1413,15 @@ class HistoryEvent(StoredModel):
             raise ValueError('No browser of a start.')
 
         return self
+
+
+class LastOpen(NamedTuple):
+    """
+    Last start from a history file, with the time and the size that the file had then.
+    """
+    changed_at_ns: int
+    size_bytes: int
+    event: HistoryEvent | None
 
 
 class ProfileFinding(BaseModel):

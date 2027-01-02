@@ -64,6 +64,21 @@ class WarmUpWords:
             plan_minutes=run.plan.minutes,
         )
 
+    def _describe_progress(self, run: WarmUpRun) -> str:
+        """
+        Describe how far a warm-up is and what it does now: '4 of 10 min: chefkoch.de'.
+        """
+        progress: str = self.generate_progress(run)
+        deeds: list[Deed] = [deed for deed in run.deeds if not deed.problem]
+        if not deeds:
+            return progress
+
+        return say(
+            '{title}: {details}',
+            title=progress,
+            details=self._describe_deed(deeds[-1]),
+        )
+
     def generate_reason(self, run: WarmUpRun) -> str:
         """
         Generate why a warm-up has failed: 'The proxy does not answer (timeout). …'.
@@ -78,16 +93,7 @@ class WarmUpWords:
             return self._describe_wait(run)
 
         if run.status is WarmUpStatus.WORKING:
-            text: str = say('Warming up, {progress}', progress=self.generate_progress(run))
-            deeds: list[Deed] = [deed for deed in run.deeds if not deed.problem]
-            if not deeds:
-                return text
-
-            return say(
-                '{title}: {details}',
-                title=text,
-                details=self._describe_deed(deeds[-1]),
-            )
+            return say('Warming up, {progress}', progress=self._describe_progress(run))
 
         if run.status is WarmUpStatus.FAILED:
             reason: str = self.generate_reason(run)
@@ -108,21 +114,17 @@ class WarmUpWords:
             counts=self.formatter.deeds(run.counts),
         )
 
-    def generate_cells(self, run: WarmUpRun) -> dict:
+    def generate_details(self, run: WarmUpRun) -> str:
         """
-        Generate the second line of a row about a warm-up, with the button that shows its journal.
+        Generate the line under the state of a warm-up: '4 of 10 min: chefkoch.de'.
         """
-        text: str = self.generate_text(run)
-        text_class: str = 'muted'
         if run.status is WarmUpStatus.FAILED:
-            text_class = 'warn' if any(run.counts) else 'bad'
+            return self.generate_reason(run)
 
-        return {
-            'reason': text,
-            'reason_class': text_class,
-            'reason_title': text,
-            'has_warm_up': True,
-        }
+        if run.status is not WarmUpStatus.WORKING:
+            return self.generate_text(run)
+
+        return self._describe_progress(run)
 
     @staticmethod
     def describe_queue(runs: list[WarmUpRun]) -> str:

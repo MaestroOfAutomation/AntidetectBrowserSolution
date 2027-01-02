@@ -18,7 +18,7 @@ from tests.test_manager import make_session
 
 # Новый пункт добавляют сюда и в список команд: в меню он легко теряется.
 ITEMS_BY_MENU = {
-    '': ['restart', 'edit', 'proxy', 'renew_ip', 'warm_up', 'cookies', 'logins', 'check', 'delete'],
+    '': ['stop', 'restart', 'edit', 'proxy', 'renew_ip', 'warm_up', 'cookies', 'logins', 'check', 'delete'],
     'Copy': ['clone', 'template', 'export', 'proxy_url', 'cdp_path'],
     'More': ['start_headless', 'connect', 'history', 'visits', 'fingerprint', 'reset'],
 }
@@ -47,8 +47,8 @@ def test_menu_is_short_and_whole():
     items_by_menu = read_menu()
     assert items_by_menu == ITEMS_BY_MENU
     assert items_by_menu[''][-1] == 'delete'
-    # Перезапуск появляется, только когда строка сама об этом просит.
-    assert len(set(items_by_menu['']) - {'restart', 'delete'}) == 7
+    # Перезапуск появляется, только когда строка сама об этом просит, Stop, когда на его месте другая кнопка.
+    assert len(set(items_by_menu['']) - {'stop', 'restart', 'delete'}) == 7
 
 
 async def test_menu_is_in_palette(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

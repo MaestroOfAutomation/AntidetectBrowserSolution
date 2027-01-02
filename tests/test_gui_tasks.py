@@ -862,9 +862,9 @@ async def test_profile_where_ai_works(state: GuiState, monkeypatch: pytest.Monke
     event = SimpleNamespace(args={'profile_id': 'p1'})
     async with user_simulation(page.render) as user:
         await user.open('/')
-        assert not page.table.rows[0]['reason']
+        assert page.table.rows[0]['action'] == 'start'
         [run] = await state.ai.start(make_task(prompt='Log in'))
-        await wait_until(lambda: page.table.rows[0]['reason'] == 'AI works here', 'пометки нет')
+        await wait_until(lambda: page.table.rows[0]['state_text'] == 'AI task', 'пометки нет')
         with user:
             await page._handle_row_event('open_run', event)
             await page._handle_row_event('stop', event)
@@ -873,7 +873,7 @@ async def test_profile_where_ai_works(state: GuiState, monkeypatch: pytest.Monke
         user.find(kind=ui.button, content='Stop').click()
         await wait_until(lambda: closed_ids == ['p1'], 'браузер не закрыт')
         assert (run.status, run.verdict_reason) == (RunStatus.STOPPED, 'Stopped')
-        await wait_until(lambda: not page.table.rows[0]['reason'], 'пометка осталась')
+        await wait_until(lambda: page.table.rows[0]['state_text'] != 'AI task', 'пометка осталась')
 
 
 async def test_repeat_in_profiles_of_runs(state: GuiState):
