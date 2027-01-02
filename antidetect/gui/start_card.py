@@ -30,11 +30,13 @@ class StartCard:
         state: GuiState,
         on_start: Callable[..., object],
         on_include: Callable[[], object],
+        on_choose_ai: Callable[[], object],
         on_stop_download: Callable[[], object],
     ):
         self.service: AiService = state.ai
         self.on_start: Callable[..., object] = on_start
         self.on_include: Callable[[], object] = on_include
+        self.on_choose_ai: Callable[[], object] = on_choose_ai
         self.on_stop_download: Callable[[], object] = on_stop_download
         self.formatter: Formatter = Formatter()
         self.colors: ProfileColors = ProfileColors()
@@ -270,7 +272,13 @@ class StartCard:
                 self.forecast_label = ui.label(
                     say('The price and the time show after the first run'),
                 ).classes('hint')
-            self.ai_label = ui.label().classes('hint bad')
+            with ui.element('div').classes('sheet-line hint') as ai_box:
+                self.ai_label = ui.label().classes('bad')
+                Buttons.link(
+                    say('Choose another AI…'),
+                    on_click=self.on_choose_ai,
+                )
+            ai_box.bind_visibility_from(self.ai_label, 'text', backward=bool)
             self.refusal_label = ui.label().classes('hint bad').props('role=alert')
             self.refusal_label.set_visibility(False)
             with ui.element('div').classes('sheet-line hint') as self.left_out_box:

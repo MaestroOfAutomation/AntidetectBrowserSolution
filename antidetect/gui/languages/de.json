@@ -1089,7 +1089,7 @@
   "Downloading {title}": "{title} wird heruntergeladen",
   "Downloading {title}, {done_mb} of {total_mb} MB": "{title} wird heruntergeladen, {done_mb} von {total_mb} MB",
   "{count} success": "{count} erfolgreich",
-  "runs|{count} failed": "{count} fehlgeschlagen",
+  "runs|{count} failed": "{count} Fehler",
   "{count} unclear": "{count} unklar",
   "{count} stopped": "{count} gestoppt",
   "All {count} profiles get the same IP, the link changes it for all.": "Alle {count} Profile bekommen dieselbe IP, der Link wechselt sie für alle.",

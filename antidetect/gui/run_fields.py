@@ -38,7 +38,6 @@ class RunFields:
         self.words_label: ui.label | None = None
         self.change_button: ui.button | None = None
         self.hint_label: ui.label | None = None
-        self.problem_label: ui.label | None = None
         self.window_label: ui.label | None = None
         self.fields_box: ui.element | None = None
         self.after_row: ui.element | None = None
@@ -96,7 +95,6 @@ class RunFields:
         self.change_button.set_text(say('Done') if self.is_open else say('Change'))
         self.change_button.props['aria-expanded'] = str(self.is_open).lower()
         self.fields_box.set_visibility(self.is_open)
-        self.problem_label.set_visibility(not self.is_open)
         self.parallel_row.set_visibility(run_count > 1)
         self.after_row.set_visibility(not self.task.is_headless)
         warning: str = self.generate_window_text()
@@ -166,6 +164,14 @@ class RunFields:
         """
         self.is_open = not self.is_open
         self.show(self.run_count)
+
+    def show_fields(self):
+        """
+        Open the fields where another AI is chosen and bring them into sight.
+        """
+        if not self.is_open:
+            self._toggle()
+        self.fields_box.run_method('scrollIntoView', {'block': 'nearest'})
 
     def _add_fields(self):
         """
@@ -237,10 +243,8 @@ class RunFields:
                     on_click=self._toggle,
                 )
             self.hint_label = ui.label().classes('hint')
-            self.problem_label = ui.label().classes('hint bad')
             self.window_label = ui.label().classes('hint warn')
         self.fields_box = ui.element('div').classes('sheet')
         with self.fields_box:
             self._add_fields()
-        model_field: ModelField = self.source_field.model_field
-        self.problem_label.bind_text_from(model_field.problem_label)
+        self.source_field.model_field.problem_label.set_visibility(False)

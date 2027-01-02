@@ -1741,12 +1741,12 @@ async def test_runs_of_one_start_are_seen_together(state: GuiState):
         with user:
             page.open_list()
         [row] = [row for row in page.task_list.table.rows if row['task_id'] == task_id]
-        assert row['now'] == '1\u00a0failed, 1\u00a0stopped, 1\u00a0success'
-        assert not row['is_crowded']
+        assert row['now'] == '1\u00a0failed, 1\u00a0stopped'
+        assert row['outcomes'] == '1\u00a0failed, 1\u00a0stopped, 1\u00a0success'
 
 
-async def test_four_outcomes_keep_numbers_with_words(state: GuiState):
-    """Строка итога рвётся только по запятой, а подсказке под четырьмя итогами остаётся одна строка."""
+async def test_row_says_two_outcomes(state: GuiState):
+    """Из четырёх итогов в строке два важных, неудачи и неясные, все четыре под мышью. Двум карточка ни к чему."""
     first_run = save_run(state, status=RunStatus.DONE)
     runs = [first_run, *(save_run(state, status=RunStatus.DONE) for _ in range(2)), save_run(state, status=RunStatus.STOPPED)]
     for run, verdict in zip(runs, (Verdict.SUCCESS, Verdict.FAILED, Verdict.UNCLEAR, None), strict=True):
@@ -1755,8 +1755,14 @@ async def test_four_outcomes_keep_numbers_with_words(state: GuiState):
     async with user_simulation(page.render) as user:
         await user.open('/')
         [row] = [row for row in page.task_list.table.rows if row['task_id'] == first_run.task_id]
-        assert sorted(row['now'].split(', ')) == ['1\u00a0failed', '1\u00a0stopped', '1\u00a0success', '1\u00a0unclear']
-        assert row['is_crowded']
+        assert row['now'] == '1\u00a0failed, 1\u00a0unclear'
+        assert row['outcomes'] == '1\u00a0failed, 1\u00a0unclear, 1\u00a0stopped, 1\u00a0success'
+        runs[2].verdict = Verdict.FAILED
+        runs[3].status, runs[3].verdict = RunStatus.DONE, Verdict.SUCCESS
+        with user:
+            page.task_list.show()
+        [row] = [row for row in page.task_list.table.rows if row['task_id'] == first_run.task_id]
+        assert (row['now'], row['outcomes']) == ('2\u00a0failed, 2\u00a0success', '')
 
 
 async def test_new_step_leaves_earlier_ones(state: GuiState):
