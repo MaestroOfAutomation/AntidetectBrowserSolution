@@ -736,29 +736,36 @@ when one does not work.
 **Ask me after** is the money for one run, $0.5 at first. A run that costs more stops and asks whether to go on. The
 tasks of our tests cost $0.001 to $0.01 a run with small models.
 
+**Limit** in the row **AI, window** of a task is the money for a whole start with all its runs, without a number there is
+none. Once it is spent, no new run begins: the page says how many wait, with **Allow $2.00 more** and **Stop them**. The
+runs that work already go on to their end, and a start by the schedule has the same limit.
+
 ### Write a task
 
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-ai-task-dark.png">
-  <img alt="The three steps of a task: the AI with its model, the text with the value {city}, and the four profiles that do it" src="screenshots/gui-ai-task-light.png">
+  <img alt="A task with the value {city} in its text, and the four profiles that do it" src="screenshots/gui-ai-task-light.png">
 </picture>
 </p>
 
-The page leads you through the first task in three steps, and its examples fill in the text and the values with one
-click. Say what to do and what to write down. A word in {braces} is a value, and you choose where it comes from:
+Without tasks the page asks what the AI shall do for you: say it in your words or take an example, then **Next**. Say
+what to do and what to write down. A word in {braces} is a value, and the form marks it in the text. Most values have a
+row of their own, where you choose where they come from:
 
 - **you type it**, for each run in a [table](#values-for-many-runs) or in one field for a single run;
 - **a list**, one line for each run. A line that a run takes leaves the list, so no email is used twice. A list can hold
   `email:password`, and each value takes its part of the line. **Put back into the list** in the run returns it. The run
-  keeps the whole line, a password and a 2FA key too, until you delete the run: the list no longer has it;
+  keeps the whole line, a password and a 2FA key too, until you delete the run: the list no longer has it. **Paste
+  lines** puts more lines into the list in the form itself, **New list…** makes another one;
 - **the AI makes it up** from your words, such as *a random home address in London*, another one for each run;
 - **a password**, a new one for each run. You set the shortest and the longest length and the symbols that it may have;
 - **a phone number from 5sim**, and **the code** that the site sends to it, see [codes by SMS](#codes-by-sms);
 - **a login of the page [Logins](#logins)**: its login, password or 2FA code. The task gets only the accounts that you
   choose, or the one that each profile has used;
 - **the AI finds it** in the run: `{price}` in “Write down {price}” needs no value, the form chooses this by itself. The
-  AI gets the word without the braces. Choose **I type it** when the words mean something else;
+  AI gets the word without the braces. Such names stand together in the row **The AI finds**. Press a name to take it
+  from another place when the words mean something else;
 - **a 2FA code** of an authenticator app: its key comes from a login of that page, or from a part of a line of a list. The code is made at the moment of typing. When it has only a few seconds left, the run waits for the
   next one.
 
@@ -766,10 +773,13 @@ The AI only names a value, the app types it and then looks at the field. A word 
 or a digit is typed once more. When the field still holds something else, the AI hears of it and tries another form. A
 value that the AI has copied by hand with a slip is not typed at all.
 
-**My profiles** runs the task once in each profile that you pick. **New profiles** makes them for the task: how many,
+**Profiles → Mine** runs the task once in each profile that you pick. **New ones** makes them for the task: how many,
 the browser, the system that sites see and a proxy. A range of ports or a login with a session id gives each its own IP.
 The name can have values of the task: `Shop {email}` becomes *Shop ann@mail.example* as soon as the run has its email.
 Passwords and codes stay out of it.
+
+The row **AI, window** says in one line which model works, how many runs at once and what happens to the window.
+**Change** opens its fields.
 
 **At once** is how many run at the same time, for all tasks together. A run that waits for you gives its place to the
 next one, until 20 browsers wait. A profile does one task at a time: the run of another task in it waits and says for
@@ -779,11 +789,18 @@ which one.
 window. With a window you choose what stays open after the run, for example only the ones without success, 20 of them at
 most. A window that was open before the run, or has a tab of yours, stays open in any case.
 
+The card on the right says before the start which profile gets what, and about how much money and time the start takes.
+The numbers come from the earlier runs of the task with the same model: a task that has never run has none yet, and an
+AI that does not tell its prices has **Price unknown**.
+
 **Try one first** starts the first run alone. When it has ended, its page has the button for the others with the money
 and the time that they need, such as *Start the other 29: about $0.03, 4 min*.
 
-The list on the left keeps every task, also one that you have not started yet. A name makes a task easy to find there,
-and a list of more than seven tasks has a search.
+**Tasks** is a table of all tasks, also of those that you have not started yet: the last page, how the last start went
+and why it failed, when the next one begins and what it has cost. Each line has one button, the one that fits now:
+**Answer**, **Watch** or **Start**. The rest is under **⋮** in the line: edit it, turn its schedule off, earlier starts,
+results, share, delete. Above the table are the runs that wait for you, the next start and the money of 30 days. A list
+of more than twelve tasks also has the words **Needs you**, **Working**, **With failures** and **On a schedule**.
 
 ### Values for many runs
 
@@ -797,7 +814,7 @@ Copy cells in Excel or Google Sheets and paste them into a cell of the table: th
 | Shop PL | bob@mail.example | Warsaw |
 
 - A first line with the names of the values finds the columns by them, in any order.
-- A column `profile` picks the profiles by their names. In **New profiles** the task makes as many as there are lines,
+- A column `profile` picks the profiles by their names. With **New ones** the task makes as many as there are lines,
   up to 500.
 - A run does not start with an empty cell, and the table marks such cells. The app names the columns and the profiles
   that it has not found, and **Undo** brings the values back.
@@ -805,7 +822,7 @@ Copy cells in Excel or Google Sheets and paste them into a cell of the table: th
 
 ### Start by a schedule
 
-The switch **Starts by itself** in the row **Schedule** of the form starts a task by a schedule:
+The switch in the row **Schedule** of the form starts a task by a schedule, **Change** opens its days and times:
 
 - **Every N minutes** and **Every N hours**, on the days that you tick, all day or only within some hours, such as
   `09:00–21:00`. Hours over midnight belong to the day on which they begin: `22:00–06:00` on Friday ends on Saturday
@@ -822,14 +839,14 @@ The switch **Starts by itself** in the row **Schedule** of the form starts a tas
 The switch beside *Every day at 09:00* above the runs turns the schedule off and on with one press. The days and times
 stay.
 
-*Up to 20 min later* adds a random delay to each start, so it does not come at the same minute every time. The list on
-the left shows the next start.
+*Up to 20 min later* adds a random delay to each start, so it does not come at the same minute every time. The list of
+the tasks shows the next start.
 
 - The app has to be open, and the computer awake. While a task or a warm-up works, the app does not let the computer fall
   asleep by itself. Between the starts, and with the laptop closed, it sleeps as always.
 - When it was asleep or the app was closed, a task with times of the day waits for you: the page says which one has missed
   its time, with **Start now**. A task with an interval starts once, as soon as the app is open again.
-- **New profiles** makes new ones at every start. A task that has to go on in the same account needs **My profiles**.
+- **New ones** makes new profiles at every start. A task that has to go on in the same account needs **Mine**.
 - A start is left out while the runs of the one before still work or wait for your answer. A task with an interval tries
   again at its next time.
 - A deleted profile is left out, the others start as before, and once you restore it, it starts again too. A task without
@@ -839,10 +856,10 @@ the left shows the next start.
 
 ### Start from a script
 
-**Start from a script…** in the menu above the runs of a task shows the code that starts it, for Python and curl. A
-script can also give a task of its own, wait for the result and answer the questions:
-[Python library](library.md#ai-tasks), [API](api.md#let-an-ai-do-a-task). The app has to be open, and such runs show up
-in it as all others do. A script never changes the profiles, the values and the schedule of a task that you have made.
+**⋮ → Start from a script…** of a task shows the code that starts it, for Python and curl. A script can also give a task
+of its own, wait for the result and answer the questions: [Python library](library.md#ai-tasks),
+[API](api.md#let-an-ai-do-a-task). The app has to be open, and such runs show up in it as all others do. A script never
+changes the profiles, the values and the schedule of a task that you have made.
 
 ### Watch and answer
 
@@ -887,7 +904,7 @@ text, any other address gets JSON:
 }
 ```
 
-`event` is `question`, `paused` (the AI needs you: a key, money), `not_started`, `ended` or `check`. `state` is
+`event` is `question`, `paused` (the AI needs a key or money, or the start has cost as much as you allow), `not_started`, `ended` or `check`. `state` is
 `success`, `failed`, `unclear`, `stopped`, `asking`, `waiting` or `working`. An address that is busy or silent gets two
 more tries. One that answers with a redirect gets nothing: write the address that it leads to. Keep the address to
 yourself: whoever has it can write to your chat. The file for another computer does not have it.
@@ -905,9 +922,18 @@ the window of a profile an orange dot moves with the mouse of the AI. Sites do n
 A run asks before it starts when the proxy comes out in another country than the last time or the profile has lost its
 proxy. A proxy that does not answer ends the run at once, without a question to the AI.
 
-A start in several profiles opens a board: a card for each run with its last page and the last words of the AI. The runs
-that wait for you come first, and you answer right in the card. When others ask the same, **Send your answer there too**
-answers them all. Above the cards are the outcomes so far, the money, the time that is left and **Stop all**.
+A click on a task opens its page with the last start. At the top are the outcomes so far, the time that is left, the
+money and the next start with the switch of the schedule. Below are the pages of the runs that work, live. A run that
+waits for you comes first with its question, and you answer right there. When others ask the same, **Send your answer
+there too** answers them all.
+
+The table below has a line for each run: the profile, the values that differ between the runs, the outcome and a column
+for each thing that the run has found. In place of what it has not found stands the step or the reason. The runs that
+need you stand first, then those at work and the failed ones. The button of a line is what it needs: **Answer**, **Try
+again** or **Is it right?** for an unclear one. A click on the line opens the run.
+
+After the end the reasons that several runs share stand above the table, each with **Try 3 again**, and a proxy that
+does not work has **Change proxy…**. **⋮ → Earlier starts…** opens any start before the last one.
 
 <p>
 <picture>
@@ -945,12 +971,12 @@ line of a list and its number of 5sim: it takes no second line, and it rents ano
 no message and you say yes. An **Unclear** run may have sent its form already, so the app says it first. The new try
 takes the place of the earlier one, and a line above it leads to the tries before.
 
-**Try 3 again** does the same for all runs of a start without success, for the unclear ones only if you tick them. When a
-task makes new profiles, **In new profiles…** opens the form with only these runs.
+**Try 3 failed again** does the same for all failed runs of a start. The unclear ones wait in **⋮ → Try 2 unclear
+again…**. When a task makes new profiles, **In new profiles…** opens the form with only these runs.
 
-After a success **Try again** on the page of a run begins it anew, **Start again** above the runs of a start does it for
-all of them. **Edit** opens the task, for one run it is **⋮ → Edit task**. **Run in them again** there takes the profiles
-that the runs have made, in place of new ones.
+After a success **Try again** on the page of a run begins it anew, **Start 12 runs** on the page of its task starts all
+of them. **Edit task** opens the task. **Run in them again** there takes the profiles that the runs have made, in place
+of new ones.
 
 ### Take control
 
@@ -976,23 +1002,28 @@ a right click in a profile with a window, and its tabs. Use **⋮ → Show the w
 
 ### Compare the results
 
-**Results** holds all runs with the money that they cost, and says of each what it has found, why it did not succeed or
-what it asks. Pick one task, and its table has a column for each thing that its text asks to write down, the same for
-all runs. The buttons above pick the runs that need you, work or have failed. Passwords are dots in the app, a button
-beside them shows or copies one.
+**Results** holds the runs that have ended and says of each what it has found or why it did not succeed. Runs that still
+work are on the page of their task. Pick one task, and its table has a column for each thing that its text asks to write
+down and for the values that differ from run to run. Prices and other numbers of one unit stand and sort as numbers. The
+words above the table pick the outcomes, and at their right is how often the shown runs were started and what the AI has
+cost. **Values**, **Cost** and **Time** are hidden at first: right-click the titles of the columns to show them.
+Passwords are dots in the app, a button beside them in the run shows or copies one.
 
-A form can ask for what your task does not say, a favourite flavour or a size. **2 fields by AI** under the outcome means
-that the AI has typed its own answers, and the run lists them in **Filled in by the AI itself**. *Maybe your words in
-another form* stands under a text that can be a translation or a date of your task. What the AI picks from a list of the
-page is not there.
+The outcome is a button: press **Unclear** in a line to mark the run as a success or as failed. Select several runs, and
+the bar at the bottom marks, exports, tries again or deletes them together.
 
-**Export…** writes the runs that you see, or only those that you have selected in the table. **⋮** above the runs of a
-start has it too. When a profile has done the task several times, the file has only its last run: switch **Only the last
-run of each profile** off for all of them, it is off by itself for a task with a schedule. Each run has its outcome and
-the reason. Press the fields that you need, the number on a field is its place, **More fields** has the rest, such as the
-IP, the cost and the last page. CSV and Excel are for tables, JSON is for scripts, and **Lines** gives a line
-for each run, such as `ann@mail.example:Kq7-secret`. **Copy** takes the same text without a file. The task remembers
-the fields and the format. Passwords in the file are in plain text.
+A form can ask for what your task does not say, a favourite flavour or a size. **Remark** then names the answers that
+the AI has typed by itself, and the run lists them in **Filled in by the AI itself**. *Maybe your words in another form*
+stands under a text that can be a translation or a date of your task. What the AI picks from a list of the page is not
+there.
+
+**Export 12…** writes the runs that you see, **Export…** in the bar at the bottom only those that you have selected. The
+page of a task has it above its runs. When a profile has done the task several times, the file has only its last run:
+switch **Only the last run of each profile** off for all of them, it is off by itself for a task with a schedule. Each
+run has its outcome and the reason. Press the fields that you need, the number on a field is its place, **More fields**
+has the rest, such as the IP, the cost and the last page. CSV and Excel are for tables, JSON is for scripts, and
+**Lines** gives a line for each run, such as `ann@mail.example:Kq7-secret`. **Copy** takes the same text without a file.
+The task remembers the fields and the format. Passwords in the file are in plain text.
 
 Runs stay with their screenshots until you delete them, most take less than 1 MB, a long one up to 8 MB. Select the ones
 that you do not need and press **Delete…**, the question says how much space they take.
@@ -1017,7 +1048,7 @@ the AI and 35 seconds, the second 4 and 26.
 
 ### Share an automation
 
-**Share…** above the runs of a task, or below its form, gives the task to another person: **Copy** makes a text for a
+**⋮ → Share…** of a task, in the list, on its page or in its form, gives the task to another person: **Copy** makes a text for a
 messenger, **Download** makes a file. The other person presses **⋮ → Import automation…**, pastes the text or drops the
 file there and has the same task with its experience: your rules for all tasks, the notes about the task and its sites, and
 the steps of the last good run.

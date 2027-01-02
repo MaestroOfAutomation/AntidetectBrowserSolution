@@ -126,6 +126,23 @@ def test_escape_leaves_page(focus_place: str, pressed: list[str]):
     """) == pressed
 
 
+def test_slash_finds_search_of_open_page():
+    """Прежние страницы остаются в окне скрытыми: «/» ставит курсор в поиск той, что на экране."""
+    script = SHORTCUTS_SCRIPT.replace('<script>', '').replace('</script>', '')
+    assert run_node(f"""
+        const focused = [], handlers = {{click: [], keydown: []}};
+        const fields = [null, {{}}].map((place, index) => ({{offsetParent: place, focus: () => focused.push(index)}}));
+        const document = {{
+          addEventListener: (name, handler) => handlers[name].push(handler), querySelector: () => null,
+          querySelectorAll: (selector) => selector === '.search input' ? fields : [],
+        }};
+        {script}
+        const target = {{matches: () => false, closest: () => null}};
+        handlers.keydown.forEach((handler) => handler({{code: 'Slash', target, preventDefault() {{}}}}));
+        console.log(JSON.stringify(focused));
+    """) == [1]
+
+
 @pytest.mark.parametrize(('shown', 'pressed'), [([True, False], ['0']), ([False, True], ['1']), ([False, False], [])])
 def test_shortcut_n_presses_visible_button(shown: list[bool], pressed: list[str]):
     """На пустой странице кнопка шапки скрыта: клавиша N нажимает ту, что на экране."""

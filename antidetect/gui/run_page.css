@@ -1,9 +1,5 @@
-/* One run has the whole page: the list of the tasks and the title of the section come back with its '‹'. */
-.tasks.run-open { display: block; }
-.tasks.run-open > .task-side, .tasks.run-open > .task-list,
-.q-tab-panel:has(> .tasks.run-open:not(.hidden)) > :is(.page-header, .page-words) { display: none; }
 /* Trap: an element with 'container-type' holds 'position: fixed' inside of itself, the large screen is fixed. */
-.tasks.run-open > .task-view { height: 100%; container-type: normal; }
+.tasks.run-open > .task-view { container-type: normal; }
 .run-sheet { height: 100%; display: flex; flex-direction: column; min-width: 0; }
 .run-head { gap: var(--gap-s); }
 .run-head > .btn-icon { margin-left: -8px; }

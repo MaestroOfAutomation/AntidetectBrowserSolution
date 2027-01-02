@@ -183,10 +183,6 @@
     "one": "Delete this run?",
     "other": "Delete these {count} runs?"
   },
-  "{count} fields by AI": {
-    "one": "{count} field by AI",
-    "other": "{count} fields by AI"
-  },
   "{turn_count}, {count} steps from memory": {
     "one": "{turn_count}, {count} step from memory",
     "other": "{turn_count}, {count} steps from memory"
@@ -238,10 +234,6 @@
   "{count} lines are pasted into {name}.": {
     "one": "{count} line is pasted into {name}.",
     "other": "{count} lines are pasted into {name}."
-  },
-  "{count} more wait": {
-    "one": "{count} more waits",
-    "other": "{count} more wait"
   },
   "{count} runs wait.": {
     "one": "{count} run waits.",
@@ -559,13 +551,29 @@
     "one": "{count} run of {name}",
     "other": "{count} runs of {name}"
   },
-  "Also {count} unclear: they may have sent the form already": {
-    "one": "Also {count} unclear: it may have sent the form already",
-    "other": "Also {count} unclear: they may have sent the form already"
+  "runs|{count} work": {
+    "one": "{count} works",
+    "other": "{count} work"
   },
-  "Start {count} runs again?": {
-    "one": "Start {count} run again?",
-    "other": "Start {count} runs again?"
+  "runs|{count} wait": {
+    "one": "{count} waits",
+    "other": "{count} wait"
+  },
+  "{count} runs in 30 days": {
+    "one": "{count} run in 30 days",
+    "other": "{count} runs in 30 days"
+  },
+  "{count} runs in 30 days for {cost}": {
+    "one": "{count} run in 30 days for {cost}",
+    "other": "{count} runs in 30 days for {cost}"
+  },
+  "{count} more wait for your word": {
+    "one": "{count} more waits for your word",
+    "other": "{count} more wait for your word"
+  },
+  "Starts after one of the {count} that work": {
+    "one": "Starts after the {count} that works",
+    "other": "Starts after one of the {count} that work"
   },
   "{count} steps": {
     "one": "{count} step",
@@ -579,6 +587,18 @@
     "one": "{count} field filled in by the AI itself",
     "other": "{count} fields filled in by the AI itself"
   },
+  "{count} runs": {
+    "one": "{count} run",
+    "other": "{count} runs"
+  },
+  "{name}, {count} lines left": {
+    "one": "{name}, {count} line left",
+    "other": "{name}, {count} lines left"
+  },
+  "{count} lines are added to {name}.": {
+    "one": "{count} line is added to {name}.",
+    "other": "{count} lines are added to {name}."
+  },
   "All {count} starts": {
     "one": "{count} start",
     "other": "All {count} starts"
@@ -586,5 +606,13 @@
   "{count} saved tabs": {
     "one": "{count} saved tab",
     "other": "{count} saved tabs"
+  },
+  "{count} starts": {
+    "one": "{count} start",
+    "other": "{count} starts"
+  },
+  "{count} starts, {cost} for the AI": {
+    "one": "{count} start, {cost} for the AI",
+    "other": "{count} starts, {cost} for the AI"
   }
 }

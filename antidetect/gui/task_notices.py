@@ -1,3 +1,4 @@
+import asyncio
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 from functools import partial
@@ -7,10 +8,11 @@ from nicegui import ui
 from antidetect.ai.pause_book import SourcePause
 from antidetect.ai.service import AiService, AiUnavailableError
 from antidetect.ai.structures import AiRun, AiTask, TroubleKind
-from antidetect.gui.ai_settings import SourceDialog, SourceField
+from antidetect.gui.ai_settings import ModelField, SourceDialog, SourceField
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_finished
 from antidetect.gui.missed_starts import MissedStarts
+from antidetect.gui.run_words import RunWords
 from antidetect.gui.state import GuiState
 from antidetect.gui.widgets import Buttons, PropertySheet, Toast
 from antidetect.structures import AiSource, utc_now
@@ -232,6 +234,76 @@ class PauseLine:
             )
 
 
+class FullStart:
+    """
+    Line about the first start that has cost as much as the person allows, its next runs wait.
+    """
+
+    def __init__(self, service: AiService):
+        self.service: AiService = service
+        self.words: RunWords = RunWords(service)
+        self.run: AiRun | None = None
+        self.bar: ui.element | None = None
+        self.title_label: ui.label | None = None
+        self.text_label: ui.label | None = None
+        self.more_button: ui.button | None = None
+
+    def show(self):
+        """
+        Show how much is spent and how many runs wait for the word of the person.
+        """
+        starts: list[list[AiRun]] = self.service.list_stopped_starts()
+        self.bar.set_visibility(bool(starts))
+        if not starts:
+            return
+
+        self.run = starts[0][0]
+        task: AiTask = self.service.task_by_id[self.run.task_id]
+        self.title_label.set_text(Formatter.cut(text=task.title, limit=100))
+        self.text_label.set_text(
+            Formatter.sentences([
+                self.words.generate_limit(self.run),
+                say('{count} runs wait.', count=len(starts[0])),
+            ]),
+        )
+        step_usd: float = self.service.get_limit_step(self.run)
+        step: str = ModelField.format_cost(step_usd)
+        self.more_button.set_text(say('Allow {cost} more', cost=step))
+
+    def _allow(self):
+        """
+        Let the next runs begin.
+        """
+        self.service.allow_more(self.run)
+        self.show()
+
+    async def _stop(self):
+        """
+        Stop the runs that wait, those that work go on to their end.
+        """
+        runs: list[AiRun] = next(
+            (
+                runs
+                for runs in self.service.list_stopped_starts()
+                if runs[0].batch_id == self.run.batch_id
+            ),
+            [],
+        )
+        await asyncio.gather(*map(self.service.stop, runs))
+        self.show()
+
+    def render(self):
+        """
+        Add the line to the current container.
+        """
+        with ui.element('div').classes('page-notice urgent') as self.bar:
+            with ui.element('div').classes('notice-text'):
+                self.title_label = ui.label().classes('name cut')
+                self.text_label = ui.label()
+            self.more_button = Buttons.link('', on_click=self._allow)
+            Buttons.link(say('Stop them'), on_click=self._stop)
+
+
 class BrokenOffRuns:
     """
     Line about the runs that the end of the app has broken off.
@@ -305,6 +377,7 @@ class TaskNotices:
             on_open=on_open_task,
             on_edit=on_open_form,
         )
+        self.full_start: FullStart = FullStart(state.ai)
         self.broken_off: BrokenOffRuns = BrokenOffRuns(
             state=state,
             on_open=on_open_start,
@@ -365,10 +438,12 @@ class TaskNotices:
         Show the first lines, the next ones come when these are done.
         """
         lines: list[PauseLine] = self._show_pauses()
+        self.full_start.show()
         self.missed_starts.show()
         self.broken_off.show()
         bars: list[ui.element] = [
             *(line.bar for line in lines if line.pause.needs_person),
+            self.full_start.bar,
             self.missed_starts.bar,
             self.broken_off.bar,
             *(line.bar for line in lines if not line.pause.needs_person),
@@ -392,6 +467,7 @@ class TaskNotices:
         """
         self.line_by_key = {}
         with ui.element('div').classes('page-notices') as self.box:
+            self.full_start.render()
             self.missed_starts.render()
             self.broken_off.render()
         self.show()

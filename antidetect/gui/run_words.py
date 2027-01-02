@@ -1,4 +1,5 @@
 from collections import Counter
+from datetime import datetime, timedelta
 
 from antidetect.ai.constants import ACTIVE_STATUSES
 from antidetect.ai.pause_book import SourcePause
@@ -10,13 +11,16 @@ from antidetect.ai.structures import (
     RunEntry,
     RunStatus,
 )
+from antidetect.gui.ai_settings import ModelField
 from antidetect.gui.constants import (
     OPENING_RUN_TITLE,
     RUN_COUNT_TEXT_BY_GROUP,
     RUN_GROUP_BY_STATUS,
     RUN_GROUP_TITLES,
     RUN_LOOK_BY_STATUS,
+    RUN_RANK_BY_GROUP,
     RUN_TITLE_BY_STATUS,
+    RUN_WORK_TEXT_BY_GROUP,
     VERDICT_LOOK_BY_VALUE,
     VERDICT_TITLES,
 )
@@ -41,6 +45,29 @@ class RunWords:
 
         return run.status in ACTIVE_STATUSES or is_in_check
 
+    def _generate_start_text(self, run: AiRun) -> str:
+        """
+        Generate when a run gets its turn: 'Starts after one of the 3 that work'.
+        """
+        working_count: int = sum(
+            agent.run.status is RunStatus.RUNNING
+            for agent in self.service.agent_by_run_id.values()
+            if agent.run.task_id == run.task_id
+        )
+        if not working_count:
+            return say('Waits for its turn')
+
+        return say('Starts after one of the {count} that work', count=working_count)
+
+    def generate_limit(self, run: AiRun) -> str:
+        """
+        Generate why no more runs of a start begin: '$2.01 is spent, as much as you allow.'.
+        """
+        return say(
+            '{cost} is spent, as much as you allow one start.',
+            cost=ModelField.format_cost(self.service.calculate_start_cost(run)),
+        )
+
     def generate_wait(self, run: AiRun) -> str:
         """
         Generate what a run waits for: 'Waits for OpenRouter', empty for one that works.
@@ -55,12 +82,15 @@ class RunWords:
         if run.status is not RunStatus.WAITING or run.is_opening:
             return ''
 
+        if self.service.is_start_stopped(run):
+            return say('Waits for your word')
+
         blocking_run: AiRun | None = self.service.find_blocking_run(run)
         if not blocking_run and self.service.queue.needs_answers():
             return say('Waits until you answer other runs')
 
         if not blocking_run:
-            return say('Waits for its turn')
+            return self._generate_start_text(run)
 
         if blocking_run.task_id == run.task_id:
             return say('Waits for an earlier run in the same profile')
@@ -90,6 +120,9 @@ class RunWords:
         if pause:
             look: str = 'warn' if pause.needs_person else 'muted'
             return say(RUN_TITLE_BY_STATUS[RunStatus.WAITING]), look
+
+        if self.service.is_start_stopped(run):
+            return say(RUN_TITLE_BY_STATUS[RunStatus.WAITING]), 'warn'
 
         if run.is_opening:
             return say(OPENING_RUN_TITLE), 'muted'
@@ -166,6 +199,83 @@ class RunWords:
         counts: Counter[str] = Counter(map(self.determine_group, runs))
 
         return {group: counts[group] for group in RUN_GROUP_TITLES} | {'all': len(runs)}
+
+    def generate_progress(self, runs: list[AiRun]) -> str:
+        """
+        Generate how many runs of a start have ended: '5 of 12 done'.
+        """
+        return say(
+            '{done_count} of {count} done',
+            done_count=sum(not self.is_working(run) for run in runs),
+            count=len(runs),
+        )
+
+    def generate_work(self, runs: list[AiRun]) -> str:
+        """
+        Generate what the others do: '3 work, 3 wait'.
+        """
+        count_by_group: dict[str, int] = self.count(runs)
+
+        return Formatter.join(
+            say(text, count=count_by_group[group])
+            for group, text in RUN_WORK_TEXT_BY_GROUP.items()
+            if count_by_group[group]
+        )
+
+    def generate_outcomes(self, runs: list[AiRun]) -> str:
+        """
+        Generate how the ended runs went, the failed ones first: '1 failed, 1 unclear, 8 success'.
+        """
+        count_by_group: dict[str, int] = self.count(runs)
+
+        return Formatter.join(
+            say(RUN_COUNT_TEXT_BY_GROUP[group], count=count_by_group[group])
+            for group in sorted(
+                RUN_COUNT_TEXT_BY_GROUP,
+                key=RUN_RANK_BY_GROUP.get,
+            )
+            if count_by_group[group]
+        )
+
+    def determine_look(self, runs: list[AiRun]) -> str:
+        """
+        Return the colour of an ended start, a failure shows before anything else.
+        """
+        looks: set[str] = {self.describe(run)[1] for run in runs}
+
+        return next(
+            (look for look in ('bad', 'warn', 'ok') if look in looks),
+            'muted',
+        )
+
+    @staticmethod
+    def _find_last_moment(run: AiRun) -> datetime:
+        """
+        Return when something has happened in a run for the last time.
+        """
+        return run.entries[-1].created_at if run.entries else run.created_at
+
+    def find_end(self, runs: list[AiRun]) -> datetime:
+        """
+        Return when the last run of a start has ended.
+        """
+        return max(map(self._find_last_moment, runs))
+
+    def measure_work(self, runs: list[AiRun]) -> timedelta:
+        """
+        Return how long the runs of a start took, the pause before another try does not count.
+        """
+        length: timedelta = timedelta()
+        busy_until: datetime | None = None
+        for run in sorted(runs, key=lambda run: run.created_at):
+            ended_at: datetime = self._find_last_moment(run)
+            begun_at: datetime = run.created_at
+            if busy_until:
+                begun_at = max(begun_at, busy_until)
+            length += max(ended_at - begun_at, timedelta())
+            busy_until = max(ended_at, busy_until or ended_at)
+
+        return length
 
     def generate_counts(self, runs: list[AiRun]) -> str:
         """

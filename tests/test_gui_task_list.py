@@ -1,4 +1,5 @@
 from datetime import timedelta
+from inspect import isawaitable
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -7,6 +8,7 @@ from nicegui import ui
 from nicegui.testing import user_simulation
 
 from antidetect.ai.catalog import ModelCatalog
+from antidetect.ai.service import AiService
 from antidetect.ai.structures import (
     AiRun,
     AiTask,
@@ -14,12 +16,13 @@ from antidetect.ai.structures import (
     ModelInfo,
     RunEntry,
     RunStatus,
+    StartPlan,
     Verdict,
 )
 from antidetect.gui.state import GuiState
 from antidetect.gui.tasks import TasksPage
 from antidetect.manager import ProfileManager
-from antidetect.structures import AiSource
+from antidetect.structures import AiSource, Profile, utc_now
 
 
 @pytest.fixture
@@ -49,27 +52,37 @@ def save_tasks(state: GuiState, count: int) -> list[AiTask]:
     return tasks
 
 
-def save_run(state: GuiState, task: AiTask, batch_id: str = 'b1', minutes_ago: float = 0.0) -> AiRun:
+def save_run(state: GuiState, task: AiTask, minutes_ago: float = 0.0, **changes) -> AiRun:
     """Удачный прогон задачи, который начался несколько минут назад."""
-    run = AiRun(
-        task_id=task.task_id,
-        profile_id='p1',
-        profile_name='Shop 1',
-        batch_id=batch_id,
-        model='cheap',
-        status=RunStatus.DONE,
-        verdict=Verdict.SUCCESS,
-        entries=[RunEntry(kind=EntryKind.PERSON, text=task.prompt)],
-    )
-    run.created_at -= timedelta(minutes=minutes_ago)
+    started_at = utc_now() - timedelta(minutes=minutes_ago)
+    fields = {
+        'task_id': task.task_id,
+        'profile_id': 'p1',
+        'profile_name': 'Shop 1',
+        'batch_id': 'b1',
+        'model': 'cheap',
+        'status': RunStatus.DONE,
+        'verdict': Verdict.SUCCESS,
+        'is_reason_by_ai': True,
+        'created_at': started_at,
+        'entries': [RunEntry(kind=EntryKind.PERSON, text=task.prompt, created_at=started_at)],
+    }
+    run = AiRun(**(fields | changes))
     state.ai._save_run(run)
 
     return run
 
 
 def list_titles(page: TasksPage) -> list[str]:
-    """Заголовки задач в списке слева."""
-    return [line.title for line in page.task_list.lines]
+    """Задачи таблицы сверху вниз."""
+    return [row['title'] for row in page.task_list.table.rows]
+
+
+async def press(page: TasksPage, name: str, task_id: str = 't0'):
+    """Нажать кнопку или пункт меню в строке задачи."""
+    work = page.task_list._act(SimpleNamespace(args={'task_id': task_id, 'name': name}))
+    if isawaitable(work):
+        await work
 
 
 async def test_name_stands_for_task(state: GuiState):
@@ -81,11 +94,11 @@ async def test_name_stands_for_task(state: GuiState):
         await user.open('/')
         with user:
             page.open_form(tasks[3])
-        user.find(kind=ui.input, content='Name (optional)').type('Sofas in Berlin')
+        user.find(kind=ui.input, content='Optional').type('Sofas in Berlin')
         with user:
-            page._refresh()
+            page.open_tab('tasks')
+            assert list_titles(page)[4] == 'Sofas in Berlin'
             page.open_tab('results')
-        assert list_titles(page)[4] == 'Sofas in Berlin'
         assert page.results.task_select.options == {'': 'All tasks', 't3': 'Sofas in Berlin'}
         [row] = page.results.table.rows
         assert (row['task'], row['task_text']) == ('Sofas in Berlin', tasks[3].prompt)
@@ -99,46 +112,143 @@ async def test_name_stands_for_task(state: GuiState):
         await user.should_see('Nothing found.')
 
 
-async def test_cut_title_is_readable_in_full(state: GuiState):
-    """Длинное имя не помещается в список: целиком оно в подсказке."""
+@pytest.mark.parametrize(('count', 'has_filter'), [(12, False), (13, True)])
+async def test_long_list_has_filter(state: GuiState, count: int, has_filter: bool):
+    """До двенадцати задач видно и так, дальше над таблицей слова, и каждое оставляет свои задачи."""
+    tasks = save_tasks(state, count=count)
+    save_run(state, task=tasks[0], verdict=Verdict.FAILED)
+    save_run(state, task=tasks[1], status=RunStatus.ASKING, verdict=None)
+    save_run(state, task=tasks[2], status=RunStatus.WAITING, verdict=None)
+    tasks[3].plan = StartPlan(week_days=[0], is_on=True)
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        assert page.task_list.filter_box.visible is has_filter
+        if not has_filter:
+            return
+
+        for word, places in (('asking', [1]), ('working', [2, 1]), ('failed', [0]), ('planned', [3])):
+            with user:
+                page.task_list.filter._pick(word)
+            assert list_titles(page) == [tasks[place].title for place in places], word
+        with user:
+            await page._delete(tasks[12])
+            page.open_list()
+        # Слов больше нет, и задачи из-за нажатого раньше не пропали.
+        assert (page.task_list.filter_box.visible, len(list_titles(page))) == (False, 12)
+
+
+@pytest.mark.parametrize(('changes', 'button', 'now', 'detail'), [
+    ([], 'start', 'Not started yet', ''),
+    ([{'verdict': Verdict.SUCCESS}], 'start', 'Success', 'Just now, took under 1 min'),
+    ([{'verdict': Verdict.FAILED, 'verdict_reason': 'No sofas'}], 'start', 'Failed', 'Just now: “No sofas”'),
+    ([{'verdict': Verdict.UNCLEAR, 'verdict_reason': 'Half a page'}], 'start', 'Unclear', 'Just now: “Half a page”'),
+    ([{'verdict': Verdict.SUCCESS, 'waiting_row_ids': ['p2', 'p3']}], 'others', 'Success', '2 more wait for your word'),
+    ([{'status': RunStatus.RUNNING, 'verdict': None}], 'watch', 'Working', ''),
+    ([{'status': RunStatus.RUNNING, 'verdict': None}, {'status': RunStatus.WAITING, 'verdict': None}], 'watch', 'Working', '0 of 2 done, 1 works, 1 waits'),
+    ([{'status': RunStatus.ASKING, 'verdict': None}, {'verdict': Verdict.SUCCESS}], 'answer', '1 needs you', '1 of 2 done'),
+])
+async def test_row_has_one_button(state: GuiState, changes: list[dict], button: str, now: str, detail: str):
+    """В строке одна кнопка по последнему запуску: ответить, смотреть, начать остальные или начать задачу."""
     [task] = save_tasks(state, count=1)
+    for profile_id in ('p2', 'p3'):
+        state.manager.store.save_profile(Profile(profile_id=profile_id, name=profile_id))
+    task.profile_ids = ['p1', 'p2', 'p3']
+    for change in changes:
+        save_run(state, task=task, **change)
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await user.open('/')
-        [item] = page.task_list.box.default_slot.children
-        assert item.default_slot.children[0].props['title'] == task.title
+        [row] = page.task_list.table.rows
+        assert (row['button'], row['now'], row['detail']) == (button, now, detail)
 
 
-@pytest.mark.parametrize(('count', 'has_search', 'line_count'), [(0, False, 1), (7, False, 7), (8, True, 8), (120, True, 101)])
-async def test_long_list_has_search(state: GuiState, count: int, has_search: bool, line_count: int):
-    """Поиск появляется, когда список не помещается, а сотни задач не рисуются все сразу."""
-    save_tasks(state, count=count)
+async def test_row_leads_to_page_of_task(state: GuiState):
+    """Строка ведёт на страницу задачи даже с одним прогоном, не запускавшаяся задача открывает форму."""
+    first, second = save_tasks(state, count=2)
+    save_run(state, task=first)
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await user.open('/')
-        assert page.task_list.search_input.visible is has_search
-        assert len(page.task_list.box.default_slot.children) == line_count
-        if count == 120:
-            await user.should_see('20 more: search for them.')
+        with user:
+            page.task_list._open(SimpleNamespace(args={'task_id': 't0'}))
+        assert (page.task_id, page.run_id, page.batch_id, page.is_form_open) == ('t0', None, 'b1', False)
+        with user:
+            page.open_list()
+            page.task_list._open(SimpleNamespace(args={'task_id': second.task_id}))
+        assert (page.task_id, page.is_form_open) == ('t1', True)
+        with user:
+            page._leave_form()
+        assert page.is_list_open
 
 
-async def test_list_keeps_its_buttons(state: GuiState):
-    """Кнопки списка живут, пока в нём ничего не изменилось: иначе клавиатура теряет место каждые полсекунды."""
+async def test_menu_of_row_works_in_place(state: GuiState):
+    """Расписание выключается и включается из меню строки, форма, запуски и результаты открываются оттуда же."""
+    [task] = save_tasks(state, count=1)
+    save_run(state, task=task)
+    task.plan = StartPlan(week_days=[0], is_on=True)
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        names = [item['name'] for item in page.task_list.table.rows[0]['menu']]
+        assert names == ['edit', 'start', 'plan', 'starts', 'results', '', 'share', 'script', '', 'delete']
+        for is_on in (False, True):
+            with user:
+                await press(page, 'plan')
+            assert AiService(state.manager).task_by_id['t0'].plan.is_on is is_on
+        with user:
+            await press(page, 'results')
+        assert (page.tabs.value, page.results.task_select.value) == ('results', 't0')
+        with user:
+            page.open_tab('tasks')
+            await press(page, 'start')
+        # Начать нельзя: форма открыта и говорит почему.
+        assert (page.is_form_open, page.form.card.refusal_label.text) == (True, 'Choose a model first, and give this AI its key in Settings')
+        with user:
+            page.open_list()
+            await press(page, 'edit')
+        assert page.is_form_open
+
+
+async def test_facts_stand_above_list(state: GuiState):
+    """Над таблицей то, за чем приходят: кто ждёт, когда следующий запуск и сколько ушло за месяц."""
+    tasks = save_tasks(state, count=2)
+    save_run(state, task=tasks[0], cost_usd=0.5)
+    save_run(state, task=tasks[0], cost_usd=9.0, minutes_ago=60.0 * 24 * 31)
+    save_run(state, task=tasks[1], cost_usd=0.25, status=RunStatus.ASKING, verdict=None)
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        labels = [page.task_list.asking_label, page.task_list.next_label, page.task_list.month_label]
+        assert [label.text for label in labels] == ['1 run waits for you', '', '2 runs in 30 days for $0.75']
+
+
+async def test_big_list_has_pages(state: GuiState):
+    """Сто двадцать задач: на странице сто, остальные на следующей."""
+    save_tasks(state, count=120)
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        table = page.task_list.table
+        assert (len(table.rows), table.pagination['rowsPerPage']) == (120, 100)
+
+
+async def test_list_keeps_its_rows(state: GuiState):
+    """Строки те же, пока в них ничего не изменилось: иначе клавиатура теряет место каждые полсекунды."""
     [task] = save_tasks(state, count=1)
     run = save_run(state, task=task)
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await user.open('/')
-        [button] = page.task_list.box.default_slot.children
+        [row] = page.task_list.table.rows
         with user:
             state.ai.mark_changed()
             page._refresh()
-            assert page.task_list.box.default_slot.children == [button]
+            assert page.task_list.table.rows[0] is row
             run.verdict = Verdict.FAILED
             state.ai.mark_changed()
             page._refresh()
-        assert page.task_list.box.default_slot.children != [button]
-        await user.should_see('Failed · Just now')
+        assert page.task_list.table.rows[0]['now'] == 'Failed'
 
 
 async def test_ages_go_on_without_news(state: GuiState, monkeypatch: pytest.MonkeyPatch):
@@ -148,12 +258,12 @@ async def test_ages_go_on_without_news(state: GuiState, monkeypatch: pytest.Monk
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await user.open('/')
-        await user.should_see('Success · Just now')
-        run.created_at -= timedelta(minutes=12)
+        assert page.task_list.table.rows[0]['detail'].startswith('Just now')
+        run.entries[-1].created_at -= timedelta(minutes=12)
         monkeypatch.setattr('antidetect.gui.tasks.time', lambda: 10_000_000_000.0)
         with user:
             page._refresh()
-        await user.should_see('Success · 12 min ago')
+        assert page.task_list.table.rows[0]['detail'].startswith('12 min ago')
 
 
 def test_list_counts_last_start_only(state: GuiState):

@@ -58,9 +58,11 @@ class RunQueue:
     def __init__(
         self,
         is_paused: Callable[[AiRun], bool],
+        is_start_full: Callable[[AiRun], bool] = lambda _run: False,
         on_work: Callable[[bool], None] | None = None,
     ):
         self.is_paused: Callable[[AiRun], bool] = is_paused
+        self.is_start_full: Callable[[AiRun], bool] = is_start_full
         self.on_work: Callable[[bool], None] | None = on_work
         self.slots: list[RunSlot] = []
         self.given_count: int = 0
@@ -125,14 +127,35 @@ class RunQueue:
             limit,
         )
 
+    def list_stopped(self) -> list[AiRun]:
+        """
+        Return the runs that do not begin after their start has spent its money.
+        """
+        runs: list[AiRun] = [
+            slot.run
+            for slot in self.slots
+            if slot.is_waiting and not slot.has_begun and not slot.run.has_steps
+        ]
+        run_by_batch: dict[str, AiRun] = {run.batch_id: run for run in runs}
+        full_batches: set[str] = {
+            batch_id
+            for batch_id, run in run_by_batch.items()
+            if self.is_start_full(run)
+        }
+
+        return [run for run in runs if run.batch_id in full_batches]
+
     def _find_next(self) -> RunSlot | None:
         """
         Return the run that gets a free place, one that has begun goes first.
         """
+        stopped_ids: set[str] = {run.run_id for run in self.list_stopped()}
         waiting: list[RunSlot] = [
             slot
             for slot in self.slots
-            if slot.is_waiting and not self.is_paused(slot.run)
+            if slot.is_waiting
+            and slot.run.run_id not in stopped_ids
+            and not self.is_paused(slot.run)
         ]
         working: list[RunSlot] = [slot for slot in self.slots if slot.is_held]
         limits: list[int] = [slot.limit for slot in (*waiting, *working)]

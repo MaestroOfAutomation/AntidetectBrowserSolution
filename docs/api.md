@@ -477,7 +477,7 @@ for run in runs:
 | `failed`, `unclear` | The task is not done, or the app cannot tell | Read `reason`, then `GET /api/runs/{run_id}/steps` |
 | `stopped` | Somebody stopped it before its first step. After one it is `unclear` with the `reason` `Stopped` | |
 | `asking` | `question` has a text, sometimes with ready answers | `POST /api/runs/{run_id}/answer` with the `number` of the question, then wait again |
-| `paused` | The AI has no money or refuses its key, `reason` says which | A person helps the AI, then `POST /api/runs/{run_id}/continue` or **Go on** in the window |
+| `paused` | The AI has no money or refuses its key, or the start has cost as much as the person allows it: `reason` says which | A person looks at it, then `POST /api/runs/{run_id}/continue` or **Go on** in the window |
 | `waiting`, `running` | It goes on by itself | Wait |
 
 - **Put what changes into `values`,** also for one profile: `values_by_profile` has them for each. The same `prompt` is

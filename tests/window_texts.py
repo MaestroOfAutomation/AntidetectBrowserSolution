@@ -490,8 +490,8 @@ def list_constant_texts() -> list[ShownText]:
 
         parts: Iterable[str] = list_values(value)
         if name == 'TASK_EXAMPLES':
-            # Пример задачи уходит модели, на экране переводится только его название.
-            parts = [example.title for example in value]
+            # Значения примеров остаются как есть: это данные для сайта, а не слова окна.
+            parts = [text for example in value for text in (example.title, example.prompt)]
         elif name == 'EXTENSION_SHELF':
             # Названия расширений одинаковы на всех языках, переводится пояснение.
             parts = [entry.text for entry in value]

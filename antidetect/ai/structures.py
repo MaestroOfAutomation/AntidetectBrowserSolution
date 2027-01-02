@@ -872,6 +872,7 @@ class AiRun(StoredModel):
     turn_count: int = 0
     recalled_count: int = 0
     cost_usd: float = 0.0
+    start_limit_usd: float | None = None
     duration_s: float = 0.0
     created_at: datetime = Field(default_factory=utc_now)
 
@@ -1157,6 +1158,7 @@ class AiTask(StoredModel):
     parallel: int = 3
     is_headless: bool = False
     after_run: AfterRun = AfterRun.KEEP_UNSUCCESSFUL
+    start_limit_usd: float | None = None
     notes: str = ''
     path: TaskPath = Field(default_factory=TaskPath)
     result_names: ResultNames = Field(default_factory=ResultNames)

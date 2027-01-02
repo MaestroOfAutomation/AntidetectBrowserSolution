@@ -113,6 +113,58 @@ class ChangelogRelease(NamedTuple):
         )
 
 
+class TaskActions(NamedTuple):
+    """
+    Actions of the header over the runs of a task.
+    """
+    go_back: Callable[[], object]
+    show_last: Callable[[], object]
+    stop_all: Callable[[], object]
+    start_all: Callable[[], object]
+    start_trial: Callable[[], object]
+    start_waiting: Callable[[], object]
+    try_again: Callable[[list[AiRun]], object]
+    try_unclear: Callable[[], object]
+    edit: Callable[[], object]
+    show_starts: Callable[[], object]
+    show_results: Callable[[], object]
+    export: Callable[[], object]
+    share: Callable[[], object]
+    show_script: Callable[[], object]
+    delete_runs: Callable[[], object]
+    delete_task: Callable[[], object]
+
+
+class FormActions(NamedTuple):
+    """
+    Actions of the header over the fields of a task.
+    """
+    go_back: Callable[[], object]
+    show_notes: Callable[[], object]
+    share: Callable[[], object]
+    show_script: Callable[[], object]
+    open_import: Callable[[], object]
+    delete_task: Callable[[], object]
+
+
+class StartRow(NamedTuple):
+    """
+    Profile of the next start with what it gets: 'Shop DE 1', 'Round steel watch'.
+    """
+    name: str
+    color: str
+    text: str
+
+
+class FailureGroup(NamedTuple):
+    """
+    Failed runs of a start with one reason.
+    """
+    text: str
+    runs: list[AiRun]
+    is_proxy_failure: bool = False
+
+
 class TaskExample(NamedTuple):
     """
     Ready task with the places and the texts of its values.
@@ -492,18 +544,6 @@ class ProfileEvent(NamedTuple):
     run_id: str = ''
 
 
-class TaskLine(NamedTuple):
-    """
-    Task in the list with the outcome of its last start and the colour of it.
-    """
-    task_id: str
-    title: str
-    text: str
-    look: str
-    plan_text: str
-    is_missed: bool
-
-
 class ScheduleLine(NamedTuple):
     """
     Planned warm-up in the list of all, with the traffic of a week.
@@ -706,6 +746,14 @@ class NumberRow(NamedTuple):
     most: float
     prefix: str
     suffix: str
+
+
+class Amount(NamedTuple):
+    """
+    Number of a short text with its unit: '1 104 €' -> 1104.0, '€'.
+    """
+    number: float
+    unit: str
 
 
 class RunActions(NamedTuple):

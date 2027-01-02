@@ -361,7 +361,7 @@ class TryAllDialog:
             if self.unclear_runs and self.failed_runs:
                 unclear_box = ui.checkbox(
                     say(
-                        'Also {count} unclear: they may have sent the form already',
+                        'Also {count} that may have sent the form already',
                         count=len(self.unclear_runs),
                     ),
                     on_change=lambda event: self._show_count(event.value),

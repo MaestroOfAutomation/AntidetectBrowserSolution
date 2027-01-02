@@ -1379,6 +1379,8 @@ class GuiServer:
         self._set_default_props()
         ui.add_css(Path(__file__).with_name('theme.css'), shared=True)
         ui.add_css(Path(__file__).with_name('tables.css'), shared=True)
+        ui.add_css(Path(__file__).with_name('tasks.css'), shared=True)
+        ui.add_css(Path(__file__).with_name('task_form.css'), shared=True)
         ui.add_css(Path(__file__).with_name('live_screen.css'), shared=True)
         ui.add_css(Path(__file__).with_name('run_page.css'), shared=True)
         ui.add_css(Path(__file__).with_name('profile_page.css'), shared=True)

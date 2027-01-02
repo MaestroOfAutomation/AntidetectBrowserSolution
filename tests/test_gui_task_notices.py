@@ -6,7 +6,6 @@ from nicegui import ui
 from nicegui.testing import User, UserInteraction, user_simulation
 
 from antidetect.ai.catalog import ModelCatalog
-from antidetect.ai.forecast import RunForecast
 from antidetect.ai.model import ProviderError
 from antidetect.ai.pause_book import SourcePause
 from antidetect.ai.structures import (
@@ -21,7 +20,7 @@ from antidetect.ai.structures import (
     Verdict,
 )
 from antidetect.gui.app import GuiShell
-from antidetect.gui.batch_view import BatchView
+from antidetect.gui.batch_facts import BatchFacts
 from antidetect.gui.rows import RowGenerator
 from antidetect.gui.run_news import RunNews
 from antidetect.gui.run_words import RunWords
@@ -271,7 +270,7 @@ async def test_other_ai_takes_runs_of_stopped_one(state: GuiState, is_for_tasks:
         await choose_other_ai(user, page=page, stopped=stopped, is_for_tasks=is_for_tasks)
         source_id = 's2' if is_for_tasks else 's1'
         await wait_until(lambda: standing.source_id == 's2', 'нейросеть не сменилась')
-        await wait_until(lambda: page.form.source_field.select.value == source_id, 'форма показывает другую')
+        await wait_until(lambda: page.form.runs.source_field.select.value == source_id, 'форма показывает другую')
         assert [(run.source_id, run.model) for run in (standing, limited, working)] == [
             ('s2', 'cheap'),
             ('s1', 'free'),
@@ -357,12 +356,17 @@ async def test_stop_is_told_once(state: GuiState):
 
 
 async def test_standing_start_has_no_time_left(state: GuiState):
-    """Сколько стоять, никто не знает: «about 5 min left» не обещают."""
+    """Сколько стоять, никто не знает: «About 1 min left» не обещают."""
     runs = [make_run(state, 1, status=RunStatus.DONE, duration_s=60.0, cost_usd=0.01), make_run(state, 2)]
-    view = BatchView(state=state, on_open=print, on_retry=print)
-    assert view.generate_summary(runs=runs, forecast=RunForecast(runs), parallel=1) == '$0.010 · about 1 min left'
-    pause(state, run=runs[1])
-    assert view.generate_summary(runs=runs, forecast=RunForecast(runs), parallel=1) == '$0.010'
+    view = BatchFacts(state.ai)
+    async with user_simulation(view.render) as user:
+        await user.open('/')
+        with user:
+            view.show(runs)
+            assert view.time_fact.title_label.text == 'About 1 min left'
+            pause(state, run=runs[1])
+            view.show(runs)
+        assert (view.time_fact.title_label.text, view.time_fact.text_label.text) == ('1 works, 1 waits', '')
 
 
 @pytest.mark.parametrize(('kind', 'look'), [(TroubleKind.MONEY, 'asks'), (TroubleKind.LIMIT, 'go')])

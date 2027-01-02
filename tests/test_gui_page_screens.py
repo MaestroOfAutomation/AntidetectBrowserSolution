@@ -29,7 +29,6 @@ from antidetect.ai.structures import (
 )
 from antidetect.ai.tab_cast import TabCast
 from antidetect.ai.value_book import ValueBook
-from antidetect.gui.batch_view import RunCard
 from antidetect.gui.live_pictures import LivePictures
 from antidetect.gui.live_screen import LiveScreen
 from antidetect.gui.page_screens import PageScreen, PageScreens
@@ -562,14 +561,13 @@ async def test_card_is_live_while_ai_works(state: GuiState):
         await user.open('/')
         with user:
             page.open_task('t1')
-        cards: dict[str, RunCard] = page.batch_view.card_by_run_id
-        assert cards['r1'].live_image.props['data-live'] == '/live-pictures/p1/small'
-        assert 'data-live' not in cards['r2'].live_image.props
+        screens = {name: tile.screen for name, tile in page.batch_view.live_row.tile_by_run_id.items()}
+        assert screens['r1'].canvas.props['data-screen'] == PageScreens.generate_url('p1', size=ScreenSize.SMALL)
+        assert (screens['r1'].canvas.visible, screens['r2'].canvas.visible) == (True, False)
         state.ai.agent_by_run_id.clear()
         with user:
-            cards['r1'].refresh()
-        assert 'data-live' not in cards['r1'].live_image.props
-        assert not cards['r1'].live_image.visible
+            page._show_batch()
+        assert (screens['r1'].canvas.visible, screens['r1'].canvas.props.get('data-screen')) == (False, None)
 
 
 async def test_wall_takes_tab_of_ai(state: GuiState):

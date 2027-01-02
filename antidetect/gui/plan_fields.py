@@ -19,7 +19,7 @@ from antidetect.gui.constants import (
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_finished, say_titles
-from antidetect.gui.widgets import PropertySheet
+from antidetect.gui.widgets import Buttons, PropertySheet
 from antidetect.structures import utc_now
 
 
@@ -33,7 +33,10 @@ class PlanFields:
         self.formatter: Formatter = Formatter()
         self.task: AiTask = AiTask()
         self.choice: str = 'daily'
+        self.is_open: bool = False
         self.plan_switch: ui.switch | None = None
+        self.words_label: ui.label | None = None
+        self.change_button: ui.button | None = None
         self.fields_box: ui.element | None = None
         self.time_input: ui.input | None = None
         self.interval_input: ui.number | None = None
@@ -103,16 +106,19 @@ class PlanFields:
         plan: StartPlan = self.task.plan
         is_on: bool = self.plan_switch.value
         has_interval: bool = self.choice in INTERVAL_MIN_BY_PLAN
-        self.fields_box.set_visibility(is_on)
+        self.words_label.set_text(
+            self.formatter.plan(plan) if is_on else say('Starts by hand'),
+        )
+        self.change_button.set_visibility(is_on)
+        self.change_button.set_text(say('Done') if self.is_open else say('Change'))
+        self.change_button.props['aria-expanded'] = str(self.is_open).lower()
+        self.fields_box.set_visibility(is_on and self.is_open)
         self.time_input.set_visibility(not has_interval)
         self.interval_input.set_visibility(has_interval)
         self.days_box.set_visibility(has_interval or self.choice == 'days')
         self.hours_input.set_visibility(has_interval)
         self.problem_label.set_text(self._find_problem() if is_on else '')
-        if is_on:
-            self.next_label.set_text(self._generate_next_text())
-        else:
-            self.next_label.set_text(self.formatter.plan(plan) if plan.is_set else '')
+        self.next_label.set_text(self._generate_next_text() if is_on else '')
 
     def _change(self, changes: dict[str, object]):
         """
@@ -284,8 +290,17 @@ class PlanFields:
         """
         Turn the plan on or off, the days and times of the last one come back.
         """
+        is_first: bool = not self.task.plan.is_set
+        self.is_open = event.value and is_first
         self.task.plan = self.task.plan.switch(is_on=event.value)
         self._show_days()
+        self.show()
+
+    def _toggle(self):
+        """
+        Show or hide the fields of the days and times.
+        """
+        self.is_open = not self.is_open
         self.show()
 
     def _determine_choice(self, plan: StartPlan) -> str:
@@ -303,12 +318,19 @@ class PlanFields:
         """
         self.task = task
         self.choice = self._determine_choice(task.plan)
+        self.is_open = False
         with PropertySheet.add_row(say('Schedule')):
-            self.plan_switch = ui.switch(
-                say('Starts by itself'),
-                value=task.plan.is_on,
-                on_change=self._switch,
-            ).props('dense')
+            with ui.element('div').classes('sheet-line words-line'):
+                self.plan_switch = ui.switch(
+                    value=task.plan.is_on,
+                    on_change=self._switch,
+                ).props('dense')
+                PropertySheet.name_control(self.plan_switch, say('Starts by itself'))
+                self.words_label = ui.label().classes('words')
+                self.change_button = Buttons.link(
+                    say('Change'),
+                    on_click=self._toggle,
+                )
             with ui.element('div').classes('plan-fields') as self.fields_box:
                 with ui.element('div').classes('typed-line plan-line'):
                     plan_select: ui.select = ui.select(

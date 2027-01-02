@@ -34,6 +34,7 @@ class RunNews:
         self.words: RunWords = RunWords(state.ai)
         self.asking_ids: set[str] = set(self._list_asking())
         self.pause_keys: set[tuple[str, str]] = set(self._list_pauses())
+        self.stopped_batches: set[str] = set(self._list_stopped())
         self.missed_keys: set[tuple[str, datetime]] = set(self._list_missed())
         self.busy_ids_by_batch: dict[str, set[str]] = self._list_busy()
 
@@ -57,6 +58,15 @@ class RunNews:
             if pause.needs_person and self.service.list_paused_runs(pause)
         }
 
+    def _list_stopped(self) -> dict[str, list[AiRun]]:
+        """
+        Return the runs of the starts that have reached their limits by their starts.
+        """
+        return {
+            runs[0].batch_id: runs
+            for runs in self.service.list_stopped_starts()
+        }
+
     def _list_missed(self) -> dict[tuple[str, datetime], AiTask]:
         """
         Return the tasks that did not start by their plans, by the task and its time.
@@ -68,9 +78,13 @@ class RunNews:
 
     def count(self) -> int:
         """
-        Count the questions, the pauses and the missed starts that wait for the person.
+        Count the questions, the pauses, the full and the missed starts that wait for the person.
         """
-        stopped_count: int = len(self._list_pauses()) + len(self._list_missed())
+        stopped_count: int = (
+            len(self._list_pauses())
+            + len(self._list_stopped())
+            + len(self._list_missed())
+        )
 
         return self.service.count_asking() + stopped_count
 
@@ -119,6 +133,23 @@ class RunNews:
             title=say('{count} runs wait for you', count=len(runs)),
             text=say_finished(pause.text),
             tag=f'pause {pause.source_id}',
+            run_id=runs[0].run_id,
+        )
+
+    def _generate_limit(self, runs: list[AiRun]) -> RunNotice:
+        """
+        Generate the message about a start that has cost as much as the person allows.
+        """
+        task: AiTask = self.service.task_by_id[runs[0].task_id]
+
+        return RunNotice(
+            title=say('{count} runs wait for you', count=len(runs)),
+            text=say(
+                '{title}: {details}',
+                title=Formatter.cut(text=task.title, limit=60),
+                details=self.words.generate_limit(runs[0]),
+            ),
+            tag=f'limit {runs[0].batch_id}',
             run_id=runs[0].run_id,
         )
 
@@ -182,8 +213,11 @@ class RunNews:
                 asking_count=len(self.asking_ids),
             )
 
-        if change.kind is RunChangeKind.PAUSED:
+        if change.pause:
             return self._generate_stop(change.pause)
+
+        if change.kind is RunChangeKind.PAUSED:
+            return self._generate_limit(change.runs)
 
         if change.kind is RunChangeKind.MISSED:
             return self._generate_missed(change.task)
@@ -222,6 +256,20 @@ class RunNews:
             if key not in self.pause_keys
         ]
         self.pause_keys = set(pause_by_key)
+
+        return changes
+
+    def _take_stopped(self) -> list[RunChange]:
+        """
+        Return the starts that have just reached their limits.
+        """
+        runs_by_batch: dict[str, list[AiRun]] = self._list_stopped()
+        changes: list[RunChange] = [
+            RunChange(kind=RunChangeKind.PAUSED, runs=runs)
+            for batch_id, runs in runs_by_batch.items()
+            if batch_id not in self.stopped_batches
+        ]
+        self.stopped_batches = set(runs_by_batch)
 
         return changes
 
@@ -272,6 +320,7 @@ class RunNews:
         return [
             *self._take_questions(),
             *self._take_pauses(),
+            *self._take_stopped(),
             *self._take_missed(),
             *self._take_ends(),
         ]

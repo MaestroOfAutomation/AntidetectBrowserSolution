@@ -29,6 +29,7 @@ from tests.test_gui_cookies import (
     make_patient,
     press_button,
 )
+from tests.test_gui_extension_page import pick_menu
 from tests.test_gui_result_export import save_run
 
 PROMPT = 'Sign up on shop.example with {email}'
@@ -98,7 +99,7 @@ def press_import(user: User):
 async def test_person_sees_what_goes_out(state: GuiState):
     """В окне весь текст, который уйдёт, а код, файл и текст меняются вместе с переключателями."""
     async with open_tasks(state, task_id='0000000a') as user:
-        user.find('Share…').click()
+        pick_menu(user, 'Share…')
         await user.should_see('Close the cookie window first')
         await user.should_see('They choose: the profiles, a list for {email}.')
         await user.should_not_see('Kq7-pass')
@@ -121,7 +122,7 @@ async def test_no_switch_without_values(state: GuiState):
     """Списков и вписанных значений нет: про них не спрашивают."""
     state.ai.save_task(AiTask(task_id='0000000b', prompt='Open shop.example', source_id='s1', model='cheap'))
     async with open_tasks(state, task_id='0000000b') as user:
-        user.find('Share…').click()
+        pick_menu(user, 'Share…')
         await user.should_see('Share automation')
         await user.should_not_see('With its values and lists')
 
@@ -131,7 +132,7 @@ async def test_typed_changes_go_out(state: GuiState):
     async with open_tasks(state, task_id='0000000a') as user:
         [prompt] = [area for area in user.find(ui.textarea).elements if area.value == PROMPT]
         prompt.set_value('Sign in on shop.example with {email}')
-        user.find('Share…').click()
+        pick_menu(user, 'Share…')
         await user.should_see('Share automation')
         assert read_copied(user, state).task.prompt == 'Sign in on shop.example with {email}'
 
@@ -144,7 +145,7 @@ async def test_long_code_asks_for_file(state: GuiState, is_long: bool):
         task.notes = secrets.token_hex(SHARE_CODE_LIMIT)
         state.ai.save_task(task)
     async with open_tasks(state, task_id='0000000a') as user:
-        user.find('Share…').click()
+        pick_menu(user, 'Share…')
         await user.should_see('Share automation')
         look_for = user.should_see if is_long else user.should_not_see
         await look_for('many messengers cut such a text')

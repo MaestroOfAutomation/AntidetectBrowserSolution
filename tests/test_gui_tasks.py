@@ -315,7 +315,9 @@ async def test_field_for_each_value(state: GuiState):
     async with user_simulation(page.render) as user:
         await user.open('/')
         with user:
-            await page.form.show_sources()
+            page.open_form(page.form.generate_task())
+            page.form.runs._toggle()
+            await page.form.runs.show_sources()
         user.find(kind=ui.textarea).type('Log in with {email}')
         await user.should_see('email')
         await user.should_see('I type it')
@@ -330,6 +332,8 @@ async def test_card_is_marked_unsafe(state: GuiState, name: str, is_warned: bool
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await user.open('/')
+        with user:
+            page.open_form(page.form.generate_task())
         user.find(kind=ui.textarea).type(f'Fill the form with {{{name}}}')
         await user.should_see('I type it')
         if is_warned:
@@ -352,10 +356,12 @@ async def test_unused_provider_is_not_called(state: GuiState, monkeypatch: pytes
     async with user_simulation(page.render) as user:
         await user.open('/')
         with user:
-            await page.form.show_sources()
+            page.open_form(page.form.generate_task())
+        with user:
+            await page.form.runs.show_sources()
         assert not asked
         with user:
-            await page.form.source_field.model_field._load_opened()
+            await page.form.runs.source_field.model_field._load_opened()
         assert asked == [VENICE_URL]
 
 
@@ -366,7 +372,7 @@ async def test_failed_run_offers_another_model(state: GuiState):
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await user.open('/')
-        await user.should_see('Failed · Just now')
+        assert [row['now'] for row in page.task_list.table.rows] == ['Failed']
         with user:
             page.open_task(run.task_id)
         await user.should_see('A login form')
@@ -433,10 +439,12 @@ async def test_number_and_its_code_are_chosen_by_hand(state: GuiState, shop: Sim
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await user.open('/')
+        with user:
+            page.open_form(page.form.generate_task())
         user.find(kind=ui.textarea).type('Sign up with {mobile}, then type {code} and {promo code}')
         await user.should_see('I type it')
         with user:
-            page.form.values._pick_kind('mobile', SimpleNamespace(value='number'))
+            page.form.values.pick_kind('mobile', ValueKind('number'))
         await user.should_see('Phone number from 5sim')
         assert find_icon(user, 'Number for mobile: Choose a number…').text == 'Choose a number…'
         await pick_number(user, panel=page.form.values.number_panel)
@@ -459,7 +467,7 @@ async def test_typed_code_stays_typed(state: GuiState, shop: SimpleNamespace):
             page.form.task.prompt = 'Type {phone} and {code}'
             page.form.task.text_by_name_by_profile = {'p1': {'code': 'SALE'}}
             page.form.task.number = NumberChoice(product='other', country='spain', operator='any')
-            page.form.values._pick_kind('phone', SimpleNamespace(value='number'))
+            page.form.values.pick_kind('phone', ValueKind('number'))
         await user.should_not_see('Phone number from 5sim')
     assert page.form.task.source_by_name['code'].kind is ValueKind.OWN
 
@@ -470,10 +478,12 @@ async def test_code_without_a_number(state: GuiState):
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await user.open('/')
+        with user:
+            page.open_form(page.form.generate_task())
         user.find(kind=ui.textarea).type('Type {code of the letter}')
         await user.should_see('I type it')
         with user:
-            page.form.values._pick_kind('code of the letter', SimpleNamespace(value='code'))
+            page.form.values.pick_kind('code of the letter', ValueKind('code'))
         await user.should_see('Choose “5sim number” for the phone number too.')
 
 
@@ -563,11 +573,13 @@ async def test_password_has_a_range_and_symbols(state: GuiState):
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await user.open('/')
+        with user:
+            page.open_form(page.form.generate_task())
         user.find(kind=ui.textarea).type('Sign up with {password}')
         await user.should_see('I type it')
         values = page.form.values
         with user:
-            values._pick_kind('password', SimpleNamespace(value='password'))
+            values.pick_kind('password', ValueKind('password'))
             values._set_length('password', 'length', SimpleNamespace(value=8))
             values._set_length('password', 'max_length', SimpleNamespace(value=100))
             values._set_symbols('password', SimpleNamespace(value='@ @a1$'))
@@ -584,9 +596,11 @@ async def test_each_task_has_its_own_ai(state: GuiState):
     async with user_simulation(page.render) as user:
         await user.open('/')
         with user:
-            await page.form.show_sources()
+            page.open_form(page.form.generate_task())
+        with user:
+            await page.form.runs.show_sources()
             assert (page.form.task.source_id, page.form.task.model) == ('s1', 'dear')
-            await page.form.source_field.take(other)
+            await page.form.runs.source_field.take(other)
         assert (page.form.task.source_id, page.form.task.model) == ('s2', 'local')
     assert [source.model for source in state.manager.store.settings.ai_sources] == ['dear', 'local']
 
@@ -621,9 +635,9 @@ async def test_results_are_filtered_and_opened(state: GuiState):
         with user:
             page.open_tab('results')
             assert [row['outcome'] for row in page.results.table.rows] == ['Success']
-            page.results.filter.segments._pick('failed')
+            page.results.filters._pick('failed')
             assert not page.results.table.rows
-            page.results.filter.segments._pick('all')
+            page.results.filters._pick('all')
             page.results._set_search(SimpleNamespace(value='fb-1'))
             page.results._open(SimpleNamespace(args={'run_id': page.results.table.rows[0]['run_id']}))
         await user.should_see('FB-1')
@@ -635,7 +649,7 @@ async def test_results_are_filtered_and_opened(state: GuiState):
 
 
 async def test_answers_of_ai_are_shown(state: GuiState):
-    """Вкус и цвет ИИ выбрал сам: число полей в таблице, сами ответы в прогоне. Сомнительный ответ в числе не стоит."""
+    """Вкус и цвет ИИ выбрал сам: ответы в столбце Remark и в прогоне. Сомнительный ответ там не стоит."""
     connect(state)
     run = save_run(state, status=RunStatus.DONE, verdict=Verdict.SUCCESS)
     run.made_up_values = [
@@ -649,7 +663,7 @@ async def test_answers_of_ai_are_shown(state: GuiState):
         with user:
             page.open_tab('results')
             [row] = page.results.table.rows
-            assert (row['own_count'], row['own_answers']) == (2, 'Flavour: Strawberry, Colour: Pink')
+            assert row['remark'] == 'Filled in by the AI itself: Flavour: Strawberry, Colour: Pink'
             page.show_run(run)
             page.run_page._show_details()
         for text in ('Filled in by the AI itself', 'Flavour, sweets.example', 'Strawberry', 'Guests, shop.example'):
@@ -672,7 +686,7 @@ async def test_many_results_come_in_pages(state: GuiState):
             page.open_tab('results')
             table = page.results.table
             assert (len(table.rows), table.pagination['rowsPerPage'], 'hide-pagination' in table.props) == (120, 100, False)
-            page.results.filter.segments._pick('asking')
+            page.results.filters._pick('failed')
             assert 'hide-pagination' in table.props
 
 
@@ -721,13 +735,12 @@ async def test_folder_opens_only_on_this_computer(state: GuiState):
 
 
 async def test_results_add_up_money(state: GuiState):
-    """Сумма считается по показанным прогонам, вопрос виден в строке, прогоны запуска стоят по порядку."""
+    """Сумма считается по показанным прогонам, прогоны запуска стоят по порядку."""
     connect(state)
     save_run(state, status=RunStatus.DONE, profile_name='Old', verdict=Verdict.FAILED, cost_usd=0.4)
     for number in range(1, 4):
-        run = save_run(state, status=RunStatus.ASKING, profile_name=f'Shop {number}', cost_usd=0.02)
+        run = save_run(state, status=RunStatus.DONE, profile_name=f'Shop {number}', verdict=Verdict.UNCLEAR, cost_usd=0.02)
         run.batch_id = 'new'
-        run.entries.append(RunEntry(kind=EntryKind.QUESTION, text='What is the code?'))
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await user.open('/')
@@ -735,35 +748,30 @@ async def test_results_add_up_money(state: GuiState):
             page.open_tab('results')
             rows = sorted(page.results.table.rows, key=lambda row: row['started'], reverse=True)
             assert [row['profile'] for row in rows] == ['Shop 1', 'Shop 2', 'Shop 3', 'Old']
-            assert rows[0]['reason'] == 'What is the code?'
-            assert page.results.cost_label.text == '$0.46 for the AI'
-            page.results.filter.segments._pick('asking')
-            assert page.results.cost_label.text == '$0.060 for the AI'
-            page.results.filter.segments._pick('success')
-            assert page.results.cost_label.text == ''
+            assert page.results.total_label.text == '2 starts, $0.46 for the AI'
+            page.results.filters._pick('unclear')
+            assert page.results.total_label.text == '1 start, $0.060 for the AI'
+            page.results.filters._pick('success')
+            assert page.results.total_label.text == ''
 
 
-async def test_result_says_what_run_does_now(state: GuiState):
-    """Прогон без итога: в строке последний шаг, открытие браузера не лезет в соседний столбец."""
+async def test_working_run_comes_after_its_end(state: GuiState):
+    """Прогон ещё идёт: его место на странице задачи, в Results он приходит, когда закончит."""
     connect(state)
     runs = [save_run(state, status=RunStatus.RUNNING, profile_name=name) for name in ('works', 'opens')]
-    for run in runs:
-        run.batch_id, run.task_id = 'new', runs[0].task_id
     runs[1].is_opening = True
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await user.open('/')
         with user:
             page.open_tab('results')
-        cells = [(row['profile'], row['outcome'], row['reason']) for row in page.results.table.rows]
-        assert cells == [('works', 'Working', 'A login form'), ('opens', 'Working', 'Opening the browser')]
-        assert page.results.table.rows[0]['value_count'] == 0
+        await user.should_see('What the AI finds comes here as soon as a run ends.')
         runs[1].status, runs[1].result_by_name = RunStatus.DONE, {'order': 'FB-1', 'price': '9 EUR'}
         runs[1].is_opening = False
         with user:
             page.results.refresh()
-        cells = [(row['found'], row['value_count'], row['reason']) for row in page.results.table.rows]
-        assert cells == [('', 2, 'A login form'), ('order: FB-1, price: 9 EUR', 2, 'A login form')]
+        cells = [(row['profile'], row['found_0'], row['found_1']) for row in page.results.table.rows]
+        assert cells == [('opens', 'FB-1', '9 EUR')]
 
 
 async def test_runs_go_on_after_restart(state: GuiState, monkeypatch: pytest.MonkeyPatch):
@@ -926,9 +934,9 @@ async def test_start_stays_in_view(state: GuiState):
         await user.open('/')
         with user:
             page.open_form(make_task(profile_ids=['p1', 'p2']))
-        [fields] = [box for box in page.view_box.descendants() if 'task-form' in box.classes]
-        assert page.form.start_button not in list(fields.descendants())
-        assert page.form.start_button.text == 'Start 2 runs'
+        [fields] = [box for box in page.view_box.descendants() if 'form-fields' in box.classes]
+        assert page.form.card.start_button not in list(fields.descendants())
+        assert page.form.card.start_button.text == 'Start 2 runs'
 
 
 async def test_form_names_windows_that_stay(state: GuiState):
@@ -940,6 +948,7 @@ async def test_form_names_windows_that_stay(state: GuiState):
         for is_headless in (True, False):
             with user:
                 page.open_form(make_task(prompt='Log in', profile_ids=['p1'], is_headless=is_headless))
+                page.form.runs._toggle()
             await (user.should_not_see if is_headless else user.should_see)(AFTER_RUN_HINT)
 
 
@@ -1034,9 +1043,12 @@ async def test_ai_connected_from_a_task_is_chosen(state: GuiState):
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await user.open('/')
+        with user:
+            page.open_form(page.form.generate_task())
+            page.form.runs._toggle()
         user.find('Connect an AI…').click()
         await user.should_see('Create a key at Venice')
-        dialog = page.form.source_field.source_dialog
+        dialog = page.form.runs.source_field.source_dialog
         with user:
             await dialog._set_key(SimpleNamespace(value='k2'))
         user.find('Save').click()
@@ -1058,9 +1070,11 @@ async def test_address_is_taken_by_save(state: GuiState, typed_url: str, url: st
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await user.open('/')
+        with user:
+            page.open_form(page.form.generate_task())
         user.find('Connect an AI…').click()
         await user.should_see('Create a key at Venice')
-        dialog = page.form.source_field.source_dialog
+        dialog = page.form.runs.source_field.source_dialog
         user.find('Other').click()
         await user.should_see('Address')
         with user:
@@ -1096,10 +1110,14 @@ async def test_key_of_own_server_can_be_changed(state: GuiState, monkeypatch: py
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await user.open('/')
+        with user:
+            page.open_form(page.form.generate_task())
         await user.should_see('does not accept the API key')
+        with user:
+            page.form.runs._toggle()
         user.find('Change this AI…').click()
         await user.should_see('API key')
-        dialog = page.form.source_field.source_dialog
+        dialog = page.form.runs.source_field.source_dialog
         assert dialog.url_input.value == 'http://127.0.0.1:4000/v1'
         with user:
             await dialog._pick_provider('local')
@@ -1116,13 +1134,15 @@ async def test_email_from_list_comes_without_password(state: GuiState):
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await user.open('/')
+        with user:
+            page.open_form(page.form.generate_task())
         user.find(kind=ui.textarea).type('Log in with {email} and {mail pass}')
         await user.should_see('mail pass')
         with user:
             for name in ('email', 'mail pass'):
-                page.form.values._pick_kind(name, SimpleNamespace(value='list'))
-        await user.should_see('2 left, next: ann@mail.example')
-        await user.should_see('2 left, next: f••••••••1')
+                page.form.values.pick_kind(name, ValueKind('list'))
+        await user.should_see('Each run takes the top line out: ann@mail.example, bob@mail.example')
+        await user.should_see('Each run takes the top line out: f••••••••1, s••••••••2')
         fields = list(page.form.values.box.default_slot.children)
         with user:
             page.form.values.refresh()
@@ -1141,12 +1161,12 @@ async def test_typing_goes_on_while_runs_take_lines(state: GuiState):
         with user:
             email = ValueSource(kind=ValueKind.LIST, list_name='emails')
             page.open_form(make_task(prompt='Send {email} to {city}', source_by_name={'email': email}))
-        await user.should_see('2 left, next: ann@mail.example')
+        await user.should_see('Each run takes the top line out: ann@mail.example, bob@mail.example')
         [city_input] = [field for field in page.form.values.box.descendants() if isinstance(field, ui.input)]
         state.ai.lists.take(list_name='emails', parts=[0], line_format=email.line_format)
         with user:
             page.form.refresh()
-        await user.should_see('1 left, next: bob@mail.example')
+        await user.should_see('Each run takes the top line out: bob@mail.example')
         assert not city_input.is_deleted
 
 
@@ -1164,7 +1184,7 @@ async def test_empty_list_of_task_without_profiles(state: GuiState):
         state.ai.lists.save('emails', ['ann@mail.example:pw1'])
         with user:
             page.form.refresh()
-        await user.should_see('1 left, next: ann@mail.example')
+        await user.should_see('Each run takes the top line out: ann@mail.example')
 
 
 async def test_new_list_keeps_the_one_of_its_name(state: GuiState):
@@ -1357,7 +1377,7 @@ async def test_form_follows_profiles_page(state: GuiState):
         store.save_profile(Profile(profile_id='p4', name='new one'))
         with user:
             await page.show_opened()
-        assert page.form.start_button.text == 'Start'
+        assert page.form.card.start_button.text == 'Start'
         [profile_select] = [select for select in user.find(kind=ui.select).elements if 'p1' in select.options]
         assert (profile_select.value, set(profile_select.options)) == (['p1'], {'p1', 'p4'})
     assert page.form.task.profile_ids == ['p1']
@@ -1377,7 +1397,7 @@ async def test_form_follows_profile_deleted_elsewhere(state: GuiState):
             state.mark_changed()
             page._refresh()
             assert page.form.task.profile_ids == ['p1']
-            page.form._show_window()
+            page.form.runs.show(run_count=1)
 
 
 async def test_profiles_stand_by_their_names(state: GuiState):
@@ -1406,10 +1426,13 @@ async def test_draft_stays_in_the_list(state: GuiState):
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await user.open('/')
+        with user:
+            page.open_form(page.form.generate_task())
         user.find(kind=ui.textarea).type('Buy bread')
         with user:
-            page._open_new()
-        await user.should_see('Not started')
+            page.open_list()
+        [row] = page.task_list.table.rows
+        assert (row['title'], row['now'], row['button']) == ('Buy bread', 'Not started yet', 'start')
         task = next(iter(state.ai.task_by_id.values()))
         with user:
             page.open_task(task.task_id)
@@ -1435,10 +1458,10 @@ async def test_form_follows_another_tab(state: GuiState):
     async with user_simulation(render) as user:
         await user.open('/')
         with user:
-            first.form.prompt_input.set_value('Buy milk')
+            first.form.prompt.input.set_value('Buy milk')
             first._refresh()
             second._refresh()
-            assert second.form.prompt_input.value == 'Buy milk'
+            assert second.form.prompt.input.value == 'Buy milk'
             second.form.task.name = 'Shopping'
             second._refresh()
             first._refresh()
@@ -1457,10 +1480,10 @@ async def test_last_letters_of_task_are_saved(state: GuiState):
         await user.open('/')
         with user:
             page.open_form(task)
-            page.form.prompt_input.set_value('Buy milk')
+            page.form.prompt.input.set_value('Buy milk')
             state.save_forms()
             assert AiService(state.manager).task_by_id[task.task_id].prompt == 'Buy milk'
-            page.form.prompt_input.set_value('Buy milk and tea')
+            page.form.prompt.input.set_value('Buy milk and tea')
             user.client.delete()
     assert AiService(state.manager).task_by_id[task.task_id].prompt == 'Buy milk and tea'
     assert not state.task_saves
@@ -1479,6 +1502,7 @@ async def test_last_letters_of_fields_are_saved(state: GuiState, shop: SimpleNam
         settings_page.render()
         page.render()
         page.open_form(task)
+        page._show_notes()
 
     async with user_simulation(render) as user:
         await user.open('/')
@@ -1513,10 +1537,12 @@ async def test_full_disk_does_not_stop_quit(state: GuiState, monkeypatch: pytest
     async with user_simulation(page.render) as user:
         await user.open('/')
         with user:
-            page.form.prompt_input.set_value('Buy milk')
+            page.open_form(page.form.generate_task())
+        with user:
+            page.form.prompt.input.set_value('Buy milk')
             monkeypatch.setattr(state.ai, 'save_form', Mock(side_effect=OSError(28, 'No space')))
             state.save_forms()
-            page.form.prompt_input.set_value('Buy milk and tea')
+            page.form.prompt.input.set_value('Buy milk and tea')
             user.client.delete()
     assert not state.ai.task_by_id
     assert not state.task_saves
@@ -1547,16 +1573,16 @@ async def test_form_stays_while_runs_work(state: GuiState):
         await user.open('/')
         with user:
             page.open_form(task)
-            prompt_input = page.form.prompt_input
+            prompt_input = page.form.prompt.input
             task.notes = 'The shop closes at 8'
             state.ai.save_task(task)
             page._refresh()
-        assert page.form.prompt_input is prompt_input
+        assert page.form.prompt.input is prompt_input
 
 
 @pytest.mark.parametrize('has_runs', [False, True])
 async def test_task_deleted_in_another_tab(state: GuiState, has_runs: bool):
-    """Задачу удалили в другой вкладке: здесь вместо её формы или прогонов новая задача, и удалённая не записывается снова."""
+    """Задачу удалили в другой вкладке: здесь вместо её формы или прогонов страница первой задачи, и удалённая не записывается снова."""
     connect(state)
     if has_runs:
         task_id = save_run(state, status=RunStatus.DONE).task_id
@@ -1573,12 +1599,12 @@ async def test_task_deleted_in_another_tab(state: GuiState, has_runs: bool):
             await state.ai.delete_task(task_id)
             page._refresh()
         await user.should_see('The task was deleted.')
-        assert (page.is_form_open, page.task_id, page.form.task.prompt) == (True, None, '')
+        assert (page.is_list_open, page.first_box.visible) == (True, True)
     assert not state.ai.task_by_id
 
 
 async def test_run_deleted_in_another_tab(state: GuiState):
-    """Прогон удалили в другой вкладке: здесь вместо пустой страницы прогон перед ним, а без него форма задачи."""
+    """Прогон удалили в другой вкладке: здесь вместо пустой страницы запуск перед ним, а без него форма задачи."""
     connect(state)
     runs = [save_run(state, status=RunStatus.DONE, batch_id=batch_id) for batch_id in ('b1', 'b2')]
     task_id = runs[0].task_id
@@ -1591,7 +1617,7 @@ async def test_run_deleted_in_another_tab(state: GuiState):
             assert page.run_id == runs[1].run_id
             await state.ai.delete_runs([runs[1]])
             page._refresh()
-            assert page.run_id == runs[0].run_id
+            assert (page.run_id, page.batch_id) == (None, 'b1')
             await state.ai.delete_runs([runs[0]])
             page._refresh()
         assert (page.is_form_open, page.task_id) == (True, task_id)
@@ -1612,17 +1638,20 @@ async def test_runs_of_one_start_are_seen_together(state: GuiState):
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await user.open('/')
-        await user.should_see('1 needs you · 2 of 3 done · Just now')
+        [row] = [row for row in page.task_list.table.rows if row['task_id'] == task_id]
+        assert (row['now'], row['detail'], row['button']) == ('1 needs you', '2 of 3 done', 'answer')
         with user:
             page.open_task(task_id)
-        assert list(page.run_select.options.values())[0].startswith('All 3 runs')
-        assert (page.stop_button.visible, page.retry_button.visible) == (True, False)
+        header = page.task_header
+        assert (header.stop_button.visible, header.main_button.visible) == (True, False)
         with user:
             runs[0].status = RunStatus.STOPPED
             page._show_batch()
-            page.task_list.show(task_id)
-        assert (page.stop_button.visible, page.retry_button.text) == (False, 'Try 2 again')
-        await user.should_see('1 success · 1 failed · 1 stopped · Just now')
+        assert (header.stop_button.visible, header.main_button.text) == (False, 'Try 2 again')
+        with user:
+            page.open_list()
+        [row] = [row for row in page.task_list.table.rows if row['task_id'] == task_id]
+        assert row['now'] == '1 failed, 1 stopped, 1 success'
 
 
 async def test_new_step_leaves_earlier_ones(state: GuiState):
@@ -1665,7 +1694,8 @@ async def test_run_in_check_is_no_failure(state: GuiState):
         await user.open('/')
         with user:
             page.open_task(first_run.task_id)
-        assert (page.stop_button.visible, page.retry_button.visible) == (True, False)
+        header = page.task_header
+        assert (header.stop_button.visible, header.main_button.visible) == (True, False)
         with user:
             page._open_run(second_run.run_id)
         await user.should_see(kind=ui.button, content='Stop')
@@ -1674,7 +1704,7 @@ async def test_run_in_check_is_no_failure(state: GuiState):
             page._show_run()
             await user.should_not_see(kind=ui.button, content='Stop')
             page.open_task(first_run.task_id)
-        assert (page.stop_button.visible, page.retry_button.visible) == (False, True)
+        assert (header.stop_button.visible, header.main_button.visible) == (False, True)
 
 
 async def test_runs_of_start_keep_order_on_slow_clock(state: GuiState, monkeypatch: pytest.MonkeyPatch):
@@ -1703,6 +1733,8 @@ async def test_name_of_new_profile_in_form(state: GuiState, monkeypatch: pytest.
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await user.open('/')
+        with user:
+            page.open_form(next(iter(state.ai.task_by_id.values())))
         await user.should_not_see('Add to the name:')
         user.find(kind=ui.textarea).type('Sign up with {email} and {password}')
         await user.should_see('Add to the name:')
@@ -1715,13 +1747,13 @@ async def test_name_of_new_profile_in_form(state: GuiState, monkeypatch: pytest.
         for name, text in {'email': 'ann@mail.example', 'password': 'k7-plum-river'}.items():
             page.form.task.set_typed_text(row_id='new-1', name=name, text=text)
         user.find(kind=ui.button, content='Start').click()
-        await wait_until(lambda: page.form.refusal_label.text, 'отказа нет')
-        assert page.form.refusal_label.text == 'The name of the profiles has {mail}, the text of the task does not'
+        await wait_until(lambda: page.form.card.refusal_label.text, 'отказа нет')
+        assert page.form.card.refusal_label.text == 'The name of the profiles has {mail}, the text of the task does not'
         assert not state.ai.run_by_id
         page.form.places.name_input.set_value('testreg {email}')
         with user:
             page._refresh()
-        assert not page.form.refusal_label.text
+        assert not page.form.card.refusal_label.text
         await user.should_not_see('the text of the task does not')
         user.find(kind=ui.button, content='Start').click()
         await wait_until(lambda: page.run_id, 'прогон не открылся')
@@ -1806,6 +1838,8 @@ async def test_start_downloads_browser(state: GuiState, monkeypatch: pytest.Monk
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await user.open('/')
+        with user:
+            page.open_form(next(iter(state.ai.task_by_id.values())))
         user.find('Download ABS, then start').click()
         await user.should_see('Write what to do first')
         assert not state.download_by_browser
@@ -1890,7 +1924,6 @@ async def test_one_run_goes_before_others(state: GuiState, monkeypatch, uses_new
             page.open_task(task.task_id)
         user.find('Try one first').click()
         await user.should_see('The others wait for this run.')
-        await user.should_see('2 more wait · Just now')
         [trial] = state.ai.run_by_id.values()
         assert trial.row_id == row_ids[0]
         trial.status, trial.duration_s, trial.cost_usd = RunStatus.STOPPED, 90.0, 0.01
@@ -1900,8 +1933,14 @@ async def test_one_run_goes_before_others(state: GuiState, monkeypatch, uses_new
             with user:
                 page._refresh()
             await user.should_see(words)
+        with user:
+            page.open_list()
+        [row] = page.task_list.table.rows
+        assert (row['detail'], row['button_title']) == ('2 more wait for your word', 'Start 2')
+        with user:
+            page.open_task(task.task_id)
         user.find('Start the other 2: about $0.020, 3 min').click()
-        await user.should_see('All 3 runs · Just now')
+        await user.should_see('1 of 3 done')
         await state.ai.stop_all()
     runs = state.ai.list_batch(trial)
     assert sorted(run.row_id for run in runs) == row_ids
@@ -1941,7 +1980,10 @@ async def test_run_has_one_outcome(state: GuiState, status: RunStatus, verdict: 
             page.open_task(run.task_id)
         assert page.run_page.state_label.text == state_text
         assert look in page.run_page.state_box.classes
-        await user.should_see(f'{word} · Just now')
+        with user:
+            page.open_list()
+        [row] = page.task_list.table.rows
+        assert (row['now'], row['look']) == (word, look)
 
 
 async def test_closed_browser_goes_on(state: GuiState, monkeypatch: pytest.MonkeyPatch):
@@ -2253,8 +2295,8 @@ async def test_runs_of_one_task_are_compared_by_columns(state: GuiState):
             labels = [column['label'] for column in page.results.table.columns]
             assert labels[2:5] == ['Price', 'Delivery cost', 'Colour']
             assert 'Found' not in labels
-            index = page.results.table.columns[labels.index('Price')]['field']
-            assert {row[index] for row in page.results.table.rows} == {'£679', '749 €'}
+            name = page.results.table.columns[labels.index('Price')]['name']
+            assert {row[name] for row in page.results.table.rows} == {'£679', '749 €'}
             state.ai.task_by_id.pop(first.task_id)
             page.results.refresh()
         assert page.results.task_id == ''
@@ -2314,7 +2356,8 @@ async def test_form_without_ai_does_not_jump(state: GuiState, has_ai: bool):
 
     def render():
         page.render()
-        seen.extend([page.form.source_field.select.visible, page.form.source_field.model_box.visible])
+        page.open_form(page.form.generate_task())
+        seen.extend([page.form.runs.source_field.select.visible, page.form.runs.source_field.model_box.visible])
 
     async with user_simulation(render) as user:
         await user.open('/')
@@ -2514,8 +2557,8 @@ def test_warning_about_work_without_a_window(state: GuiState, monkeypatch: pytes
     state.manager.store.save_profile(Profile(profile_id='p2', name='bob', browser=BrowserKind.CHROMIUM))
     state.manager.store.save_profile(Profile(profile_id='p3', name='eve', browser=BrowserKind.ABS))
     form = TasksPage(state).form
-    form.task = make_task(**({'is_headless': True} | changes))
-    assert form._generate_window_text() == text
+    form.runs.task = make_task(**({'is_headless': True} | changes))
+    assert form.runs.generate_window_text() == text
 
 
 def test_first_task_of_a_new_person(state: GuiState):
@@ -2527,21 +2570,43 @@ def test_first_task_of_a_new_person(state: GuiState):
     assert form.generate_task().uses_new_profiles
 
 
-async def test_first_screen_has_three_steps(state: GuiState):
-    """Без нейросети и прогонов форма ведёт по шагам, нейросеть первой, потом шаги уходят."""
+async def test_page_without_tasks_offers_first_one(state: GuiState):
+    """Без задач и нейросети страница просит задачу своими словами и нейросеть, текст уходит в форму, потом её нет."""
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await user.open('/')
-        for title in ('1. Connect an AI', '2. Say what to do', '3. Start', 'Your tasks stay here.'):
-            await user.should_see(title)
-        assert page.form.source_field.select.id < page.form.prompt_input.id
+        assert (page.title_label.text, page.new_button.visible, page.list_box.visible) == (
+            'What shall the AI do for you?', False, False,
+        )
+        assert page.first_task.source_box.visible
         connect(state)
-        save_run(state, RunStatus.DONE)
         with user:
-            page.open_form(page.form.generate_task())
-        await user.should_not_see('1. Connect an AI')
-        await user.should_not_see('Your tasks stay here.')
-        assert page.form.source_field.select.id > page.form.prompt_input.id
+            page._refresh()
+        assert not page.first_task.source_box.visible
+        page.first_task.text_input.set_value('Buy bread')
+        user.find('Next').click()
+        assert (page.is_form_open, page.form.task.prompt) == (True, 'Buy bread')
+        with user:
+            page.open_list()
+        assert (page.title_label.text, page.new_button.visible, page.first_box.visible) == ('Tasks', True, False)
+
+
+@pytest.mark.parametrize('is_changed', [False, True])
+async def test_first_example_brings_its_values(state: GuiState, is_changed: bool):
+    """Пример на странице без задач приносит в форму и значения, а переписанный человеком уходит просто текстом."""
+    [example] = [one for one in TASK_EXAMPLES if one.title == 'Create an account']
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.first_task._take_example(example)
+        text = page.first_task.text_input.value
+        assert text.startswith('Open shop.example')
+        if is_changed:
+            page.first_task.text_input.set_value(f'{text} Be quick.')
+        user.find('Next').click()
+        kind = ValueKind.OWN if is_changed else ValueKind.PASSWORD
+        assert page.form.task.source_by_name['password'].kind is kind
 
 
 async def test_start_without_ai_connects_it(state: GuiState):
@@ -2549,7 +2614,8 @@ async def test_start_without_ai_connects_it(state: GuiState):
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await user.open('/')
-        user.find(kind=ui.textarea).type('Buy bread')
+        with user:
+            page.open_form(make_task(prompt='Buy bread'))
         user.find(kind=ui.button, content='Start').click()
         await user.should_see('Create a key at Venice')
     assert not state.ai.run_by_id
@@ -2573,7 +2639,7 @@ async def test_example_fills_task(state: GuiState, example: TaskExample):
         for row_id in task.row_ids:
             typed = {name: task.get_typed_text(row_id=row_id, name=name) for name in kinds}
             assert typed == {name: example.text_by_name.get(name, '') for name in kinds}
-        assert page.form.example_box.visible
+        assert page.form.prompt.example_box.visible
 
 
 async def test_examples_leave_once_person_writes(state: GuiState):
@@ -2582,12 +2648,14 @@ async def test_examples_leave_once_person_writes(state: GuiState):
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await user.open('/')
+        with user:
+            page.open_form(page.form.generate_task())
         user.find('Create an account').click()
         await user.should_see('shop.example is made up: write the address of a real site.')
         with user:
-            page.form.prompt_input.set_value('Open books.toscrape.com and write to ann@mail.example')
+            page.form.prompt.input.set_value('Open books.toscrape.com and write to ann@mail.example')
         await user.should_not_see('is made up')
-        assert not page.form.example_box.visible
+        assert not page.form.prompt.example_box.visible
 
 
 async def test_example_of_logins_needs_profiles(state: GuiState):
@@ -2669,7 +2737,7 @@ async def test_corrected_notes_forget_way(state: GuiState, text: str, is_kept: b
         await user.open('/')
         with user:
             page.open_form(task)
-        user.find('What the AI remembers').click()
+            page._show_notes()
         with user:
             find_area(user, 'What the AI remembers').set_value(text)
             state.typed_saves.flush()
