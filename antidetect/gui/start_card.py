@@ -41,14 +41,18 @@ class StartCard:
         self.price_fact: Fact = Fact()
         self.time_fact: Fact = Fact()
         self.limit_fact: Fact = Fact()
+        self.short_count: int = 10
+        self.is_whole: bool = False
         self.shown_rows: list[StartRow] | None = None
         self.title_label: ui.label | None = None
         self.who_label: ui.label | None = None
         self.rows_box: ui.element | None = None
+        self.rest_button: ui.button | None = None
         self.forecast_label: ui.label | None = None
         self.start_button: ui.button | None = None
         self.trial_button: ui.button | None = None
         self.plan_label: ui.label | None = None
+        self.ai_label: ui.label | None = None
         self.refusal_label: ui.label | None = None
         self.left_out_box: ui.element | None = None
         self.left_out_label: ui.label | None = None
@@ -80,13 +84,19 @@ class StartCard:
 
     def _show_rows(self, rows: list[StartRow]):
         """
-        Show which profile gets what, many lines end with their number.
+        Show which profile gets what, the rest of many lines waits under its number.
         """
         if rows == self.shown_rows:
             return
 
         self.shown_rows = rows
         count: int = len(rows)
+        # Workaround: Chrome on macOS shows no scrollbar until the list moves.
+        is_short: bool = not self.is_whole and count > self.short_count + 2
+        self.rest_button.set_visibility(is_short)
+        self.rest_button.set_text(
+            say('and {count} more', count=count - self.short_count),
+        )
         self.title_label.set_text(
             say('{count} runs', count=count) if count else say('No profiles chosen'),
         )
@@ -99,7 +109,7 @@ class StartCard:
         self.rows_box.clear()
         self.rows_box.set_visibility(count > 0)
         with self.rows_box:
-            for row in rows[:SHOWN_RUN_COUNT]:
+            for row in rows[:self.short_count if is_short else SHOWN_RUN_COUNT]:
                 with ui.element('div').classes('start-row'):
                     ui.element('i').classes('run-color').style(
                         f'background: {row.color or "var(--line-control)"}',
@@ -107,10 +117,19 @@ class StartCard:
                     ui.label(row.name).classes('cut')
                     if has_texts:
                         ui.label(row.text).classes('cut muted')
-            if count > SHOWN_RUN_COUNT:
+            if count > SHOWN_RUN_COUNT and not is_short:
                 ui.label(
                     say('and {count} more', count=count - SHOWN_RUN_COUNT),
                 ).classes('hint')
+
+    def _show_rest(self):
+        """
+        Show the lines of all runs.
+        """
+        rows: list[StartRow] = self.shown_rows or []
+        self.is_whole = True
+        self.shown_rows = None
+        self._show_rows(rows)
 
     def _show_price(self, forecast: RunForecast, count: int):
         """
@@ -238,17 +257,20 @@ class StartCard:
         Add the card to the current container.
         """
         self.shown_rows = None
+        self.is_whole = False
         with ui.element('div').classes('start-card'):
             with ui.element('div').classes('start-head'):
                 self.title_label = ui.label().classes('section-title')
                 self.who_label = ui.label(say('who gets what')).classes('hint')
             self.rows_box = ui.element('div').classes('start-rows')
+            self.rest_button = Buttons.link('', on_click=self._show_rest)
             with ui.element('div').classes('start-facts'):
                 for fact in (self.price_fact, self.time_fact, self.limit_fact):
                     fact.render()
                 self.forecast_label = ui.label(
                     say('The price and the time show after the first run'),
                 ).classes('hint')
+            self.ai_label = ui.label().classes('hint bad')
             self.refusal_label = ui.label().classes('hint bad').props('role=alert')
             self.refusal_label.set_visibility(False)
             with ui.element('div').classes('sheet-line hint') as self.left_out_box:

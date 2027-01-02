@@ -147,7 +147,7 @@ async def test_wrong_password_is_corrected_in_place(state: GuiState):
     (False, Verdict.UNCLEAR, True),
 ])
 async def test_question_only_when_needed(state: GuiState, has_values: bool, verdict: Verdict, is_asked: bool):
-    """Без значений и без сомнений новая попытка начинается одним нажатием прямо из строки."""
+    """Без значений и без сомнений новая попытка начинается одним нажатием. Она одна, и кнопка только в шапке."""
     save_task(state, **({} if has_values else {'prompt': 'Buy bread', 'text_by_name_by_profile': {}}))
     save_run(state, 'bob', verdict=Verdict.SUCCESS)
     save_run(state, 'ann', verdict=verdict)
@@ -158,7 +158,10 @@ async def test_question_only_when_needed(state: GuiState, has_values: bool, verd
             page.open_task('t1')
         row_by_id = {row['run_id']: row for row in page.batch_view.table.table.rows}
         assert row_by_id['bob-1']['button'] == ''
-        assert row_by_id['ann-1']['button'] == ('check' if verdict is Verdict.UNCLEAR else 'retry')
+        is_unclear = verdict is Verdict.UNCLEAR
+        assert row_by_id['ann-1']['button'] == ('check' if is_unclear else '')
+        assert ('retry' in [item['name'] for item in row_by_id['ann-1']['menu']]) is True
+        assert page.task_header.main_button.text == ('Start 3 runs' if is_unclear else 'Try 1 failed again')
         with user:
             page._ask_retry(state.ai.run_by_id['ann-1'])
         if is_asked:

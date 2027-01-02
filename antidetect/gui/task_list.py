@@ -11,7 +11,13 @@ from antidetect.gui.ai_settings import ModelField
 from antidetect.gui.constants import RUN_RANK_BY_GROUP, TASK_FILTER_TITLES
 from antidetect.gui.failure_reasons import FailureReasons
 from antidetect.gui.formatter import Formatter
-from antidetect.gui.language import say, say_columns, say_template, say_titles
+from antidetect.gui.language import (
+    say,
+    say_columns,
+    say_finished,
+    say_template,
+    say_titles,
+)
 from antidetect.gui.run_pictures import RunPictures
 from antidetect.gui.run_words import RunWords
 from antidetect.gui.slots import (
@@ -154,7 +160,7 @@ class TaskList:
             'detail': detail,
         }
 
-    def _describe_plan(self, task: AiTask) -> dict[str, str]:
+    def _describe_plan(self, task: AiTask) -> dict[str, str | None]:
         """
         Return when a task starts by itself, the missed start comes before the next one.
         """
@@ -185,12 +191,18 @@ class TaskList:
                 'plan': '',
             }
 
+        refusal: str = self.service.find_refusal(task)
+
         return {
             'next': Formatter.upper_start(
                 self.formatter.at(task.planned.next_at),
             ),
-            'next_look': '',
-            'plan': days,
+            'next_look': 'warn' if refusal else '',
+            'plan': say('would not start') if refusal else days,
+            'plan_reason': say(
+                'It could not start now: {reason}.',
+                reason=say_finished(refusal),
+            ) if refusal else None,
         }
 
     def _generate_menu(
@@ -224,7 +236,7 @@ class TaskList:
             ('share', say('Share…')),
             ('script', say('Start from a script…')),
             ('', ''),
-            ('delete', say('Delete…')),
+            ('delete', say('Delete the task…')),
         ]
 
         return [{'name': name, 'title': title} for name, title in items]
@@ -259,6 +271,19 @@ class TaskList:
             'Start the other {count}',
             count=len(self.service.list_waiting_rows(runs[0])),
         )
+
+    def _rank(self, runs: list[AiRun]) -> int:
+        """
+        Return the place of a task, one that waits for the person or has failed stands higher.
+        """
+        groups: set[str] = set(map(self.words.determine_group, runs))
+        if 'asking' in groups:
+            return 0
+
+        if any(map(self.words.is_working, runs)):
+            return 1
+
+        return 2 if Verdict.FAILED.value in groups else 3
 
     def _generate_row(
         self,
@@ -326,7 +351,7 @@ class TaskList:
         """
         asking_count: int = self.service.count_asking()
         self.asking_label.set_text(
-            say('{count} runs wait for you', count=asking_count) if asking_count else '',
+            say('{count} runs need you', count=asking_count) if asking_count else '',
         )
         next_starts: list[datetime] = [
             task.planned.next_at
@@ -364,15 +389,18 @@ class TaskList:
 
     def show(self):
         """
-        Show the tasks of the search, the last used first.
+        Show the tasks of the search, those that need a look first and then the last used.
         """
-        tasks: list[AiTask] = self.service.list_tasks()
+        runs_by_task: dict[str, list[AiRun]] = self.service.group_last_runs()
+        tasks: list[AiTask] = sorted(
+            self.service.list_tasks(),
+            key=lambda task: self._rank(runs_by_task.get(task.task_id, [])),
+        )
         self._show_facts(tasks)
         is_long: bool = len(tasks) > self.unfiltered_count
         self.filter_box.set_visibility(is_long)
         if not is_long and self.filter.value != 'all':
             self.filter.press('all')
-        runs_by_task: dict[str, list[AiRun]] = self.service.group_last_runs()
         # A run in the file of an older version has batch_id ''.
         cost_by_batch: defaultdict[tuple[str, str], float] = defaultdict(float)
         for run in self.service.run_by_id.values():

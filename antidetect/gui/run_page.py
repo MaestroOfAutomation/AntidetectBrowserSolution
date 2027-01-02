@@ -130,11 +130,11 @@ class RunPage:
         if not self.agent:
             return say(OPENING_RUN_TITLE), 'go'
 
-        return say('Works, {time}', time=time_text), 'go'
+        return say('Working, {time}', time=time_text), 'go'
 
     def _describe_state(self) -> tuple[str, str]:
         """
-        Describe how the run goes with its time and the colour of it: 'Works, 1:12'.
+        Describe how the run goes with its time and the colour of it: 'Working, 1:12'.
         """
         run: AiRun = self.run
         worked_s: float = self.agent.worked_s if self.agent else run.duration_s
@@ -153,7 +153,7 @@ class RunPage:
             return say('You took control'), 'warn'
 
         if run.status is RunStatus.ASKING:
-            return say('Asks you, {time}', time=time_text), 'warn'
+            return say('Needs you, {time}', time=time_text), 'warn'
 
         if self.words.is_working(run):
             return self._describe_work(time_text)
@@ -446,7 +446,7 @@ class RunPage:
 
         if run.is_verdict_by_person:
             reason = say('Marked by you')
-        elif run.verdict is Verdict.UNCLEAR:
+        elif run.verdict is Verdict.UNCLEAR and run.is_reason_by_ai:
             reason = say('The AI is not sure: {reason}', reason=reason)
         ui.label(reason or say('The run did not succeed.')).classes('reason-title')
         if run.verdict is Verdict.UNCLEAR:
@@ -476,6 +476,7 @@ class RunPage:
             run.verdict,
             run.is_verdict_by_person,
             run.is_cut_short,
+            run.is_reason_by_ai,
             reason,
             self.service.can_try_again(run),
         )
@@ -518,16 +519,15 @@ class RunPage:
 
     def _add_value(self, title: str, text: str, missing: str):
         """
-        Add a value under its name, a long one opens whole on a click.
+        Add a value under its name, the mouse shows a long one whole.
         """
         with ui.element('div').classes('found-cell'):
             ui.label(title).classes('hint cut').props['title'] = title
-            label: ui.label = ui.label(text or missing)
-            label.classes('found-value' if text else 'found-value none')
-            label.on(
-                'click',
-                js_handler='(event) => event.currentTarget.classList.toggle("whole")',
-            )
+            label: ui.label = ui.label(text or missing).classes('found-value cut clamped')
+            if text:
+                label.props['data-full'] = text
+            else:
+                label.classes('none')
 
     def _show_heading(self):
         """

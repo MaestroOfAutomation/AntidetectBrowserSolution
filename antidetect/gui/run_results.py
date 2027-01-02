@@ -310,7 +310,7 @@ class RunResults(TablePage):
 
     def _list_runs(self) -> list[AiRun]:
         """
-        Return the ended tries of the search, the newest start first, its runs as they were started.
+        Return the ended tries of the search, the newest first, runs of one start in their order.
         """
         newest_runs: list[AiRun] = self.service.keep_last_tries(
             self.service.run_by_id.values(),
@@ -321,11 +321,18 @@ class RunResults(TablePage):
             if is_picked and self._has_ended(run) and self._is_found(run):
                 runs_by_batch.setdefault(run.batch_id, []).append(run)
 
-        return [
+        runs: list[AiRun] = [
             run
-            for runs in reversed(runs_by_batch.values())
-            for run in runs
+            for batch_runs in reversed(runs_by_batch.values())
+            for run in batch_runs
         ]
+
+        # Another try belongs to an old start and has the time of its own in 'Started'.
+        return sorted(
+            runs,
+            key=lambda run: run.created_at.replace(second=0, microsecond=0),
+            reverse=True,
+        )
 
     def _list_shown(self) -> list[AiRun]:
         """

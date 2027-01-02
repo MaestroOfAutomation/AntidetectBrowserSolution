@@ -810,6 +810,7 @@ tr:hover .line-tool, .line-tool:focus-visible { opacity: 1; }
 
 body:has(.bulk:not(.hidden)) .q-notifications__list--bottom { bottom: 68px; }
 body:has(.tasks:not(.one, .hidden, .hidden *)) .q-notification { max-width: 220px; }
+.q-notification__message { min-width: 0; overflow-wrap: anywhere; }
 .q-notification .q-btn { color: #7cc0da !important; }
 .q-notification__icon { font-size: 18px; color: #ff8a7a; }
 

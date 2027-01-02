@@ -139,7 +139,7 @@ async def test_limit_is_told_once(state: GuiState, service: AiService):
     runs = await start(service, 0.5)
     text = 'Open shop.example: $0.80 is spent, as much as you allow one start.'
     assert news.take() == [RunNotice(
-        title='3 runs wait for you', text=text, tag=f'limit {runs[0].batch_id}', run_id=runs[2].run_id,
+        title='3 runs need you', text=text, tag=f'limit {runs[0].batch_id}', run_id=runs[2].run_id,
     )]
     assert (news.take(), news.count()) == ([], 1)
     await service.stop_all()

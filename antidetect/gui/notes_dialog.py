@@ -31,11 +31,11 @@ class NotesDialog:
         Show the notes of a task in a field that saves itself.
         """
         with ui.dialog() as dialog, ui.card().props('flat').classes('dialog'):
-            ui.label(say('What the AI remembers')).classes('dialog-title')
+            ui.label(say('Experience of this task')).classes('dialog-title')
             ui.label(say(TASK_NOTES_TEXT)).classes('hint')
             notes_input: ui.textarea = ui.textarea(value=task.notes)
             notes_input.props('outlined dense autogrow').classes('w-full')
-            PropertySheet.name_control(notes_input, say('What the AI remembers'))
+            PropertySheet.name_control(notes_input, say('Experience of this task'))
             self.state.typed_saves.follow(
                 control=notes_input,
                 save=partial(self._save, task.task_id),

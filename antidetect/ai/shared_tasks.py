@@ -300,7 +300,7 @@ class TaskSharing:
             'WHAT PHOTOS HAVE TO SHOW': ', '.join(task.result_names.looks or []),
             'COLUMNS OF THE EXPORT': ', '.join(task.result_choice.columns),
             'RULES FOR ALL TASKS': shared.rules,
-            'WHAT THE AI REMEMBERS': task.notes,
+            'EXPERIENCE OF THE TASK': task.notes,
         }
         for notes in shared.site_notes:
             text_by_title[f'ABOUT {notes.host}'] = notes.text
@@ -419,7 +419,7 @@ class TaskSharing:
 
         if head.kind != 'abs-automation':
             raise ConfigFormatError(
-                f'This is no automation: its text starts with “{SHARED_TASK_PREFIX}”.',
+                f'This is no task: its text starts with “{SHARED_TASK_PREFIX}”.',
             )
 
         try:
@@ -428,10 +428,10 @@ class TaskSharing:
         except ValidationError:
             if self.service.manager.store.is_newer(head.version):
                 raise ConfigFormatError(
-                    f'The automation is from version {head.version}: update the app first.',
+                    f'The task is from version {head.version}: update the app first.',
                 ) from None
 
-            raise ConfigFormatError('The automation is damaged: ask for it again.') from None
+            raise ConfigFormatError('The task is damaged: ask for it again.') from None
 
     def _find_source(self, shared: SharedTask) -> AiSource | None:
         """

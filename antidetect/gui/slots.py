@@ -1149,9 +1149,8 @@ TASK_BODY_SLOT = """
       @click="() => $parent.$emit('open', props.row)"
       @keydown.enter.self="() => $parent.$emit('open', props.row)">
   <q-td key="picture" :props="props">
-    <div class="task-picture">
-      <img v-if="props.row.picture" :src="props.row.picture" alt="" loading="lazy">
-      <q-icon v-else name="sym_o_smart_toy"></q-icon>
+    <div v-if="props.row.picture" class="task-picture">
+      <img :src="props.row.picture" alt="" loading="lazy">
     </div>
   </q-td>
   <q-td key="task" :props="props">
@@ -1172,8 +1171,8 @@ TASK_BODY_SLOT = """
     <div class="first-line">
       <span class="cut" :class="props.row.next_look">{{ props.row.next }}</span>
     </div>
-    <div v-if="props.row.plan" class="second-line">
-      <span class="cut">{{ props.row.plan }}</span>
+    <div v-if="props.row.plan" class="second-line" :class="{warn: props.row.plan_reason}">
+      <span class="cut" :data-full="props.row.plan_reason">{{ props.row.plan }}</span>
     </div>
   </q-td>
   <q-td key="cost" :props="props">

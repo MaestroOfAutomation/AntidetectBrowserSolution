@@ -169,7 +169,7 @@ async def test_taken_page_is_given_back_from_row(tmp_path: Path, monkeypatch: py
         await user.open('/')
         with user:
             page._set_filter('problems')
-            assert [(row['state_text'], row['action']) for row in page.table.rows] == [('Waits for you', 'give_back')]
+            assert [(row['state_text'], row['action']) for row in page.table.rows] == [('Needs you', 'give_back')]
             await page._handle_row_event('give_back', SimpleNamespace(args={'profile_id': 'p1'}))
     assert given == ['p1']
 

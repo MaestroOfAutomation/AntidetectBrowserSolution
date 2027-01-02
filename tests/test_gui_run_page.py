@@ -154,7 +154,7 @@ async def test_page_is_taken_and_given_back(state: GuiState):
     run = save_run(state)
     drivers = start(state, run)
     async with open_run(state, run) as (user, page):
-        assert (page.run_page.state_label.text, list_buttons(page)) == ('Works, 1:12', ['Stop', 'Take control'])
+        assert (page.run_page.state_label.text, list_buttons(page)) == ('Working, 1:12', ['Stop', 'Take control'])
         assert 'Stop the run' not in list_menu(page)
         run.is_page_taken = True
         await page.run_page.screen.take()
@@ -203,7 +203,7 @@ async def test_question_stays_while_person_drives(state: GuiState):
     run.entries.append(RunEntry(kind=EntryKind.QUESTION, text='Which size?', at_s=8.0))
     start(state, run)
     async with open_run(state, run) as (user, page):
-        assert page.run_page.state_label.text == 'Asks you, 1:12'
+        assert page.run_page.state_label.text == 'Needs you, 1:12'
         await user.should_see(kind=ui.button, content='Send')
         run.is_page_taken = True
         await page.run_page.screen.take()
@@ -313,6 +313,24 @@ async def test_unsuccessful_run_says_what_to_do(
         assert list_buttons(page) == buttons
         shown = [element.text for element in page.run_page.reason_box.descendants() if isinstance(element, ui.button)]
         assert [text for text in shown if text in answers] == answers
+
+
+async def test_reason_of_program_is_not_from_ai(state: GuiState):
+    """Приложение закрыли посреди прогона: ИИ тут ни при чём, его сомнений не показывают."""
+    run = save_run(state, status=RunStatus.DONE, verdict=Verdict.UNCLEAR, verdict_reason='The app was closed before the run ended')
+    async with open_run(state, run) as (user, _page):
+        await user.should_see('The app was closed before the run ended')
+        await user.should_not_see('The AI is not sure')
+
+
+async def test_long_find_opens_under_mouse(state: GuiState):
+    """Найденное целиком лежит в карточке под мышью, с «Copy», строки текста на месте."""
+    text = 'https://market.example/listing/' + 'seiko-presage-' * 12 + '\nsecond line'
+    run = save_run(state, status=RunStatus.DONE, verdict=Verdict.SUCCESS, result_by_name={'link': text})
+    async with open_run(state, run) as (_user, page):
+        [label] = [element for element in page.run_page.found_box.descendants() if getattr(element, 'text', '') == text]
+        assert label.props['data-full'] == text
+        assert {'cut', 'clamped'} <= set(label.classes)
 
 
 @pytest.mark.parametrize(('status', 'verdict', 'has_screen'), [

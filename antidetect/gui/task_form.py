@@ -454,6 +454,9 @@ class TaskForm:
                 self.plan.render(self.task)
                 self.runs.render(self.task)
             self.card.render()
+        self.card.ai_label.bind_text_from(
+            self.runs.source_field.model_field.problem_label,
+        )
         self.is_drawn = True
         self.prompt.show(self.task)
         self._show_runs()

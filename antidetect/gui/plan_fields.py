@@ -5,7 +5,7 @@ from functools import partial
 from nicegui import ui
 from nicegui.events import ValueChangeEventArguments
 
-from antidetect.ai.service import AiService, AiUnavailableError
+from antidetect.ai.service import AiService
 from antidetect.ai.structures import AiTask, StartPlan
 from antidetect.gui.constants import (
     CLOCK_TIME_PATTERN,
@@ -50,19 +50,14 @@ class PlanFields:
         """
         Return why the task could not start now.
         """
-        try:
-            self.service.raise_if_unready(
-                task=self.task,
-                row_ids=self.task.row_ids,
-            )
+        refusal: str = self.service.find_refusal(self.task)
+        if not refusal:
+            return ''
 
-        except AiUnavailableError as error:
-            return say(
-                'It could not start now: {reason}.',
-                reason=say_finished(str(error)),
-            )
-
-        return ''
+        return say(
+            'It could not start now: {reason}.',
+            reason=say_finished(refusal),
+        )
 
     def _find_saved_start(self) -> datetime | None:
         """
@@ -107,7 +102,7 @@ class PlanFields:
         is_on: bool = self.plan_switch.value
         has_interval: bool = self.choice in INTERVAL_MIN_BY_PLAN
         self.words_label.set_text(
-            self.formatter.plan(plan) if is_on else say('Starts by hand'),
+            self.formatter.plan(plan) if is_on else say('By hand'),
         )
         self.change_button.set_visibility(is_on)
         self.change_button.set_text(say('Done') if self.is_open else say('Change'))

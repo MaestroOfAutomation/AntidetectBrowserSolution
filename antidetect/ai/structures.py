@@ -808,6 +808,17 @@ class TrashedTask(StoredModel):
     deleted_at: datetime = Field(default_factory=utc_now)
 
 
+class TrashedList(StoredModel):
+    """
+    Deleted list of values.
+    """
+    trash_id: str = Field(default_factory=generate_short_id)
+    name: str
+    line_count: int
+    size_bytes: int
+    deleted_at: datetime = Field(default_factory=utc_now)
+
+
 class MadeUpValue(StoredModel):
     """
     Text that the AI has typed into a field by itself: 'Flavour', 'Strawberry'.
@@ -920,6 +931,17 @@ class AiRun(StoredModel):
         Check if the run has done something in the browser.
         """
         return any(entry.kind is EntryKind.STEP for entry in self.entries)
+
+    @property
+    def has_begun(self) -> bool:
+        """
+        Check if the run has come to a page, a stop in the queue or a dead proxy ends it earlier.
+        """
+        return (
+            self.has_steps
+            or bool(self.result_by_name)
+            or self.verdict is Verdict.SUCCESS
+        )
 
     @property
     def is_queued(self) -> bool:

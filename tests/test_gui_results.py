@@ -120,6 +120,19 @@ async def test_failure_says_why_in_place_of_finds(state: GuiState):
     assert cells == [(True, '9 €', '', ''), (False, '', 'The shop asked for a login', 'bad'), (True, '8 €', 'The price changed', '')]
 
 
+async def test_new_try_stands_first(state: GuiState):
+    """Сначала свежее: у новой попытки своё время, и стоит она выше соседей по прежнему запуску. Сами они в своём порядке."""
+    long_ago = utc_now() - timedelta(hours=3)
+    for index, name in enumerate(('ann', 'bob', 'eve')):
+        save_run(state, name, created_at=long_ago + timedelta(milliseconds=index))
+    save_run(state, 'later', batch_id='b2', created_at=long_ago + timedelta(hours=1))
+    save_run(state, 'bob-2', profile_id='bob', first_run_id='bob', created_at=utc_now())
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await open_results(user, page)
+    assert [run.run_id for run in page.results._list_runs()] == ['bob-2', 'later', 'ann', 'eve']
+
+
 @pytest.mark.parametrize(('has_task', 'text'), [(False, 'What shall the AI do for you?'), (True, 'Write in {braces}')])
 async def test_empty_results_lead_to_example(state: GuiState, has_task: bool, text: str):
     """Прогонов ещё не было: пустая страница ведёт к примерам, у первой задачи они на первом экране, дальше в форме."""

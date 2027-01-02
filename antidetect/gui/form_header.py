@@ -44,7 +44,7 @@ class FormHeader:
             ui.element('div').classes('space')
             with Buttons.icon(icon='more_vert', label=say('More actions')), ui.menu():
                 self.notes_item = ui.menu_item(
-                    say('What the AI remembers…'),
+                    say('Experience of this task…'),
                     on_click=self.actions.show_notes,
                 )
                 share_item: ui.menu_item = ui.menu_item(
@@ -56,7 +56,7 @@ class FormHeader:
                     on_click=self.actions.show_script,
                 )
                 ui.menu_item(
-                    say('Import automation…'),
+                    say('Import a task…'),
                     on_click=self.actions.open_import,
                 )
                 separator: ui.separator = ui.separator()

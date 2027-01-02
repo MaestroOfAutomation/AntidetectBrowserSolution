@@ -37,16 +37,6 @@ class TaskHeader:
 
         return say('Start {count} runs', count=count) if count > 1 else say('Start')
 
-    def _list_retries(self, runs: list[AiRun]) -> list[AiRun]:
-        """
-        Return the failed and the stopped runs that can try again, the unclear ones are others.
-        """
-        return [
-            run
-            for run in filter(self.service.can_try_again, runs)
-            if run.verdict is not Verdict.UNCLEAR or run.is_cut_short
-        ]
-
     def _choose_main(
         self,
         task: AiTask,
@@ -62,12 +52,12 @@ class TaskHeader:
                 self.actions.start_waiting,
             )
 
-        retry_runs: list[AiRun] = self._list_retries(runs)
+        retry_runs: list[AiRun] = self.words.list_retries(runs)
         if not retry_runs:
             return self._generate_start_title(task), self.actions.start_all
 
         title: str = say('Try {count} again', count=len(retry_runs))
-        if len(retry_runs) == 1:
+        if len(runs) == 1:
             title = say('Try again')
         elif all(run.verdict is Verdict.FAILED for run in retry_runs):
             title = say('Try {count} failed again', count=len(retry_runs))

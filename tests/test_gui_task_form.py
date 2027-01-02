@@ -8,6 +8,7 @@ import pytest
 from nicegui.testing import user_simulation
 
 from antidetect.ai.catalog import ModelCatalog
+from antidetect.ai.model import ModelError
 from antidetect.ai.service import AiService, AiUnavailableError
 from antidetect.ai.structures import (
     AiRun,
@@ -29,6 +30,7 @@ from antidetect.gui.tasks import TasksPage
 from antidetect.gui.value_fields import ValueFields
 from antidetect.manager import ProfileManager
 from antidetect.structures import AiSource, Profile
+from tests.conftest import wait_until
 from tests.test_gui_extension_page import pick_menu
 
 
@@ -72,6 +74,41 @@ def save_run(state: GuiState, **changes):
         'duration_s': 120.0,
     }
     state.ai._save_run(AiRun(**(fields | changes)))
+
+
+async def test_long_start_says_how_many_are_below(state: GuiState):
+    """Двадцать четыре прогона: видны десять и ссылка на остальные, нажал, и видны все. Двенадцать видны сразу."""
+    for index in range(24):
+        state.manager.store.save_profile(Profile(profile_id=f's{index:02}', name=f'Shop {index:02}'))
+    task = save_task(state, profile_ids=[f's{index:02}' for index in range(24)])
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_form(task)
+        card = page.form.card
+        assert (len(card.rows_box.default_slot.children), card.rest_button.text) == (10, 'and 14 more')
+        user.find('and 14 more').click()
+        assert (len(card.rows_box.default_slot.children), card.rest_button.visible) == (24, False)
+        with user:
+            page.open_form(save_task(state, profile_ids=task.profile_ids[:12]))
+        assert (len(card.rows_box.default_slot.children), card.rest_button.visible) == (12, False)
+
+
+async def test_silent_ai_is_named_at_button(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """ИИ не отвечает: причина стоит и у кнопки «Start», а не только внизу формы."""
+    async def refuse(self: ModelCatalog, url: str, key: str) -> list[ModelInfo]:
+        raise ModelError('The AI does not answer: timeout')
+
+    monkeypatch.setattr(ModelCatalog, 'fetch', refuse)
+    task = save_task(state)
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_form(task)
+        await wait_until(lambda: page.form.card.ai_label.text, 'У кнопки нет причины')
+        assert page.form.card.ai_label.text == page.form.runs.source_field.model_field.problem_label.text
 
 
 def read_rows(card: StartCard) -> list[tuple[str, str]]:

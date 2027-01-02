@@ -1,4 +1,4 @@
-"""Окна «Share automation» и «Import automation»: что видно до отправки и до импорта и чем они кончаются."""
+"""Окна «Share the task» и «Import a task»: что видно до отправки и до импорта и чем они кончаются."""
 
 import secrets
 from collections.abc import AsyncIterator
@@ -85,14 +85,14 @@ def read_copied(user: User, state: GuiState) -> SharedTask:
 
 def find_field(user: User) -> ui.textarea:
     """Поле, куда вставляют чужую автоматизацию."""
-    [area] = [area for area in user.find(ui.textarea).elements if area.props.get('aria-label') == 'Automation']
+    [area] = [area for area in user.find(ui.textarea).elements if area.props.get('aria-label') == 'Task']
 
     return area
 
 
 def press_import(user: User):
     """Пункт меню «⋮»: щелчок слушает он сам, а не его текст."""
-    [text] = user.find('Import automation…').elements
+    [text] = user.find('Import a task…').elements
     UserInteraction(user=user, elements={text.parent_slot.parent}, target=None).click()
 
 
@@ -123,7 +123,7 @@ async def test_no_switch_without_values(state: GuiState):
     state.ai.save_task(AiTask(task_id='0000000b', prompt='Open shop.example', source_id='s1', model='cheap'))
     async with open_tasks(state, task_id='0000000b') as user:
         pick_menu(user, 'Share…')
-        await user.should_see('Share automation')
+        await user.should_see('Share the task')
         await user.should_not_see('With its values and lists')
 
 
@@ -133,7 +133,7 @@ async def test_typed_changes_go_out(state: GuiState):
         [prompt] = [area for area in user.find(ui.textarea).elements if area.value == PROMPT]
         prompt.set_value('Sign in on shop.example with {email}')
         pick_menu(user, 'Share…')
-        await user.should_see('Share automation')
+        await user.should_see('Share the task')
         assert read_copied(user, state).task.prompt == 'Sign in on shop.example with {email}'
 
 
@@ -146,7 +146,7 @@ async def test_long_code_asks_for_file(state: GuiState, is_long: bool):
         state.ai.save_task(task)
     async with open_tasks(state, task_id='0000000a') as user:
         pick_menu(user, 'Share…')
-        await user.should_see('Share automation')
+        await user.should_see('Share the task')
         look_for = user.should_see if is_long else user.should_not_see
         await look_for('many messengers cut such a text')
 
@@ -169,7 +169,7 @@ async def test_pasted_automation_opens_its_form(state: GuiState, tmp_path: Path)
         find_field(user).set_value(sharing.generate_code(shared)[:90])
         await user.should_see('This code is cut off: copy all of it or ask for the file.')
         find_field(user).set_value(sharing.generate_code(shared))
-        await user.should_see('Import this automation?')
+        await user.should_see('Import this task?')
         await user.should_see(SHARED_TASK_WARNING)
         await user.should_see('Close the cookie window first')
         assert not other.ai.list_tasks()
@@ -188,8 +188,8 @@ async def test_file_instead_of_code(state: GuiState, tmp_path: Path):
     async with open_tasks(make_state(tmp_path / 'bob')) as user:
         press_import(user)
         await give_file(user, content=b'name,email')
-        await user.should_see('This is no automation: its text starts with “abs-automation:”.')
+        await user.should_see('This is no task: its text starts with “abs-automation:”.')
         user.find(ui.upload).trigger('rejected')
         await user.should_see(SHARED_TASK_SIZE_ERROR)
         await give_file(user, content=sharing.generate_file(shared).encode())
-        await user.should_see('Import this automation?')
+        await user.should_see('Import this task?')

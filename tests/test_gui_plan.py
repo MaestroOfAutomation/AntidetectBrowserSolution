@@ -416,7 +416,7 @@ async def test_switch_remembers_days_and_times(state: GuiState):
             page._refresh()
         saved = state.ai.task_by_id[task.task_id]
         assert (saved.plan.week_days, saved.planned.next_at) == ([], None)
-        assert (page.form.plan.words_label.text, page.form.plan.next_label.text) == ('Starts by hand', '')
+        assert (page.form.plan.words_label.text, page.form.plan.next_label.text) == ('By hand', '')
         page.form.plan.plan_switch.set_value(True)
         with user:
             page._refresh()

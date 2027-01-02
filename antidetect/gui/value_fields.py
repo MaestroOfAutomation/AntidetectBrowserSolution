@@ -270,6 +270,27 @@ class ValueFields:
             say('Part of the line for {name}', name=name),
         )
 
+    def _list_list_names(self) -> list[str]:
+        """
+        Return the values that come out of lists, 2FA keys too.
+        """
+        return [
+            *self.list_kind_names(ValueKind.LIST),
+            *self.list_kind_names(ValueKind.TWO_FACTOR),
+        ]
+
+    def _list_shown_lists(self) -> list[str]:
+        """
+        Return the lists to choose from, a deleted one that the task takes from is among them.
+        """
+        names: list[str] = self.lists.list_names()
+        for name in self._list_list_names():
+            list_name: str = self._get_source(name).list_name
+            if list_name and list_name not in names:
+                names.append(list_name)
+
+        return names
+
     def _generate_list_titles(self) -> dict[str, str]:
         """
         Generate the lists to choose from: {'emails': 'emails, 12 lines left'}.
@@ -280,19 +301,10 @@ class ValueFields:
                 name=list_name,
                 count=len(self.lists.read(list_name)),
             )
-            for list_name in self.lists.list_names()
+            for list_name in self._list_shown_lists()
         }
 
         return title_by_name | {NEW_LIST_KEY: say('New list…')}
-
-    def _list_list_names(self) -> list[str]:
-        """
-        Return the values that come out of lists, 2FA keys too.
-        """
-        return [
-            *self.list_kind_names(ValueKind.LIST),
-            *self.list_kind_names(ValueKind.TWO_FACTOR),
-        ]
 
     def _fit_list(self, name: str, list_name: str):
         """
@@ -552,12 +564,9 @@ class ValueFields:
         """
         self.login_fields.offer_codes()
         list_names: list[str] = self.lists.list_names()
-        for name in self.list_kind_names(ValueKind.TWO_FACTOR):
-            if self._get_source(name).list_name not in ('', *list_names):
-                self._change(name=name, changes={'list_name': ''})
         for name in self.list_kind_names(ValueKind.LIST):
             source: ValueSource = self._get_source(name)
-            if source.list_name not in list_names:
+            if not source.list_name:
                 self._fit_list(name=name, list_name=list_names[0] if list_names else '')
             # The list was empty when it was chosen, its lines have parts: 'ann@mail.example:pw'.
             elif not source.line_format.separator:
@@ -762,7 +771,7 @@ class ValueFields:
         """
         source: ValueSource = self._get_source(name)
         titles: dict[str, str] = {'': say('From Logins')}
-        for list_name in self.lists.list_names():
+        for list_name in self._list_shown_lists():
             titles[list_name] = say('List {name}', name=list_name)
         with ui.element('div').classes('typed-line'):
             key_select: ui.select = ui.select(

@@ -28,6 +28,7 @@ class BatchView:
         on_export: Callable[[], object],
         on_delete: Callable[[AiRun], object],
         on_show_last: Callable[[], object],
+        on_show_starts: Callable[[], object],
     ):
         self.state: GuiState = state
         self.on_retry: Callable[[list[AiRun]], object] = on_retry
@@ -37,6 +38,7 @@ class BatchView:
         self.facts: BatchFacts = BatchFacts(
             service=state.ai,
             on_show_last=on_show_last,
+            on_show_starts=on_show_starts,
         )
         self.live_row: LiveRow = LiveRow(state=state, on_open=on_open)
         self.failures: FailureCards = FailureCards(

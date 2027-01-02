@@ -184,7 +184,7 @@ class ConfigFiles:
             head = FileHead(kind='', version='')
 
         if head.kind == 'abs-automation':
-            raise ConfigFormatError('This is one automation: import it in AI automation.')
+            raise ConfigFormatError('This is one task: import it in AI automation.')
 
         if head.kind != 'abs-config':
             raise ConfigFormatError('This is not a file of Settings → Another computer → Export.')

@@ -158,7 +158,7 @@ class StepList:
         if run.status is RunStatus.ASKING:
             return StepLine(
                 time_text='',
-                done=say('Waits for your answer'),
+                done=say('Needs you'),
                 seen='',
                 look='now',
             )

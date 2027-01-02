@@ -311,6 +311,26 @@ def test_last_run_of_each_profile(state: GuiState):
     assert [run.run_id for run in export.runs] == ['ann-old']
 
 
+@pytest.mark.parametrize(('changes', 'names'), [
+    ({'status': RunStatus.STOPPED, 'verdict': None}, ['first']),
+    ({'status': RunStatus.FAILED, 'verdict': Verdict.FAILED}, ['first']),
+    ({'status': RunStatus.STOPPED, 'verdict': Verdict.UNCLEAR, 'entries': [RunEntry(kind=EntryKind.STEP, text='open')]}, ['second']),
+])
+def test_run_without_begin_hides_no_result(state: GuiState, changes: dict, names: list[str]):
+    """Второй прогон остановили в очереди или не пустил прокси: заказ первого остаётся в файле. Начатый его заменяет."""
+    state.ai.run_by_id.clear()
+    first = save_run(state, 'first', order='A-103')
+    second = save_run(state, 'second')
+    first.profile_id = second.profile_id = 'ann'
+    second.created_at = first.created_at + timedelta(minutes=5)
+    second.result_by_name = {}
+    for name, value in changes.items():
+        setattr(second, name, value)
+    export = ResultExport(service=state.ai, runs=[second, first])
+    assert [run.run_id for run in export.runs] == names
+    assert [run.run_id for run in ResultExport(service=state.ai, runs=[second]).runs] == ['second']
+
+
 def test_history_of_schedule_goes_whole(state: GuiState):
     """Задача по расписанию копит цены месяца: в файле все прогоны."""
     runs = add_later_runs(state, is_planned=True)

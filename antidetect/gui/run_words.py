@@ -1,7 +1,7 @@
 from collections import Counter
 from datetime import datetime, timedelta
 
-from antidetect.ai.constants import ACTIVE_STATUSES
+from antidetect.ai.constants import ACTIVE_STATUSES, SILENT_PROXY_TEXT
 from antidetect.ai.pause_book import SourcePause
 from antidetect.ai.service import AiService
 from antidetect.ai.structures import (
@@ -10,6 +10,7 @@ from antidetect.ai.structures import (
     EntryKind,
     RunEntry,
     RunStatus,
+    Verdict,
 )
 from antidetect.gui.ai_settings import ModelField
 from antidetect.gui.constants import (
@@ -45,7 +46,7 @@ class RunWords:
 
         return run.status in ACTIVE_STATUSES or is_in_check
 
-    def _generate_start_text(self, run: AiRun) -> str:
+    def generate_start_text(self, run: AiRun) -> str:
         """
         Generate when a run gets its turn: 'Starts after one of the 3 that work'.
         """
@@ -90,7 +91,7 @@ class RunWords:
             return say('Waits until you answer other runs')
 
         if not blocking_run:
-            return self._generate_start_text(run)
+            return self.generate_start_text(run)
 
         if blocking_run.task_id == run.task_id:
             return say('Waits for an earlier run in the same profile')
@@ -105,7 +106,7 @@ class RunWords:
         Return the outcome of a run, or its state while it works, and the colour of it.
         """
         if run.is_page_taken:
-            return say('Waits for you'), 'warn'
+            return say('Needs you'), 'warn'
 
         if run.is_cut_short:
             return say(RUN_TITLE_BY_STATUS[RunStatus.STOPPED]), 'muted'
@@ -144,11 +145,33 @@ class RunWords:
         return entry.text
 
     @staticmethod
-    def generate_reason(run: AiRun) -> str:
+    def find_proxy_reason(run: AiRun) -> str:
+        """
+        Find why a proxy has failed: 'Proxy http://… does not work: timeout' -> 'timeout'.
+        """
+        advice: str = SILENT_PROXY_TEXT.rpartition('{reason}')[2]
+        start, mark, reason = run.verdict_reason.partition(' does not work: ')
+        if not mark or run.is_reason_by_ai or 'proxy' not in start.casefold():
+            return ''
+
+        return reason.removesuffix(advice)
+
+    @classmethod
+    def generate_reason(cls, run: AiRun) -> str:
         """
         Generate why a run has its outcome, in the words of the model or in those of the program.
         """
-        return run.verdict_reason if run.is_reason_by_ai else say_finished(run.verdict_reason)
+        if run.is_reason_by_ai:
+            return run.verdict_reason
+
+        proxy_reason: str = cls.find_proxy_reason(run)
+        if proxy_reason:
+            return say(
+                'The proxy does not work: {reason}',
+                reason=Formatter.proxy_error(proxy_reason),
+            )
+
+        return say_finished(run.verdict_reason)
 
     def generate_text(self, run: AiRun) -> str:
         """
@@ -199,6 +222,20 @@ class RunWords:
         counts: Counter[str] = Counter(map(self.determine_group, runs))
 
         return {group: counts[group] for group in RUN_GROUP_TITLES} | {'all': len(runs)}
+
+    def list_retries(self, runs: list[AiRun]) -> list[AiRun]:
+        """
+        Return the failed and the stopped runs that the main button of an ended start tries again.
+        """
+        is_working: bool = any(map(self.is_working, runs))
+        if not runs or is_working or self.service.list_waiting_rows(runs[0]):
+            return []
+
+        return [
+            run
+            for run in filter(self.service.can_try_again, runs)
+            if run.verdict is not Verdict.UNCLEAR or run.is_cut_short
+        ]
 
     def generate_progress(self, runs: list[AiRun]) -> str:
         """

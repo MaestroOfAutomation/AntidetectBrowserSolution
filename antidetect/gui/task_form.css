@@ -97,13 +97,15 @@
 .start-card > .start-rows { flex: 0 1 auto; overflow-y: auto; }
 .start-card > .start-rows:has(> :nth-child(3)) { min-height: 84px; }
 .start-head > .section-title { font-size: 16px; line-height: 24px; }
+.start-card > .btn-link { align-self: start; }
+.start-card > .hint:empty { display: none; }
 .start-row { display: grid; grid-template-columns: 4px minmax(0, 1fr) minmax(0, 1.1fr); gap: 10px; align-items: center; height: 28px; }
 .start-rows.only-names > .start-row { grid-template-columns: 4px minmax(0, 1fr); }
 .start-row > .run-color { height: 16px; }
 .start-facts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px var(--gap-l); margin: var(--gap-s) 0 10px; }
 .start-facts > .hint { grid-column: 1 / -1; grid-row: 1; }
 .start-facts > :nth-child(3) { grid-column: 1 / -1; }
-.start-card > .q-btn { width: 100%; min-height: 36px; }
+.start-card > .q-btn:not(.btn-link) { width: 100%; min-height: 36px; }
 .start-card > .btn-default { background: var(--bg); }
 .start-card > .sheet-line.hint { flex-wrap: wrap; min-height: 20px; }
 /* No room for a card beside the fields: it lies below them without the lines of the runs. */
@@ -111,7 +113,7 @@
   .form-body { display: flex; flex-direction: column; gap: var(--gap-m); }
   .form-fields { flex: 1 1 0; }
   .start-card { align-self: stretch; flex: none; }
-  .start-head, .start-card > .start-rows, .start-facts { display: none; }
+  .start-head, .start-card > :is(.start-rows, .btn-link), .start-facts { display: none; }
 }
 
 /* The page without tasks. */

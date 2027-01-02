@@ -346,7 +346,7 @@ async def test_stop_is_told_once(state: GuiState):
     assert news.take() == []
     error = ProviderError(kind=TroubleKind.MONEY, name='Venice', reason='Insufficient credits')
     state.ai.pauses._plan_try(pause=stopped, error=error)
-    assert news.take() == [RunNotice(title='30 runs wait for you', text=NO_MONEY_TEXT, tag='pause s1', run_id='r1')]
+    assert news.take() == [RunNotice(title='30 runs need you', text=NO_MONEY_TEXT, tag='pause s1', run_id='r1')]
     assert news.take() == []
     async with user_simulation(shell.render) as user:
         client = await user.open('/')
@@ -358,7 +358,7 @@ async def test_stop_is_told_once(state: GuiState):
 async def test_standing_start_has_no_time_left(state: GuiState):
     """Сколько стоять, никто не знает: «About 1 min left» не обещают."""
     runs = [make_run(state, 1, status=RunStatus.DONE, duration_s=60.0, cost_usd=0.01), make_run(state, 2)]
-    view = BatchFacts(service=state.ai, on_show_last=lambda: None)
+    view = BatchFacts(service=state.ai, on_show_last=lambda: None, on_show_starts=lambda: None)
     async with user_simulation(view.render) as user:
         await user.open('/')
         with user:

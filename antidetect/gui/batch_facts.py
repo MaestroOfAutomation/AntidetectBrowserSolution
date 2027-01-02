@@ -9,7 +9,7 @@ from antidetect.ai.service import AiService
 from antidetect.ai.structures import AiRun, AiTask
 from antidetect.gui.ai_settings import ModelField
 from antidetect.gui.formatter import Formatter
-from antidetect.gui.language import say
+from antidetect.gui.language import say, say_finished
 from antidetect.gui.run_words import RunWords
 from antidetect.gui.widgets import Buttons, PropertySheet
 
@@ -52,9 +52,15 @@ class BatchFacts:
     Counts, time and price of a start with the next start of its task.
     """
 
-    def __init__(self, service: AiService, on_show_last: Callable[[], object]):
+    def __init__(
+        self,
+        service: AiService,
+        on_show_last: Callable[[], object],
+        on_show_starts: Callable[[], object],
+    ):
         self.service: AiService = service
         self.on_show_last: Callable[[], object] = on_show_last
+        self.on_show_starts: Callable[[], object] = on_show_starts
         self.words: RunWords = RunWords(service)
         self.formatter: Formatter = Formatter()
         self.task_id: str = ''
@@ -63,6 +69,7 @@ class BatchFacts:
         self.cost_fact: Fact = Fact()
         self.plan_fact: Fact = Fact()
         self.last_button: ui.button | None = None
+        self.starts_button: ui.button | None = None
         self.plan_switch: ui.switch | None = None
 
     def _describe_left_time(self, runs: list[AiRun]) -> str:
@@ -97,7 +104,7 @@ class BatchFacts:
             left: str = self._describe_left_time(runs)
             work: str = Formatter.upper_start(self.words.generate_work(runs))
             self.time_fact.show(
-                title=left or work or say('Waits for you'),
+                title=left or work or say('Needs you'),
                 text=work if left else '',
             )
             return
@@ -145,6 +152,15 @@ class BatchFacts:
             text = say('next start · {plan}', plan=text)
         elif task.plan.is_on:
             title, text = text, ''
+        refusal: str = ''
+        if task.plan.is_on and not task.planned.missed_at:
+            refusal = self.service.find_refusal(task)
+        if refusal:
+            look = 'warn'
+            text = say(
+                'It could not start now: {reason}.',
+                reason=say_finished(refusal),
+            )
         self.plan_fact.show(title=title, text=text, look=look)
         self.plan_switch.set_visibility(task.plan.is_set)
         if self.plan_switch.value is not task.plan.is_on:
@@ -169,6 +185,9 @@ class BatchFacts:
         )
         self._show_time(runs=runs, is_last=is_last)
         self.last_button.set_visibility(not is_last)
+        start_count: int = len(self.service.list_batches(self.task_id))
+        self.starts_button.set_visibility(start_count > 1)
+        self.starts_button.set_text(say('task|{count} starts', count=start_count))
         cost_usd: float = self.service.calculate_cost(runs)
         self.cost_fact.show(
             title=ModelField.format_cost(cost_usd) if cost_usd else '',
@@ -188,6 +207,7 @@ class BatchFacts:
                     say('Show the last one'),
                     on_click=self.on_show_last,
                 )
+                self.starts_button = Buttons.link('', on_click=self.on_show_starts)
             self.cost_fact.render()
             with self.plan_fact.render():
                 self.plan_switch = ui.switch(on_change=self._switch_plan).props('dense')
