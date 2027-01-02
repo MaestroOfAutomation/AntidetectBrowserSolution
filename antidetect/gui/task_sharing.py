@@ -82,7 +82,7 @@ class ShareDialog:
 
     def _change(self, field_name: str, event: ValueChangeEventArguments):
         """
-        Take a part into the automation or leave it out.
+        Take a part into the task or leave it out.
         """
         setattr(self, field_name, event.value)
         self._show()
@@ -139,7 +139,7 @@ class ShareDialog:
 
 class ShareImportDialog:
     """
-    Field for the automation of another person, then what it does.
+    Field for the task of another person, then what it does.
     """
 
     def __init__(
