@@ -426,16 +426,17 @@ async def test_switch_on_page_of_task(state: GuiState):
         await user.open('/')
         with user:
             page.open_task('t1')
-        assert (page.plan_line.box.visible, page.plan_line.label.text) == (True, 'Every day at 09:00')
+        line = page.run_page.plan_line
+        assert (line.box.visible, line.label.text) == (True, 'Every day at 09:00')
         with user:
-            page.plan_line.plan_switch.set_value(False)
+            line.plan_switch.set_value(False)
             page._refresh()
         saved = state.ai.task_by_id['t1']
         assert (saved.plan.is_on, saved.plan.is_set, saved.planned.next_at) == (False, True, None)
-        assert page.plan_line.box.visible
+        assert line.box.visible
         with user:
             page.open_task('t2')
-        assert not page.plan_line.box.visible
+        assert not line.box.visible
 
 
 @pytest.mark.parametrize(('plan', 'text'), [

@@ -90,18 +90,20 @@ def test_deleted_proxy_makes_problem(state: GuiState):
 
 
 @pytest.mark.parametrize(
-    ('status', 'lines', 'action'),
+    ('fields', 'lines', 'action'),
     [
-        (RunStatus.RUNNING, ('AI task', 'Compare prices', 'go'), 'watch'),
-        (RunStatus.ASKING, ('Asks you', 'Which size?', 'asks'), 'answer'),
+        ({'status': RunStatus.RUNNING}, ('AI task', 'Compare prices', 'go'), 'watch'),
+        ({'status': RunStatus.ASKING}, ('Asks you', 'Which size?', 'asks'), 'answer'),
+        ({'status': RunStatus.RUNNING, 'is_page_taken': True}, ('Waits for you', 'You took control', 'asks'), 'give_back'),
+        ({'status': RunStatus.ASKING, 'is_page_taken': True}, ('Waits for you', 'You took control', 'asks'), 'give_back'),
     ],
 )
-def test_row_of_profile_where_ai_works(state: GuiState, status: RunStatus, lines: tuple[str, str, str], action: str):
-    """В строке видно задание нейросети или её вопрос, и кнопка ведёт к прогону, а не закрывает браузер."""
+def test_row_of_profile_where_ai_works(state: GuiState, fields: dict, lines: tuple[str, str, str], action: str):
+    """В строке видно задание нейросети, её вопрос или забранная страница, и кнопка к этому, а не к закрытию браузера."""
     state.ai.save_task(AiTask(task_id='t1', name='Compare prices', prompt='Find the price'))
     profile = state.manager.store.save_profile(Profile(name='Shop'))
     open_browser(state, profile)
-    run = AiRun(task_id='t1', profile_id=profile.profile_id, profile_name='Shop', model='m', status=status)
+    run = AiRun(task_id='t1', profile_id=profile.profile_id, profile_name='Shop', model='m', **fields)
     run.entries.append(RunEntry(kind=EntryKind.QUESTION, text='Which size?'))
     row = RowGenerator(state).generate_profile_row(profile=profile, new_profile_id=None, run=run)
     assert (row['state_text'], row['state_note'], row['state_look']) == lines

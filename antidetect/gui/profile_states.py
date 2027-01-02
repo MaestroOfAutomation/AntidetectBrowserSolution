@@ -68,6 +68,16 @@ class ProfileStates:
             'state_event': 'open_run',
             'action': 'watch',
         }
+        if run.is_page_taken:
+            outcome, _ = self.run_words.describe(run)
+
+            return cells | {
+                'state_text': outcome,
+                'state_look': 'asks',
+                'state_note': self.run_words.generate_text(run),
+                'action': 'give_back',
+            }
+
         if run.status is RunStatus.ASKING:
             return cells | {
                 'state_text': say('Asks you'),

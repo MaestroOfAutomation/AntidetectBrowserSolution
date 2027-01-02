@@ -152,6 +152,28 @@ async def test_rows_stand_by_what_they_need(tmp_path: Path):
             assert list_names() == ['Asks', 'Open', 'Old', 'Recent', 'Failed']
 
 
+async def test_taken_page_is_given_back_from_row(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    """Забранная страница ждёт человека: профиль в отборе «Needs you», и «Give back» в строке возвращает её нейросети."""
+    state = GuiState(ProfileManager(tmp_path))
+    state.manager.store.save_profile(Profile(profile_id='p1', name='Shop'))
+    run = AiRun(task_id='t1', profile_id='p1', profile_name='Shop', model='m', status=RunStatus.RUNNING, is_page_taken=True)
+    state.ai.run_by_id[run.run_id] = run
+    given: list[str] = []
+
+    async def give_back(profile_id: str):
+        given.append(profile_id)
+
+    monkeypatch.setattr(state.ai.drivers, 'give_back', give_back)
+    page = ProfilesPage(state=state, open_proxies=print, connect_script=print, open_run=print, open_logins=print)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page._set_filter('problems')
+            assert [(row['state_text'], row['action']) for row in page.table.rows] == [('Waits for you', 'give_back')]
+            await page._handle_row_event('give_back', SimpleNamespace(args={'profile_id': 'p1'}))
+    assert given == ['p1']
+
+
 async def test_last_run_opens_from_row(tmp_path: Path):
     """Щелчок по «Compare prices: Success» открывает последнюю законченную задачу профиля, а не первую."""
     state = GuiState(ProfileManager(tmp_path))

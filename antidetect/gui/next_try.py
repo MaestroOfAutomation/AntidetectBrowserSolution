@@ -32,16 +32,17 @@ class NewProfilesButton:
         self.service: AiService = service
         self.on_press: Callable[[list[AiRun]], object] = on_press
 
-    def _press(self, dialog: ui.dialog, runs: list[AiRun]):
+    def _press(self, runs: list[AiRun], dialog: ui.dialog | None):
         """
         Close the dialog and open the form for the runs.
         """
-        dialog.close()
+        if dialog:
+            dialog.close()
         self.on_press(runs)
 
-    def render(self, dialog: ui.dialog, runs: list[AiRun]):
+    def render(self, runs: list[AiRun], dialog: ui.dialog | None = None):
         """
-        Add the button to the left end of the buttons of a dialog.
+        Add the button to the current container, in a dialog it stands at the left end.
         """
         task: AiTask = self.service.task_by_id[runs[0].task_id]
         if not task.uses_new_profiles:
@@ -49,14 +50,15 @@ class NewProfilesButton:
 
         Buttons.quiet(
             say('In new profiles…') if len(runs) > 1 else say('In a new profile…'),
-            on_click=partial(self._press, dialog, runs),
+            on_click=partial(self._press, runs, dialog),
         )
-        ui.element('div').classes('space')
+        if dialog:
+            ui.element('div').classes('space')
 
 
-class TryAgainDialog:
+class TryAgainForm:
     """
-    Another try of one run, its values can change before it.
+    Values of a run with the button that tries it again, a changed one counts for the new try.
     """
 
     def __init__(
@@ -74,10 +76,9 @@ class TryAgainDialog:
         self.run: AiRun | None = None
         self.next_try: NextTry | None = None
         self.input_by_name: dict[str, ui.input] = {}
-        self.dialog: ui.dialog | None = None
         self.refusal_label: ui.label | None = None
 
-    def _list_field_names(self) -> list[str]:
+    def list_field_names(self) -> list[str]:
         """
         Return the values that the person can change here.
         """
@@ -87,7 +88,7 @@ class TryAgainDialog:
             if value.source.can_be_typed
         ]
 
-    def _has_own_values(self) -> bool:
+    def has_own_values(self) -> bool:
         """
         Check if the person types some of the values into the task, a script gives its own ones.
         """
@@ -127,33 +128,54 @@ class TryAgainDialog:
             if text != self.next_try.value_by_name[name].text
         }
 
-    def _start(self):
+    def plan(self, run: AiRun):
+        """
+        Read the values of the run, one that cannot start again raises.
+        """
+        self.run = run
+        self.input_by_name = {}
+        self.refusal_label = None
+        self.next_try = self.service.plan_next_try(run)
+
+    def start(self) -> AiRun | None:
         """
         Start the try, a missing value is named beside the button.
         """
         try:
-            next_run: AiRun = self.service.try_again(
+            return self.service.try_again(
                 run=self.run,
                 text_by_name=self._list_changes(),
             )
 
         except AiUnavailableError as error:
-            if not self.dialog:
+            if not self.refusal_label:
                 Toast.error(str(error))
-                return
+                return None
 
             self.refusal_label.set_text(say_finished(str(error)))
             self.refusal_label.set_visibility(True)
-            return
+            return None
 
-        if self.dialog:
-            self.dialog.close()
-        self.on_start(next_run)
+    def _press(self):
+        """
+        Start the try and show it.
+        """
+        next_run: AiRun | None = self.start()
+        if next_run:
+            self.on_start(next_run)
 
-    def _add_field(self, name: str, book: ValueBook):
+    def add_refusal(self):
+        """
+        Add the place for the reason why the try cannot start.
+        """
+        self.refusal_label = ui.label().classes('hint bad').props('role=alert')
+        self.refusal_label.set_visibility(False)
+
+    def add_field(self, name: str, on_enter: Callable[[], object]):
         """
         Add the field of a value with its last text.
         """
+        book: ValueBook = RunResults.generate_book(self.run)
         value: TryValue = self.next_try.value_by_name[name]
         is_secret: bool = book.is_secret(name) or value.source.is_hidden
         text_input: ui.input = ui.input(
@@ -163,26 +185,77 @@ class TryAgainDialog:
             password_toggle_button=is_secret,
         )
         text_input.props('outlined dense autocomplete=off spellcheck=false')
-        text_input.on('keydown.enter', self._start)
+        text_input.on('keydown.enter', on_enter)
         PropertySheet.name_control(text_input, name)
         self.input_by_name[name] = text_input
+
+    def render(self, run: AiRun):
+        """
+        Add the values that can change and the button to the current container.
+        """
+        try:
+            self.plan(run)
+
+        except AiUnavailableError as error:
+            ui.label(say_finished(str(error)))
+            return
+
+        with ui.element('div').classes('reason-line'):
+            for name in self.list_field_names():
+                with ui.element('div').classes('reason-field'):
+                    ui.label(name).classes('hint cut').props['title'] = name
+                    self.add_field(name=name, on_enter=self._press)
+            self.new_profiles_button.render(runs=[run])
+            Buttons.primary(say('Try again'), on_click=self._press, icon='refresh')
+        self.add_refusal()
+
+
+class TryAgainDialog:
+    """
+    Another try of one run, its values can change before it.
+    """
+
+    def __init__(
+        self,
+        service: AiService,
+        on_start: Callable[[AiRun], object],
+        on_new_profiles: Callable[[list[AiRun]], object],
+    ):
+        self.on_start: Callable[[AiRun], object] = on_start
+        self.form: TryAgainForm = TryAgainForm(
+            service=service,
+            on_start=on_start,
+            on_new_profiles=on_new_profiles,
+        )
+        self.dialog: ui.dialog | None = None
+
+    def _start(self):
+        """
+        Start the try and close the dialog.
+        """
+        next_run: AiRun | None = self.form.start()
+        if not next_run:
+            return
+
+        if self.dialog:
+            self.dialog.close()
+        self.on_start(next_run)
 
     def _add_values(self):
         """
         Add the values of the run, a number that is paid stays and needs no other one.
         """
-        book: ValueBook = RunResults.generate_book(self.run)
-        field_names: list[str] = self._list_field_names()
+        field_names: list[str] = self.form.list_field_names()
         with ui.element('div').classes('sheet'):
-            for name, value in self.next_try.value_by_name.items():
+            for name, value in self.form.next_try.value_by_name.items():
                 if name in field_names:
                     with PropertySheet.add_row(name):
-                        self._add_field(name=name, book=book)
+                        self.form.add_field(name=name, on_enter=self._start)
                 elif value.source.kind is ValueKind.NUMBER and value.text:
                     with PropertySheet.add_row(name):
                         ui.label(value.text)
                         ui.label(say(SAME_NUMBER_HINT)).classes('hint')
-            if self._has_own_values():
+            if self.form.has_own_values():
                 with PropertySheet.add_row(''):
                     ui.label(say(TRY_KEEPS_TEXT)).classes('hint')
 
@@ -190,18 +263,16 @@ class TryAgainDialog:
         """
         Ask what has to change, a failed run without values starts at once.
         """
-        self.run = run
         self.dialog = None
-        self.input_by_name = {}
         try:
-            self.next_try = self.service.plan_next_try(run)
+            self.form.plan(run)
 
         except AiUnavailableError as error:
             Toast.error(str(error))
             return
 
         is_unclear: bool = run.verdict is Verdict.UNCLEAR
-        if not is_unclear and not self._list_field_names():
+        if not is_unclear and not self.form.list_field_names():
             self._start()
             return
 
@@ -211,10 +282,9 @@ class TryAgainDialog:
             if is_unclear:
                 ui.label(say(MAYBE_SENT_TEXT)).classes('dialog-text warn')
             self._add_values()
-            self.refusal_label = ui.label().classes('hint bad').props('role=alert')
-            self.refusal_label.set_visibility(False)
+            self.form.add_refusal()
             with ui.element('div').classes('dialog-buttons'):
-                self.new_profiles_button.render(dialog=self.dialog, runs=[run])
+                self.form.new_profiles_button.render(runs=[run], dialog=self.dialog)
                 Buttons.quiet(say('Cancel'), on_click=self.dialog.close)
                 Buttons.primary(say('Try again'), on_click=self._start)
         self.dialog.on('hide', self.dialog.delete)
@@ -296,7 +366,7 @@ class TryAllDialog:
             elif self.unclear_runs:
                 ui.label(say(MAYBE_SENT_TEXT)).classes('dialog-text warn')
             with ui.element('div').classes('dialog-buttons'):
-                self.new_profiles_button.render(dialog=dialog, runs=runs)
+                self.new_profiles_button.render(runs=runs, dialog=dialog)
                 Buttons.quiet(say('Cancel'), on_click=dialog.close)
                 self.start_button = Buttons.primary(
                     '',

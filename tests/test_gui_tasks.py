@@ -12,7 +12,7 @@ from unittest.mock import AsyncMock, Mock
 from urllib.parse import urlsplit
 
 import pytest
-from nicegui import Client, app, ui
+from nicegui import app, ui
 from nicegui.testing import User, UserInteraction, user_simulation
 from patchright._impl._errors import TargetClosedError
 
@@ -65,7 +65,6 @@ from antidetect.gui.app import GuiShell
 from antidetect.gui.constants import (
     AFTER_RUN_HINT,
     CARD_WARNING,
-    FOLLOW_STEPS_SCRIPT,
     LIST_FILE_HINT,
     NUMBER_LIMIT_ROWS,
     TASK_EXAMPLES,
@@ -371,9 +370,10 @@ async def test_failed_run_offers_another_model(state: GuiState):
         with user:
             page.open_task(run.task_id)
         await user.should_see('A login form')
-        await user.should_see('click button "Log in"')
-        await user.should_see('repeat it with another model')
-        user.find('Edit').click()
+        await user.should_see('Clicked “Log in”')
+        await user.should_see('Or tell the AI something and go on')
+        with user:
+            page.run_page.actions.edit_task()
         await user.should_see('What the AI remembers')
 
 
@@ -626,10 +626,10 @@ async def test_results_are_filtered_and_opened(state: GuiState):
             page.results.filter.segments._pick('all')
             page.results._set_search(SimpleNamespace(value='fb-1'))
             page.results._open(SimpleNamespace(args={'run_id': page.results.table.rows[0]['run_id']}))
-        await user.should_see('Found')
         await user.should_see('FB-1')
         with user:
-            page.run_view._pick_view('details')
+            page.run_page._show_details()
+        await user.should_see('Found')
         await user.should_see('Answers of the AI')
         await user.should_see('germany, amazon, $0.48: cancelled, money returned')
 
@@ -651,11 +651,12 @@ async def test_answers_of_ai_are_shown(state: GuiState):
             [row] = page.results.table.rows
             assert (row['own_count'], row['own_answers']) == (2, 'Flavour: Strawberry, Colour: Pink')
             page.show_run(run)
+            page.run_page._show_details()
         for text in ('Filled in by the AI itself', 'Flavour, sweets.example', 'Strawberry', 'Guests, shop.example'):
             await user.should_see(text)
         await user.should_see('Maybe your words in another form')
         with user:
-            page.run_view.show(save_run(state, status=RunStatus.DONE))
+            page.run_page.show(save_run(state, status=RunStatus.DONE))
         await user.should_not_see('Filled in by the AI itself')
 
 
@@ -675,8 +676,7 @@ async def test_many_results_come_in_pages(state: GuiState):
             assert 'hide-pagination' in table.props
 
 
-@pytest.mark.parametrize('view', ['steps', 'details'])
-async def test_files_of_run_are_listed(state: GuiState, monkeypatch: pytest.MonkeyPatch, view: str):
+async def test_files_of_run_are_listed(state: GuiState, monkeypatch: pytest.MonkeyPatch):
     """Сайт отдал файлы: в прогоне их имена, пароль в имени скрыт, кнопка открывает их папку. Без файлов нет ни того, ни другого."""
     connect(state)
     open_folder = Mock()
@@ -687,11 +687,12 @@ async def test_files_of_run_are_listed(state: GuiState, monkeypatch: pytest.Monk
         await user.open('/')
         with user:
             page.show_run(run)
-            page.run_view._pick_view(view)
+            page.run_page._show_details()
         await user.should_not_see('Open the folder')
         run.files = ['report.pdf', 'orders Sofa-771.csv']
         with user:
-            page.run_view.show(run)
+            page.run_page.show(run)
+        await user.should_see('2 files')
         await user.should_see('report.pdf\norders {password}.csv')
         user.find('Open the folder').click()
     open_folder.assert_called_once_with(state.ai.get_files_folder(run))
@@ -708,6 +709,7 @@ async def test_folder_opens_only_on_this_computer(state: GuiState):
         await user.open('/')
         with user:
             page.show_run(run)
+            page.run_page._show_details()
         await user.should_see('report.pdf')
         await user.should_not_see('Open the folder')
         for list_name in (None, 'emails'):
@@ -961,7 +963,7 @@ async def test_passwords_are_shown_as_dots(state: GuiState):
             page.open_tab('results')
             assert page.results.table.rows[0]['used'] == 'email: kim@mail.example, door: ••••••••, password: ••••••••'
             page.show_run(run)
-            page.run_view._pick_view('details')
+            page.run_page._show_details()
         await user.should_see('kim@mail.example;{password}')
         await user.should_not_see('Made-By-App-7')
         assert find_icon(user, 'Copy password').props['data-copy'] == 'Sofa-1'
@@ -970,67 +972,11 @@ async def test_passwords_are_shown_as_dots(state: GuiState):
             await (user.should_see if is_shown else user.should_not_see)('Sofa-1')
         run.entries.append(RunEntry(kind=EntryKind.STEP, text='click button "Next"', outcome='ok'))
         with user:
-            page.run_view.show(run)
+            page.run_page.show(run)
         await user.should_see('Sofa-1')
         with user:
-            page.run_view.show(other_run)
+            page.run_page.show(other_run)
         await user.should_not_see('Sofa-2')
-
-
-async def test_new_step_leaves_reader_in_place(state: GuiState, monkeypatch: pytest.MonkeyPatch):
-    """Каждый шаг уводил вниз того, кто отлистал к прежним. Теперь вниз идёт только страница, стоявшая в конце."""
-    connect(state)
-    run, other_run = [save_run(state, status=RunStatus.RUNNING) for _ in range(2)]
-    page = TasksPage(state)
-    codes: list[str] = []
-    async with user_simulation(page.render) as user:
-        await user.open('/')
-        monkeypatch.setattr(Client, 'run_javascript', lambda self, code, **options: codes.append(code))
-        with user:
-            page.show_run(run)
-            follow = FOLLOW_STEPS_SCRIPT.replace('BOX_ID', str(page.run_view.lines_box.id))
-            codes.clear()
-            run.entries.append(RunEntry(kind=EntryKind.STEP, text='click button "Next"', outcome='ok'))
-            page.run_view.show(run)
-            assert codes == [follow]
-            page.run_view._pick_view('steps')
-            assert 'scrollTo' in codes[-1]
-            assert codes[-1] != follow
-            page.run_view.show(other_run)
-            assert 'scrollTo' in codes[-1]
-            assert codes[-1] != follow
-
-
-def list_images(page: TasksPage) -> list[ui.image]:
-    """Картинки открытой вкладки Screenshots по порядку."""
-    return [part for part in page.run_view.lines_box.descendants() if isinstance(part, ui.image)]
-
-
-async def test_new_screenshot_keeps_others(state: GuiState):
-    """Прогон идёт, открыты Screenshots: новая картинка встаёт к прежним, а те остаются на местах и не мигают."""
-    connect(state)
-    run, other_run = [
-        save_run(state, status=RunStatus.RUNNING, entries=[
-            RunEntry(kind=EntryKind.STEP, text='open shop.example', seen=f'Shop {number}', picture='001.jpg'),
-        ])
-        for number in (1, 2)
-    ]
-    page = TasksPage(state)
-    async with user_simulation(page.render) as user:
-        await user.open('/')
-        with user:
-            page.show_run(run)
-            page.run_view._pick_view('pictures')
-            [first_image] = list_images(page)
-            run.entries.append(RunEntry(kind=EntryKind.STEP, text='click link "Cup"', seen='A cup', picture='002.jpg'))
-            page.run_view.show(run)
-            assert list_images(page)[0] is first_image
-            assert [Path(image.source).name for image in list_images(page)] == ['001.jpg', '002.jpg']
-        await user.should_see('2. A cup')
-        with user:
-            page.run_view.show(other_run)
-            assert len(list_images(page)) == 1
-        await user.should_see('1. Shop 2')
 
 
 async def test_outcome_is_marked_by_person(state: GuiState):
@@ -1044,10 +990,10 @@ async def test_outcome_is_marked_by_person(state: GuiState):
         await user.open('/')
         with user:
             page.open_task(run.task_id)
-        await user.should_see('No answer')
-        titles = [part for part in page.run_view.verdict_box.descendants() if isinstance(part, ui.item_section)]
-        assert [title.text for title in titles] == ['Success', 'Failed']
-        UserInteraction(user=user, elements={titles[0].parent_slot.parent}, target=None).click()
+        await user.should_see('The AI is not sure: No answer')
+        titles = [part.text for part in page.run_page.button_box.descendants() if isinstance(part, ui.item_section)]
+        assert titles[titles.index('Mark as…') + 2:][:2] == ['Success', 'Failed']
+        user.find(kind=ui.button, content='It is right').click()
         await user.should_see('Marked by you')
     assert (run.verdict is Verdict.SUCCESS, run.is_verdict_by_person) == (True, True)
     assert task.path.run_id == run.run_id
@@ -1587,7 +1533,7 @@ async def test_step_shows_no_advice_for_model(state: GuiState):
         await user.open('/')
         with user:
             page.open_task(run.task_id)
-        await user.should_see('click button "Add a photo" — ok, the site asks for a file here')
+        await user.should_see('Clicked “Add a photo” — the site asks for a file here')
         await user.should_not_see('give it with upload')
 
 
@@ -1687,28 +1633,26 @@ async def test_new_step_leaves_earlier_ones(state: GuiState):
         await user.open('/')
         with user:
             page.open_task(run.task_id)
-            box = page.run_view.lines_box
-            first_ids = [child.id for child in box.default_slot.children]
+            rows = page.run_page.steps.rows
+            first_ids = [row.id for row in rows]
             run.entries[-1].outcome = 'the button is grey'
             run.entries.append(RunEntry(kind=EntryKind.QUESTION, text='Which size?', answers=['Small', 'Medium']))
             run.status = RunStatus.ASKING
             page._show_run()
         await user.should_see('the button is grey')
         await user.should_see('Which size?')
-        assert [child.id for child in box.default_slot.children][:1] == first_ids[:1]
-        kept_ids = [child.id for child in box.default_slot.children][:2]
+        await user.should_see(kind=ui.button, content='Medium')
+        assert [row.id for row in rows][:1] == first_ids[:1]
+        kept_ids = [row.id for row in rows][:2]
         with user:
             run.entries.append(RunEntry(kind=EntryKind.PERSON, text='The small one'))
             run.status = RunStatus.FAILED
+            run.verdict = Verdict.FAILED
             page._show_run()
         await user.should_not_see('Medium')
-        await user.should_see('Go on')
-        assert [child.id for child in box.default_slot.children][:2] == kept_ids
-        assert len(box.default_slot.children) == 5
-        with user:
-            page.run_view._pick_view('details')
-            page.run_view._pick_view('steps')
-        assert len(box.default_slot.children) == 5
+        await user.should_see(kind=ui.button, content='Go on')
+        assert [row.id for row in rows][:2] == kept_ids
+        assert [row.default_slot.children[1].text for row in page.run_page.steps.box.default_slot.children][0] == 'You: The small one'
 
 
 async def test_run_in_check_is_no_failure(state: GuiState):
@@ -1724,11 +1668,11 @@ async def test_run_in_check_is_no_failure(state: GuiState):
         assert (page.stop_button.visible, page.retry_button.visible) == (True, False)
         with user:
             page._open_run(second_run.run_id)
-        assert page.stop_button.visible
+        await user.should_see(kind=ui.button, content='Stop')
         second_run.verdict = Verdict.UNCLEAR
         with user:
             page._show_run()
-            assert not page.stop_button.visible
+            await user.should_not_see(kind=ui.button, content='Stop')
             page.open_task(first_run.task_id)
         assert (page.stop_button.visible, page.retry_button.visible) == (False, True)
 
@@ -1979,26 +1923,24 @@ async def test_waiting_rows_that_need_no_offer(state: GuiState, monkeypatch: pyt
     await state.ai.stop_all()
 
 
-@pytest.mark.parametrize(('status', 'verdict', 'word', 'look'), [
-    (RunStatus.DONE, None, 'Checking', 'muted'),
-    (RunStatus.DONE, Verdict.FAILED, 'Failed', 'bad'),
-    (RunStatus.FAILED, Verdict.UNCLEAR, 'Unclear', 'warn'),
-    (RunStatus.STOPPED, None, 'Stopped', 'muted'),
+@pytest.mark.parametrize(('status', 'verdict', 'word', 'state_text', 'look'), [
+    (RunStatus.DONE, None, 'Checking', 'Checks its work', 'go'),
+    (RunStatus.DONE, Verdict.SUCCESS, 'Success', 'Success in 1:12', 'ok'),
+    (RunStatus.DONE, Verdict.FAILED, 'Failed', 'Failed after 1:12', 'bad'),
+    (RunStatus.FAILED, Verdict.UNCLEAR, 'Unclear', 'Unclear after 1:12', 'warn'),
+    (RunStatus.STOPPED, None, 'Stopped', 'Stopped', 'muted'),
 ])
-async def test_run_has_one_outcome(state: GuiState, status: RunStatus, verdict: Verdict | None, word: str, look: str):
-    """Список, выбор прогона и строка над шагами говорят об одном прогоне одно слово одного цвета."""
+async def test_run_has_one_outcome(state: GuiState, status: RunStatus, verdict: Verdict | None, word: str, state_text: str, look: str):
+    """Список и заголовок говорят об одном прогоне одно и то же, одним цветом."""
     connect(state)
-    run = save_run(state, status=status)
-    run.verdict = verdict
-    run.turn_count = 1
+    run = save_run(state, status=status, verdict=verdict, duration_s=72.4)
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await user.open('/')
         with user:
             page.open_task(run.task_id)
-        assert page.status_label.text == f'{word} · 1 AI answer'
-        assert look in page.status_label.classes
-        assert page.run_select.options[run.run_id] == f'ann · {word} · Just now'
+        assert page.run_page.state_label.text == state_text
+        assert look in page.run_page.state_box.classes
         await user.should_see(f'{word} · Just now')
 
 
@@ -2524,18 +2466,18 @@ async def test_answer_waits_for_person(state: GuiState):
         await user.open('/')
         with user:
             page.open_task(run.task_id)
-        user.find('Answer, or say what to do next').type('The code is 482')
+        user.find(kind=ui.textarea).type('The code is 482')
         with user:
             page.open_task(other.task_id)
             page.open_task(run.task_id)
-        user.find('Answer, or say what to do next').type('913').trigger('keydown.enter')
+        user.find(kind=ui.textarea).type('913').trigger('keydown.enter')
         assert said == [(run.run_id, 'The code is 482913')]
-        [text_input] = user.find('Answer, or say what to do next').elements
+        [text_input] = user.find(kind=ui.textarea).elements
         assert text_input.value == ''
         with user:
             page.open_task(other.task_id)
             page.open_task(run.task_id)
-        [text_input] = user.find('Answer, or say what to do next').elements
+        [text_input] = user.find(kind=ui.textarea).elements
         assert text_input.value == ''
 
 

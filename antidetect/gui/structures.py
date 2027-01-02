@@ -4,6 +4,7 @@ from datetime import date, datetime
 from enum import StrEnum
 from typing import NamedTuple, TypedDict
 
+from patchright.async_api import Page
 from pydantic import BaseModel, Field
 
 from antidetect.ai.pause_book import SourcePause
@@ -493,6 +494,46 @@ class LivePicture(NamedTuple):
     small: bytes
 
 
+class ScreenSize(StrEnum):
+    """
+    Size of the live screen of a page in the window.
+    """
+    SMALL = 'small'
+    FULL = 'full'
+
+
+class ScreenMode(StrEnum):
+    """
+    What the live screen of a page shows and who works there.
+    """
+    LIVE = 'live'
+    TAKING = 'taking'
+    DRIVEN = 'driven'
+    # Another window of the app drives the page.
+    HELD = 'held'
+    STEP = 'step'
+    ENDED = 'ended'
+
+
+class ScreenTab(NamedTuple):
+    """
+    Tab over the live screen, the one of a screenshot has no page.
+    """
+    title: str
+    is_shown: bool
+    page: Page | None
+
+
+class ShownStep(NamedTuple):
+    """
+    Screenshot of a step in place of the live page.
+    """
+    number: int
+    picture_url: str
+    address: str
+    time_text: str
+
+
 class Worker(NamedTuple):
     """
     Who works in a running profile in place of the person, 'text' says what it does now.
@@ -625,3 +666,20 @@ class NumberRow(NamedTuple):
     most: float
     prefix: str
     suffix: str
+
+
+class RunActions(NamedTuple):
+    """
+    What the page of a run leaves to the page with the tasks.
+    """
+    go_back: Callable[[], object]
+    open_run: Callable[[str], object]
+    try_again: Callable[[AiRun], object]
+    start_again: Callable[[], object]
+    start_waiting: Callable[[], object]
+    open_rows: Callable[[list[AiRun]], object]
+    edit_task: Callable[[], object]
+    share: Callable[[], object]
+    show_script: Callable[[], object]
+    delete_run: Callable[[], object]
+    delete_task: Callable[[], object]

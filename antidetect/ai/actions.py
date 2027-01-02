@@ -119,6 +119,12 @@ def describe_error(error: Exception) -> str:
     return text
 
 
+class PageTakenError(ActionError):
+    """
+    The person drives the page of a run now.
+    """
+
+
 class ActionRunner:
     """
     Hands of a task: runs the actions of a model with the mouse and the keys of humanize.
@@ -151,6 +157,7 @@ class ActionRunner:
         self.made_up: MadeUpBook = MadeUpBook(self.origin)
         self.stalled: asyncio.Task[str] | None = None
         self.is_page_idle: bool = False
+        self.is_page_taken: bool = False
         self.used_secrets: set[str] = set()
         self.doubted_texts: set[tuple[str, str]] = set()
         self.doubted_presses: set[PressKey] = set()
@@ -276,6 +283,9 @@ class ActionRunner:
 
         finally:
             self.is_page_idle = False
+        # A password typed now would go where the person has clicked meanwhile.
+        if self.is_page_taken:
+            raise PageTakenError('the person has taken the page')
 
     @staticmethod
     def _list_shown(names: list[str]) -> str:

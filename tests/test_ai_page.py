@@ -775,13 +775,19 @@ async def test_step_names_window_of_site(kind: str, message: str, words: str):
     actions.stalled.cancel()
 
 
-async def test_continued_run_takes_its_own_tab(tmp_path: Path):
+async def test_continued_run_takes_its_own_tab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
     """Человек открыл почту и велел идти дальше: прогон берёт свою вкладку, а если её нет, свой адрес."""
     opened: list[str] = []
 
     async def goto(url: str, wait_until: str):
         opened.append(url)
 
+    prepared: list[str] = []
+
+    async def prepare(page: SnapshotPage):
+        prepared.append(page.url)
+
+    monkeypatch.setattr('antidetect.ai.service.TabCast.prepare', prepare)
     own = SnapshotPage(url='https://shop.example/cart')
     session = SimpleNamespace(
         context=FakeContext(own, SnapshotPage(url='https://mail.example/')),
@@ -807,6 +813,8 @@ async def test_continued_run_takes_its_own_tab(tmp_path: Path):
     reader = await service._open_reader(run=run, session=session, book=book)
     assert reader.page is empty
     assert opened == ['https://shop.example/cart?user=ann@mail.example']
+    # Первый кадр берут до сайта: на занятой вкладке он остановил бы её скрипты на 100 мс.
+    assert prepared == ['about:blank']
     assert session.pages_by_run_id['r1'] == [empty]
 
 

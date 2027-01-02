@@ -182,7 +182,7 @@ async def test_language_is_picked_in_settings(state: GuiState, shells: list[GuiS
     '/?page=proxies&profile_id=p3',
     '/?page=tasks',
     '/?page=tasks&task_id=t1&batch_id=b1&shown_filter=failed',
-    '/?page=tasks&task_id=t1&batch_id=b1&run_id=r1&view=pictures',
+    '/?page=tasks&task_id=t1&batch_id=b1&run_id=r1&view=details',
     '/?page=tasks&task_id=t1&batch_id=b1&view=form',
     '/?page=tasks&task_id=t1&batch_id=b1&view=repeat',
     '/?page=tasks&task_id=t2&view=form',

@@ -515,6 +515,10 @@ PROFILE_ACTIONS_SLOT = """
            class="btn-row asks"
            :aria-label="'[[Answer in {name}]]'.replace('{name}', () => props.row.name)"
            @click="() => $parent.$emit('open_run', props.row)"></q-btn>
+    <q-btn v-else-if="props.row.action === 'give_back'" flat no-caps label="[[Give back]]"
+           class="btn-row asks"
+           :aria-label="'[[Give {name} back to the AI]]'.replace('{name}', () => props.row.name)"
+           @click="() => $parent.$emit('give_back', props.row)"></q-btn>
     <q-btn v-else-if="props.row.action === 'watch'" flat no-caps icon="sym_o_visibility"
            label="[[Watch]]" class="btn-row"
            :aria-label="'[[Watch the AI in {name}]]'.replace('{name}', () => props.row.name)"

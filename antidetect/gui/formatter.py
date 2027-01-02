@@ -247,6 +247,16 @@ class Formatter:
         return moment.astimezone().strftime(say('date and time|%d.%m.%Y %H:%M'))
 
     @staticmethod
+    def clock(seconds: float) -> str:
+        """
+        Return the time of a run as on a stopwatch: 72.4 -> '1:12', 3725 -> '1:02:05'.
+        """
+        minutes, second = divmod(max(int(seconds), 0), 60)
+        hours, minute = divmod(minutes, 60)
+
+        return f'{hours}:{minute:02}:{second:02}' if hours else f'{minute}:{second:02}'
+
+    @staticmethod
     def duration(length: timedelta) -> str:
         """
         Return a length of time: 'Under 1 min', '5 min', '2 h 10 min', '3 d 4 h'.

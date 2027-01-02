@@ -8,7 +8,7 @@ from operator import attrgetter, itemgetter
 from nicegui import ui
 from nicegui.events import GenericEventArguments
 
-from antidetect.ai.structures import AiRun, AiTask, RunStatus
+from antidetect.ai.structures import AiRun, AiTask
 from antidetect.browser import ChromeSetup
 from antidetect.constants import TRASH_DAYS
 from antidetect.gui.alike import AlikeDialog
@@ -424,9 +424,9 @@ class ProfilesPage(TablePage):
         Check if a profile has a problem or the AI in it asks something.
         """
         run: AiRun | None = self.run_by_profile_id.get(profile.profile_id)
-        is_asking: bool = bool(run) and run.status is RunStatus.ASKING
+        is_waiting: bool = bool(run) and run.needs_person
 
-        return is_asking or self.rows.is_problem(profile)
+        return is_waiting or self.rows.is_problem(profile)
 
     def _is_in_filter(self, profile: Profile) -> bool:
         """
@@ -1239,6 +1239,8 @@ class ProfilesPage(TablePage):
             await self.starter.restart(profile_id)
         elif event_name == 'open_run':
             self._show_run(profile_id)
+        elif event_name == 'give_back':
+            await self.state.ai.drivers.give_back(profile_id)
         elif event_name == 'edit':
             self.editor.show(profile_id)
         elif event_name == 'check':
@@ -1554,6 +1556,7 @@ class ProfilesPage(TablePage):
             'stop',
             'restart',
             'open_run',
+            'give_back',
             'edit',
             'check',
             'history',
