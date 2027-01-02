@@ -175,7 +175,7 @@ async def test_taken_page_is_given_back_from_row(tmp_path: Path, monkeypatch: py
 
 
 async def test_last_run_opens_from_row(tmp_path: Path):
-    """Щелчок по «Compare prices: Success» открывает последнюю законченную задачу профиля, а не первую."""
+    """Щелчок по «Success · Compare prices» открывает последнюю законченную задачу профиля, а не первую."""
     state = GuiState(ProfileManager(tmp_path))
     state.ai.save_task(AiTask(task_id='t1', name='Compare prices', prompt='Find the price'))
     state.manager.store.save_profile(Profile(profile_id='p1', name='Shop', last_started_at=utc_now() - timedelta(hours=3)))
@@ -190,7 +190,7 @@ async def test_last_run_opens_from_row(tmp_path: Path):
     page = ProfilesPage(state=state, open_proxies=print, connect_script=print, open_run=opened.append, open_logins=print)
     async with user_simulation(page.render) as user:
         await user.open('/')
-        assert page.table.rows[0]['state_note'] == 'Compare prices: Success'
+        assert page.table.rows[0]['state_note'] == 'Success · Compare prices'
         with user:
             await page._handle_row_event('open_run', SimpleNamespace(args={'profile_id': 'p1'}))
     assert [run.run_id for run in opened] == ['r1']

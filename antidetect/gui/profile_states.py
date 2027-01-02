@@ -167,9 +167,7 @@ class ProfileStates:
             title: str = self._find_task_title(last_run)
 
             return cells | {
-                'state_note': say('{title}: {details}', title=title, details=outcome)
-                if title
-                else outcome,
+                'state_note': ' · '.join(filter(None, (outcome, title))),
                 'state_event': 'open_run',
             }
 

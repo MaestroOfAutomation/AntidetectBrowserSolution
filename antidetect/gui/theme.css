@@ -850,6 +850,8 @@ body:has(.tasks:not(.one, .hidden, .hidden *)) .q-notification { max-width: 220p
 
 @media (max-width: 1239px) { .col-label { display: none; } }
 @media (max-width: 1089px) { .col-used { display: none; } }
+/* Other languages have longer reasons and buttons there. */
+@media (max-width: 1139px) { body:not(:lang(en), :lang(zh), :lang(ja), :lang(ko)) .col-used { display: none; } }
 @media (min-width: 1000px) {
   .only-narrow { display: none !important; }
   /* One of its pages is the pressed one. */

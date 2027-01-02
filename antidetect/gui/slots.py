@@ -43,7 +43,8 @@ COLUMN_EDGE_TEMPLATE = """
         @mousedown.prevent @click.stop @keyup.stop></span>
 """
 HEADER_CELL_SLOT = f"""
-<q-th :props="props" :data-column="props.col.width_name || props.col.name">
+<q-th :props="props" :data-column="props.col.width_name || props.col.name"
+      :data-most="props.col.most">
   <span class="column-title cut">{{{{ props.col.label }}}}</span>
   <template v-if="props.col.label">{COLUMN_EDGE_TEMPLATE.replace('COLUMN', 'props.col')}</template>
 </q-th>
@@ -72,6 +73,7 @@ PROFILE_COLUMNS: list[dict] = [
     },
     {
         'name': 'location',
+        'most': 320,
         'label': 'Location',
         'field': 'location_sort',
         'align': 'left',
@@ -91,16 +93,18 @@ PROFILE_COLUMNS: list[dict] = [
     },
     {
         'name': 'device',
+        'most': 220,
         'label': 'Device',
         'field': 'device_sort',
         'align': 'left',
         'sortable': True,
         'classes': 'col-device',
         'headerClasses': 'col-device',
-        'headerStyle': f'width: calc(148px + max(0px, {PROFILE_ROOM} * 0.04))',
+        'headerStyle': f'width: calc(148px + max(0px, {PROFILE_ROOM} * 0.04)); min-width: 124px',
     },
     {
         'name': 'last_started',
+        'most': 260,
         'label': 'Last start',
         'field': 'last_started_sort',
         'align': 'left',
@@ -132,6 +136,7 @@ PROXY_COLUMNS: list[dict] = [
     },
     {
         'name': 'address',
+        'most': 320,
         'label': 'Address',
         'field': 'host',
         'align': 'left',
@@ -140,16 +145,18 @@ PROXY_COLUMNS: list[dict] = [
     },
     {
         'name': 'tags',
+        'most': 200,
         'label': 'Label and tags',
         'field': 'label',
         'align': 'left',
         'sortable': True,
         'classes': 'col-label',
         'headerClasses': 'col-label',
-        'headerStyle': 'width: clamp(128px, 13cqw, 200px)',
+        'headerStyle': 'width: clamp(128px, 13cqw, 200px); min-width: 96px',
     },
     {
         'name': 'last_check',
+        'most': 160,
         'label': 'Last check',
         'field': 'last_check_sort',
         'align': 'left',
@@ -158,13 +165,14 @@ PROXY_COLUMNS: list[dict] = [
     },
     {
         'name': 'used_by',
+        'most': 200,
         'label': 'Used by',
         'field': 'used_by_count',
         'align': 'left',
         'sortable': True,
         'classes': 'col-used',
         'headerClasses': 'col-used',
-        'headerStyle': 'width: 124px',
+        'headerStyle': 'width: 124px; min-width: 96px',
     },
     {
         'name': 'actions',
@@ -173,7 +181,7 @@ PROXY_COLUMNS: list[dict] = [
         'align': 'right',
         'classes': 'col-actions',
         'headerClasses': 'col-actions',
-        'headerStyle': 'width: calc(var(--start-width) + 44px)',
+        'headerStyle': 'width: calc(var(--start-width) + 28px)',
     },
 ]
 

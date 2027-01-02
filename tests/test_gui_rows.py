@@ -119,7 +119,7 @@ def test_row_of_last_run(state: GuiState):
     run.entries.append(RunEntry(kind=EntryKind.RESULT, text='749 €'))
     rows = RowGenerator(state)
     row = rows.generate_profile_row(profile=profile, new_profile_id=None, last_run=run)
-    assert (row['state_text'], row['state_note'], row['action']) == ('30 min ago', 'Compare prices: Success', 'start')
+    assert (row['state_text'], row['state_note'], row['action']) == ('30 min ago', 'Success · Compare prices', 'start')
     # Профиль открывали и после задачи: она уже не последнее, что в нём было.
     run.entries[-1].created_at = started_at - timedelta(minutes=1)
     assert 'state_note' not in rows.generate_profile_row(profile=profile, new_profile_id=None, last_run=run)
