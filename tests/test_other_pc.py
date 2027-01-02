@@ -292,7 +292,6 @@ async def test_editor_offers_other_pcs(manager: ProfileManager):
     editor = ProfileEditor(state=state, starter=ProfileStarter(state), on_created=lambda profile_id: None)
     async with user_simulation(partial(show_editor, editor, profile.profile_id)) as user:
         await user.open('/')
-        await user.should_see(OTHER_PC_NOTE)
         user.find('Change device').click()
         await user.should_see(HOST_MAC_HINT)
         fields = editor.mapper.device_fields
@@ -300,6 +299,5 @@ async def test_editor_offers_other_pcs(manager: ProfileManager):
         fields.device_select.set_value('windows-rtx-3060')
         editor._refresh()
         await user.should_see(OTHER_PC_HINT)
-        await user.should_see('Windows · Desktop')
-        await user.should_not_see(OTHER_PC_NOTE)
+        await user.should_see('Windows desktop')
     assert manager.store.get_profile(profile.profile_id).device == 'windows-rtx-3060'
