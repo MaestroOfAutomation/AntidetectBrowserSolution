@@ -178,7 +178,9 @@ a:hover, .nicegui-link:hover { text-decoration: underline; opacity: 1; }
 .segments.plain .q-btn { min-height: 32px; border-radius: 8px; color: var(--text-2); }
 .segments .q-btn__content { gap: 6px; flex-wrap: nowrap; }
 .segments .q-btn:hover { background: color-mix(in srgb, var(--text) 6%, transparent); }
-.segments .q-btn.pressed { font-weight: 500; background: var(--bg); box-shadow: var(--sheet-shadow); }
+/* Trap: a heavier font makes the pressed word wider, and the words after it move at each click. */
+.segments .q-btn.pressed { background: var(--bg); box-shadow: var(--sheet-shadow); }
+.segments .q-btn.pressed .block { -webkit-text-stroke: 0.3px currentColor; }
 .body--dark .segments .q-btn.pressed { background: #3a454b; }
 .segments.plain .q-btn.pressed { color: var(--text); background: var(--selected); box-shadow: none; }
 .segments .count:empty { display: none; }
@@ -471,7 +473,8 @@ a:hover, .nicegui-link:hover { text-decoration: underline; opacity: 1; }
 .sheet-control { min-width: 0; min-height: 32px; display: flex; flex-direction: column;
                  justify-content: center; gap: var(--gap-s); }
 .sheet-control > * + :is(.hint, .text-line) { margin-top: calc(var(--gap-xs) - var(--gap-s)); }
-:is(.dialog, .sheet, .settings-section) > :is(.q-field, .segments, .q-toggle, .typed-line) + .hint {
+:is(.dialog, .sheet, .settings-section) > :is(.q-field, .segments, .q-toggle, .typed-line) + .hint,
+.settings-section > .sheet-line:not(.links) + .hint {
   margin-top: calc(var(--gap-xs) - var(--gap-m)); }
 :is(.sheet, .settings-section, .sheet-control, .dialog) > .q-toggle + .hint { padding-left: var(--switch-indent); }
 .sheet-control > .path:first-child, .sheet-control > .sheet-line:first-child > .path { padding: 6px 0; }
@@ -602,6 +605,7 @@ tr:hover .line-tool, .line-tool:focus-visible { opacity: 1; }
                                 calc(var(--tools) - var(--check)) minmax(0, 1fr); }
 .child > * { min-width: 0; padding-right: var(--gap-s); }
 .child > .row-actions { padding-right: 0; }
+.ledger .child .row-actions > .btn-row { padding-right: 0; }
 .child-name { display: flex; align-items: center; gap: var(--gap-s); }
 .ledger .row-new td { animation: row-new 2.4s ease-out 1; }
 @keyframes row-new { from { background: var(--selected); } 60% { background: var(--selected); } }
@@ -838,6 +842,7 @@ tr:hover .line-tool, .line-tool:focus-visible { opacity: 1; }
 .run-offer.same { border-top: 0; border-bottom: 1px solid var(--line); }
 .run-picture { max-width: 100%; border: 1px solid var(--line); border-radius: 8px; }
 .settings-section:first-child { padding-top: 0; }
+.settings-section > div:empty { display: none; }
 .browser-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center;
                gap: 0 var(--gap-l); min-height: 32px; }
 .browser-row + .browser-row { margin-top: var(--gap-m); }
@@ -879,11 +884,8 @@ body:has(.tasks:not(.one, .hidden, .hidden *)) .q-notification { max-width: 220p
 @layer overrides {
   [data-tight~='split'] .split-button .block, [data-tight~='main'] .page-main-action .block { display: none !important; }
 }
-@media (max-width: 929px) or ((min-width: 1000px) and (max-width: 1111px)) { .col-device { display: none; } }
-@media (max-width: 779px) { .col-location { display: none; } }
-@media (max-width: 829px) {
-  .col-spent { display: none; }
-}
+@media (max-width: 974px) or ((min-width: 1000px) and (max-width: 1139px)) { .col-device { display: none; } }
+@media (max-width: 829px) { .col-location, .col-spent { display: none; } }
 @media (max-width: 759px) {
   .page-header .search { min-width: 56px; }
   .page-header .segments .count { display: none; }
@@ -905,7 +907,8 @@ body:has(.tasks:not(.one, .hidden, .hidden *)) .q-notification { max-width: 220p
 .sub-control > .q-textarea, .sub-control > .sub-control { margin-top: var(--gap-xs); }
 .text-line { font-size: 12px; line-height: 16px; }
 .text-line > * { display: inline; }
-.text-line .q-btn.btn-link { display: inline-flex; min-height: 16px; font-size: 12px; margin-left: 4px; vertical-align: baseline; }
+.text-line > :has(+ .q-btn) { margin-right: var(--gap-xs); }
+.text-line .q-btn.btn-link { display: inline-flex; min-height: 16px; font-size: 12px; vertical-align: baseline; }
 .dialog.news { height: calc(100vh - 48px); max-height: 880px !important; flex-wrap: nowrap; }
 .dialog.update { flex-wrap: nowrap; }
 .dialog.update > * { flex: none; }

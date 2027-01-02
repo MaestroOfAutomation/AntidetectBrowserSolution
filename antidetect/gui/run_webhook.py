@@ -320,8 +320,8 @@ class WebhookField:
                     'value',
                     backward=lambda address: bool(address.strip()),
                 )
-            self.label = ui.label()
             ui.label(say(WEBHOOK_IP_HINT)).classes('hint')
+            self.label = ui.label()
             with ui.element('div').classes('sheet-line links'):
                 for name, url in WEBHOOK_HELP_URL_BY_NAME.items():
                     ui.link(

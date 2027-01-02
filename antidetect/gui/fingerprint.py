@@ -233,7 +233,7 @@ class FingerprintSummarizer:
         """
         place: str = say('Your own IP and location')
         if geo:
-            place = '  '.join(part for part in (geo.country_code, geo.city, geo.ip) if part)
+            place = Formatter.exit_place(geo)
         lines: list[SummaryLine] = []
         if geo or not plan.proxy:
             lines.append(SummaryLine(title=say('Location'), value=place))

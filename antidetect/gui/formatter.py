@@ -327,6 +327,15 @@ class Formatter:
         return ', '.join(filter(None, (city, country_code)))
 
     @staticmethod
+    def exit_place(geo: GeoInfo) -> str:
+        """
+        Return where an exit is with its IP: 'Berlin, DE · 198.51.100.1'.
+        """
+        place: str = ', '.join(filter(None, (geo.city, geo.country_code)))
+
+        return f'{place} · {geo.ip}'
+
+    @staticmethod
     def place(geo: GeoInfo) -> str:
         """
         Return the country and city of a location: 'DE Berlin', in German 'Berlin, Deutschland'.
@@ -642,12 +651,12 @@ class Formatter:
         exits_text: str,
     ) -> str:
         """
-        Return a proxy for a picker: 'DE  Berlin  198.51.100.1  ·  Mobile\\nsocks5://u@host:1080'.
+        Return a proxy for a picker: 'Berlin, DE · 198.51.100.1 · Mobile\\nsocks5://u@host:1080'.
         """
         parts: list[str] = []
         geo: GeoInfo | None = entry.check.geo if entry.check else None
         if geo and not exits_text:
-            parts.append('  '.join(part for part in (geo.country_code, geo.city, geo.ip) if part))
+            parts.append(self.exit_place(geo))
         if entry.label:
             parts.append(entry.label)
         if not parts:
@@ -657,4 +666,4 @@ class Formatter:
         if entry.check and not entry.check.is_ok:
             parts.append(say('failed'))
 
-        return '  ·  '.join(parts) + f'\n{self.address(proxy)}'
+        return ' · '.join(parts) + f'\n{self.address(proxy)}'

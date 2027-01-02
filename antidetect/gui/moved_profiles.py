@@ -222,7 +222,7 @@ class ExportDialog(TransferDialog):
             CookieTexts.add_warning(say(TWO_COMPUTERS_TEXT))
             with ui.element('div').classes('dialog-buttons'):
                 Buttons.quiet(say('Download again'), on_click=self._download)
-                Buttons.primary(say('Done'), on_click=self.dialog.close)
+                Buttons.close(on_click=self.dialog.close)
             self._download()
 
     async def _write_file(self, password: str) -> list[TransferredProfile]:
@@ -392,7 +392,7 @@ class ImportDialog(TransferDialog):
                 ui.label(say(OTHER_SYSTEM_TEXT))
             CookieTexts.add_warning(say(TWO_COMPUTERS_TEXT))
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.primary(say('Done'), on_click=self.dialog.close)
+                Buttons.close(on_click=self.dialog.close)
 
     def _show_question(self):
         """

@@ -4,6 +4,7 @@ from collections.abc import Awaitable, Callable
 from nicegui import ui
 
 from antidetect.gui.constants import RENEWING_IP_TEXT
+from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_finished
 from antidetect.gui.proxy_field import ProxyActions, ProxyStateLine
 from antidetect.gui.session_text import SessionText
@@ -196,7 +197,7 @@ class SessionStateLine(ProxyStateLine):
 
     def describe_check(self, check: ProxyCheck | None) -> str:
         """
-        Return the last check with the exit IP: 'US Dallas 203.0.113.7 · checked just now'.
+        Return the last check with the exit: 'Dallas, US · 203.0.113.7 · checked just now'.
         """
         text: str = super().describe_check(check)
         entry: ProxyEntry = self.store.get_proxy(self.get_proxy_id())
@@ -204,13 +205,7 @@ class SessionStateLine(ProxyStateLine):
         if is_place_shown or not check or not check.is_ok or not check.geo:
             return text
 
-        place: str = ' '.join(
-            part
-            for part in (check.geo.country_code, check.geo.city, check.geo.ip)
-            if part
-        )
-
-        return text.replace(say('Works'), place, 1)
+        return text.replace(say('Works'), Formatter.exit_place(check.geo), 1)
 
     async def check(self):
         """

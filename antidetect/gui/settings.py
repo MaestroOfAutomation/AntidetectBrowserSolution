@@ -665,23 +665,29 @@ class SettingsPage:
         """
         Add where the data lives.
         """
-        folders: list[tuple[str, Path]] = [
-            (say('Data'), self.store.data_path),
-            (say('Extensions'), self.store.extensions_path),
+        folders: list[tuple[str, Path, str]] = [
+            (say('Data'), self.store.data_path, ''),
+            (
+                say('Extensions'),
+                self.store.extensions_path,
+                say(EXTENSIONS_FOLDER_HINT),
+            ),
         ]
         with PropertySheet.add_section(title=say('Folders'), part='folders'):
-            for title, path in folders:
-                with (
-                    PropertySheet.add_row(title),
-                    ui.element('div').classes('sheet-line value-line'),
-                ):
-                    ui.label(str(path)).classes('mono path')
-                    if self.state.is_local:
-                        Buttons.link(
-                            say('Open'),
-                            on_click=partial(FolderOpener.open_folder, path),
-                        )
-            ui.label(say(EXTENSIONS_FOLDER_HINT)).classes('hint')
+            for title, path, hint in folders:
+                with PropertySheet.add_row(title):
+                    with ui.element('div').classes('sheet-line value-line'):
+                        ui.label(str(path)).classes('mono path')
+                        if self.state.is_local:
+                            Buttons.link(
+                                say('Open'),
+                                on_click=partial(
+                                    FolderOpener.open_folder,
+                                    path,
+                                ),
+                            )
+                    if hint:
+                        ui.label(hint).classes('hint')
 
     def _add_developer_section(self):
         """

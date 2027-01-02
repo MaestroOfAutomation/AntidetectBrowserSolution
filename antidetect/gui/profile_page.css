@@ -15,7 +15,7 @@
 .state-note.q-btn { flex: 0 1 auto; color: var(--accent); }
 .state-note .q-btn__content { flex-wrap: nowrap; }
 .state-note .block { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.form-menu { width: 400px; max-width: calc(100vw - 32px) !important; padding: 16px; }
+.form-menu { width: 424px; max-width: calc(100vw - 32px) !important; padding: 16px; }
 .form-menu .sheet-row { grid-template-columns: 88px minmax(0, 1fr); }
 
 .profile-about { flex: none; display: flex; align-items: center; gap: var(--gap-m); height: 28px;
