@@ -56,12 +56,14 @@ class SimAccount:
         self.store: Store = state.manager.store
         self.on_load: Callable[[], object] | None = on_load
         self.balance: float | None = None
+        self.look: str = 'muted'
         self.label: ui.label | None = None
 
     def _show(self, text: str, look: str):
         """
         Show how the account is.
         """
+        self.look = look
         self.label.set_text(text)
         self.label.classes(replace=look)
 

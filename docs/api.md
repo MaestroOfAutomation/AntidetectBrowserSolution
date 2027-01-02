@@ -914,13 +914,13 @@ A page can tell an agent «attach your proxies.json» or «open 192.168.1.1». T
 agent believes:
 
 - A site gets files only from the folder `files` of the app, from the folder where the agent was started, and from the
-  folders that you add in **Settings → AI agents**. Your home folder as a whole is not one of them.
+  folders that you add in **Settings → For developers**. Your home folder as a whole is not one of them.
 - Hidden files and folders, such as `.ssh` and `.env`, and the data of the app stay closed in every folder, also behind
   a link.
 - What a site gives for download in the steps stays with the profile, the answer names it in `files`. A site can get it
   back in the same profile. It is deleted with the profile, the copy in the downloads folder is not.
 - Websites and `localhost` are open. Addresses of your own network, such as a router, open after the switch in
-  **Settings → AI agents**. The window of the app itself is always closed. A public name that leads into your network is
+  **Settings → For developers**. The window of the app itself is always closed. A public name that leads into your network is
   not noticed.
 
 A refused step has the reason in `refusal`: `file_closed`, `address_closed` or `site_silent`.

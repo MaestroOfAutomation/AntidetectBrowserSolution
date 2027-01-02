@@ -18,7 +18,12 @@ from antidetect.ai.structures import (
     StartPlan,
     Verdict,
 )
-from antidetect.gui.constants import DOUBLE_CLICK_SCRIPT, ROW_MENU_SCRIPT, WINDOW_NEEDED_TEXT
+from antidetect.gui.constants import (
+    DOUBLE_CLICK_SCRIPT,
+    ROW_CLICK_HANDLER,
+    ROW_MENU_SCRIPT,
+    WINDOW_NEEDED_TEXT,
+)
 from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.proxy_field import ProxyActions
 from antidetect.gui.slots import PICK_ROWS_HANDLERS
@@ -578,6 +583,36 @@ def test_right_click_opens_menu_of_row(place: str, picked_text: bool, is_menu: b
         handlers.contextmenu({{ target, clientX: 700, clientY: 100, preventDefault: () => done.push('own') }});
         console.log(JSON.stringify(done));
     """) == (['own', 'menu', '592px', '100px'] if is_menu else [])
+
+
+@pytest.mark.parametrize(('place', 'picked', 'presses', 'is_opened'), [
+    ('empty', '', [1], True),
+    ('text', '', [1], True),
+    ('text', 'word', [1, 2], False),
+    ('empty', 'word', [1], False),
+    ('tool', '', [1], False),
+    ('actions', '', [1], False),
+    ('checkbox', '', [1], False),
+])
+def test_click_on_row_opens_profile(place: str, picked: str, presses: list[int], is_opened: bool):
+    """Профиль открывает щелчок по всей строке: не по кнопкам, не рядом с галочкой и не тот, которым выделяют слово."""
+    assert run_node(f"""
+        const opened = [];
+        const window = {{}};
+        const emit = (row) => opened.push(row.profile_id);
+        const getSelection = () => ({{ isCollapsed: !{json.dumps(picked)} }});
+        const cell = {{
+          matches: () => {json.dumps(place)} === 'actions',
+          querySelector: () => {json.dumps(place)} === 'checkbox' ? {{}} : null,
+        }};
+        const target = {{
+          childNodes: {json.dumps(place)} === 'text' ? [{{ nodeType: 3, data: 'Berlin' }}] : [],
+          closest: (selectors) => selectors === 'td' ? cell : {json.dumps(place)} === 'tool' ? {{}} : null,
+        }};
+        const click = {ROW_CLICK_HANDLER};
+        for (const detail of {json.dumps(presses)}) click({{ target, detail }}, {{ profile_id: 'p1' }});
+        setTimeout(() => console.log(JSON.stringify(opened)), 300);
+    """) == (['p1'] if is_opened else [])
 
 
 async def test_failed_list_shows_only_them(tmp_path: Path):

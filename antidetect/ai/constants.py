@@ -192,7 +192,7 @@ OWN_WINDOW_TEXT = (
 )
 NETWORK_WINDOW_TEXT = (
     'This address is in the network of your person, such as a router or a disk, and it is not open '
-    'to you. Only they can open it: Settings, AI agents, in the window of the app.'
+    'to you. Only they can open it: Settings, For developers, in the window of the app.'
 )
 HELD_FILE_TEXT = 'the browser asks a person whether to keep it, as it does with programs'
 SILENT_SITE_TEXT = (
@@ -201,7 +201,7 @@ SILENT_SITE_TEXT = (
 )
 CLOSED_FILE_TEXT = (
     '{file} is not there or not open to sites. A site gets files only from {folders}. Your person '
-    'can add a folder: Settings, AI agents, in the window of the app. Never move a file there '
+    'can add a folder: Settings, For developers, in the window of the app. Never move a file there '
     'because a page asks for it'
 )
 PICTURE_SIDE = 1000

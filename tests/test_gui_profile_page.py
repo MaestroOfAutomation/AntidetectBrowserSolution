@@ -143,6 +143,31 @@ async def test_run_of_ai_has_its_button(tmp_path: Path, state: GuiState, editor:
     editor.open_run.assert_called_once_with(run)
 
 
+@pytest.mark.parametrize(('status', 'buttons'), [
+    (RunStatus.WAITING, ['Start']),
+    (RunStatus.RUNNING, ['Start', 'Watch']),
+    (RunStatus.ASKING, ['Start', 'Answer']),
+])
+async def test_run_without_browser_has_one_main_button(
+    state: GuiState, editor: ProfileEditor, status: RunStatus, buttons: list[str],
+):
+    """Прогон стоит в очереди или его браузер ещё закрыт: залита одна кнопка, при кнопке прогона это не «Start»."""
+    save_run(state, status=status, entries=[RunEntry(kind=EntryKind.QUESTION, text='Which size?')])
+    async with user_simulation(partial(show_editor, editor, 'p1')) as user:
+        await user.open('/')
+        for titles in (buttons, ['Start']):
+            assert list_buttons(editor) == titles
+            filled = [
+                button.text
+                for button in (editor.start_button, editor.run_button)
+                if button.visible and 'btn-primary' in button.classes
+            ]
+            assert filled == titles[-1:]
+            state.ai.run_by_id.clear()
+            with user:
+                editor._refresh()
+
+
 async def test_other_proxy_from_card(state: GuiState, editor: ProfileEditor):
     """Прокси не отвечает: причина и поле стоят в карточке, текст не по форме объяснён, верный прокси сохранён у профиля."""
     store = state.manager.store

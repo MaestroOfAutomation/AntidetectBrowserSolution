@@ -82,7 +82,7 @@ class ProfileStates:
 
         if run.status is RunStatus.ASKING:
             return cells | {
-                'state_text': say('Asks you'),
+                'state_text': say('Needs you'),
                 'state_look': 'asks',
                 'state_note': self.run_words.generate_text(run),
                 'action': 'answer',

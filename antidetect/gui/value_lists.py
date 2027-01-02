@@ -127,6 +127,7 @@ class ValueListsView:
         """
         Show the lists with the number of their lines.
         """
+        self.names_box.set_visibility(bool(count_by_name))
         self.names_box.clear()
         with self.names_box:
             for list_name, count in count_by_name.items():
