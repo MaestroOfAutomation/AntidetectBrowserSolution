@@ -198,6 +198,13 @@ class TaskRun(BaseModel):
         description='The runs of one start share it.',
         examples=['5b0d2c44'],
     )
+    first_run_id: str | None = Field(
+        default=None,
+        description=(
+            'For a run that the person has started with “Try again”: the run whose place it takes.'
+        ),
+        examples=['9e0b77d1'],
+    )
     task_id: str = Field(examples=['c81e728d'])
     profile_id: str = Field(examples=['7d3a51c2'])
     profile: str = Field(description='Name of the profile.', examples=['shop-1'])

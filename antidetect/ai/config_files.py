@@ -256,7 +256,7 @@ class ConfigFiles:
         Save a task of a file, the next start of its plan is counted by the clock of this computer.
         """
         if not keeps_plan:
-            task.plan.week_days = []
+            task.plan = task.plan.switch(is_on=False)
         task.planned = PlannedStart(next_at=task.plan.find_next(utc_now()))
         self.service.save_task(task)
 

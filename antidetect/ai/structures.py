@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 from datetime import datetime, time, timedelta
 from enum import StrEnum
 from pathlib import Path
-from typing import Annotated, Literal, NamedTuple
+from typing import Annotated, Literal, NamedTuple, Self
 
 from pydantic import (
     AliasChoices,
@@ -76,6 +76,7 @@ class ValueKind(StrEnum):
     CODE = 'code'
     TWO_FACTOR = 'two_factor'
     LOGIN = 'login'
+    FOUND = 'found'
 
 
 class TroubleKind(StrEnum):
@@ -494,6 +495,18 @@ class ValueSource(StoredModel):
         )
 
     @property
+    def can_be_typed(self) -> bool:
+        """
+        Check if a person can type the value in place of its source.
+        """
+        return self.kind in (
+            ValueKind.OWN,
+            ValueKind.LIST,
+            ValueKind.MADE,
+            ValueKind.PASSWORD,
+        )
+
+    @property
     def is_hidden(self) -> bool:
         """
         Check if the value is a password or a code, whatever its name says.
@@ -522,6 +535,14 @@ class ValueSource(StoredModel):
             raw_source = raw_source | {'symbols': ''}
 
         return raw_source
+
+
+class TryValue(NamedTuple):
+    """
+    Value of the next try, one without a text comes from its source again.
+    """
+    source: ValueSource
+    text: str
 
 
 class NewProfiles(StoredModel):
@@ -732,6 +753,8 @@ class AiRun(StoredModel):
     name_template: str = ''
     row_id: str = ''
     batch_id: str = ''
+    first_run_id: str = ''
+    kept_names: list[str] = Field(default_factory=list)
     # Rows of the same start that wait until the person has seen this run: ['new-2', 'new-3'].
     waiting_row_ids: list[str] = Field(default_factory=list)
     is_from_script: bool = False
@@ -772,6 +795,13 @@ class AiRun(StoredModel):
     cost_usd: float = 0.0
     duration_s: float = 0.0
     created_at: datetime = Field(default_factory=utc_now)
+
+    @property
+    def place_id(self) -> str:
+        """
+        Return the place of the run in its start, all its tries share it.
+        """
+        return self.first_run_id or self.run_id
 
     @property
     def own_answers(self) -> list[MadeUpValue]:
@@ -857,12 +887,45 @@ class StartPlan(StoredModel):
     Days and times when a task starts by itself, Monday is 0 and no days mean never.
     """
     week_days: list[int] = Field(default_factory=list)
+    # [0, 2, 4] of a plan that is off, 6.2 reads only 'week_days' and starts nothing then.
+    off_days: list[int] = Field(default_factory=list)
     clock_times: list[time] = Field(default_factory=lambda: [time(hour=9)])
     # 45 is '09:00, 09:45, 10:30' from the first to the last time, 0 is the times above.
     interval_min: int = 0
     first_time: time = time()
     last_time: time = time(hour=23, minute=59)
     max_delay_min: int = 0
+
+    @property
+    def is_on(self) -> bool:
+        """
+        Check if the plan starts its task at all.
+        """
+        return bool(self.week_days)
+
+    @property
+    def is_set(self) -> bool:
+        """
+        Check if the person has chosen days once, a plan that is off keeps them.
+        """
+        return bool(self.week_days or self.off_days)
+
+    def switch(self, is_on: bool) -> Self:
+        """
+        Return the plan turned on or off, its days and times stay for the next time.
+        """
+        if is_on is self.is_on:
+            return self
+
+        if is_on:
+            changes: dict[str, object] = {
+                'week_days': self.off_days or list(range(7)),
+                'off_days': [],
+            }
+        else:
+            changes = {'week_days': [], 'off_days': self.week_days}
+
+        return self.model_copy(update=changes)
 
     @property
     def is_over_midnight(self) -> bool:
@@ -1029,6 +1092,18 @@ class AiTask(StoredModel):
         Return the name of the task, or its text when it has none.
         """
         return self.name or self.prompt
+
+    @property
+    def run_prompt(self) -> str:
+        """
+        Return the text that a model gets: 'Write down {price}' -> 'Write down price'.
+        """
+        prompt: str = self.prompt
+        for name, source in self.source_by_name.items():
+            if source.kind is ValueKind.FOUND:
+                prompt = prompt.replace(f'{{{name}}}', name)
+
+        return prompt
 
     @property
     def row_ids(self) -> list[str]:

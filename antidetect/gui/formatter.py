@@ -5,6 +5,7 @@ from collections.abc import Iterable
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from antidetect.ai.structures import StartPlan
 from antidetect.constants import OWN_IP_THROWAWAY_TEXT, SESSION_LOGIN_REFUSED
 from antidetect.gui.constants import (
     BROWSER_ENDED_ERROR,
@@ -28,6 +29,7 @@ from antidetect.gui.constants import (
     SESSION_LOGIN_REFUSED_TEXT,
     SYSTEM_ERROR_PATTERN,
     WEEK_DAY_TITLES,
+    WHOLE_DAY_TEXT,
 )
 from antidetect.gui.language import LANGUAGE, say, say_decimal, say_finished
 from antidetect.network import NetworkCatalog
@@ -308,6 +310,45 @@ class Formatter:
         place: str = f'{geo.country_code} {geo.city or ""}'.strip()
 
         return LANGUAGE.catalog.name_place(place)
+
+    def plan_days(self, plan: StartPlan) -> str:
+        """
+        Return the days of a plan: 'Mon, Wed, Fri', '' for every day.
+        """
+        week_days: list[int] = plan.week_days or plan.off_days
+        if len(week_days) == len(WEEK_DAY_TITLES):
+            return ''
+
+        return self.join(
+            say(WEEK_DAY_TITLES[week_day])
+            for week_day in week_days
+        )
+
+    def plan(self, plan: StartPlan) -> str:
+        """
+        Return when a plan starts: 'Every day at 09:00', 'Every 45 min, Mon, Tue, 09:00–21:00'.
+        """
+        days: str = self.plan_days(plan)
+        if not plan.interval_min:
+            times: str = self.join(
+                f'{clock_time:%H:%M}'
+                for clock_time in plan.clock_times
+            )
+            if not days:
+                return say('Every day at {times}', times=times)
+
+            return say('{days} at {times}', days=days, times=times)
+
+        interval: str = say('Every {count} min', count=plan.interval_min)
+        if not plan.interval_min % 60:
+            interval = say('Every {count} h', count=plan.interval_min // 60)
+        hours: str = f'{plan.first_time:%H:%M}–{plan.last_time:%H:%M}'
+
+        return self.join(filter(None, [
+            interval,
+            days,
+            hours if hours != WHOLE_DAY_TEXT else '',
+        ]))
 
     @staticmethod
     def names(names: list[str]) -> str:

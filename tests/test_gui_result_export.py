@@ -1,6 +1,7 @@
 """Окно «Export the results»: какие прогоны и поля попадают в файл и что запоминается до следующего раза."""
 
 import json
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -27,6 +28,7 @@ from antidetect.gui.tasks import TasksPage
 from antidetect.manager import ProfileManager
 from tests.conftest import wait_until
 from tests.test_gui_cookies import find_button
+from tests.test_gui_extension_page import pick_menu
 
 NAMES = ('ann', 'bob', 'kim')
 
@@ -104,7 +106,7 @@ async def test_selected_runs_and_fields_go_into_file(state: GuiState):
         select(page, 'ann', 'kim')
         user.find('Export 2…').click()
         await user.should_see('Export the results')
-        assert list_pressed(user) == {'profile': '1', 'email': '2', 'password': '3', 'account': '4'}
+        assert list_pressed(user) == {'profile': '1', 'email': '2', 'password': '3', 'account': '4', 'outcome': '5'}
         user.find('No fields').click()
         assert not find_button(user, 'Download').enabled
         assert not find_button(user, 'Copy').enabled
@@ -128,7 +130,7 @@ async def test_all_runs_instead_of_selected(state: GuiState):
         await user.should_see('1 selected')
         press(user, 'password')
         user.find('All 3 shown').click()
-        assert list_pressed(user) == {'profile': '1', 'email': '2', 'account': '3'}
+        assert list_pressed(user) == {'profile': '1', 'email': '2', 'account': '3', 'outcome': '4'}
         assert len(find_button(user, 'Copy').props['data-copy'].splitlines()) == 4
 
 
@@ -174,7 +176,7 @@ def test_field_that_runs_lack_is_not_forgotten(state: GuiState):
     assert task.result_choice.columns == ['email', 'found: account']
     task.result_choice.columns = []
     export = ResultExport(service=state.ai, runs=[*state.ai.run_by_id.values()], selected_runs=[])
-    assert set(export.choice.columns) == {'profile', 'email', 'password', 'found: account', 'found: city'}
+    assert set(export.choice.columns) == {'profile', 'email', 'password', 'found: account', 'found: city', 'outcome'}
     export._remember()
     assert task.result_choice.columns == []
 
@@ -198,7 +200,7 @@ async def test_runs_of_several_tasks(state: GuiState):
     state.ai.save_task(AiTask(task_id='0000000b', prompt='Find the price'))
     save_run(state, name='eve', task_id='0000000b', price='749 €')
     export = ResultExport(service=state.ai, runs=[*state.ai.run_by_id.values()], selected_runs=[])
-    assert export.choice.columns[-2:] == ['found: account', 'found: price']
+    assert export.choice.columns[-3:] == ['found: account', 'found: price', 'outcome']
     assert export._generate_file_name() == 'ai-automation.csv'
     export.choice.columns = ['email']
     export._remember()
@@ -274,3 +276,107 @@ async def test_working_run_is_stopped_before_delete(state: GuiState, monkeypatch
         select(page, 'ann')
         user.find('Delete 1…').click()
         await user.should_see('What still works is stopped first.')
+
+
+def add_later_runs(state: GuiState, **changes) -> list[AiRun]:
+    """Неудача ann, затем удача ann и неясный прогон bob."""
+    ann = state.ai.run_by_id['ann']
+    failed = ann.model_copy(update={
+        'run_id': 'ann-old',
+        'verdict': Verdict.FAILED,
+        'verdict_reason': 'The password is wrong',
+        'result_by_name': {},
+        'created_at': ann.created_at - timedelta(hours=1),
+    } | changes)
+    state.ai._save_run(failed)
+    state.ai.run_by_id['bob'].verdict = Verdict.UNCLEAR
+    state.ai.run_by_id['bob'].verdict_reason = 'The page did not say it'
+
+    return [*state.ai.run_by_id.values()]
+
+
+def test_last_run_of_each_profile(state: GuiState):
+    """Прежняя неудача профиля в файл не идёт, у остальных стоят исход и причина."""
+    runs = add_later_runs(state)
+    export = ResultExport(service=state.ai, runs=runs)
+    assert sorted(run.run_id for run in export.runs) == ['ann', 'bob', 'kim']
+    assert export.choice.columns[-2:] == ['outcome', 'reason']
+    records = {line['profile']: (line['outcome'], line['reason']) for line in export.table.lines}
+    assert records == {
+        'Shop ann': ('success', ''),
+        'Shop bob': ('unclear', 'The page did not say it'),
+        'Shop kim': ('success', ''),
+    }
+    export = ResultExport(service=state.ai, runs=runs, selected_runs=[state.ai.run_by_id['ann-old']])
+    assert [run.run_id for run in export.runs] == ['ann-old']
+
+
+def test_history_of_schedule_goes_whole(state: GuiState):
+    """Задача по расписанию копит цены месяца: в файле все прогоны."""
+    runs = add_later_runs(state, is_planned=True)
+    assert len(ResultExport(service=state.ai, runs=runs).runs) == 4
+
+
+async def test_switch_of_last_runs(state: GuiState):
+    """Переключатель виден, только когда он что-то меняет, и говорит, сколько прогонов попадёт в файл."""
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await open_results(user, page)
+        user.find('Export…').click()
+        await user.should_see('All 3 shown')
+        await user.should_not_see('Only the last run of each profile')
+    add_later_runs(state)
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await open_results(user, page)
+        user.find('Export…').click()
+        await user.should_see('3 of 4 runs')
+        user.find('Only the last run of each profile').click()
+        await user.should_see('4 of 4 runs')
+        assert len(find_button(user, 'Copy').props['data-copy'].splitlines()) == 5
+
+
+async def test_rare_fields_wait_under_link(state: GuiState):
+    """Сразу видны исход, причина и время, остальное под «More fields». Выбранное прежде раскрывает их само."""
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await open_results(user, page)
+        user.find('Export…').click()
+        await user.should_see('outcome')
+        await user.should_see('started')
+        await user.should_not_see('last page')
+        user.find('More fields').click()
+        press(user, 'last page')
+        user.find('Copy').click()
+        user.find('Close').click()
+        user.find('Export…').click()
+        await user.should_see('last page')
+
+
+async def test_lines_have_no_outcome(state: GuiState):
+    """Строки «почта:пароль» уходят в другую программу: исход к ним не приписан, а в таблицу возвращается."""
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await open_results(user, page)
+        user.find('Export…').click()
+        await user.should_see('outcome')
+        user.find('Lines').click()
+        assert 'outcome' not in list_pressed(user)
+        user.find('CSV').click()
+        assert 'outcome' in list_pressed(user)
+        press(user, 'profile')
+        user.find('Lines').click()
+        assert list(list_pressed(user)) == ['email', 'password', 'account']
+
+
+async def test_export_of_shown_start(state: GuiState):
+    """Из прогонов задачи в файл два нажатия: «⋮» → «Export the results…», выбран только этот пуск."""
+    for name in NAMES:
+        state.ai.run_by_id[name].batch_id = 'b2' if name == 'kim' else 'b1'
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_start(state.ai.run_by_id['ann'])
+        pick_menu(user, 'Export the results…')
+        await user.should_see('All 2 shown')

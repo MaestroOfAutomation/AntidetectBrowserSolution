@@ -18,6 +18,7 @@ from antidetect.gui.constants import (
     DELETE_RUN_TEXT,
     DELETE_RUNS_TEXT,
     OPENING_RUN_TITLE,
+    RESULT_ROWS_HINT,
     RUN_GROUP_TITLES,
     RUN_TITLE_BY_STATUS,
     SECRET_DOTS,
@@ -166,14 +167,13 @@ class RunResults:
 
     def _list_runs(self) -> list[AiRun]:
         """
-        Return the runs of the search, the newest start first, its runs as they were started.
+        Return the last tries of the search, the newest start first, its runs as they were started.
         """
-        oldest_runs: list[AiRun] = sorted(
+        newest_runs: list[AiRun] = self.service.keep_last_tries(
             self.service.run_by_id.values(),
-            key=lambda run: run.created_at,
         )
         runs_by_batch: dict[str, list[AiRun]] = {}
-        for run in oldest_runs:
+        for run in reversed(newest_runs):
             if self.search in self._find_text(run) and self.task_id in ('', run.task_id):
                 runs_by_batch.setdefault(run.batch_id, []).append(run)
 
@@ -309,7 +309,7 @@ class RunResults:
             self._generate_row(run=run, value_names=value_names) | {'started': -index}
             for index, run in enumerate(shown_runs)
         ]
-        cost_usd: float = sum(run.cost_usd for run in shown_runs)
+        cost_usd: float = self.service.calculate_cost(shown_runs)
         cost_text: str = (
             say('{cost} for the AI', cost=ModelField.format_cost(cost_usd))
             if cost_usd
@@ -415,6 +415,7 @@ class RunResults:
             service=self.service,
             runs=self._list_shown(),
             selected_runs=self._list_selected(),
+            rows_hint=say(RESULT_ROWS_HINT),
         ).show()
 
     async def _ask_delete(self):
@@ -427,7 +428,7 @@ class RunResults:
 
         size_bytes: int = await asyncio.to_thread(
             self.service.measure_runs,
-            runs,
+            self.service.list_with_tries(runs),
         )
         is_big: bool = size_bytes >= 1_000_000
         size: str = BrowserDownload.generate_size_text(size_bytes)

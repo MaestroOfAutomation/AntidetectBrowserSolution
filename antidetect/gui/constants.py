@@ -115,6 +115,11 @@ AI_PROVIDER_TITLES: dict[str, str] = {
     'local': 'This computer',
     'other': 'Other',
 }
+TYPED_TASK_FIELDS: frozenset[str] = frozenset({
+    'name',
+    'prompt',
+    'text_by_name_by_profile',
+})
 TASK_PLACEHOLDER = (
     'What to do, in your words. For example: open tennis.example and book a court on the first '
     'evening of this week when one is free after 18:00. Use {name} and {email}. Write down the day,'
@@ -232,7 +237,9 @@ VALUE_KIND_TITLES: dict[str, str] = {
     ValueKind.CODE.value: '5sim code',
     ValueKind.TWO_FACTOR.value: '2FA code',
     ValueKind.LOGIN.value: 'From Logins',
+    ValueKind.FOUND.value: 'The AI finds it',
 }
+FOUND_VALUE_HINT = 'Nothing to type.'
 CELLS_HINT = 'Paste cells from Excel or Google Sheets into any cell, or'
 ONE_RUN_CELLS_HINT = 'Several runs? Paste rows of a spreadsheet into a field, or'
 NO_RUN_CELLS_HINT = 'A file with a column “profile” chooses the profiles and fills the values:'
@@ -271,14 +278,12 @@ AFTER_RUN_TITLES: dict[str, str] = {
 AFTER_RUN_HINT = 'A window that was open before the run, or has a tab of yours, stays open.'
 AT_ONCE_HINT = 'For all tasks together. A run that waits for you gives its place to the next one.'
 PLAN_TITLES: dict[str, str] = {
-    'never': 'Only when I press Start',
     'minutes': 'Every N minutes',
     'hours': 'Every N hours',
     'daily': 'Every day',
     'days': 'On chosen days',
 }
 WEEK_DAYS_BY_PLAN: dict[str, tuple[int, ...]] = {
-    'never': (),
     'minutes': (0, 1, 2, 3, 4, 5, 6),
     'hours': (0, 1, 2, 3, 4, 5, 6),
     'daily': (0, 1, 2, 3, 4, 5, 6),
@@ -403,8 +408,16 @@ DELETE_BIG_RUNS_TEXT = (
 SECRET_DOTS = '••••••••'
 TRIAL_HINT = 'Starts the first run alone, the others wait until you have seen how it goes'
 TRIAL_FAILED_TEXT = (
-    'The first run did not succeed. Change the task with “Repeat…”, or start the others as it is.'
+    'The first run did not succeed. Change the task with “Edit”, or start the others as it is.'
 )
+MAYBE_SENT_TEXT = (
+    'It may have sent the form already, then this would send it twice. Look at its last page first.'
+)
+SAME_NUMBER_HINT = (
+    'It is paid, and no other one is rented. When a site sends a new code, the AI asks you for it.'
+)
+TRY_KEEPS_TEXT = 'The values that you type yourself change in the task too.'
+TRY_ALL_TEXT = 'Each one works in its profile with the values that it had.'
 RUN_GROUP_TITLES: dict[str, str] = {
     'all': 'runs|All',
     'asking': 'Needs you',

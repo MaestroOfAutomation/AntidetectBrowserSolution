@@ -5,6 +5,10 @@ from antidetect.ai.constants import (
     CARD_NAME_PATTERN,
     SECRET_FIELD_PATTERN,
     SECRET_VALUE_PATTERN,
+    VALUE_END_PATTERN,
+    VALUE_JOINT_PATTERN,
+    WRITE_DOWN_PATTERN,
+    WRITTEN_DOWN_PATTERN,
 )
 from antidetect.secret_text import list_coded_forms
 
@@ -59,6 +63,30 @@ class ValueBook:
         """
         return cls.is_secret_field(name) or bool(
             re.search(SECRET_VALUE_PATTERN, name, re.IGNORECASE),
+        )
+
+    @staticmethod
+    def is_found_name(prompt: str, name: str) -> bool:
+        """
+        Check if a run finds a value itself: 'Write down {price}' -> True.
+        """
+        before, _, after = prompt.partition(f'{{{name}}}')
+        is_verb_before: bool = bool(
+            re.search(
+                f'{WRITE_DOWN_PATTERN}{VALUE_JOINT_PATTERN}$',
+                before,
+                re.IGNORECASE,
+            ),
+        )
+        if is_verb_before:
+            return bool(re.match(VALUE_END_PATTERN, after, re.IGNORECASE))
+
+        return bool(
+            re.match(
+                rf'(?:{VALUE_JOINT_PATTERN}(?<=\}}))?{WRITTEN_DOWN_PATTERN}',
+                after,
+                re.IGNORECASE,
+            ),
         )
 
     def is_secret(self, name: str) -> bool:
