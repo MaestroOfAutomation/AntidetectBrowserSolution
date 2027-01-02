@@ -123,6 +123,8 @@ def test_messages_of_core_are_translated(code: str, used_keys: set[str], monkeyp
         return find(english=english, count=count)
 
     monkeypatch.setattr(LANGUAGE.catalog, 'find', find_and_remember)
+    # Сообщение, которое уже перевёл другой тест, словарь берёт из памяти.
+    monkeypatch.setattr(LANGUAGE.catalog, 'finished_by_text', {})
     core_texts = list_core_texts()
     same_words = {text.text for text in core_texts if LANGUAGE.catalog.text_by_english.get(text.text) == text.text}
     assert same_words == SAME_WORDS_BY_CODE.get(code, set())
