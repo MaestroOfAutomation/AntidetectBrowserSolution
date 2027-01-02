@@ -1775,7 +1775,7 @@
   "Color": "颜色",
   "Downloading the extension…": "正在下载扩展…",
   "Link or folder of the extension": "扩展的链接或文件夹",
-  "Under 1 MB": "不到 1 MB",
+  "< 1 MB": "< 1 MB",
   "{number} cookies imported": "已导入 {number} 条 Cookies",
   "Planned warm-up did not start {moment}: {names}. {problem}.": "定时预热未能在{moment}开始：{names}。{problem}。",
   "Export {count} profiles with logins": "导出 {count} 个环境（含登录状态）",

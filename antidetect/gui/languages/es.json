@@ -2078,7 +2078,7 @@
   "Color": "Color",
   "Downloading the extension…": "Descargando la extensión…",
   "Link or folder of the extension": "Enlace o carpeta de la extensión",
-  "Under 1 MB": "< 1 MB",
+  "< 1 MB": "< 1 MB",
   "{number} cookies imported": {
     "one": "{number} cookie importada",
     "other": "{number} cookies importadas"

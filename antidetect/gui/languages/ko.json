@@ -1775,7 +1775,7 @@
   "Color": "색",
   "Downloading the extension…": "확장 프로그램 다운로드 중…",
   "Link or folder of the extension": "확장 프로그램 링크 또는 폴더",
-  "Under 1 MB": "1 MB 미만",
+  "< 1 MB": "< 1 MB",
   "{number} cookies imported": "쿠키 {number}개 가져옴",
   "Planned warm-up did not start {moment}: {names}. {problem}.": "{moment} 예약된 워밍업이 시작되지 않았습니다: {names}. {problem}.",
   "Export {count} profiles with logins": "프로필 {count}개 로그인 포함 내보내기",

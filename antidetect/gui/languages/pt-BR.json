@@ -2072,7 +2072,7 @@
   "Color": "Cor",
   "Downloading the extension…": "Baixando a extensão…",
   "Link or folder of the extension": "Link ou pasta da extensão",
-  "Under 1 MB": "< 1 MB",
+  "< 1 MB": "< 1 MB",
   "{number} cookies imported": {
     "one": "{number} cookie importado",
     "other": "{number} cookies importados"

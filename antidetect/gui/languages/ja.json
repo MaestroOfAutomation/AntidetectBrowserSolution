@@ -1775,7 +1775,7 @@
   "Color": "色",
   "Downloading the extension…": "拡張機能をダウンロードしています…",
   "Link or folder of the extension": "拡張機能のリンクまたはフォルダ",
-  "Under 1 MB": "1 MB未満",
+  "< 1 MB": "< 1 MB",
   "{number} cookies imported": "Cookie {number}件をインポートしました",
   "Planned warm-up did not start {moment}: {names}. {problem}.": "{moment}に予定していたウォームアップが始まりませんでした：{names}。{problem}。",
   "Export {count} profiles with logins": "プロファイル{count}個をログイン付きでエクスポート",

@@ -1775,7 +1775,7 @@
   "Color": "顏色",
   "Downloading the extension…": "正在下載擴充功能…",
   "Link or folder of the extension": "擴充功能的連結或資料夾",
-  "Under 1 MB": "不到 1 MB",
+  "< 1 MB": "< 1 MB",
   "{number} cookies imported": "已匯入 {number} 個 Cookie",
   "Planned warm-up did not start {moment}: {names}. {problem}.": "{moment} 的排程預熱沒有啟動：{names}。{problem}。",
   "Export {count} profiles with logins": "連同登入狀態匯出 {count} 個設定檔",

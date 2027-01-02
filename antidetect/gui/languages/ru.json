@@ -2250,7 +2250,7 @@
   "Color": "Цвет",
   "Downloading the extension…": "Загружаем расширение…",
   "Link or folder of the extension": "Ссылка на расширение или его папка",
-  "Under 1 MB": "Меньше 1 МБ",
+  "< 1 MB": "< 1 МБ",
   "{number} cookies imported": {
     "one": "Импортирован {number} cookie",
     "few": "Импортировано {number} cookies",

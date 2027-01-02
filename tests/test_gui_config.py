@@ -122,7 +122,7 @@ async def test_export_gives_file_with_everything(old: GuiState, state: GuiState,
     """Видно, сколько чего уедет. Слабый пароль и опечатка остаются в своих полях, с хорошим кнопка отдаёт один файл со всем."""
     async with open_section(old) as user:
         press_button(user, title=EXPORT_BUTTON)
-        for words in ('1 profile, 1 login', '1 proxy', '1 task', '1 run, Under 1 MB'):
+        for words in ('1 profile, 1 login', '1 proxy', '1 task', '1 run, < 1 MB'):
             await user.should_see(words)
         type_password(user, password='short')
         press_button(user, title='Export')

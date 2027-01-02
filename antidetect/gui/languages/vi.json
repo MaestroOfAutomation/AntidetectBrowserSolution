@@ -1775,7 +1775,7 @@
   "Color": "Màu",
   "Downloading the extension…": "Đang tải tiện ích…",
   "Link or folder of the extension": "Link hoặc thư mục của tiện ích",
-  "Under 1 MB": "Dưới 1 MB",
+  "< 1 MB": "< 1 MB",
   "{number} cookies imported": "Đã nhập {number} cookie",
   "Planned warm-up did not start {moment}: {names}. {problem}.": "Lịch nuôi {moment} đã không chạy: {names}. {problem}.",
   "Export {count} profiles with logins": "Xuất {count} profile kèm phiên đăng nhập",

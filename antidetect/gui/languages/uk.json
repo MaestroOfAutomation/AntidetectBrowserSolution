@@ -2245,7 +2245,7 @@
   "Color": "Колір",
   "Downloading the extension…": "Завантажуємо розширення…",
   "Link or folder of the extension": "Посилання на розширення або його папка",
-  "Under 1 MB": "До 1 МБ",
+  "< 1 MB": "< 1 МБ",
   "{number} cookies imported": {
     "one": "Імпортовано {number} файл cookie",
     "few": "Імпортовано {number} файли cookie",

@@ -1775,7 +1775,7 @@
   "Color": "Renk",
   "Downloading the extension…": "Uzantı indiriliyor…",
   "Link or folder of the extension": "Uzantının bağlantısı veya klasörü",
-  "Under 1 MB": "1 MB’tan az",
+  "< 1 MB": "< 1 MB",
   "{number} cookies imported": "{number} çerez içe aktarıldı",
   "Planned warm-up did not start {moment}: {names}. {problem}.": "Planlı ısıtma başlamadı ({moment}): {names}. {problem}.",
   "Export {count} profiles with logins": "{count} profili oturumlarıyla dışa aktar",
