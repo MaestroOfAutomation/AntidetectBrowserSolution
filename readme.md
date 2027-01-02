@@ -19,20 +19,27 @@ no telemetry.
 [Install](#install) · [Move in](#move-in-from-another-browser) · [Detectors](#tests-against-detectors) · [AI automation](#ai-automation) · [AI agents](#ai-agents-in-your-profiles) · [Logins](#logins-2fa-codes-and-passkeys) · [Proxies](#proxies) · [Scripts](#playwright-puppeteer-and-python) · [Everything](#everything-in-it) · [Limits](#limits) · [Telegram](https://t.me/maestroofautomation)
 
 <p>
-<img alt="An animated story: five Instagram accounts on one computer look like one computer. With ABS each account has its own profile and looks like another computer, and one sentence makes the AI reply to every comment in all five" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/media/five.webp">
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/media/top-narrow-dark.webp">
+  <source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/media/top-narrow-light.webp">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/media/top-dark.webp">
+  <img alt="The window of the app in motion. In four of 300 profiles the AI replies to new comments, each profile has its own city, IP and device. Watch opens the live screen of a profile. In the last one a person presses Take control, answers a customer and gives the browser back to the AI" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/media/top-light.webp">
+</picture>
 </p>
 
-<sub>An animated story with accounts that we made up, not a test at Instagram, which has nothing to do with this project.</sub>
+<sub>A drawing of the window, not a recording. The profiles, their addresses and the conversations are made up.</sub>
 
-**New in 6:** Claude Code, Codex and Cursor work in your profiles, profiles move in from eight antidetect browsers, one place for
-logins, passkeys and 2FA codes, 13 languages. [All changes](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/CHANGELOG.md)
+**New in 7:** a calmer window that says more, the live screen of a profile where you take the mouse from the AI and give it
+back, tables with columns of your width, and **Try again** for a run that went wrong. [All changes](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/CHANGELOG.md)
 
 ## What it does
 
 <p>
 <picture>
-  <source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/media/features-narrow.webp">
-  <img alt="AI runs your profiles: reply to every new comment, in five shops at once. Unlimited profiles for 0 dollars, no plans, no account. 14 of 14 detector sites and 5 of 5 bot protections passed, Cloudflare and Akamai among them. A separate PC for every account. Works with your AI agent: Claude Code, Codex, Cursor, OpenCode. 13 languages. Automatic profile warm-up: the profile googles things, reads sites and watches YouTube. Logins and 2FA codes, typed in any profile. Move in from Dolphin{anty}, AdsPower, Octo, GoLogin, Multilogin, MoreLogin, Vision and Undetectable, a beta. SMS verification: the number is rented, the code is typed. Sticky IPs from one login, 36 providers. A link of your VPN works as a proxy. No leaks: DNS, WebRTC, time zone. Playwright and Puppeteer connect in one line. macOS, Windows, Linux, Docker" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/media/features.webp">
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/media/mosaic-narrow-dark.webp">
+  <source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/media/mosaic-narrow-light.webp">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/media/mosaic-dark.webp">
+  <img alt="Unlimited profiles for 0 dollars: no plans, no account, no telemetry. 14 of 14 detector sites and 5 of 5 bot protections passed, Cloudflare and Akamai among them. Works with your AI agent: Claude Code, Codex, Cursor. Move in from Dolphin{anty}, AdsPower, Octo, GoLogin, Multilogin, MoreLogin, Vision and Undetectable, a beta. Sticky IPs from one proxy login, 36 providers, VPN links work too. No leaks: time zone, language, DNS and WebRTC follow the proxy. Automatic warm-up: the profile googles things, reads sites and watches YouTube. Logins, 2FA and SMS codes, typed in any profile. Runs on macOS, Windows, Linux and Docker. Playwright, Puppeteer and Python. 13 languages" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/media/mosaic-light.webp">
 </picture>
 </p>
 
@@ -79,7 +86,12 @@ is made, and a second import adds only the new ones.
 Sites recognize a computer by its graphics card, screen, fonts and sound. Cleared cookies and a new IP do not change that. ABS does.
 
 <p>
-<img alt="Ten profiles in Chrome are one computer to a site. Ten profiles in ABS are ten computers" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/media/ten.webp">
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/media/ten-narrow-dark.webp">
+  <source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/media/ten-narrow-light.webp">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/media/ten-dark.webp">
+  <img alt="Ten profiles in Chrome are one computer to a site: yours. Ten profiles in ABS are ten computers, each with its own graphics card and screen" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/media/ten-light.webp">
+</picture>
 </p>
 
 - **Real hardware:** over 19 000 Windows PCs, 700 Linux PCs and Macs. Pick one or let ABS draw it.
@@ -87,7 +99,8 @@ Sites recognize a computer by its graphics card, screen, fonts and sound. Cleare
 - **One story:** time zone, language and location match the IP of the proxy.
 
 <sub>Measured with the open source FingerprintJS 5.3 on one Mac on 24 December 2026: ten profiles of ABS got ten visitor numbers, Google
-Chrome and its incognito window got one. [What a page reads](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/abs.md#what-a-windows-profile-answers)</sub>
+Chrome and its incognito window got one. The computers in the picture are examples from the catalog of ABS, not the ten of this test.
+[What a page reads](https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/blob/main/docs/abs.md#what-a-windows-profile-answers)</sub>
 
 ## Tests against detectors
 
@@ -130,7 +143,12 @@ Find a new iPhone 17 with 256 GB at {shop} and write down its price.
 ```
 
 <p>
-<img alt="What does an iPhone cost? The AI finds a price in each of 15 countries, from 912 euros in Australia to 1,614 in Turkey. The whole run costs 7 cents" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/media/prices.webp">
+<picture>
+  <source media="(max-width: 600px) and (prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/media/prices-narrow-dark.webp">
+  <source media="(max-width: 600px)" srcset="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/media/prices-narrow-light.webp">
+  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/media/prices-dark.webp">
+  <img alt="Ask once: what does an iPhone cost? The AI brings prices from 15 countries, from 912 euros in Australia to 1,614 in Turkey. The whole run of 20 shops takes 8 minutes and costs 7 cents" src="https://raw.githubusercontent.com/MaestroOfAutomation/AntidetectBrowserSolution/main/docs/media/prices-light.webp">
+</picture>
 </p>
 
 <sub>A real run on 24 December 2026, 8 minutes long: 20 shops, here the cheapest one of each country, in euro.</sub>
@@ -140,6 +158,7 @@ Find a new iPhone 17 with 256 GB at {shop} and write down its price.
 - **Schedule:** every 10 minutes or every morning at nine, while the app is open.
 - **Like a person:** each profile moves the mouse and types in its own way, and never the same way twice.
 - **Cheaper repeats:** a second run makes about half the AI requests.
+- **Watch it live:** press **Take control** and the mouse is yours, then give the browser back and the AI goes on.
 - **You stay in control:** it asks at a captcha, before a payment that the task does not name, and when a run gets expensive.
 - **A verdict for each run:** success, failed or unclear, with the reason.
 - **Passwords stay out of the AI:** it gets only the name `{password}`.
