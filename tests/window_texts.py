@@ -83,7 +83,9 @@ SENTENCE_NAME_ENDS = (
     'sentences',
 )
 # Эти ошибки читает модель, драйвер или журнал.
-ENGLISH_ERRORS = frozenset({'ActionError', 'PhoneLineError', 'PlaywrightError', 'StopAsyncIteration'})
+ENGLISH_ERRORS = frozenset({
+    'ActionError', 'PageTakenError', 'PhoneLineError', 'PlaywrightError', 'StopAsyncIteration',
+})
 # Функции ядра, чьи готовые предложения показывает окно.
 CORE_FUNCTIONS: dict[str, tuple[str, ...]] = {
     'abs_install.py': ('describe_failure',),

@@ -31,8 +31,8 @@ from antidetect.gui.live_pictures import LivePictures
 from antidetect.gui.live_screen import LiveScreen
 from antidetect.gui.message_field import MessageField
 from antidetect.gui.next_try import TriesLine, TryAgainForm
-from antidetect.gui.profile_windows import ProfileWindows
 from antidetect.gui.plan_fields import PlanLine
+from antidetect.gui.profile_windows import ProfileWindows
 from antidetect.gui.run_details import RunDetails
 from antidetect.gui.run_pictures import RunPictures
 from antidetect.gui.run_results import RunResults
