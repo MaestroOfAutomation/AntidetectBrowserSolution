@@ -167,7 +167,7 @@ class WallCard:
                     on_click=partial(self.on_stop, self.profile_id),
                 )
                 self.stop_button.classes('btn-row')
-            self.site_label = ui.label().classes('hint cut')
+                self.site_label = ui.label().classes('hint cut')
 
 
 class WallView:

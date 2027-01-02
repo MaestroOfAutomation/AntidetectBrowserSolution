@@ -774,8 +774,9 @@ tr:hover .line-tool, .line-tool:focus-visible { opacity: 1; }
                     object-position: left top; }
 .wall-picture img:not([src]) { display: none; }
 .wall-picture .hint:not(:empty) { z-index: 1; padding: 2px 8px; border-radius: 4px; background: var(--surface); }
-.wall-line { display: flex; align-items: center; gap: var(--gap-s); min-width: 0; min-height: 24px; }
-.wall-line > .cut { flex: 1 1 0; }
+.wall-line { min-width: 0; display: grid; grid-template: 24px 16px / 4px minmax(0, 1fr) auto; align-items: center;
+             column-gap: var(--gap-s); }
+.wall-line > .hint { grid-column: 2 / -1; line-height: 16px; }
 .wall-line .btn-row { min-height: 24px; padding: 0 var(--gap-s); font-size: 12px; }
 .wall-card:hover .btn-row { border-color: var(--line-control); }
 .wall-look { position: absolute; z-index: 1; top: 8px; right: 8px; padding: 2px 8px; border-radius: 4px;

@@ -84,10 +84,14 @@
 .group-title { font-size: 16px; line-height: 24px; font-weight: 600; }
 .steps, .run-details { flex: 1 1 0; min-height: 0; margin: -10px -10px 0; overflow-y: auto; }
 .run-details { padding: 0 10px 20px; }
+/* One column of times for all steps: '1:02:03' is wider than '0:08'. */
+.steps { display: grid; grid-template-columns: minmax(46px, max-content) minmax(0, 1fr); column-gap: var(--gap-s);
+         align-content: start; }
 .run-details > .section-title:not(:first-child) { padding-top: var(--gap-m); }
-.step-row { width: 100%; display: grid; grid-template-columns: 36px minmax(0, 1fr); column-gap: var(--gap-s); padding: 5px 10px 7px;
-            border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; text-align: left;
-            cursor: pointer; }
+/* Trap: a text with 'overflow: hidden' counts as 0 in an automatic row, the time beside it then adds an empty line. */
+.step-row { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; grid-auto-rows: max-content;
+            padding: 5px 10px 7px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit;
+            text-align: left; cursor: pointer; }
 .step-row:hover { background: var(--hover); }
 .step-row.picked { background: var(--selected); }
 .step-time { grid-row: 1 / span 2; font-size: 12px; line-height: 20px; color: var(--text-2); font-variant-numeric: tabular-nums; }

@@ -61,7 +61,7 @@ class RunCard:
         question: RunEntry = self.run.entries[-1]
         with self.answer_box:
             if question.answers:
-                with ui.element('div').classes('answer-line'):
+                with ui.element('div').classes('sheet-line'):
                     for answer in question.answers:
                         Buttons.default(
                             say_finished(answer),

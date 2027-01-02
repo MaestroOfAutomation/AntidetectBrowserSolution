@@ -15,7 +15,7 @@
 [data-mode=driven] .screen-tab:not(.shown) { color: var(--on-accent); cursor: pointer; }
 [data-mode=driven] .screen-tab:not(.shown):hover { background: color-mix(in srgb, var(--on-accent) 16%, transparent); }
 [data-mode=driven] :is(.screen-tab:not(.shown), .screen-tab-list) > .q-btn.btn-icon .q-icon { color: var(--on-accent); }
-.screen-mark, .screen-take { flex: none; display: flex; align-items: center; gap: 6px; padding: 0 4px; font-weight: 600;
+.screen-mark, .screen-take { flex: none; display: flex; align-items: center; gap: 6px; padding: 0 5px; font-weight: 600;
                              white-space: nowrap; }
 .screen-mark .muted { font-weight: 400; }
 .screen-mark .q-icon { font-size: 16px; }
@@ -28,7 +28,7 @@
 
 .screen-line { flex: none; display: flex; align-items: center; gap: 2px; height: 40px; padding: 0 8px; background: var(--bg);
                border-bottom: 1px solid var(--line); }
-.screen-address { flex: 1 1 0; min-width: 0; padding: 0 8px; color: var(--text-2); }
+.screen-address { flex: 1 1 0; min-width: 0; padding: 0 10px; color: var(--text-2); }
 .screen-field { flex: 1 1 0; min-width: 0; margin: 0 4px; }
 .screen-field.q-field .q-field__control { height: 28px; min-height: 28px; padding: 0 12px; border-radius: 14px;
                                   background: var(--chip, color-mix(in srgb, var(--text) 7%, var(--bg))); }
