@@ -318,8 +318,18 @@
   "Keep one IP off": "Не держать один IP",
   "IP of the address": "IP из адреса",
   "New IP, turns on Keep one IP": "Новый IP, включит «Держать один IP»",
-  "{count} working": "работают: {count}",
-  "{count} not checked": "не проверены: {count}",
+  "{count} working": {
+    "one": "{count} работает",
+    "few": "{count} работают",
+    "many": "{count} работают",
+    "other": "{count} работают"
+  },
+  "{count} not checked": {
+    "one": "{count} не проверен",
+    "few": "{count} не проверены",
+    "many": "{count} не проверено",
+    "other": "{count} не проверены"
+  },
   "Checking, {left_count} of {count} profiles left": {
     "one": "Идёт проверка, осталось {left_count} из {count}",
     "few": "Идёт проверка, осталось {left_count} из {count}",
@@ -333,8 +343,13 @@
     "many": "Поиску подходят {found_count} из {count}",
     "other": "Поиску подходят {found_count} из {count}"
   },
-  "{count} failed": "не работают: {count}",
-  "{count} with the same IP": "с тем же IP: {count}",
+  "{count} failed": {
+    "one": "{count} не работает",
+    "few": "{count} не работают",
+    "many": "{count} не работают",
+    "other": "{count} не работают"
+  },
+  "{count} with the same IP": "{count} с тем же IP",
   "Copy with the password": "Копировать с паролем",
   "{name} was deleted before it opened.": "Профиль {name} удалили до запуска.",
   "{now} now, {before} before.": "Сейчас {now}, раньше {before}.",
