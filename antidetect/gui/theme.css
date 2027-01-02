@@ -846,7 +846,7 @@ body:has(.tasks:not(.one, .hidden, .hidden *)) .q-notification { max-width: 220p
 @media (max-width: 639px) {
   .page-header { flex-wrap: wrap; height: auto; min-height: 48px; padding-block: var(--gap-s); }
   .page-header .search { flex: 1 1 120px; }
-  .page-header > .space { flex-grow: 0; }
+  .page-header:has(.search:not(.hidden, .hidden *)) > .space { flex-grow: 0; }
   .page-header .segments.plain { flex-wrap: wrap; }
   .browser-row { grid-template-columns: minmax(0, 1fr); row-gap: var(--gap-xs); }
   .browser-row > .sheet-line { padding-left: var(--check-indent); }

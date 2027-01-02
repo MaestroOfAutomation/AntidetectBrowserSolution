@@ -1,8 +1,8 @@
 /* The form of a task: the fields scroll on the left, the card of the start stays on the right. */
 .form-body { --form-label: 96px; flex: 1 1 0; min-height: 0; display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr) 356px;
              gap: 32px; padding: var(--gap-m) var(--page-pad) 20px; }
-.form-fields { min-width: 0; overflow-y: auto; margin: 0 -12px; display: flex;
-               padding: 0 max(0px, 12px - var(--bar, 0px)) var(--gap-xs) 12px;
+.form-fields { min-width: 0; overflow-y: auto; margin: 0 calc(-1 * var(--page-pad)) 0 -12px; display: flex;
+               padding: 0 max(0px, var(--page-pad) - var(--bar, 0px)) var(--gap-xs) 12px;
                flex-direction: column; gap: 20px; }
 .form-fields > * { flex: none; }
 .form-fields > .sheet { gap: 20px; }
