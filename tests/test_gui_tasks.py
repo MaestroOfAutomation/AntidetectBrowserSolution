@@ -610,7 +610,7 @@ async def test_connect_an_ai_in_settings(state: GuiState):
     settings_page = AiSettings(state)
     async with user_simulation(settings_page.render) as user:
         await user.open('/')
-        await user.should_see('No AI yet.')
+        await user.should_see('No AI yet')
         user.find('Connect an AI…').click()
         await user.should_see('Create a key at Venice')
         dialog = settings_page.source_dialog

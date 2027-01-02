@@ -93,7 +93,7 @@ def test_deleted_proxy_makes_problem(state: GuiState):
     ('fields', 'lines', 'action'),
     [
         ({'status': RunStatus.RUNNING}, ('AI task', 'Compare prices', 'go'), 'watch'),
-        ({'status': RunStatus.ASKING}, ('Asks you', 'Which size?', 'asks'), 'answer'),
+        ({'status': RunStatus.ASKING}, ('Needs you', 'Which size?', 'asks'), 'answer'),
         ({'status': RunStatus.RUNNING, 'is_page_taken': True}, ('Waits for you', 'You took control', 'asks'), 'give_back'),
         ({'status': RunStatus.ASKING, 'is_page_taken': True}, ('Waits for you', 'You took control', 'asks'), 'give_back'),
     ],

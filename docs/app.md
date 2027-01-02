@@ -130,7 +130,7 @@ A switch in Settings → Behaviour turns it off, the text about the versions the
   **Restart**. A profile that runs on an older ABS than the installed one offers **Restart to update**
   in its row.
 - A row says where sites see the profile, on which device and what it does: **Open** and for how long, an **AI task**,
-  **Asks you**, **Warming up**, **Did not open** with the reason, or when it was open last and what for. Those that need
+  **Needs you**, **Warming up**, **Did not open** with the reason, or when it was open last and what for. Those that need
   you stand first, then the open ones, then the rest by their last start. A click on the title of a column sorts by it,
   the third click brings this order back. The words above the list show only some: **Open**, **Needs you**, a tag.
 - **⋮** in the row of a profile has what people do every day. **Copy** in it has the clone, the template, the export and
@@ -1142,8 +1142,8 @@ what you want there, and it opens the pages, reads them, clicks and types. No ke
   press **Done, go on**.
 - **Disconnect** works at once, also in a program that is open.
 - It can do what you can in your profiles, also where you are logged in. It does not see cookies and proxy passwords.
-- Sites get files from it only out of the folder where you have started it and out of the folder in **Settings → AI
-  agents**, where you can add more. It opens websites and `localhost`, your router and disks only when you allow it
+- Sites get files from it only out of the folder where you have started it and out of the folder in
+  **Settings → For developers**, where you can add more. It opens websites and `localhost`, your router and disks only when you allow it
   there.
 - What it downloads is in your downloads folder. The copy that it works with stays with the profile and is deleted with
   it.

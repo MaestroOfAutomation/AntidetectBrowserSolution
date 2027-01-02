@@ -46,6 +46,7 @@ from antidetect.gui.constants import (
     WIDEVINE_MISSING_TEXT,
 )
 from antidetect.gui.device import DeviceFields
+from antidetect.gui.folded_row import FoldedRow
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import LANGUAGE, say, say_finished, say_titles
 from antidetect.gui.run_webhook import WebhookField
@@ -104,6 +105,11 @@ class SettingsPage:
             typed_fields=TYPED_SETTINGS_FIELDS,
         )
         self.save_status: SaveStatus = SaveStatus(self.autosave)
+        self.row_by_part: dict[str, FoldedRow] = {
+            'ai': self.ai_settings.ai_row,
+            'phone-numbers': self.ai_settings.sim_row,
+            'webhook': self.webhook_field.row,
+        }
         self.shown_key: tuple[object, ...] | None = None
         self.browsers_box: ui.element | None = None
         self.developer_expansion: ui.expansion | None = None
@@ -486,10 +492,12 @@ class SettingsPage:
 
     def show_part(self, name: str):
         """
-        Scroll the page to one of its parts, also to one of the closed section: 'webhook', 'api'.
+        Scroll the page to one of its parts and open it: 'webhook', 'api'.
         """
         if name in DEVELOPER_PARTS:
             self.developer_expansion.open()
+        if name in self.row_by_part:
+            self.row_by_part[name].open_fields()
         ui.run_javascript(
             f'document.querySelector(\'[data-part="{name}"]\')'
             '.scrollIntoView({block: "center"})',
@@ -699,6 +707,7 @@ class SettingsPage:
         )
         with self.developer_expansion:
             self._add_api_section()
+            self.agent_settings.render()
             self._add_folders_section()
             self._add_paths_section()
 
@@ -740,10 +749,11 @@ class SettingsPage:
             with PropertySheet.add_section(title=say('Browser of new profiles'), part='browsers'):
                 self.browsers_box = ui.element('div').classes('w-full')
             self._add_behaviour_section()
-            self.ai_settings.render()
-            self.webhook_field.render()
-            self.agent_settings.render()
-            self.config_section.render()
+            with PropertySheet.add_section(say('AI automation')):
+                self.ai_settings.render()
+                self.webhook_field.render()
+            with ui.element('div').classes('settings-section'):
+                self.config_section.render()
             self._add_developer_section()
             self._add_about_section()
         self._refresh()

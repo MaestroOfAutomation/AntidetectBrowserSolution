@@ -480,7 +480,7 @@ a:hover, .nicegui-link:hover { text-decoration: underline; opacity: 1; }
                  justify-content: center; gap: var(--gap-s); }
 .sheet-control > * + :is(.hint, .text-line) { margin-top: calc(var(--gap-xs) - var(--gap-s)); }
 :is(.dialog, .sheet, .settings-section) > :is(.q-field, .segments, .q-toggle, .typed-line) + .hint,
-.settings-section > .sheet-line:not(.links) + .hint {
+.settings-section > .sheet-line:not(.links) + .hint, .folded-fields > .sheet-line:not(.links) + .hint {
   margin-top: calc(var(--gap-xs) - var(--gap-m)); }
 :is(.sheet, .settings-section, .sheet-control, .dialog) > .q-toggle + .hint { padding-left: var(--switch-indent); }
 .sheet-control > .path:first-child, .sheet-control > .sheet-line:first-child > .path { padding: 6px 0; }
@@ -678,10 +678,18 @@ tr:hover .line-tool, .line-tool:focus-visible { opacity: 1; }
 .q-tab-panel > .page-text { padding: 0 var(--page-pad); }
 .settings { max-width: 760px; display: flex; flex-direction: column; }
 .settings-section { padding: var(--gap-l) 0; display: flex; flex-direction: column; gap: var(--gap-m); }
-.settings > .settings-section > .section-title, .library-shelf-title { font-size: 16px; line-height: 24px; font-weight: 600; }
+.settings > .settings-section > .section-title, .settings > .settings-section > .q-expansion-item__container > .section-title,
+.library-shelf-title { font-size: 16px; line-height: 24px; font-weight: 600; }
 .settings-section .settings-section { width: 100%; padding-block: var(--gap-s) 0; }
 .settings .sheet-row { grid-template-columns: 160px minmax(0, 1fr); }
 .settings-section .settings-section:last-child { padding-bottom: 0; }
+.folded-row .words-line + .hint { margin-top: -10px; }
+.folded-row .hint:empty { display: none; }
+.folded-row .words-line { gap: var(--gap-l); }
+.folded-row .words { padding: 6px 0; }
+.folded-fields { padding: var(--gap-m) 0 var(--gap-m) 160px; }
+.folded-fields .sheet-row { grid-template-columns: minmax(0, 1fr); }
+.folded-fields > div:empty { display: none; }
 .ai-model { width: 100%; }
 .ai-number, .number-field { width: 120px; }
 .ai-number .q-field__prefix, .typed-line .q-field__prefix { padding: 0 6px 0 0; line-height: 32px; color: var(--text-2); }
@@ -850,6 +858,7 @@ body:has(.tasks:not(.one, .hidden, .hidden *)) .q-notification { max-width: 220p
   .page-header .segments.plain { flex-wrap: wrap; }
   .browser-row { grid-template-columns: minmax(0, 1fr); row-gap: var(--gap-xs); }
   .browser-row > .sheet-line { padding-left: var(--check-indent); }
+  .folded-fields { padding-left: 0; }
 }
 @layer overrides {
   .q-menu.at-pointer { inset: var(--pointer-top) auto auto var(--pointer-left) !important; translate: none !important;

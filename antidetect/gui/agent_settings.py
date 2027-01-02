@@ -55,7 +55,7 @@ class AgentSettings:
         Add the section to the current container.
         """
         files_path: Path = self.store.agent_files_path
-        with PropertySheet.add_section(say('AI agents')):
+        with PropertySheet.add_section(title=say('AI agents'), part='agent-files'):
             with PropertySheet.add_row(say('Files for sites')):
                 with ui.element('div').classes('sheet-line value-line'):
                     ui.label(str(files_path)).classes('mono path')
