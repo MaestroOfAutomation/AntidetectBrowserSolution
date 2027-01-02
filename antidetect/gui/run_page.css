@@ -8,14 +8,15 @@
 .run-head { gap: var(--gap-s); }
 .run-head > .btn-icon { margin-left: -8px; }
 .run-head > .page-title { flex: 0 1 auto; }
-.run-state { flex: 0 1 auto; min-width: 0; display: flex; align-items: center; gap: 7px; font-weight: 500; }
+.run-state { flex: none; max-width: 50%; display: flex; align-items: center; gap: 7px; font-weight: 500; }
 .run-state.go { color: var(--accent); }
 .run-state.muted { color: var(--text-2); }
 .run-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
 .run-buttons { flex: none; display: flex; align-items: center; gap: var(--gap-s); }
 .run-about { flex: none; display: flex; align-items: center; gap: 0 20px; height: 28px; padding: var(--gap-xs) var(--page-pad) 0;
              color: var(--text-2); white-space: nowrap; overflow: hidden; }
-.run-about > :first-child { flex: 0 1 auto; max-width: 50%; }
+.run-about > * { flex: none; }
+.run-about > :first-child { flex: 0 1 auto; min-width: 120px; max-width: 50%; }
 .run-sheet > .run-offer { min-height: 40px; margin: var(--gap-s) var(--page-pad) 0; padding: 4px var(--gap-m); border: 0;
                           border-radius: 10px; background: var(--chip); }
 
@@ -40,8 +41,10 @@
 
 .run-found { flex: none; display: flex; flex-wrap: wrap; gap: var(--gap-m) var(--gap-xl); padding-top: 14px; }
 .found-cell { flex: 1 1 110px; min-width: 0; max-width: 280px; }
+.found-cell:only-child { max-width: none; }
 .found-value { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 1; -webkit-box-orient: vertical; font-size: 16px;
                line-height: 24px; font-weight: 600; overflow-wrap: anywhere; white-space: pre-line; }
+.found-cell:only-child > .found-value { -webkit-line-clamp: 4; }
 .found-value.whole { display: block; max-height: 192px; overflow-y: auto; }
 .found-value.none { font-weight: 400; font-size: 14px; color: var(--text-2); }
 .run-more { flex: none; display: flex; flex-wrap: wrap; gap: 0 var(--gap-l); padding-top: var(--gap-s); }
@@ -68,6 +71,8 @@
 .question { background: color-mix(in srgb, var(--warn) 10%, transparent); }
 .question-title { font-weight: 600; color: var(--warn); }
 .question-text { max-height: 200px; margin-top: -6px; overflow-y: auto; overflow-wrap: anywhere; white-space: pre-line; }
+.answer-line { display: flex; flex-wrap: wrap; gap: var(--gap-s); }
+.answer-line > .q-btn { max-width: 100%; }
 .question .q-btn.btn-default { background: var(--bg); }
 .driving { background: var(--selected); }
 .driving-title, .know-title { font-weight: 600; }
@@ -79,10 +84,14 @@
 .group-title { font-size: 16px; line-height: 24px; font-weight: 600; }
 .steps, .run-details { flex: 1 1 0; min-height: 0; margin: -10px -10px 0; overflow-y: auto; }
 .run-details { padding: 0 10px 20px; }
+/* One column of times for all steps: '1:02:03' is wider than '0:08'. */
+.steps { display: grid; grid-template-columns: minmax(46px, max-content) minmax(0, 1fr); column-gap: var(--gap-s);
+         align-content: start; }
 .run-details > .section-title:not(:first-child) { padding-top: var(--gap-m); }
-.step-row { width: 100%; display: grid; grid-template-columns: 36px minmax(0, 1fr); column-gap: var(--gap-s); padding: 5px 10px 7px;
-            border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit; text-align: left;
-            cursor: pointer; }
+/* Trap: a text with 'overflow: hidden' counts as 0 in an automatic row, the time beside it then adds an empty line. */
+.step-row { grid-column: 1 / -1; display: grid; grid-template-columns: subgrid; grid-auto-rows: max-content;
+            padding: 5px 10px 7px; border: 0; border-radius: 8px; background: none; color: var(--text); font: inherit;
+            text-align: left; cursor: pointer; }
 .step-row:hover { background: var(--hover); }
 .step-row.picked { background: var(--selected); }
 .step-time { grid-row: 1 / span 2; font-size: 12px; line-height: 20px; color: var(--text-2); font-variant-numeric: tabular-nums; }

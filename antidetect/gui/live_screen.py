@@ -24,6 +24,7 @@ from antidetect.gui.constants import EMPTY_TAB_URL, GIVEN_FILE_SIZE_LIMIT
 from antidetect.gui.language import say
 from antidetect.gui.page_screens import PageScreens
 from antidetect.gui.run_pictures import RunPictures
+from antidetect.gui.run_words import RunWords
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import (
     ScreenMode,
@@ -49,7 +50,6 @@ class LiveScreen:
         self.state: GuiState = state
         self.drivers: PageDrivers = state.ai.drivers
         self.on_change: Callable[[], object] = on_change
-        # No page around it has the button that takes control.
         self.is_alone: bool = is_alone
         self.profile_id: str = ''
         self.run: AiRun | None = None
@@ -61,7 +61,6 @@ class LiveScreen:
         self.title_by_page: dict[Page, str] = {}
         self.pages: list[Page] = []
         self.titles_at: float = 0.0
-        # Another window and the end of the browser change it too.
         self.known_mode: ScreenMode | None = None
         self.looked_at: float = 0.0
         self.shown_state: tuple[object, ...] = ()
@@ -84,6 +83,7 @@ class LiveScreen:
         self.hint_label: ui.label | None = None
         self.over_box: ui.element | None = None
         self.silent_label: ui.label | None = None
+        self.soon_label: ui.label | None = None
 
     @property
     def is_open(self) -> bool:
@@ -114,7 +114,7 @@ class LiveScreen:
     @property
     def is_left(self) -> bool:
         """
-        Check if the AI waits for its page and nobody drives it: the person has left the window.
+        Check if the AI waits for its page while nobody drives it.
         """
         return (
             self.is_open
@@ -139,7 +139,11 @@ class LiveScreen:
         if not self.is_open:
             return ScreenMode.ENDED
 
-        return ScreenMode.HELD if self.drivers.find_driver(self.profile_id) else ScreenMode.LIVE
+        return (
+            ScreenMode.HELD
+            if self.drivers.find_driver(self.profile_id)
+            else ScreenMode.LIVE
+        )
 
     @staticmethod
     def _describe_address(url: str) -> str:
@@ -205,7 +209,11 @@ class LiveScreen:
         shown_page: Page | None = self._find_page()
         if self.mode is ScreenMode.STEP or not shown_page:
             host: str = self._generate_address().partition('/')[0]
-            return [ScreenTab(title=host, is_shown=True, page=None)] if host else []
+            return (
+                [ScreenTab(title=host, is_shown=True, page=None)]
+                if host
+                else []
+            )
 
         return [
             ScreenTab(
@@ -234,13 +242,19 @@ class LiveScreen:
         Read the titles of the tabs when somebody looks at them.
         """
         is_early: bool = monotonic() - self.titles_at < self.watch_interval_s
-        self.pages = self.drivers.list_tabs(self.profile_id) if self.is_open else []
+        self.pages = (
+            self.drivers.list_tabs(self.profile_id)
+            if self.is_open
+            else []
+        )
         is_watched: bool = self.state.screens.is_watched(self.profile_id)
         if is_early or not self.pages or not is_watched:
             return
 
         self.titles_at = monotonic()
-        titles: list[str] = await asyncio.gather(*map(self._read_title, self.pages))
+        titles: list[str] = await asyncio.gather(
+            *map(self._read_title, self.pages),
+        )
         self.title_by_page = dict(zip(self.pages, titles, strict=True))
 
     async def take(self):
@@ -302,7 +316,6 @@ class LiveScreen:
             if not driver or self.is_taking:
                 return
 
-            # The text of this error has what the person types.
             try:
                 step: HandStep = HandStep.model_validate(raw_step)
 
@@ -325,7 +338,7 @@ class LiveScreen:
             return
 
         self.keys_field.run_method('focus')
-        await self.driver.open(address)
+        await self.driver.open_address(address)
 
     async def _move(self, move: Callable[[PageDriver], object]):
         """
@@ -405,7 +418,7 @@ class LiveScreen:
         with self.tabs_box:
             for tab in tabs:
                 self._add_tab(tab=tab, can_close=len(tabs) > 1)
-            # A new tab would bring the window of a profile over the other programs.
+            # Trap: Chrome brings its window over the other programs with a new tab.
             if self.driver and not self.driver.has_window:
                 Buttons.icon(
                     icon='add',
@@ -444,9 +457,10 @@ class LiveScreen:
                     on_click=self._return_to_live,
                 )
                 ui.label(self.step.time_text).classes('muted')
-            else:
-                title: str = say('The last page') if self.run else say('The browser is closed')
-                ui.label(title).classes('muted')
+            elif not self.run:
+                ui.label(say('The browser is closed')).classes('muted')
+            elif RunPictures.find_last(self.run):
+                ui.label(say('The last page')).classes('muted')
 
     def _show_take_button(self, mode: ScreenMode):
         """
@@ -622,6 +636,7 @@ class LiveScreen:
             if name:
                 picture_url = RunPictures.generate_url(run=self.run, name=name)
         self.image.set_visibility(bool(picture_url))
+        self.soon_label.set_visibility(self.run is not None and not picture_url)
         if picture_url:
             self.image.props['src'] = picture_url
         if mode in (ScreenMode.STEP, ScreenMode.ENDED):
@@ -643,6 +658,17 @@ class LiveScreen:
             return
 
         mode: ScreenMode = self.mode
+        last_picture: str | None = (
+            RunPictures.find_last(self.run)
+            if self.run
+            else None
+        )
+        has_page: bool = (
+            not self.run
+            or RunWords.is_working(self.run)
+            or bool(last_picture)
+        )
+        self.box.set_visibility(has_page)
         tabs: list[ScreenTab] = self._list_tabs()
         address: str = self._generate_address()
         self._show_over()
@@ -656,7 +682,7 @@ class LiveScreen:
             address,
             self.is_large,
             self.step,
-            self.run and RunPictures.find_last(self.run),
+            last_picture,
             self.has_ai,
         )
         if shown_state == self.shown_state:
@@ -688,7 +714,10 @@ class LiveScreen:
         """
         Show a profile or the work of its AI, call it again when something may have changed there.
         """
-        is_other: bool = profile_id != self.profile_id or (run is None) != (self.run is None)
+        is_other: bool = (
+            profile_id != self.profile_id
+            or (run is None) != (self.run is None)
+        )
         if is_other or (run and self.run and run.run_id != self.run.run_id):
             self.leave()
             self.step = None
@@ -711,7 +740,11 @@ class LiveScreen:
         Follow the page, its tabs and the person who drives it.
         """
         driver: PageDriver | None = self.driver
-        pause_s: float = self.drive_interval_s if driver else self.watch_interval_s
+        pause_s: float = (
+            self.drive_interval_s
+            if driver
+            else self.watch_interval_s
+        )
         is_early: bool = monotonic() - self.looked_at < pause_s * 0.9
         if is_early or not self.profile_id:
             return
@@ -752,7 +785,10 @@ class LiveScreen:
                 move_button.classes(f'screen-move {look}')
             self.address_label = ui.label().classes('screen-address cut')
             self.address_input = ui.input().classes('screen-field')
-            self.address_input.props('borderless dense autocomplete=off spellcheck=false')
+            self.address_input.props(
+                'borderless dense autocomplete=off spellcheck=false',
+                remove='outlined',
+            )
             PropertySheet.name_control(self.address_input, say('Address'))
             self.address_input.on('focus', self._begin_address)
             self.address_input.on('blur', self._end_address)
@@ -784,9 +820,11 @@ class LiveScreen:
             self.hint_label = ui.label().classes('screen-hint').props('aria-hidden=true')
             self.silent_label = ui.label(say('The page does not answer.'))
             self.silent_label.classes('screen-silent')
+            self.soon_label = ui.label(say('Its page will show up here.')).classes('screen-soon')
             self.over_box = ui.element('div').classes('screen-over')
         self.over_box.set_visibility(False)
         self.silent_label.set_visibility(False)
+        self.soon_label.set_visibility(False)
 
     def render(self):
         """
@@ -827,7 +865,8 @@ class ScreenDialog:
         Show the page of a profile until the dialog closes.
         """
         screen: LiveScreen = LiveScreen(state=self.state, is_alone=True)
-        with ui.dialog() as dialog, ui.card().props('flat').classes('dialog screen-dialog'):
+        with ui.dialog() as dialog, ui.card().props('flat') as card:
+            card.classes('dialog screen-dialog saves-itself')
             with ui.element('div').classes('dialog-line'):
                 ui.label(profile.name).classes('dialog-title cut')
                 ui.element('div').classes('space')

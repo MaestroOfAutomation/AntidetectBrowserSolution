@@ -25,13 +25,13 @@ from antidetect.structures import BrowserKind, FingerprintPlatform
 
 class PageNotGivenError(RuntimeError):
     """
-    The person cannot drive a page now, the text says why.
+    Refusal to give a page to a person, its text says why.
     """
 
 
 class PageDrivers:
     """
-    Pages of the open profiles for the person: to watch one, to drive it and to give it back.
+    Pages of the open profiles that a person watches, drives and gives back.
     """
 
     def __init__(
@@ -56,7 +56,10 @@ class PageDrivers:
         Return the AI that works in a profile.
         """
         for agent in self.agent_by_run_id.values():
-            if agent.run.profile_id == profile_id and agent.run.status in ACTIVE_STATUSES:
+            if (
+                agent.run.profile_id == profile_id
+                and agent.run.status in ACTIVE_STATUSES
+            ):
                 return agent
 
         return None
@@ -119,7 +122,9 @@ class PageDrivers:
             # A page with an open alert() or a script in a circle does not answer: it is in front.
             try:
                 async with asyncio.timeout(self.answer_timeout_s):
-                    visibility: str = await page.evaluate(FOCUS_VISIBILITY_SCRIPT)
+                    visibility: str = await page.evaluate(
+                        FOCUS_VISIBILITY_SCRIPT,
+                    )
 
             except TimeoutError:
                 return page
@@ -146,7 +151,11 @@ class PageDrivers:
 
         return reader.list_pages()
 
-    async def _open_plain(self, profile_id: str, session: BrowserSession) -> PageReader:
+    async def _open_plain(
+        self,
+        profile_id: str,
+        session: BrowserSession,
+    ) -> PageReader:
         """
         Take over the front tab of a profile without a task, no program works there meanwhile.
         """
@@ -187,6 +196,25 @@ class PageDrivers:
         self.jobs.add(job)
         job.add_done_callback(self.jobs.discard)
 
+    async def leave(self, profile_id: str):
+        """
+        End the driving, the AI of the profile goes on waiting for its page.
+        """
+        driver: PageDriver | None = self.driver_by_profile.pop(profile_id, None)
+        if not driver:
+            return
+
+        await driver.stop()
+        agent: Agent | None = self.find_agent(profile_id)
+        if agent:
+            agent.driven_s += monotonic() - driver.started_at
+        if profile_id in self.held_ids:
+            self.held_ids.discard(profile_id)
+            self.handovers.give_back(profile_id)
+        if driver.reader is self.reader_by_profile.get(profile_id):
+            driver.reader.detach()
+            await driver.reader.mouse.leave()
+
     async def _watch_worker(self, profile_id: str, driver: PageDriver):
         """
         End the driving of a window that is silent for too long, the person looks elsewhere.
@@ -210,7 +238,11 @@ class PageDrivers:
             raise PageNotGivenError('The profile warms up now: stop the warm-up first')
 
         known: PageDriver | None = self.find_driver(profile_id)
-        if known and known.holder != holder and not (known.is_lost or known.is_idle):
+        if (
+            known
+            and known.holder != holder
+            and not (known.is_lost or known.is_idle)
+        ):
             raise PageNotGivenError('Another window of the app drives this page now')
 
         if known:
@@ -240,8 +272,10 @@ class PageDrivers:
             self.driver_by_profile.pop(profile_id, None)
             raise PageNotGivenError(str(error).splitlines()[0]) from error
 
-        # The task has ended or another window was faster while the AI did its last step.
-        if self.find_driver(profile_id) is not driver or self.find_agent(profile_id) is not agent:
+        if (
+            self.find_driver(profile_id) is not driver
+            or self.find_agent(profile_id) is not agent
+        ):
             await self.leave(profile_id)
             raise PageNotGivenError('The page is not free now: try again')
 
@@ -249,25 +283,6 @@ class PageDrivers:
         self._run_soon(self._watch_worker(profile_id=profile_id, driver=driver))
 
         return driver
-
-    async def leave(self, profile_id: str):
-        """
-        End the driving, the AI of the profile goes on waiting for its page.
-        """
-        driver: PageDriver | None = self.driver_by_profile.pop(profile_id, None)
-        if not driver:
-            return
-
-        await driver.stop()
-        agent: Agent | None = self.find_agent(profile_id)
-        if agent:
-            agent.driven_s += monotonic() - driver.started_at
-        if profile_id in self.held_ids:
-            self.held_ids.discard(profile_id)
-            self.handovers.give_back(profile_id)
-        if driver.reader is self.reader_by_profile.get(profile_id):
-            driver.reader.detach()
-            await driver.reader.mouse.leave()
 
     async def give_back(self, profile_id: str, text: str = ''):
         """
@@ -301,6 +316,9 @@ class PageDrivers:
             self.leave_soon(profile_id)
         self.reader_by_profile.pop(profile_id, None)
         # Chrome reads a chosen file only when the site sends it.
-        folder: TemporaryDirectory[str] | None = self.folder_by_profile.pop(profile_id, None)
+        folder: TemporaryDirectory[str] | None = self.folder_by_profile.pop(
+            profile_id,
+            None,
+        )
         if folder:
             folder.cleanup()

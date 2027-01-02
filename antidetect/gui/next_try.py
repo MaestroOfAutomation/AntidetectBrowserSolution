@@ -284,7 +284,10 @@ class TryAgainDialog:
             self._add_values()
             self.form.add_refusal()
             with ui.element('div').classes('dialog-buttons'):
-                self.form.new_profiles_button.render(runs=[run], dialog=self.dialog)
+                self.form.new_profiles_button.render(
+                    runs=[run],
+                    dialog=self.dialog,
+                )
                 Buttons.quiet(say('Cancel'), on_click=self.dialog.close)
                 Buttons.primary(say('Try again'), on_click=self._start)
         self.dialog.on('hide', self.dialog.delete)

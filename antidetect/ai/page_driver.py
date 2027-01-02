@@ -41,7 +41,9 @@ from antidetect.ai.structures import (
 from antidetect.ai.value_book import ValueBook
 from antidetect.humanize import find_wheel_notch
 
-LIST_LINES: TypeAdapter[list[ListLine] | None] = TypeAdapter(list[ListLine] | None)
+LIST_LINES: TypeAdapter[list[ListLine] | None] = TypeAdapter(
+    list[ListLine] | None,
+)
 
 
 class PageDriver:
@@ -136,7 +138,10 @@ class PageDriver:
         """
         Check if two places are one for a hand.
         """
-        return max(abs(first.x - second.x), abs(first.y - second.y)) < distance_px
+        dx: float = abs(first.x - second.x)
+        dy: float = abs(first.y - second.y)
+
+        return max(dx, dy) < distance_px
 
     def _generate_chord(self, step: HandStep) -> str:
         """
@@ -153,10 +158,11 @@ class PageDriver:
             primary: tuple[str, str] = ('Meta', 'Control')
             if self.is_mac:
                 primary = ('Control', 'Meta')
-            chord = chords.get(chord) or '+'.join([
-                *(primary[1] if name == primary[0] else name for name in modifiers),
-                step.key,
-            ])
+            own_modifiers: list[str] = [
+                primary[1] if name == primary[0] else name
+                for name in modifiers
+            ]
+            chord = chords.get(chord) or '+'.join([*own_modifiers, step.key])
 
         return '+'.join([*shift, chord])
 
@@ -180,6 +186,34 @@ class PageDriver:
 
         return f'https://www.google.com/search?q={quote_plus(words)}' if words else None
 
+    def _leave_rest(self, step: HandStep):
+        """
+        Stop on the way to where the pointer of the person has rested, a click there keeps it.
+        """
+        rest: HandStep | None = self.job_step
+        if not rest or rest.kind is not HandStepKind.REST:
+            return
+
+        is_same_place: bool = step.kind is HandStepKind.DOWN and self._is_near(
+            first=step.place,
+            second=rest.place,
+            distance_px=self.same_place_px,
+        )
+        if not is_same_place:
+            self.job.cancel()
+
+    def _follow_press(self, step: HandStep):
+        """
+        Move the pressed button of the person or let it go.
+        """
+        if not self.press:
+            return
+
+        if step.kind is HandStepKind.DRAG:
+            self.press.point = step.place
+        self.press.is_over = self.press.is_over or step.kind is HandStepKind.UP
+        self.press.has_news.set()
+
     def take(self, step: HandStep):
         """
         Take a step of the person, the hand does it after the ones before.
@@ -198,37 +232,11 @@ class PageDriver:
 
         if step.kind is HandStepKind.DOWN:
             self.press = PersonPress(step=step, started_at=self.heard_at)
-        self.steps.append(self.press if step.kind is HandStepKind.DOWN else step)
+        self.steps.append(
+            self.press if step.kind is HandStepKind.DOWN else step,
+        )
         self._leave_rest(step)
         self.has_steps.set()
-
-    def _follow_press(self, step: HandStep):
-        """
-        Move the pressed button of the person or let it go.
-        """
-        if not self.press:
-            return
-
-        if step.kind is HandStepKind.DRAG:
-            self.press.point = step.place
-        self.press.is_over = self.press.is_over or step.kind is HandStepKind.UP
-        self.press.has_news.set()
-
-    def _leave_rest(self, step: HandStep):
-        """
-        Stop on the way to where the pointer of the person has rested, a click there keeps it.
-        """
-        rest: HandStep | None = self.job_step
-        if not rest or rest.kind is not HandStepKind.REST:
-            return
-
-        is_same_place: bool = step.kind is HandStepKind.DOWN and self._is_near(
-            first=step.place,
-            second=rest.place,
-            distance_px=self.same_place_px,
-        )
-        if not is_same_place:
-            self.job.cancel()
 
     def _take_next(self) -> HandStep | PersonPress:
         """
@@ -260,12 +268,16 @@ class PageDriver:
 
     async def _rest(self, page: Page, step: HandStep):
         """
-        Bring the mouse to where the pointer of the person rests: menus open there.
+        Bring the mouse to where the pointer of the person rests, menus open there.
         """
         if not self.steps:
             await page.mouse.move(step.x, step.y)
 
-    async def _find_list(self, page: Page, place: Point) -> ElementHandle | None:
+    async def _find_list(
+        self,
+        page: Page,
+        place: Point,
+    ) -> ElementHandle | None:
         """
         Find the list of a page under a point, in its frames too.
         """
@@ -309,9 +321,13 @@ class PageDriver:
         return True
 
     @contextlib.asynccontextmanager
-    async def _hold_modifiers(self, page: Page, step: HandStep) -> AsyncIterator[None]:
+    async def _hold_modifiers(
+        self,
+        page: Page,
+        step: HandStep,
+    ) -> AsyncIterator[None]:
         """
-        Hold the keys that the person holds during a click: Shift, Cmd or Ctrl.
+        Hold Shift, Cmd or Ctrl during a click, as the person does.
         """
         chord: list[str] = self._generate_chord(step).split('+')[:-1]
         names: list[str] = [name for name in chord if name != 'Alt']
@@ -378,10 +394,14 @@ class PageDriver:
             return
 
         # The second press of a double click goes where the first one was: a hand does not move.
-        is_second: bool = step.count > 1 and self.last_press is not None and self._is_near(
-            first=place,
-            second=self.last_press.place,
-            distance_px=self.same_place_px,
+        is_second: bool = (
+            step.count > 1
+            and self.last_press is not None
+            and self._is_near(
+                first=place,
+                second=self.last_press.place,
+                distance_px=self.same_place_px,
+            )
         )
         if is_second:
             place = self.last_press.place
@@ -418,7 +438,9 @@ class PageDriver:
         notch_px: float = find_wheel_notch(page)
         dx, dy = step.dx, step.dy
         while True:
-            await asyncio.sleep(0 if max(abs(dx), abs(dy)) > notch_px else self.wheel_pause_s)
+            await asyncio.sleep(
+                0 if max(abs(dx), abs(dy)) > notch_px else self.wheel_pause_s,
+            )
             if not self.steps or self.steps[0].kind is not HandStepKind.WHEEL:
                 break
 
@@ -445,11 +467,13 @@ class PageDriver:
 
     async def _note_secret(self, page: Page):
         """
-        Remember a password or a code that the person has typed: no model gets it later.
+        Remember a password or a code that the person has typed, no model gets it later.
         """
         for frame in await self._list_focused_frames(page):
             with contextlib.suppress(PlaywrightError):
-                focused: list[str] | None = await frame.evaluate(FOCUSED_FIELD_JS)
+                focused: list[str] | None = await frame.evaluate(
+                    FOCUSED_FIELD_JS,
+                )
                 if not focused:
                     continue
 
@@ -484,7 +508,11 @@ class PageDriver:
         """
         Press a key or a chord, a copied text goes to the person too.
         """
-        is_letter: bool = len(step.key) == 1 and step.key.isascii() and step.key.isalnum()
+        is_letter: bool = (
+            len(step.key) == 1
+            and step.key.isascii()
+            and step.key.isalnum()
+        )
         if step.key not in DRIVEN_KEYS and not (is_letter and step.modifiers):
             return
 
@@ -638,7 +666,7 @@ class PageDriver:
             with contextlib.suppress(PlaywrightError):
                 await chooser.set_files(paths)
 
-    async def open(self, address: str):
+    async def open_address(self, address: str):
         """
         Open an address in the tab.
         """
@@ -700,7 +728,11 @@ class PageDriver:
         Close a tab, the last one stays: Chrome would end with it.
         """
         self.used_at = monotonic()
-        others: list[Page] = [other for other in self.reader.list_pages() if other is not page]
+        others: list[Page] = [
+            other
+            for other in self.reader.list_pages()
+            if other is not page
+        ]
         if not others:
             return
 

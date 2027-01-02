@@ -106,7 +106,9 @@ class RunFacts:
         Add a password as dots with the buttons that show and copy it.
         """
         with ui.element('div').classes('fact-secret'):
-            label: ui.label = ui.label(text if name in self.revealed_names else SECRET_DOTS)
+            label: ui.label = ui.label(
+                text if name in self.revealed_names else SECRET_DOTS,
+            )
             label.classes('fact-value')
             Buttons.icon(
                 icon='visibility',
@@ -349,7 +351,7 @@ class RunDetails:
                 count=run.recalled_count,
             ),
             say('Cost'): ModelField.format_cost(run.cost_usd),
-            say('Time'): say('{seconds} s', seconds=f'{run.duration_s:.0f}'),
+            say('Time'): Formatter.clock(run.duration_s),
             say('Profile'): run.profile_name,
             say('Browser'): run.browser,
             say('Window'): say('without a window') if run.is_headless else say('with a window'),

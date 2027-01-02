@@ -1030,7 +1030,6 @@ DRIVEN_KEYS: frozenset[str] = frozenset({
     'PageUp',
     'Tab',
 })
-# The same edit on a keyboard of a Mac and on the others.
 EDIT_CHORDS: tuple[tuple[str, str], ...] = (
     ('Meta+ArrowLeft', 'Home'),
     ('Meta+ArrowRight', 'End'),
@@ -1065,7 +1064,6 @@ FRAME_PLACE_JS = """(frame) => {
   const box = frame.getBoundingClientRect();
   return [box.left + frame.clientLeft, box.top + frame.clientTop];
 }"""
-# A field in focus with its kind, its names and its text, null for a page without one.
 FOCUSED_FIELD_JS = """() => {
   let found = document.activeElement;
   while (found?.shadowRoot?.activeElement) found = found.shadowRoot.activeElement;
