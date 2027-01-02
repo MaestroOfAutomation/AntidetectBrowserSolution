@@ -101,6 +101,14 @@ class DisplayShare(NamedTuple):
     weight: int
 
 
+class ShownDevice(NamedTuple):
+    """
+    Device that sites see with its graphics card: 'This Mac', 'Apple M4 Pro'.
+    """
+    title: str
+    gpu_name: str
+
+
 class DisplayCard(NamedTuple):
     """
     Graphics card of a Windows PC: 'NVIDIA', '2882', 'NVIDIA GeForce RTX 4060'.
@@ -1190,10 +1198,11 @@ class ComputerSlot(StoredModel):
 
 class TakenLogins(NamedTuple):
     """
-    Count of the accounts of a file, new ones and those that were here already.
+    Count of the accounts of a file with the ids here of those that were here already.
     """
     added_count: int
     united_count: int
+    id_by_id: dict[str, str]
 
 
 class PasswordSlot(StoredModel):
@@ -1405,6 +1414,15 @@ class HistoryEvent(StoredModel):
             raise ValueError('No browser of a start.')
 
         return self
+
+
+class LastOpen(NamedTuple):
+    """
+    Last start from a history file, with the time and the size that the file had then.
+    """
+    changed_at_ns: int
+    size_bytes: int
+    event: HistoryEvent | None
 
 
 class ProfileFinding(BaseModel):
@@ -2067,6 +2085,14 @@ class SavedCookies(BaseModel):
     skipped: list[SkippedCookie] = Field(description='Given cookies that it did not take.')
 
 
+class CookieCount(NamedTuple):
+    """
+    Number of the cookies of a profile and of the sites that have set them.
+    """
+    cookies: int
+    sites: int
+
+
 class ParsedCookies(NamedTuple):
     """
     Cookies of a file, the ones that no browser takes apart from the others.
@@ -2215,6 +2241,7 @@ class PackedContents(BaseModel):
     system: str = ''
     # Accounts of the page Logins, without 'repr=False' they go into every traceback.
     logins: list[SiteLogin] = Field(default_factory=list, repr=False)
+    run_count: int = 0
 
 
 class PartKind(StrEnum):
@@ -2222,9 +2249,12 @@ class PartKind(StrEnum):
     Kind of a record in a file with profiles.
     """
     CONTENTS = 'contents'
+    CONFIG = 'config'
     PROFILE = 'profile'
     EXTENSION = 'extension'
     FILE = 'file'
+    RUN = 'run'
+    RUN_FILE = 'run_file'
 
 
 class PackedPart(BaseModel):
@@ -2243,6 +2273,8 @@ class TransferredProfile(NamedTuple):
     name: str
     notes: list[str]
     profile_id: str = ''
+    # Name in the file, empty for one that was free here.
+    taken_name: str = ''
     is_from_other_system: bool = False
 
 

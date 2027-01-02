@@ -11,8 +11,8 @@
 - [Logins](#logins), [sign in](#sign-in), [passkeys](#passkeys), [where they are](#where-the-logins-are)
 - [AI automation](#ai-automation), [connect an AI](#connect-an-ai), [write a task](#write-a-task),
   [values for many runs](#values-for-many-runs), [schedule](#start-by-a-schedule),
-  [start from a script](#start-from-a-script), [watch and answer](#watch-and-answer),
-  [results](#compare-the-results), [what it learns](#what-it-learns), [share an automation](#share-an-automation),
+  [start from a script](#start-from-a-script), [watch and answer](#watch-and-answer), [take control](#take-control),
+  [results](#compare-the-results), [what it learns](#what-it-learns), [share a task](#share-a-task),
   [codes by SMS](#codes-by-sms), [what the AI gets](#what-the-ai-gets)
 - [Use with your AI agent](#use-with-your-ai-agent)
 - [Proxies](#proxies), [proxy formats](#proxy-formats), [links of your own VPN server](#links-of-your-own-vpn-server)
@@ -83,10 +83,10 @@ that runs, stops halfway, and the app does not start. Then quit them and run the
 An app installed with a fixed version, such as `antidetect==2.10.0`, stays on it:
 `uv tool install --upgrade "antidetect[native]"` or the install script takes the newest one.
 
-The window of an update lists what the versions since yours bring. **What is new…** in the Help menu, in
-Settings → About and in the message after an update has every version. The text is `CHANGELOG.md` of this repository.
-The app takes it from `raw.githubusercontent.com` once a new version is out, and when you open the window and the text
-is older than four hours. Without an answer it shows the last text that it has.
+The window of an update lists what the versions since yours bring. **What is new…** in the menu of **ABS** at the top
+left, in Settings → About and in the message after an update has every version. The text is `CHANGELOG.md` of this
+repository. The app takes it from `raw.githubusercontent.com` once a new version is out, and when you open the window
+and the text is older than four hours. Without an answer it shows the last text that it has.
 
 Before the first start of a new release the app copies profiles, proxies, settings and the tasks of AI automation with
 their lists, without the runs, into `backups/before-<version>` of the data folder. `README.txt` there says how to take
@@ -95,13 +95,15 @@ cookies and no [logins](#logins): delete it when everything works. Versions befo
 one pasted login have session ids of their own: after a return to one of them they share one IP again. Update, and
 each profile gets its IP back.
 
-The log is `logs/app.log` of the data folder, **Logs** in the Help menu shows its last lines. Versions before 3.0
-could write proxy passwords into `logs/gui.log`: the app offers once to delete the old logs, and **Logs** does it later.
+The log is `logs/app.log` of the data folder, **Logs** in the menu of **ABS** at the top left shows its last lines.
+Versions before 3.0 could write proxy passwords into `logs/gui.log`: the app offers once to delete the old logs, and
+**Logs** does it later.
 
-Something does not work? **Problem report…** in the Help menu checks this computer, starts ABS once without a window
-and shows a text for your message to the [Telegram group](https://t.me/maestroofautomation). The names of your
-profiles, logins, proxies, IPs, the time zone and your folders are not in it. The app sends it to nobody: read it,
-press **Copy** and add what went wrong. `antidetect doctor` makes the same checks in a terminal and prints the folders.
+Something does not work? **Problem report…** in the menu of **ABS** at the top left checks this computer, starts ABS
+once without a window and shows a text for your message to the [Telegram group](https://t.me/maestroofautomation). The
+names of your profiles, logins, proxies, IPs, the time zone and your folders are not in it. The app sends it to nobody:
+read it, press **Copy** and add what went wrong. `antidetect doctor` makes the same checks in a terminal and prints the
+folders.
 
 A checkout updates itself on start. The check is one request to `pypi.org/simple/antidetect/`
 and one to the releases of this repository on GitHub, without your profiles or settings.
@@ -112,7 +114,7 @@ A switch in Settings → Behaviour turns it off, the text about the versions the
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-profiles-dark.png">
-  <img alt="The table of profiles with their tags, location and last start" src="screenshots/gui-profiles-light.png">
+  <img alt="The list of profiles: name with tags and note, location, device, what each one does now or did last" src="screenshots/gui-profiles-light.png">
 </picture>
 </p>
 
@@ -124,47 +126,65 @@ A switch in Settings → Behaviour turns it off, the text about the versions the
   open tabs.
 - A new profile starts on ABS where it has a build. Google Chrome and Chromium are one click away, for
   one profile or for all new ones in Settings.
-- Every change saves itself. When a running browser has to start again for it, the editor offers
+- Every change saves itself. When a running browser has to start again for it, the page of the profile offers
   **Restart**. A profile that runs on an older ABS than the installed one offers **Restart to update**
   in its row.
+- A row says where sites see the profile, on which device and what it does: **Open** and for how long, an **AI task**,
+  **Needs you**, **Warming up**, **Did not open** with the reason, or when it was open last and what for. Those that need
+  you stand first, then the open ones, then the rest by their last start. A click on the title of a column sorts by it,
+  the third click brings this order back. The words above the list show only some: **Open**, **Needs you**, a tag.
+  A click anywhere in the row opens the page of the profile.
 - **⋮** in the row of a profile has what people do every day. **Copy** in it has the clone, the template, the export and
   the addresses of the proxy and of CDP, **More** has the rest. The arrow keys open and close both.
   A right click on the row opens the same menu, also on the **Proxies** page. On selected text the menu of the
   system stays.
-- The bar of selected profiles has **Start**, **Stop**, **Proxy…** and **Tag…**, and under **More**
-  **Start without a window**, **Warm up…**, **Export with logins…**, **New fingerprint…**,
-  **Reset browser data…** and **Delete…**. A click with `Shift` selects or clears all rows between the last one
-  and this one, as they stand on the screen.
+- The bar of selected profiles at the bottom has **Start**, **AI task…**, **Proxy…** and **Tag…**, and under **More** **Stop**,
+  **Start without a window**, **Check proxies**, **Browser…**, **Warm up…**, **Export with logins…**,
+  **New fingerprint…**, **Reset browser data…** and **Delete…**. A click with `Shift` selects or clears all rows between
+  the last one and this one, as they stand on the screen.
+- **AI task…** opens a new task of AI automation with the selected profiles. **Browser…** gives them another browser:
+  their fingerprint changes from the next start, **Undo** in the notice brings the old one back.
 - **Tag…** lists the tags of the selected profiles. A tick gives a tag to all of them, an empty box takes it away, a dash
   leaves it to the ones that have it.
-- The tags stand above the list with their counts. A click shows the profiles of a tag, a second one shows all
-  again. **+7** at the end lists every tag, there you pick several.
+- The tags stand above the list with their counts, after **All**, **Open** and **Needs you**. A click shows the
+  profiles of a tag, a second one shows all again. **+7** at the end lists every tag, there you pick several.
 - When several profiles start and some fail, **Show** in the message lists only those.
 - **Save memory** is a switch per profile: tabs of one site share a process and a new profile skips the
   payment app of Google, about a fifth less memory with several tabs of a site. Pages see no difference,
   unlike low-end or battery-saver modes.
-- Every profile has a color in the table, on the wall and in the frame of its browser, and the profile menu of the
-  browser shows its name. **Color** in the editor changes it, the frame follows at the next start. Sites see neither.
+- Every profile has a color in the table, on the wall and in the frame of its browser. In the next ABS, 160, its name stands
+  on this color in the toolbar, and the icon of the browser in the Dock or on the taskbar of Windows has the number of the
+  profile, `17` for `Shop 17`, or its first letters. In other browsers the profile menu shows the name. A click on the
+  name on the page of the profile changes the name and the color, the browser follows at its next start. Sites see none
+  of it.
 - `Ctrl+K`, on a Mac `⌘K`, or **Find** on the left finds a profile, a proxy, an extension, a task, an action or a setting
   by any word for it and does it: `start shop 1`, `import`, `own ip`, `dark`. Without a word it shows what you did last.
   `delete`, `stop`, `restart` and `new ip` without the whole name of a profile ask first.
 - `/` searches, `N` adds a profile or proxies, `--native` opens an own window. There is a light and a
   dark theme and no warning bar about command-line flags.
+- The own window opens in the size and at the place where you closed it. When that monitor is gone, it comes up whole on
+  another one.
 
-The editor shows what sites see of a profile:
+A click on a profile opens its page. Three cards at the top say what sites see: the place, the device with the browser,
+the language with the time. The links in them change the proxy, the device and the rest. Below stand the logins with
+their 2FA codes, the first pages, extensions, cookies, warm-up, AI tasks, the window and what developers need, a click
+opens a row. On the right is the live screen of an open profile and what happened in it before. `Esc` or **‹** brings
+the list back, and the address of the page opens the same profile again:
 
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-editor-dark.png">
-  <img alt="The editor of a profile: a Windows laptop with a German proxy and what sites see of it" src="screenshots/gui-editor-light.png">
+  <img alt="The page of an open profile: a Windows laptop in Berlin with its language and time, its logins, extensions and AI tasks, the live page of a shop with the button Take control, and what happened in the profile before" src="screenshots/gui-editor-light.png">
 </picture>
 </p>
 
 ### Wall of running profiles
 
-The second of the two buttons beside **New profile** shows the running profiles as a wall of their pages, live. A card
+The button with four squares at the right above the list shows the running profiles as a wall of their pages, live. A
+card
 says who works in the profile: the AI with its step, or a warm-up. A click brings the window of the profile to the
-front, or shows a large picture of one without a window. The search and the tags work here too.
+front, or opens the live page of one without a window: press **Take control** there and
+[use it yourself](#take-control). The search and the tags work here too.
 
 - **Arrange windows** puts the open windows in a grid or in a row. Their size stays, as sites see it: windows that do not
   fit lie over each other. A minimized or full screen window stays where it is.
@@ -174,9 +194,9 @@ front, or shows a large picture of one without a window. The search and the tags
 
 ### Import profiles
 
-**⋮ → Import profiles…** beside **New profile** takes profiles from everywhere: from another antidetect browser, from a
-file or from a folder. The browsers that are installed on this computer are the first. Pick yours and follow the two or
-three steps on the screen:
+**Import profiles…** under the arrow of **New profile** takes profiles from everywhere: from another antidetect browser,
+from a file or from a folder. The browsers that are installed on this computer are the first. Pick yours and follow the
+two or three steps on the screen:
 
 | Browser | What it needs | What comes |
 | --- | --- | --- |
@@ -218,7 +238,7 @@ what they are, the name of a file does not matter:
 | Excel or CSV | A profile for each line |
 | Text file that AdsPower exports | A profile for each part |
 | JSON or cookies.txt with cookies | A profile that is called like the file: `Shop 7.json` → Shop 7 |
-| `.absprofiles` of this app | [Profiles with their logins](#profiles-with-their-logins) from another computer, it asks for the password |
+| `.absprofiles` and `.absconfig` of this app | What you have [exported on another computer](#move-to-another-computer), it asks for the password |
 | Folder | All its files together. Cookies go to the profile of a table with the name of their file, `shop 7.json` → Shop 7 |
 
 - **Paste text…** takes the cells that you have copied, or a list of accounts.
@@ -260,9 +280,11 @@ settings are gone: it does not go into the trash either. Files that you download
 start pages, extensions, language, time zone, window size. Cookies, logins, notes and the proxy stay out of it, and each
 profile made from a template gets a device of its own.
 
-- **⋮ → Several new profiles…** makes up to 500 of them at once, with a template or without one. With **Paste a list of
-  proxies** each profile gets the next proxy of the list. The window names the lines that are not proxies, and when
-  the proxies are too few, you say what the other profiles get. It deletes a template too, the profiles made from it stay.
+- **Several new profiles…** under the arrow of **New profile** makes up to 500 of them at once, with a template or
+  without one. With **Paste a list of proxies** each profile gets the next proxy of the list. The window names the lines
+  that are not proxies, and when the proxies are too few, you say what the other profiles get. It names the browser of the
+  new profiles: the one of the template, or the one picked in Settings or for your first profile. It deletes a template
+  too, the profiles made from it stay.
 - The panel **New profile**, **Create profiles** on the **Proxies** page and the import of a table offer the saved
   templates. A line of a table keeps its own proxy, notes and start pages, and its tags join those of the template.
 - A login in the address of a start page stays out too: `https://shop.example/?lang=de&token=ab12` becomes
@@ -287,6 +309,8 @@ a folder on its bookmarks bar, from its next start.
 brings it back at once. **⋮ → Trash** beside **New profile** lists the deleted ones with the days that are left:
 **Restore** or **Delete forever**, and **Restore all** brings every one back. After 30 days the app deletes them for good.
 On Windows a profile stays there while another program holds one of its files, and the app names it.
+Deleted logins, tasks of AI automation, their runs and lists wait in the same place, also under **⋮ → Trash** of AI
+automation. A task comes back with its runs, results, notes and schedule, a list with its lines.
 The cache of the browser goes at once, so a deleted profile takes little space. Before it deletes five profiles or more the
 app asks.
 
@@ -329,7 +353,7 @@ folder of its own. Once it has left, they land in your downloads folder again.
 
 ### Check a profile
 
-**Check…** in the menu of a profile, or **Check profile…** in the editor, opens a copy of the profile without a
+**Check profile…** in the menu of a profile or on its page opens a copy of the profile without a
 window and reads what a page sees: the device, the time zone, the languages, WebRTC and the exit IP. A problem
 has a link to the setting that fixes it. Below the problems it names what is good to know, such as a missing
 proxy or a second profile with the same device.
@@ -443,8 +467,8 @@ YouTube and plays without sound.
 It signs in nowhere, buys nothing, likes and comments on nothing, clicks no ads, downloads no files and solves no
 captchas. Of the search results it leaves out social networks: they show a guest nothing but their login.
 
-The row of the profile says how far it is, such as `Warming up, 4 of 10 min: chefkoch.de`. **Show** beside it opens the
-journal with every search, site and video:
+The row of the profile says how far it is, such as `4 of 10 min: chefkoch.de` under **Warming up**. A click on it opens
+the journal with every search, site and video:
 
 <p>
 <picture>
@@ -458,10 +482,10 @@ The journal stays until you close the app. **History of starts…** keeps the nu
 
 | The app says | What to do |
 | --- | --- |
-| `Skipped google.com: asks for a captcha` | Nothing. The browser goes on with Bing or DuckDuckGo and leaves Google alone for 6 hours. When it happens each time, see in **Check…** whether the IP is from a data center |
+| `Skipped google.com: asks for a captcha` | Nothing. The browser goes on with Bing or DuckDuckGo and leaves Google alone for 6 hours. When it happens each time, see in **Check profile…** whether the IP is from a data center |
 | `Skipped shop.example: does not answer` or `does not let the browser in` | Nothing, the browser goes on with another site. Four places in a row that do not open end the warm-up |
 | `Skipped shop.example: no time left` | Give it more minutes, or fewer lines of your own |
-| `Not warmed up. The proxy does not answer` | Check the proxy or pick another one, then warm up again |
+| `Not warmed up`, `The proxy does not answer` | Check the proxy or pick another one, then warm up again |
 | `Shop 1 is open` | Press **Stop the browser** there: a warm-up opens the browser itself |
 
 - **You need the profile now?** Press **Stop**, then **Start**. A script or an AI task that opens the profile ends the
@@ -472,9 +496,8 @@ The journal stays until you close the app. **History of starts…** keeps the nu
   together make at most 30 searches an hour, then they go on with sites and videos.
 - **By schedule** in the row **When** starts the warm-up by itself on the days and at the time that you choose, up to 20
   minutes later. Monday, Wednesday and Friday are ticked at first, and the window shows the traffic of a whole week.
-  The row of the profile names the next time, and **Planned warm-ups…** in the menu beside **New profile** has all of
-  them, each with a switch. The app has to be open then. When it was not, a line above the table offers **Start now**
-  and **Skip**.
+  The menu of the profile names the next time beside **Warm up…**, and **⋮ → Planned warm-ups…** has all of them, each
+  with a switch. The app has to be open then. When it was not, a line above the table offers **Start now** and **Skip**.
 - **A profile that is signed in to Google** leaves the searches and videos in the history of that account. The window
   says so before the start.
 - After you make or copy a profile the app offers a warm-up, until you have started the first one. **Quit** names the
@@ -490,26 +513,27 @@ A script does the same over [the local API](api.md#warm-up-a-profile), with [Pyt
 The page **Extensions** has each extension once, and every profile keeps its own data in it, such as a wallet or a
 login. **Add extension** opens the Chrome Web Store in a window of its own: press **Add to Chrome** there, and the
 app takes the extension. It takes a link of the store, a `.zip`, a `.crx` or a folder with a `manifest.json` too, and
-a file can be dropped on the page. Before it adds one, it shows what the extension can do and asks where to load it.
+a file can be dropped on the page. The same dialog has known ones, such as uBlock Origin Lite or MetaMask, each with
+**Add** beside it. Before it adds one, it shows what the extension can do and asks where to load it.
 
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-extensions-dark.png">
-  <img alt="The page Extensions: each extension with the profiles where it loads, and below them extensions of the Chrome Web Store" src="screenshots/gui-extensions-light.png">
+  <img alt="The page Extensions: three extensions, what each one can do and where it loads, in the profiles with a tag, in every profile or in one" src="screenshots/gui-extensions-light.png">
 </picture>
 </p>
 
 The button of an extension says where it loads: in every profile, in those with a tag, in those that you choose or
-in none. Later profiles with the tag load it too. **More settings → Extensions** in the editor of a profile turns
+in none. Later profiles with the tag load it too. **Extensions** on the page of a profile turns
 each one on or off for this profile alone.
 
-**Updates.** The app asks the Chrome Web Store once a day, over your own IP and not through your proxies, and puts a
-new version in when no open profile uses the extension. It checks the signature and the id. A version that wants new
-rights waits for your answer, and so does one that sites can see in several profiles when they could not see the
-old one. When a browser does not open a new version, the old one comes back at the same start. The data of the
-extension stays. The menu of an extension stops its updates, and **Settings → Behaviour → Check for updates** stops
-all of them. An extension from a file or added before 6.0 does not update by itself: the page says when the store
-has a newer version, and its menu turns updates on.
+**Updates.** The app asks the Chrome Web Store once a day, over your own IP and not through your proxies, and puts a new
+version in when no open profile uses the extension. It checks the signature and the id. A version that wants new rights
+waits for your answer, and so does one that sites can see in several profiles when they could not see the old one. When
+a browser does not open a new version, the old one comes back at the same start. The data of the extension stays. The
+menu of an extension stops its updates, and the switch *Check for updates and download new builds of ABS* in **Settings
+→ Behaviour** stops all of them. An extension from a file or added before 6.0 does not update by itself: the page says
+when the store has a newer version, and its menu turns updates on.
 
 - A folder that you put into `extensions` of the data folder loads in every profile, as before.
 - An extension keeps its id. A `.crx` has the id of the Chrome Web Store, one from a `.zip` gets an id of its own. Add
@@ -532,7 +556,8 @@ On one IP Fingerprint Pro usually takes macOS or Windows profiles with the same 
 [Links between profiles](abs.md#links-between-profiles). New profiles take a device that no other profile shows,
 on Windows first of all another number of cores than the profiles on the same IP have. Older ones can share one:
 on a Mac, macOS profiles from before 3.0.0 all show your real Mac, and on Windows the profiles with **This PC** all
-show your PC. The filter **Same device** lists the profiles with one device while this computer has other devices to give.
+show your PC. **Same device** above the list shows the profiles with one device, while this computer has other devices to
+give. Under the device of each stands whose device it is, such as `Same as Shop FR`.
 
 <p>
 <picture>
@@ -614,13 +639,13 @@ Playwright, Puppeteer or curl. More in [the local API](api.md).
 ## Logins
 
 The page **Logins** keeps the accounts of all profiles: site, login, password, 2FA key, backup codes and passkeys. One
-press copies any of them, and the 2FA code is there with the seconds that it lives. The key in the row of a profile
-copies its code at once.
+press copies any of them, and the 2FA code is there with the seconds that it lives. The key beside the name of a
+profile, under the pointer, copies its code at once, and so does **Copy the 2FA code** in its menu.
 
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-logins-dark.png">
-  <img alt="The page Logins: accounts of several profiles, each with its 2FA code and the button Sign in" src="screenshots/gui-logins-light.png">
+  <img alt="The page Logins: accounts of several profiles with their 2FA codes, each with the button Sign in" src="screenshots/gui-logins-light.png">
 </picture>
 </p>
 
@@ -647,17 +672,17 @@ Create a passkey on a site as usual: the app shows a window with the site and th
 press the button. The passkey then signs you in from every profile that may use the login. **Use a phone or a security
 key** in that window gives the site the usual window of the browser, on a Mac only for a security key.
 
-The next ABS, 160, will have it on. In ABS 159 and other browsers sites can notice that the browser keeps passkeys in
-its own way, so it is off there, and the switch at the end of the page Logins turns it on. A passkey of the app says what
-it is: made by software, without the name of another maker. A site that wants only keys of hardware refuses it.
+The next ABS, 160, will have it on. In ABS 159 and other browsers sites can notice that the browser keeps passkeys in its
+own way, so it is off there, and the switch at the end of the page Logins turns it on. A passkey of the app says what it
+is: made by software, without the name of another maker. A site that wants only keys of hardware refuses it.
 
 ### Passwords that you save in ABS
 
-The next ABS, 160, does this, ABS 159 does not. Press **Save** when ABS offers to save a password: the login appears on
-the page Logins at once, only for the profile where you have saved it. A new password of the same login replaces the old
-one there, a password that you delete in the browser stays. Sites do not notice any of this. The switch at the end of the
-page Logins turns it off. One-time profiles, Google Chrome and Chromium keep their passwords to themselves, **Import…**
-takes the file that their password manager exports.
+Press **Save** when ABS offers to save a password: the login appears on the page Logins at once, only for the profile where
+you have saved it. A new password of the same login replaces the old one there, a password that you delete in the browser
+stays. Sites do not notice any of this. The switch at the end of the page Logins turns it off. The next ABS, 160, does all this, ABS 159 does not.
+One-time profiles, Google Chrome and Chromium keep their passwords to themselves, **Import…** takes the file that their
+password manager exports.
 
 ### Where the logins are
 
@@ -671,7 +696,7 @@ the page says so.
   the logins then.
 - A deleted login or passkey waits in the [trash](#deleted-profiles) for 30 days, encrypted as before. No site and no AI
   task gets it there. **Delete forever** takes it out of the copies too.
-- The app keeps a copy of the last 14 days on which something changed. **More → Bring back a copy…** says when each was made
+- The app keeps a copy of the last 14 days on which something changed. **⋮ → Bring back a copy…** says when each was made
   and how many logins it has. What is here now becomes a copy first, and logins that you have added later stay.
 - No log, no answer of the API and no copy in `backups/` has any of it. **Clone** and **Reset browser data…** leave the
   logins alone.
@@ -683,11 +708,13 @@ of important ones somewhere else too.
 
 **AI automation** in the menu on the left does a task that you write in plain words. An AI sees the page and its
 screenshot, says what to click and type, and the app does it in the browser of the profile with human input. No
-script to record or to repair: when a site changes, the AI looks again.
+script to record or to repair: when a site changes, the AI looks again. The number beside **AI automation** says how many
+runs work now. When some of them need you, it is orange and counts only those.
 
 ### Connect an AI
 
-**Settings → AI → Connect an AI…** Connect as many as you like, each task picks its own AI and model.
+**Settings → AI → Connect an AI…** Connect as many as you like, each task picks its own AI and model. Once one is there,
+**Change** in the row **AI** opens the list with this button.
 
 | Provider | What you need |
 | --- | --- |
@@ -713,27 +740,37 @@ when one does not work.
 **Ask me after** is the money for one run, $0.5 at first. A run that costs more stops and asks whether to go on. The
 tasks of our tests cost $0.001 to $0.01 a run with small models.
 
+**Limit** in the row **AI, window** of a task is the money for a whole start with all its runs, without a number there is
+none. Once it is spent, no new run begins: the page says how many wait, with **Allow $2.00 more** and **Stop them**. The
+runs that work already go on to their end, and a start by the schedule has the same limit.
+
 ### Write a task
 
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-ai-task-dark.png">
-  <img alt="The three steps of a task: the AI with its model, the text with the value {city}, and the four profiles that do it" src="screenshots/gui-ai-task-light.png">
+  <img alt="A task with the value {city} in its text, and the four profiles that do it" src="screenshots/gui-ai-task-light.png">
 </picture>
 </p>
 
-The page leads you through the first task in three steps, and its examples fill in the text and the values with one
-click. Say what to do and what to write down. A word in {braces} is a value, and you choose where it comes from:
+Without tasks the page asks what the AI shall do for you: say it in your words or take an example, then **Next**. Say
+what to do and what to write down. A word in {braces} is a value, and the form marks it in the text. Most values have a
+row of their own, where you choose where they come from:
 
 - **you type it**, for each run in a [table](#values-for-many-runs) or in one field for a single run;
 - **a list**, one line for each run. A line that a run takes leaves the list, so no email is used twice. A list can hold
   `email:password`, and each value takes its part of the line. **Put back into the list** in the run returns it. The run
-  keeps the whole line, a password and a 2FA key too, until you delete the run: the list no longer has it;
+  keeps the whole line, a password and a 2FA key too, until you delete the run: the list no longer has it. **Paste
+  lines** puts more lines into the list in the form itself, **New list…** makes another one. **Lists** says under each list
+  which tasks take from it and how much. A task whose list you have deleted takes no other one in its place;
 - **the AI makes it up** from your words, such as *a random home address in London*, another one for each run;
 - **a password**, a new one for each run. You set the shortest and the longest length and the symbols that it may have;
 - **a phone number from 5sim**, and **the code** that the site sends to it, see [codes by SMS](#codes-by-sms);
 - **a login of the page [Logins](#logins)**: its login, password or 2FA code. The task gets only the accounts that you
   choose, or the one that each profile has used;
+- **the AI finds it** in the run: `{price}` in “Write down {price}” needs no value, the form chooses this by itself. The
+  AI gets the word without the braces. Such names stand together in the row **The AI finds**. Press a name to take it
+  from another place when the words mean something else;
 - **a 2FA code** of an authenticator app: its key comes from a login of that page, or from a part of a line of a list. The code is made at the moment of typing. When it has only a few seconds left, the run waits for the
   next one.
 
@@ -741,10 +778,13 @@ The AI only names a value, the app types it and then looks at the field. A word 
 or a digit is typed once more. When the field still holds something else, the AI hears of it and tries another form. A
 value that the AI has copied by hand with a slip is not typed at all.
 
-**My profiles** runs the task once in each profile that you pick. **New profiles** makes them for the task: how many,
+**Profiles → Mine** runs the task once in each profile that you pick. **New ones** makes them for the task: how many,
 the browser, the system that sites see and a proxy. A range of ports or a login with a session id gives each its own IP.
 The name can have values of the task: `Shop {email}` becomes *Shop ann@mail.example* as soon as the run has its email.
 Passwords and codes stay out of it.
+
+The row **AI, window** says in one line which model works, how many runs at once and what happens to the window.
+**Change** opens its fields.
 
 **At once** is how many run at the same time, for all tasks together. A run that waits for you gives its place to the
 next one, until 20 browsers wait. A profile does one task at a time: the run of another task in it waits and says for
@@ -754,11 +794,19 @@ which one.
 window. With a window you choose what stays open after the run, for example only the ones without success, 20 of them at
 most. A window that was open before the run, or has a tab of yours, stays open in any case.
 
+The card on the right says before the start which profile gets what, and about how much money and time the start takes.
+The numbers come from the earlier runs of the task with the same model: a task that has never run has none yet, and an
+AI that does not tell its prices has **Price unknown**.
+
 **Try one first** starts the first run alone. When it has ended, its page has the button for the others with the money
 and the time that they need, such as *Start the other 29: about $0.03, 4 min*.
 
-The list on the left keeps every task, also one that you have not started yet. A name makes a task easy to find there,
-and a list of more than seven tasks has a search.
+**Tasks** is a table of all tasks, also of those that you have not started yet: the last page, how the last start went
+and why it failed, when the next one begins and what it has cost. Each line has one button, the one that fits now:
+**Answer**, **Watch** or **Start**. The rest is under **⋮** in the line: edit it, turn its schedule off, earlier starts,
+results, share, delete. Tasks that need you stand first, then those at work and those with failures. Above the table are
+the runs that wait for you, the next start and the money of 30 days. A list of more than twelve tasks also has the words
+**Needs you**, **Working**, **With failures** and **On a schedule**.
 
 ### Values for many runs
 
@@ -772,7 +820,7 @@ Copy cells in Excel or Google Sheets and paste them into a cell of the table: th
 | Shop PL | bob@mail.example | Warsaw |
 
 - A first line with the names of the values finds the columns by them, in any order.
-- A column `profile` picks the profiles by their names. In **New profiles** the task makes as many as there are lines,
+- A column `profile` picks the profiles by their names. With **New ones** the task makes as many as there are lines,
   up to 500.
 - A run does not start with an empty cell, and the table marks such cells. The app names the columns and the profiles
   that it has not found, and **Undo** brings the values back.
@@ -780,7 +828,7 @@ Copy cells in Excel or Google Sheets and paste them into a cell of the table: th
 
 ### Start by a schedule
 
-**Schedule** in the form starts a task by itself:
+The switch in the row **Schedule** of the form starts a task by a schedule, **Change** opens its days and times:
 
 - **Every N minutes** and **Every N hours**, on the days that you tick, all day or only within some hours, such as
   `09:00–21:00`. Hours over midnight belong to the day on which they begin: `22:00–06:00` on Friday ends on Saturday
@@ -794,43 +842,53 @@ Copy cells in Excel or Google Sheets and paste them into a cell of the table: th
 </picture>
 </p>
 
-*Up to 20 min later* adds a random delay to each start, so it does not come at the same minute every time. The list on
-the left shows the next start.
+The switch beside *Every day at 09:00* above the runs turns the schedule off and on with one press. The days and times
+stay.
+
+*Up to 20 min later* adds a random delay to each start, so it does not come at the same minute every time. The list of
+the tasks shows the next start.
 
 - The app has to be open, and the computer awake. While a task or a warm-up works, the app does not let the computer fall
   asleep by itself. Between the starts, and with the laptop closed, it sleeps as always.
 - When it was asleep or the app was closed, a task with times of the day waits for you: the page says which one has missed
   its time, with **Start now**. A task with an interval starts once, as soon as the app is open again.
-- **New profiles** makes new ones at every start. A task that has to go on in the same account needs **My profiles**.
+- **New ones** makes new profiles at every start. A task that has to go on in the same account needs **Mine**.
 - A start is left out while the runs of the one before still work or wait for your answer. A task with an interval tries
   again at its next time.
 - A deleted profile is left out, the others start as before, and once you restore it, it starts again too. A task without
   any profile left says so on the page.
-- When a list has run out of lines or a proxy is gone, the page says why the task did not start. The form shows the same
-  before: *It could not start now*.
+- When a list has run out of lines or a proxy is gone, the page says why the task did not start. The table of tasks, the
+  page and the form say it before too: *would not start*, *It could not start now*.
 
 ### Start from a script
 
-**Start from a script…** in the menu above the runs of a task shows the code that starts it, for Python and curl. A
-script can also give a task of its own, wait for the result and answer the questions:
-[Python library](library.md#ai-tasks), [API](api.md#let-an-ai-do-a-task). The app has to be open, and such runs show up
-in it as all others do. A script never changes the profiles, the values and the schedule of a task that you have made.
+**⋮ → Start from a script…** of a task shows the code that starts it, for Python and curl. A script can also give a task
+of its own, wait for the result and answer the questions: [Python library](library.md#ai-tasks),
+[API](api.md#let-an-ai-do-a-task). The app has to be open, and such runs show up in it as all others do. A script never
+changes the profiles, the values and the schedule of a task that you have made.
 
 ### Watch and answer
 
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-ai-run-dark.png">
-  <img alt="The steps of a run in Berlin: what the AI saw, what it clicked and typed, and what it found" src="screenshots/gui-ai-run-light.png">
+  <img alt="A run at work in Madrid: the page of the shop live, the button Take control, and the steps of the AI with what it saw, clicked and typed" src="screenshots/gui-ai-run-light.png">
 </picture>
 </p>
 
-**Steps** shows what the AI saw and did beside its last page, **Screenshots** each page, **Details** the values, the
-exit IP, the model and the cost, and **AI talk** every question to the AI with its answer. The AI asks you for a code
-from a letter, a captcha, a choice that costs money, and before a payment, unless the task itself says to pay. Type
-the answer below, Enter sends it. After the end the same field takes what to do next, in the same browser if it is
-still open. A file that a site gives stays in the folder of the run: **Open the folder** under the steps shows it. The
-downloads folder has it too. A program that Chrome asks you about before it keeps it is no reason for the task to wait.
+The page of a run shows its browser **live**: the tabs, the address and the page, as the AI works in them. The pointer
+shows where its mouse is and a ring shows each click. The arrows in the corner of the page make it as large as the window.
+Below are the values of the task and what the AI has found so far. The app takes these pictures only while you look at
+them, and the page does not notice it.
+
+**Steps** go from the last one down, with the time of the run, what the AI did and what it saw. Click a step and its
+screenshot takes the place of the live page, the arrow keys go to the next one. **Details** has the values, the exit IP,
+the model, the cost and **The whole talk with the AI**. All screenshots and files are in **⋮ → Files and pictures…**
+
+The AI asks you for a code from a letter, a captcha, a choice that costs money, and before a payment, unless the task
+itself says to pay. Type the answer beside the page, Enter sends it. After the end the same field takes what to do next,
+in the same browser if it is still open. A file that a site gives stays in the folder of the run, the downloads folder has
+it too. A program that Chrome asks you about before it keeps it is no reason for the task to wait.
 
 A task that finds a thing by its look, "my stolen bike: blue frame, flat handlebar", is decided by photos. The AI looks
 closer at the photo of each ad before it writes to somebody, and the step shows this photo with what the AI saw on it.
@@ -852,7 +910,7 @@ text, any other address gets JSON:
 }
 ```
 
-`event` is `question`, `paused` (the AI needs you: a key, money), `not_started`, `ended` or `check`. `state` is
+`event` is `question`, `paused` (the AI needs a key or money, or the start has cost as much as you allow), `not_started`, `ended` or `check`. `state` is
 `success`, `failed`, `unclear`, `stopped`, `asking`, `waiting` or `working`. An address that is busy or silent gets two
 more tries. One that answers with a redirect gets nothing: write the address that it leads to. Keep the address to
 yourself: whoever has it can write to your chat. The file for another computer does not have it.
@@ -863,21 +921,30 @@ the window of a profile an orange dot moves with the mouse of the AI. Sites do n
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-ai-screenshots-dark.png">
-  <img alt="The screenshots of one run with what the AI saw on each page, and its verdict: success" src="screenshots/gui-ai-screenshots-light.png">
+  <img alt="The screenshots of one run with the way of the mouse and what the AI saw on each page" src="screenshots/gui-ai-screenshots-light.png">
 </picture>
 </p>
 
 A run asks before it starts when the proxy comes out in another country than the last time or the profile has lost its
 proxy. A proxy that does not answer ends the run at once, without a question to the AI.
 
-A start in several profiles opens a board: a card for each run with its last page and the last words of the AI. The runs
-that wait for you come first, and you answer right in the card. When others ask the same, **Send your answer there too**
-answers them all. Above the cards are the outcomes so far, the money, the time that is left and **Stop all**.
+A click on a task opens its page with the last start. At the top are the outcomes so far, the time that is left, the
+money and the next start with the switch of the schedule. Below are the pages of the runs that work, live. A run that
+waits for you comes first with its question, and you answer right there. When others ask the same, **Send your answer
+there too** answers them all.
+
+The table below has a line for each run: the profile, the values that differ between the runs, the outcome and a column
+for each thing that the run has found. In place of what it has not found stands the step or the reason. The runs that
+need you stand first, then those at work and the failed ones. The button of a line is what it needs: **Answer**, **Try
+again** or **Is it right?** for an unclear one. A click on the line opens the run.
+
+After the end the reasons that several runs share stand above the table, each with **Try 3 again**, and a proxy that
+does not work has **Change proxy…**, then **Try again**. **30 starts** beside the time opens any start before the last one.
 
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-ai-board-dark.png">
-  <img alt="Six runs of one task side by side with their last pages. New York asks which colour to take, as lavender is sold out. Madrid still works, the others are a success" src="screenshots/gui-ai-board-light.png">
+  <img alt="Six runs of one task. New York asks which colour to take, as lavender is sold out, with a field for the answer. Madrid still works, the other four are a success with their prices" src="screenshots/gui-ai-board-light.png">
 </picture>
 </p>
 
@@ -899,29 +966,73 @@ gone. Its runs then stand where they are with their pages open, and a line above
   the next starts of the task*.
 
 When the AI says that it is done, a second question checks the last page against the task: **Success**, **Failed** or
-**Unclear**, with the reason. It can be wrong: **Mark as…** sets another outcome, and yours stays.
+**Unclear**, with the reason. When the AI is not sure, **It is right** and **It failed** beside the reason let you
+decide. It can be wrong: **⋮ → Mark as…** sets another outcome, and yours stays.
 On 24 December 2026 we ran 22 test tasks twice each, and all 44 runs ended right. Earlier runs of the same tasks got 40
 and 43.
 
-**Repeat…** opens the task again, to change it or to start it as it is. **Run in them again** there takes the profiles
-that the runs have made, in place of new ones. **Repeat 3 unsuccessful…** takes only the runs without success.
+**Try again** starts a run that did not succeed once more, in the same profile and with the same values. Correct a wrong
+password or another value right there, those that you have typed into the task change in the task too. The run keeps its
+line of a list and its number of 5sim: it takes no second line, and it rents another number only when the first one got
+no message and you say yes. An **Unclear** run may have sent its form already, so the app says it first. The new try
+takes the place of the earlier one, and a line above it leads to the tries before.
+
+**Try 3 failed again** does the same for all failed runs of a start. The unclear ones wait in **⋮ → Try 2 unclear
+again…**. When a task makes new profiles, **In new profiles…** opens the form with only these runs.
+
+After a success **Try again** on the page of a run begins it anew, **Start 12 runs** on the page of its task starts all
+of them. **Edit task** opens the task. **Run in them again** there takes the profiles that the runs have made, in place
+of new ones.
+
+### Take control
+
+A login that only you can do, a captcha, a wrong turn of the AI: press **Take control** on the page of the run and use its
+browser right there, in the live picture. It works without a window, in Docker and from another computer too.
+
+- **You see and do what the page needs**: click, double-click, drag, scroll, type, paste and copy, go back, open an
+  address, change the tab. Lists, questions of the site and the choice of a file open over the picture.
+- **Sites see the usual mouse and typing of this profile.** The app does not send your own movements: the hand of the
+  profile goes to the place that you click, so a press in a new place comes about a second later. It types at its own pace.
+- **The AI waits and sees nothing.** It gets no screenshots and no questions, the time of the run stands still, and what
+  you type is in no step and no log. Only an answer that the model has already begun can still add its price. Write beside
+  the page what the AI should know, such as *I signed in, go on with the price*, and press **Give back to the AI**. It then
+  reads the page as you left it, so close what it should not see.
+- **The hand finishes what you have typed.** It types slower than you: after **Give back to the AI** it first types the
+  rest, the window says *Finishing your typing…* and takes no new keys. **Stop the run** in the menu **⋮** ends it at once.
+- **One person drives.** Another window of the app sees *Another window drives*. When you close the tab or the connection
+  is lost, the app types the rest for up to a minute, lets go of the mouse and the keys, and the AI waits until somebody
+  presses **Give back to the AI**. The steps of the run say if all of the typing was done.
+
+Without a task it is the same: open the page of a running profile, or the card of one without a window on
+the [wall](#wall-of-running-profiles), press **Take control** in the live screen, and **Done** at the end.
+
+What does not work in the picture: questions of the browser itself, such as *shop.example wants to know your location*,
+a right click in a profile with a window, and its tabs. Use **⋮ → Show the window** for them.
 
 ### Compare the results
 
-**Results** holds all runs with the money that they cost, and says of each what it has found, why it did not succeed or
-what it asks. Pick one task, and its table has a column for each thing that its text asks to write down, the same for
-all runs. The buttons above pick the runs that need you, work or have failed. Passwords are dots in the app, a button
-beside them shows or copies one.
+**Results** holds the runs that have ended and says of each what it has found or why it did not succeed. Runs that still
+work are on the page of their task. Pick one task, and its table has a column for each thing that its text asks to write
+down and for the values that differ from run to run. Prices and other numbers of one unit stand and sort as numbers. The
+words above the table pick the outcomes, and at their right is how often the shown runs were started and what the AI has
+cost. **Values**, **Cost** and **Time** are hidden at first: right-click the titles of the columns to show them.
+Passwords are dots in the app, a button beside them in the run shows or copies one.
 
-A form can ask for what your task does not say, a favourite flavour or a size. **2 fields by AI** under the outcome means
-that the AI has typed its own answers, and the run lists them in **Filled in by the AI itself**. *Maybe your words in
-another form* stands under a text that can be a translation or a date of your task. What the AI picks from a list of the
-page is not there.
+The outcome is a button: press **Unclear** in a line to mark the run as a success or as failed. Select several runs, and
+the bar at the bottom marks, exports, tries again or deletes them together.
 
-**Export…** writes the runs that you see, or only those that you have selected in the table. Press the fields that you
-need, the number on a field is its place. CSV and Excel are for tables, JSON is for scripts, and **Lines** gives a line
-for each run, such as `ann@mail.example:Kq7-secret`. **Copy** takes the same text without a file. The task remembers
-the fields and the format. Passwords in the file are in plain text.
+A form can ask for what your task does not say, a favourite flavour or a size. **Remark** then names the answers that
+the AI has typed by itself, and the run lists them in **Filled in by the AI itself**. *Maybe your words in another form*
+stands under a text that can be a translation or a date of your task. What the AI picks from a list of the page is not
+there.
+
+**Export 12…** writes the runs that you see, **Export…** in the bar at the bottom only those that you have selected. The
+page of a task has it above its runs. When a profile has done the task several times, the file has only its last run:
+switch **Only the last run of each profile** off for all of them, it is off by itself for a task with a schedule. Each
+run has its outcome and the reason. Press the fields that you need, the number on a field is its place, **More fields**
+has the rest, such as the IP, the cost and the last page. CSV and Excel are for tables, JSON is for scripts, and
+**Lines** gives a line for each run, such as `ann@mail.example:Kq7-secret`. **Copy** takes the same text without a file.
+The task remembers the fields and the format. Passwords in the file are in plain text.
 
 Runs stay with their screenshots until you delete them, most take less than 1 MB, a long one up to 8 MB. Select the ones
 that you do not need and press **Delete…**, the question says how much space they take.
@@ -929,7 +1040,7 @@ that you do not need and press **Delete…**, the question says how much space t
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-ai-export-dark.png">
-  <img alt="Export of two selected runs: the fields profile, city, price, delivery cost and first delivery day with their places, the formats CSV, Excel, JSON and Lines, and the first lines of the file" src="screenshots/gui-ai-export-light.png">
+  <img alt="Export of two selected runs: the fields profile, city, price, delivery cost, delivery day, outcome and reason with their places, the formats CSV, Excel, JSON and Lines, and the first lines of the file" src="screenshots/gui-ai-export-light.png">
 </picture>
 </p>
 
@@ -944,12 +1055,12 @@ correct or delete them. **Rules for all tasks** there go into every task, such a
 Five pairs of a first run and its repeat on our test site, 24 December 2026: on average the first took 9.4 questions to
 the AI and 35 seconds, the second 4 and 26.
 
-### Share an automation
+### Share a task
 
-**Share…** above the runs of a task, or below its form, gives the task to another person: **Copy** makes a text for a
-messenger, **Download** makes a file. The other person presses **Import automation…**, pastes the text or drops the file
-there and has the same task with its experience: your rules for all tasks, the notes about the task and its sites, and
-the steps of the last good run.
+**⋮ → Share…** of a task, in the list, on its page or in its form, gives the task to another person: **Copy** makes a
+text for a messenger, **Download** makes a file. The other person presses **⋮ → Import a task…** beside **New task**,
+pastes the text or drops the file there and has the same task with its experience: your rules for all tasks, the notes
+about the task and its sites, and the steps of the last good run.
 
 <p>
 <picture>
@@ -1009,7 +1120,8 @@ a copy of the 5sim API with its real prices, not with a paid number.
 - The provider sees everything else on the page, such as your name or an order. For private accounts take a model on
   this computer.
 - Runs stay in `ai/` of the data folder, for your user only. These files and the exports have the passwords in
-  plain text. **Delete this run…** and **Delete the task…** delete them with the screenshots, deleting a profile does not.
+  plain text. **Delete this run…** and **Delete the task…** move them with the screenshots to the [trash](#deleted-profiles),
+  **Delete forever** there removes them from the disk at once. Deleting a profile does not touch them.
 - The keys of the AI and of 5sim are in `settings.json` in the data folder, for your user only, and in its copies in
   `backups/`. They are in no log and no run, and in no file but the one for
   [another computer](#move-to-another-computer).
@@ -1039,8 +1151,8 @@ what you want there, and it opens the pages, reads them, clicks and types. No ke
   press **Done, go on**.
 - **Disconnect** works at once, also in a program that is open.
 - It can do what you can in your profiles, also where you are logged in. It does not see cookies and proxy passwords.
-- Sites get files from it only out of the folder where you have started it and out of the folder in **Settings → AI
-  agents**, where you can add more. It opens websites and `localhost`, your router and disks only when you allow it
+- Sites get files from it only out of the folder where you have started it and out of the folder in
+  **Settings → For developers**, where you can add more. It opens websites and `localhost`, your router and disks only when you allow it
   there.
 - What it downloads is in your downloads folder. The copy that it works with stays with the profile and is deleted with
   it.
@@ -1125,7 +1237,7 @@ and location follow its exit IP, **Keep one IP** and the checks work, and each p
 - **Update servers** on the Proxies page loads the subscriptions again. A server that moved takes its profiles along, and
   one that is gone stays while a profile uses it. The app asks the provider with the IP of this computer.
 - A subscription in the format of Clash or sing-box does not work: ask the provider for the link of v2rayN or a plain one.
-- The app shows the server and hides the key. The button at the end of its row copies the whole link.
+- The app shows the server and hides the key. The button beside the address copies the whole link.
 
 ### One proxy for many profiles
 
@@ -1145,7 +1257,9 @@ IP behind it stays, the provider decides.
 - **Use for profiles…** gives one or several proxies to many profiles: those with a tag, those without a
   proxy, or all. It names the profiles, says whether each gets its own IP, and how many lose another proxy.
 - **Proxy…** on the Profiles page asks the same for the selected profiles.
-- A profile whose proxy does not work has **Choose a proxy…** in its row, and under **Problems** also **Check again**.
+- A profile whose proxy does not work has the repair in its row. **New IP** stands there where another IP helps, else
+  **Fix the proxy…** with the address in the field: correct it, press Enter, and the profile starts. A click on the
+  location itself takes another proxy. Under **Needs you** there is **Check again** too.
 - **Create profiles…** makes one profile per selected proxy, or as many as you ask for from one proxy.
   It warns when several of the proxies lead to one exit IP. On ABS you choose their system: this
   computer, Windows, macOS, Linux, or Windows and macOS together. A Windows PC offers only Windows,
@@ -1213,34 +1327,46 @@ of your own, every port is taken, or **Keep one IP** is off.
 
 ## Move to another computer
 
-**Settings → Another computer → Export…** writes one file with the settings, the AIs, the proxies, the AI tasks with all
-that they have learned, the lists and the extensions. **Import…** in the app of the other computer adds it there. The
-file has your passwords and keys, so the app asks for a password of 8 characters or more: nobody opens the file without
-it, and nobody can restore it.
+**Settings → Another computer → Export…** writes one file under one password: the profiles with their logins, the
+proxies, the AI tasks, their results and the settings. Untick what stays at home. On the other computer **Import…** takes
+the file, asks for the password and shows what is inside before anything changes.
 
-- The app on the other computer has to be 6.2 or newer too: an older one does not open this file.
-- A file of an older version without a password works as before. It has your passwords in plain text: delete it after the
-  import.
-- The settings of the file replace those there, the rest is added. A proxy or a key that is there already does not come
-  twice.
-- A second import from the same computer brings the changes since the first one.
-- Profiles, runs and the paths of the browsers stay on the old computer. After the import the app names the tasks that
-  need other profiles.
+| Part | What goes along |
+| --- | --- |
+| Profiles with their logins | Everything from [the list below](#profiles-with-their-logins), and all accounts of the page Logins |
+| Proxies | All of them, with their links and tags |
+| AI tasks | With what the AI has learned in them, their lists and notes about sites |
+| Results | Every run with its screenshots and files. They go only together with their tasks |
+| Settings | Your AIs with their keys, the rules, the key of 5sim and the extensions of all profiles |
+
+- The app on the other computer has to be 7.0 or newer: an older one does not open this file. Files of older versions
+  open in the new app as before, also two of them together, each with its own password.
+- Nothing that is there gets lost. A profile or a changed task with a name that is taken comes beside it with a number,
+  such as *Shop 2*. A proxy, an account or a task that is there already does not come twice. Only the settings of the
+  file replace those there. What was there before is in `backups/before-import-….json` of the data folder, and you can
+  import it too.
+- Open profiles stay out: the window names them, **Close them** takes them along. One-time profiles never go.
 - A task with a schedule does not start there by itself, unless you turn it on before the import: else both computers
   would do it.
-- What was there before is in `backups/before-import-….json` of the data folder, and you can import it too.
+- When the other computer has no browser for the profiles, the app downloads it first.
+- The paths of the browsers, the address for messages, the keys of AI agents, templates, common bookmarks and plans of
+  the warm-up stay on the old computer.
 
-This file has no profiles. They have a file of their own.
+The app asks for a password of 8 characters or more. **Whoever has the file and its password gets into your accounts.**
+Nobody can open the file without the password, and nobody can restore it. Delete the file after the import. A file of a
+version before 6.2 has no password and keeps yours in plain text.
 
 ### Profiles with their logins
 
 **Export with logins…** under **Copy** in the menu of a closed profile, or under **More** for the selected ones, writes
-them into one file under a password. On the other computer **⋮ → Import profiles…** takes it, also on another system:
-from a Mac to Windows or Linux and back. **Settings → Another computer → Import…** takes it too.
+only them into one file under a password. On the other computer **Import profiles…** under the arrow of **New profile**
+takes it, also on another system: from a Mac to Windows or Linux and back. **Settings → Another computer → Import…**
+takes it too.
 
 - The file has the settings of the profile, its device, proxy, tags, note, cookies, what sites keep in the browser
-  (localStorage, IndexedDB and files), extensions with their data, visited pages, bookmarks, open tabs and its accounts of the page [Logins](#logins).
-  It has no caches. The window asks about the other logins, and has an export of the logins alone under **⋮**.
+  (localStorage, IndexedDB and files), extensions with their data, visited pages, bookmarks, open tabs and its accounts
+  of the page [Logins](#logins). It has no caches. The window asks about the other logins. The page Logins has an export
+  of the logins alone: **⋮ → Export…**
 - On ABS sites see the same device there. The picture that a page draws comes from the graphics card and the fonts of
   the computer: on another system or graphics card it can differ. A profile on Google Chrome or Chromium shows the new
   computer. Then a site can notice the change and ask you to confirm the login.

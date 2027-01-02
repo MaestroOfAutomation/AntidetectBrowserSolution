@@ -26,6 +26,7 @@ from antidetect.constants import (
     COOKIE_COUNT_QUERY,
     COOKIE_DOMAINS_QUERY,
     COOKIE_FILES,
+    COOKIE_SITES_QUERY,
     COOKIES_BUSY_TEXT,
     COOKIES_COPY_DIR,
     COOKIES_REFUSED_ERROR,
@@ -43,6 +44,7 @@ from antidetect.launcher import BrowserSession
 from antidetect.leftovers import Leftovers, finish
 from antidetect.store import Store
 from antidetect.structures import (
+    CookieCount,
     ParsedCookies,
     Profile,
     ProfileCookies,
@@ -205,6 +207,36 @@ class CookieJar:
                 error=str(error),
             )
             return False
+
+    def count_cookies(self, profile: Profile) -> CookieCount | None:
+        """
+        Count the cookies of a closed profile with their sites, None when nobody can read them now.
+        """
+        path: Path | None = self._find_file(
+            self.store.determine_browser_path(profile),
+        )
+        if not path:
+            return CookieCount(cookies=0, sites=0)
+
+        try:
+            with closing(
+                sqlite3.connect(
+                    f'{path.as_uri()}?mode=ro',
+                    uri=True,
+                    timeout=0.1,
+                ),
+            ) as connection:
+                [row] = connection.execute(COOKIE_SITES_QUERY)
+
+                return CookieCount(*row)
+
+        except sqlite3.Error as error:
+            logger.debug(
+                'Cookies not counted',
+                profile=profile.name,
+                error=str(error),
+            )
+            return None
 
     @staticmethod
     def _has_bound_logins(browser_path: Path) -> bool:

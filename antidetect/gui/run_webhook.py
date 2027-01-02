@@ -15,11 +15,13 @@ from antidetect.gui.constants import (
     WEBHOOK_HELP_URL_BY_NAME,
     WEBHOOK_IP_HINT,
     WEBHOOK_MOVED_ERROR,
+    WEBHOOK_NOTE,
     WEBHOOK_SILENCE_ERROR,
     WEBHOOK_STATUS_ERROR,
     WEBHOOK_TEXT,
     WEBHOOK_TEXT_FIELD_BY_HOST,
 )
+from antidetect.gui.folded_row import FoldedRow
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_finished
 from antidetect.gui.run_news import RunNews
@@ -28,6 +30,7 @@ from antidetect.gui.state import GuiState
 from antidetect.gui.structures import (
     RunChange,
     RunChangeKind,
+    SettingText,
     WebhookMessage,
     WebhookProfile,
 )
@@ -82,7 +85,7 @@ class RunWebhook:
             return say('Did not start')
 
         if change.kind is RunChangeKind.PAUSED:
-            return say('{count} runs wait for you', count=len(change.runs))
+            return say('{count} runs need you', count=len(change.runs))
 
         if len(change.runs) > 1:
             return self.words.generate_counts(change.runs)
@@ -252,6 +255,7 @@ class WebhookField:
         self.state: GuiState = state
         self.store: Store = state.manager.store
         self.webhook: RunWebhook = RunWebhook(state)
+        self.row: FoldedRow = FoldedRow()
         self.address_input: ui.input | None = None
         self.check_button: ui.button | None = None
         self.label: ui.label | None = None
@@ -262,6 +266,21 @@ class WebhookField:
         """
         self.label.set_text(text)
         self.label.classes(replace=look)
+
+    def _show_words(self):
+        """
+        Show whether the messages go out, the address itself is a secret.
+        """
+        address: str = self.store.settings.webhook_url
+        problem: str = self.webhook.find_problem(address) if address else ''
+        setting: SettingText = SettingText(
+            text=say('messages|On') if address else say('messages|Off'),
+            note=say(WEBHOOK_NOTE),
+            tone='' if address else 'muted',
+        )
+        if problem:
+            setting = setting._replace(text=say_finished(problem), tone='bad')
+        self.row.show(setting)
 
     def _save(self, address: str):
         """
@@ -274,6 +293,7 @@ class WebhookField:
 
         problem: str = self.webhook.find_problem(address) if address else ''
         self._show(text=say_finished(problem), look='bad')
+        self._show_words()
 
     async def _check(self):
         """
@@ -295,10 +315,9 @@ class WebhookField:
 
     def render(self):
         """
-        Add the section to the current container.
+        Add the row to the current container.
         """
-        with ui.element('div').classes('settings-section').props('data-part=webhook'):
-            PropertySheet.add_title(say('Messages about AI tasks'))
+        with self.row.add(title=say('Messages about AI tasks'), part='webhook'):
             ui.label(say(WEBHOOK_TEXT))
             with ui.element('div').classes('sheet-line'):
                 self.address_input = ui.input(
@@ -321,9 +340,9 @@ class WebhookField:
                     'value',
                     backward=lambda address: bool(address.strip()),
                 )
-            self.label = ui.label()
             ui.label(say(WEBHOOK_IP_HINT)).classes('hint')
-            with ui.element('div').classes('sheet-line'):
+            self.label = ui.label()
+            with ui.element('div').classes('sheet-line links'):
                 for name, url in WEBHOOK_HELP_URL_BY_NAME.items():
                     ui.link(
                         say('Get the address in {name}', name=name),
@@ -335,3 +354,4 @@ class WebhookField:
             control=self.address_input,
             save=self._save,
         )
+        self._show_words()

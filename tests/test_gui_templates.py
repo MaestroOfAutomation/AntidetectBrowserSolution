@@ -19,7 +19,7 @@ from antidetect.gui.widgets import Toast
 from antidetect.manager import ProfileManager
 from antidetect.profile_templates import ProfileTemplates
 from antidetect.structures import BrowserKind, FingerprintPlatform, Profile
-from tests.conftest import needs_posix, wait_until
+from tests.conftest import needs_posix, show_editor, wait_until
 from tests.test_gui_proxies import add_proxy
 
 
@@ -103,6 +103,7 @@ async def test_several_profiles_from_template(state: GuiState, toasts: list[str]
         with user:
             page.several_dialog.show()
         await user.should_see('Each profile gets a device of its own.')
+        assert page.several_dialog.browser_label.text == 'ABS'
         pick_template(user, template_field=page.several_dialog.template_field, name='Germany')
         await user.should_see('ABS, Windows, tags: shop, 1 start page, Europe/Berlin')
         [count_input] = user.find(kind=ui.number).elements
@@ -274,6 +275,18 @@ async def test_typed_name_is_kept(state: GuiState):
 
 
 @needs_posix
+async def test_browser_of_several_profiles_is_named(state: GuiState):
+    """До создания видно, каким браузером станут профили и что увидят сайты."""
+    state.manager.store.update_settings({'default_browser': BrowserKind.CHROMIUM, 'is_browser_chosen': True})
+    dialog = make_page(state).several_dialog
+    async with user_simulation(dialog.show) as user:
+        await user.open('/')
+        assert dialog.browser_label.text == 'Chromium'
+        await user.should_see('Some sites flag it because it is not Chrome.')
+        await user.should_not_see('Each profile gets a device of its own.')
+
+
+@needs_posix
 async def test_deleted_template_comes_back(state: GuiState, monkeypatch: pytest.MonkeyPatch):
     """Удалённый шаблон возвращается той же кнопкой «Undo», без шаблонов окно говорит, как его сделать."""
     undos: list[Callable[[], None]] = []
@@ -296,7 +309,7 @@ async def test_new_profile_takes_template(state: GuiState):
     """В панели нового профиля шаблон меняет настройки, а имя, заметки и прокси человека остаются."""
     entry = add_proxy(state, '203.0.113.7:8080')
     editor = ProfileEditor(state=state, starter=ProfileStarter(state), on_created=lambda profile_id: None)
-    async with user_simulation(lambda: editor.show(None)) as user:
+    async with user_simulation(partial(show_editor, editor, None)) as user:
         await user.open('/')
         editor.form.name = 'Anna'
         editor.form.notes = 'mine'
@@ -321,7 +334,7 @@ async def test_no_template_row_without_templates(state: GuiState):
     """Пока шаблонов нет, в панели нового профиля нет и строки про них."""
     ProfileTemplates(state.manager.store).delete('Germany')
     editor = ProfileEditor(state=state, starter=ProfileStarter(state), on_created=lambda profile_id: None)
-    async with user_simulation(lambda: editor.show(None)) as user:
+    async with user_simulation(partial(show_editor, editor, None)) as user:
         await user.open('/')
         await user.should_see('Notes')
         await user.should_not_see('Template')

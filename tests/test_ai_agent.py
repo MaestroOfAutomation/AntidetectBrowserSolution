@@ -123,6 +123,8 @@ class StubReader:
 class StubModel:
     """Модель с записанными ответами."""
 
+    paused_s = 0.0
+
     def __init__(self, answers: list[dict | str], cost_usd: float = 0.001):
         self.model: str = 'stub'
         self.can_see: bool = True
@@ -515,7 +517,7 @@ async def test_same_actions_again_are_told_to_both(tmp_path: Path, done_actions:
     """Клик ничего не меняет: в шагах нет упрёка «You did…» человеку, а в конце сказано, почему прогон встал."""
     model = StubModel([{'do': 'click', 'on': 1}] * 6)
     agent = make_agent(tmp_path, views=[HOME_VIEW], model=model)
-    with pytest.raises(ActionError, match='The AI did the same 6 times and nothing on the page changed'):
+    with pytest.raises(ActionError, match='The AI did the same 6 times and nothing changed'):
         await agent.work()
     notes = [entry.text for entry in agent.run.entries if entry.kind is EntryKind.NOTE]
     assert notes[0] == 'The AI did the same 3 times and nothing changed'
@@ -570,7 +572,7 @@ async def test_site_cannot_lead_to_this_computer(tmp_path: Path, url: str):
     """Страница увела агента на локальный API: прогон останавливается до вопроса к модели."""
     model = StubModel([DONE])
     agent = make_agent(tmp_path, views=[make_view(('Start',), url=url)], model=model)
-    with pytest.raises(ActionError, match='not open to tasks'):
+    with pytest.raises(ActionError, match='The AI may not open'):
         await agent.work()
     assert not model.questions
 

@@ -368,9 +368,9 @@ async def test_failed_import_can_be_repeated(manager: ProfileManager, browser: F
     [
         (
             Exception('Connection closed while reading from the driver'),
-            'An error that the app does not know: Connection closed while reading from the driver. Logs under Help has its details.',
+            'An error that the app does not know: Connection closed while reading from the driver. Logs under ABS has its details.',
         ),
-        (RuntimeError(), 'An error that the app does not know: RuntimeError. Logs under Help has its details.'),
+        (RuntimeError(), 'An error that the app does not know: RuntimeError. Logs under ABS has its details.'),
         (OSError(28, 'No space left on device'), 'The disk is full, free some space.'),
     ],
     ids=['text', 'no text', 'disk'],

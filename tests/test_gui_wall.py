@@ -10,6 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from nicegui import ui
 from nicegui.testing import User, UserInteraction, user_simulation
 from patchright.async_api import Error as PlaywrightError
 from PIL import Image
@@ -229,8 +230,8 @@ async def test_wall_follows_search(state: GuiState, run: Callable):
         assert page.view == 'list'
 
 
-async def test_click_opens_window_or_picture(state: GuiState, run: Callable):
-    """Окно выходит вперёд, свёрнутое сначала разворачивается. Без окна открывается крупная картинка."""
+async def test_click_opens_window_or_screen(state: GuiState, run: Callable):
+    """Окно выходит вперёд, свёрнутое сначала разворачивается. Без окна открывается живой экран, за него можно сесть."""
     window_page = SitePage('https://shop.example/', window_state='minimized')
     shop, _ = run('Shop', window_page, headless=False)
     mail, _ = run('Mail', SitePage('https://mail.example/'))
@@ -238,7 +239,8 @@ async def test_click_opens_window_or_picture(state: GuiState, run: Callable):
         for profile in (shop, mail):
             button = page.wall.card_by_id[profile.profile_id].picture_button
             UserInteraction(user=user, elements={button}, target=None).click()
-        await user.should_see('Clicks do not reach the page.')
+        await user.should_see(kind=ui.button, content='Take control')
+        await user.should_see('Live')
     assert window_page.is_front
     assert window_page.list_methods('Browser.setWindowBounds') == [{'windowId': 7, 'bounds': {'windowState': 'normal'}}]
 

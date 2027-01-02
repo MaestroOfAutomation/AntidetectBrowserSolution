@@ -4,20 +4,70 @@ from datetime import date, datetime
 from enum import StrEnum
 from typing import NamedTuple, TypedDict
 
+from patchright.async_api import Page
 from pydantic import BaseModel, Field
 
 from antidetect.ai.pause_book import SourcePause
-from antidetect.ai.structures import AiRun, AiTask, ValueKind
+from antidetect.ai.structures import AiRun, AiTask, MovedKind, ValueKind
 from antidetect.constants import DEVICE_TABLE
 from antidetect.launcher import BrowserSession
 from antidetect.structures import (
     BrowserKind,
     Extension,
     ExtensionRecord,
+    GeoInfo,
     GuiTheme,
+    LaunchPlan,
     StartPageKind,
+    StickyStatus,
     WebRtcPolicy,
 )
+
+
+class AppWindowPlace(NamedTuple):
+    """
+    Size and place of the app window in points from the top left corner of the main screen.
+    """
+    width: int
+    height: int
+    x: int
+    y: int
+    is_maximized: bool = False
+
+
+class ScreenArea(NamedTuple):
+    """
+    Part of a screen that a window can take.
+    """
+    x: int
+    y: int
+    width: int
+    height: int
+
+    def measure_overlap(self, place: AppWindowPlace) -> int:
+        """
+        Return how many square points of a window lie in the area.
+        """
+        left: int = max(self.x, place.x)
+        right: int = min(self.x + self.width, place.x + place.width)
+        top: int = max(self.y, place.y)
+        bottom: int = min(self.y + self.height, place.y + place.height)
+
+        return max(right - left, 0) * max(bottom - top, 0)
+
+    def fit(self, place: AppWindowPlace) -> AppWindowPlace:
+        """
+        Return the nearest place where the whole window lies in the area.
+        """
+        width: int = min(place.width, self.width)
+        height: int = min(place.height, self.height)
+
+        return place._replace(
+            width=width,
+            height=height,
+            x=min(max(place.x, self.x), self.x + self.width - width),
+            y=min(max(place.y, self.y), self.y + self.height - height),
+        )
 
 
 class ScriptExample(NamedTuple):
@@ -62,6 +112,57 @@ class ChangelogRelease(NamedTuple):
             for section in self.sections
             for note in section.notes
         )
+
+
+class TaskActions(NamedTuple):
+    """
+    Actions of the header over the runs of a task.
+    """
+    go_back: Callable[[], object]
+    stop_all: Callable[[], object]
+    start_all: Callable[[], object]
+    start_trial: Callable[[], object]
+    start_waiting: Callable[[], object]
+    try_again: Callable[[list[AiRun]], object]
+    try_unclear: Callable[[], object]
+    edit: Callable[[], object]
+    show_starts: Callable[[], object]
+    show_results: Callable[[], object]
+    export: Callable[[], object]
+    share: Callable[[], object]
+    show_script: Callable[[], object]
+    delete_runs: Callable[[], object]
+    delete_task: Callable[[], object]
+
+
+class FormActions(NamedTuple):
+    """
+    Actions of the header over the fields of a task.
+    """
+    go_back: Callable[[], object]
+    show_notes: Callable[[], object]
+    share: Callable[[], object]
+    show_script: Callable[[], object]
+    open_import: Callable[[], object]
+    delete_task: Callable[[], object]
+
+
+class StartRow(NamedTuple):
+    """
+    Profile of the next start with what it gets: 'Shop DE 1', 'Round steel watch'.
+    """
+    name: str
+    color: str
+    text: str
+
+
+class FailureGroup(NamedTuple):
+    """
+    Failed runs of a start with one reason.
+    """
+    text: str
+    runs: list[AiRun]
+    is_proxy_failure: bool = False
 
 
 class TaskExample(NamedTuple):
@@ -404,16 +505,43 @@ class FingerprintSummary(NamedTuple):
     notes: list[SummaryNote]
 
 
-class TaskLine(NamedTuple):
+class PlannedLaunch(NamedTuple):
     """
-    Task in the list with the outcome of its last start and the colour of it.
+    Launch plan of a profile with its exit, without a place the profile stays closed.
     """
-    task_id: str
-    title: str
+    plan: LaunchPlan
+    geo: GeoInfo | None
+    has_place: bool
+
+
+class ProfileCard(NamedTuple):
+    """
+    Card of a profile, the value in large letters and lines under it: 'Berlin, DE', '203.0.113.7'.
+    """
+    value: str
+    lines: list[SummaryNote]
+    tone: str = ''
+    # 'en-GB', the browser of the person knows its name in their language.
+    language: str = ''
+
+
+class SettingText(NamedTuple):
+    """
+    Words of a closed row of settings: 'shop.example, mail.example', '3 logins'.
+    """
     text: str
-    look: str
-    plan_text: str
-    is_missed: bool
+    note: str = ''
+    tone: str = ''
+
+
+class ProfileEvent(NamedTuple):
+    """
+    Line of what happened in a profile, a run of the AI opens from it.
+    """
+    at: datetime
+    text: str
+    tone: str = ''
+    run_id: str = ''
 
 
 class ScheduleLine(NamedTuple):
@@ -445,6 +573,46 @@ class LivePicture(NamedTuple):
     taken_at: float
     full: bytes
     small: bytes
+
+
+class ScreenSize(StrEnum):
+    """
+    Size of the live screen of a page in the window.
+    """
+    SMALL = 'small'
+    FULL = 'full'
+
+
+class ScreenMode(StrEnum):
+    """
+    State of the live screen of a page by the one who works there.
+    """
+    LIVE = 'live'
+    TAKING = 'taking'
+    DRIVEN = 'driven'
+    FINISHING = 'finishing'
+    HELD = 'held'
+    STEP = 'step'
+    ENDED = 'ended'
+
+
+class ScreenTab(NamedTuple):
+    """
+    Tab over the live screen, the one of a screenshot has no page.
+    """
+    title: str
+    is_shown: bool
+    page: Page | None
+
+
+class ShownStep(NamedTuple):
+    """
+    Screenshot of a step in place of the live page.
+    """
+    number: int
+    picture_url: str
+    address: str
+    time_text: str
 
 
 class Worker(NamedTuple):
@@ -502,6 +670,15 @@ class FirstWay(NamedTuple):
     open_way: Callable[[], None] | None
 
 
+class MovedPart(NamedTuple):
+    """
+    Part of a computer in the window of the move, with its size and hints.
+    """
+    kind: MovedKind
+    words: str
+    hints: list[str]
+
+
 class WindowLayout(StrEnum):
     """
     Order of the windows on the screen.
@@ -538,6 +715,14 @@ class Deletion(NamedTuple):
     refusal: str = ''
 
 
+class Renewal(NamedTuple):
+    """
+    Exit of a profile after a renewal, or the reason why it keeps the old one.
+    """
+    status: StickyStatus | None = None
+    refusal: str = ''
+
+
 class PagePlace(TypedDict, total=False):
     """
     Place that a tab shows, as its address names it: '?page=tasks&tab=results&search=shop'.
@@ -558,6 +743,16 @@ class PagePlace(TypedDict, total=False):
     list_name: str
 
 
+class TableLook(BaseModel):
+    """
+    Columns of a table as a person has set them.
+    """
+    widths: dict[str, int] = Field(default_factory=dict)
+    space: int = 0
+    overflow: int = 0
+    is_shown_by_column: dict[str, bool] = Field(default_factory=dict)
+
+
 class NumberRow(NamedTuple):
     """
     Field for a number, unit_s is how much of the saved value one unit has.
@@ -569,3 +764,28 @@ class NumberRow(NamedTuple):
     most: float
     prefix: str
     suffix: str
+
+
+class Amount(NamedTuple):
+    """
+    Number of a short text with its unit: '1 104 €' -> 1104.0, '€'.
+    """
+    number: float
+    unit: str
+
+
+class RunActions(NamedTuple):
+    """
+    Work that the page of a run leaves to the page with the tasks.
+    """
+    go_back: Callable[[], object]
+    open_run: Callable[[str], object]
+    try_again: Callable[[AiRun], object]
+    start_again: Callable[[], object]
+    start_waiting: Callable[[], object]
+    open_rows: Callable[[list[AiRun]], object]
+    edit_task: Callable[[], object]
+    share: Callable[[], object]
+    show_script: Callable[[], object]
+    delete_run: Callable[[], object]
+    delete_task: Callable[[], object]

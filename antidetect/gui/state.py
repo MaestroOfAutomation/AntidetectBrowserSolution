@@ -9,6 +9,8 @@ from loguru import logger
 from antidetect import __version__
 from antidetect.abs_install import AbsInstallation, AbsInstallError
 from antidetect.agents.structures import AgentWork
+from antidetect.ai.agent import Agent
+from antidetect.ai.page_drivers import PageDrivers
 from antidetect.ai.service import AiService
 from antidetect.ai.start_planner import StartPlanner
 from antidetect.ai.structures import AiRun
@@ -29,6 +31,8 @@ from antidetect.gui.constants import (
 )
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_finished
+from antidetect.gui.page_screens import PageScreens
+from antidetect.gui.table_columns import ColumnBook
 from antidetect.gui.tunnel_setup import TunnelSetup
 from antidetect.install import Installation
 from antidetect.launcher import BrowserSession
@@ -66,6 +70,7 @@ class GuiState:
         manager.passkeys.translate = say
         self.families: ProxyFamilies = ProxyFamilies(manager)
         self.ai: AiService = AiService(manager)
+        self.screens: PageScreens = PageScreens(self.ai.drivers)
         self.planner: StartPlanner = StartPlanner(self.ai)
         self.warm_up: WarmUpService = WarmUpService(
             manager=manager,
@@ -95,6 +100,7 @@ class GuiState:
         self.installation: Installation = Installation()
         self.latest_version: str | None = None
         self.changelog: Changelog = Changelog(manager.store.data_path)
+        self.column_book: ColumnBook = ColumnBook(manager.store.data_path)
         self.changelog_load: asyncio.Task[None] | None = None
         self.updated_to: str | None = None
         self.newer_version: str | None = None
@@ -570,6 +576,20 @@ class GuiState:
             return None
 
         return report
+
+    async def give_page_back(self, profile_id: str) -> bool:
+        """
+        Give a page back after the typing that waits, with the note that the person has left.
+        """
+        drivers: PageDrivers = self.ai.drivers
+        is_whole: bool = await drivers.leave(profile_id)
+        agent: Agent | None = drivers.find_agent(profile_id)
+        note: str = ''
+        if agent and drivers.is_given_to_person(profile_id):
+            note = self.draft_by_run.pop(agent.run.run_id, '').strip()
+        await drivers.give_back(profile_id=profile_id, text=note)
+
+        return is_whole
 
     def find_working_run(self, profile_id: str) -> AiRun | None:
         """

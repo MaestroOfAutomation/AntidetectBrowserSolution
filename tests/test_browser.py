@@ -972,6 +972,35 @@ def test_new_abs_profile_blocks_extensions_of_programs(
         assert json.loads(preferences_path.read_text(encoding='utf-8')).get('extensions') == extensions
 
 
+@pytest.mark.parametrize(
+    ('browser', 'version', 'saved', 'expected'),
+    [
+        (BrowserKind.ABS, (160, 0, 8195, 91), None, False),
+        (BrowserKind.ABS, (160, 0, 8195, 91), {}, False),
+        (BrowserKind.ABS, (160, 0, 8195, 91), {'extensions': {'pinned_by_default': True}}, True),
+        (BrowserKind.ABS, (159, 0, 8154, 113, 6), {}, None),
+        (BrowserKind.CHROME, (160, 0, 8195, 91), {}, None),
+    ],
+)
+def test_new_extensions_stay_off_toolbar(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    browser: BrowserKind,
+    version: tuple[int, ...],
+    saved: dict | None,
+    expected: bool | None,
+):
+    """Chrome 160 сам закрепляет новые расширения на панели. В ABS их там нет, пока человек не включит это сам."""
+    monkeypatch.setattr(ChromeSetup, '_find_abs_version', lambda _: version)
+    preferences_path = tmp_path / 'Default' / 'Preferences'
+    if saved is not None:
+        preferences_path.parent.mkdir()
+        preferences_path.write_text(json.dumps(saved), encoding='utf-8')
+    ChromeSetup(Settings()).write_preferences(make_plan(tmp_path, Profile(name='Shop', browser=browser)))
+    preferences = json.loads(preferences_path.read_text(encoding='utf-8'))
+    assert preferences.get('extensions', {}).get('pinned_by_default') is expected
+
+
 def test_server_closes_files_in_preferences(tmp_path: Path):
     """Сервер для чужих закрывает file: и страницы браузера списком в профиле, обычный запуск его снимает."""
     path = tmp_path / 'Default' / 'Preferences'
@@ -1646,6 +1675,31 @@ def test_abs_small_screen_takes_fitting_window(tmp_path: Path):
     )
     write_browser_files(tmp_path, 'Last Version', 'Default/Preferences')
     assert make_plan(tmp_path, profile).window == (1280, 720)
+
+
+@pytest.mark.parametrize(('version', 'color', 'own_keys', 'expected'), [
+    ((160, 0, 8195, 85), 'teal', {}, {'profile_name': 'Shop 17', 'profile_color': '#1d8a8a'}),
+    ((160, 0, 8195, 85), 'none', {}, {'profile_name': 'Shop 17'}),
+    ((160, 0, 8195, 85), 'teal', {'profile_name': None}, {'profile_name': None, 'profile_color': '#1d8a8a'}),
+    ((159, 0, 8154, 113, 6), 'teal', {}, {}),
+])
+def test_abs_shows_name_and_color(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    version: tuple[int, ...],
+    color: str,
+    own_keys: dict,
+    expected: dict,
+):
+    """Имя и цвет профиля в окне ABS видит человек. Отпечаток, который показывает приложение, о них не говорит."""
+    monkeypatch.setattr(ChromeSetup, '_find_abs_version', lambda _: version)
+    profile = Profile(name='Shop 17', browser=BrowserKind.ABS, color=color, fingerprint_config=own_keys)
+    plan = make_plan(tmp_path, profile)
+    setup = ChromeSetup(Settings())
+    setup.write_fingerprint(plan)
+    written = json.loads((plan.user_data_dir / 'fingerprint.json').read_text(encoding='utf-8'))
+    assert {key: value for key, value in written.items() if key.startswith('profile_')} == expected
+    assert setup.generate_fingerprint(plan).keys() & {'profile_name', 'profile_color'} == own_keys.keys()
 
 
 def test_fingerprint_config_keys_normalized():

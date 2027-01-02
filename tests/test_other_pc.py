@@ -1,6 +1,7 @@
 import re
 import sys
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -34,7 +35,7 @@ from antidetect.structures import (
     Profile,
     Settings,
 )
-from tests.conftest import needs_posix, needs_windows
+from tests.conftest import needs_posix, needs_windows, show_editor
 from tests.test_gui_editor import FakeLabel, FakeSelect
 
 PC_LIST = DEVICE_PRESETS_BY_PLATFORM[FingerprintPlatform.WINDOWS]
@@ -289,9 +290,8 @@ async def test_editor_offers_other_pcs(manager: ProfileManager):
     state = GuiState(manager)
     profile = manager.store.save_profile(make_profile(None))
     editor = ProfileEditor(state=state, starter=ProfileStarter(state), on_created=lambda profile_id: None)
-    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
+    async with user_simulation(partial(show_editor, editor, profile.profile_id)) as user:
         await user.open('/')
-        await user.should_see(OTHER_PC_NOTE)
         user.find('Change device').click()
         await user.should_see(HOST_MAC_HINT)
         fields = editor.mapper.device_fields
@@ -299,6 +299,5 @@ async def test_editor_offers_other_pcs(manager: ProfileManager):
         fields.device_select.set_value('windows-rtx-3060')
         editor._refresh()
         await user.should_see(OTHER_PC_HINT)
-        await user.should_see('Windows · Desktop')
-        await user.should_not_see(OTHER_PC_NOTE)
+        await user.should_see('Windows desktop')
     assert manager.store.get_profile(profile.profile_id).device == 'windows-rtx-3060'

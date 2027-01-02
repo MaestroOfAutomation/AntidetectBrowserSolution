@@ -89,7 +89,7 @@ class LoginCard:
         """
         with (
             PropertySheet.add_row(say('Password')),
-            ui.element('div').classes('sheet-line'),
+            ui.element('div').classes('sheet-line value-line'),
         ):
             self.password_label = ui.label(SECRET_DOTS).classes('mono login-secret')
             self.eye_button = Buttons.icon(
@@ -114,7 +114,7 @@ class LoginCard:
             if self.login.login:
                 with (
                     PropertySheet.add_row(say('Login')),
-                    ui.element('div').classes('sheet-line'),
+                    ui.element('div').classes('sheet-line value-line'),
                 ):
                     ui.label(self.login.login).classes('login-secret')
                     self._add_copy(
@@ -151,7 +151,7 @@ class LoginCard:
                         code,
                         value=code in self.login.used_codes,
                         on_change=partial(self._mark_code, code),
-                    ).classes('mono').props(f'title="{say("Used")}"')
+                    ).classes('mono').props(f'dense title="{say("Used")}"')
                     self._add_copy(
                         text=code,
                         title=say('Copy this backup code'),
@@ -315,7 +315,7 @@ class LoginCard:
             with ui.element('div').classes('dialog-buttons'):
                 Buttons.quiet(say('Delete'), on_click=self._delete).classes('bad')
                 ui.element('div').classes('space')
-                Buttons.quiet(say('Close'), on_click=self.dialog.close)
+                Buttons.close(self.dialog.close)
                 Buttons.default(say('Edit…'), on_click=partial(self._leave, self.on_edit))
                 Buttons.primary(say('Sign in'), on_click=partial(self._leave, self.on_sign_in))
 

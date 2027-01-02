@@ -4,6 +4,7 @@ from nicegui import ui
 
 from antidetect.ai.start_planner import StartPlanner
 from antidetect.ai.structures import AiTask, PlannedStart
+from antidetect.ai.value_book import ValueBook
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_finished
 from antidetect.gui.state import GuiState
@@ -28,6 +29,7 @@ class MissedStarts:
         self.bar: ui.element | None = None
         self.label: ui.label | None = None
         self.start_button: ui.button | None = None
+        self.edit_button: ui.button | None = None
 
     @staticmethod
     def _generate_text(tasks: list[AiTask]) -> str:
@@ -63,8 +65,23 @@ class MissedStarts:
         """
         tasks: list[AiTask] = self.planner.list_missed()
         self.bar.set_visibility(bool(tasks))
+        if not tasks:
+            return
+
+        self.label.set_text(self._generate_text(tasks))
+        # Trap: 6.2 saved 'I type it' for {price}, the task starts only after a save in the form.
+        old_names: list[str] = ValueBook.list_old_found(tasks[0])
+        is_old: bool = len(tasks) == 1 and bool(old_names)
+        self.start_button.set_visibility(not is_old)
+        self.edit_button.set_visibility(is_old)
+
+    def _edit(self):
+        """
+        Show the form of the task that did not start.
+        """
+        tasks: list[AiTask] = self.planner.list_missed()
         if tasks:
-            self.label.set_text(self._generate_text(tasks))
+            self.on_edit(tasks[0])
 
     async def _start(self):
         """
@@ -106,5 +123,6 @@ class MissedStarts:
         with ui.element('div').classes('page-notice') as self.bar:
             self.label = ui.label()
             self.start_button = Buttons.link(say('Start now'), on_click=self._start)
+            self.edit_button = Buttons.link(say('Open the task'), on_click=self._edit)
             Buttons.link(say('Skip'), on_click=self._leave)
         self.show()

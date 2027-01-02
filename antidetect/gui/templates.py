@@ -12,6 +12,7 @@ from antidetect.gui.constants import (
     PROFILE_COUNT_ERROR,
     TEMPLATE_TEXT,
 )
+from antidetect.gui.device import DeviceFields
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_finished
 from antidetect.gui.proxy_field import ProxyActions
@@ -303,7 +304,8 @@ class SeveralProfilesDialog:
             on_change=self._take_template,
             can_delete=True,
         )
-        self.device_hint: ui.label | None = None
+        self.browser_label: ui.label | None = None
+        self.browser_hint: ui.label | None = None
         self.create_button: ui.button | None = None
 
     def _generate_draft(self, name: str) -> Profile:
@@ -322,12 +324,17 @@ class SeveralProfilesDialog:
             browser=self.state.determine_default_browser(),
         )
 
-    def _show_device_hint(self):
+    def _show_browser(self):
         """
-        Say that each profile gets its own device, only ABS gives one.
+        Name the browser of the new profiles and the device that sites see in it.
         """
-        draft: Profile = self._generate_draft(self.form.name)
-        self.device_hint.set_visibility(draft.browser is BrowserKind.ABS)
+        browser: BrowserKind = self._generate_draft(self.form.name).browser
+        self.browser_label.set_text(BROWSER_TITLE_BY_KIND[browser])
+        self.browser_hint.set_text(
+            say('Each profile gets a device of its own.')
+            if browser is BrowserKind.ABS
+            else DeviceFields.generate_browser_hint(browser),
+        )
 
     def _take_template(self):
         """
@@ -337,7 +344,7 @@ class SeveralProfilesDialog:
         if self.form.name == self.form.offered_name:
             self.form.name = chosen.name if chosen else 'Profile'
             self.form.offered_name = self.form.name
-        self._show_device_hint()
+        self._show_browser()
 
     def _show_button(self):
         """
@@ -514,9 +521,9 @@ class SeveralProfilesDialog:
                 with PropertySheet.add_row(say('How many')):
                     count_input: ui.number = ProfileCount.add_input()
                     count_input.bind_value(self.form, 'profile_count')
-                    self.device_hint = ui.label(
-                        say('Each profile gets a device of its own.'),
-                    ).classes('hint')
+                with PropertySheet.add_row(say('Browser')):
+                    self.browser_label = ui.label().classes('path')
+                    self.browser_hint = ui.label().classes('hint')
                 self.proxy_list.render()
             with ui.element('div').classes('dialog-buttons'):
                 Buttons.quiet(say('Cancel'), on_click=dialog.close)
@@ -526,7 +533,7 @@ class SeveralProfilesDialog:
                 )
         count_input.on_value_change(self._show_button)
         self._show_button()
-        self._show_device_hint()
+        self._show_browser()
         if template_name in self.template_field.select.options:
             self.template_field.select.set_value(template_name)
         dialog.on('hide', dialog.delete)

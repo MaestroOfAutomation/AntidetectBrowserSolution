@@ -242,7 +242,7 @@ async def test_deleted_profile_closes_dialog(manager: ProfileManager, monkeypatc
 @needs_posix
 @pytest.mark.parametrize(('error', 'text'), [
     (BrowserUnavailableError('Google Chrome is not installed: install it'), 'Google Chrome is not installed'),
-    (KeyError('gpu'), "An error that the app does not know: 'gpu'. Logs under Help has its details."),
+    (KeyError('gpu'), "An error that the app does not know: 'gpu'. Logs under ABS has its details."),
     (AssertionError(), 'An error that the app does not know: AssertionError.'),
 ])
 async def test_failed_check_says_why(

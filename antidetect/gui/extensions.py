@@ -43,6 +43,7 @@ from antidetect.gui.constants import (
 )
 from antidetect.gui.extension_face import ExtensionFace
 from antidetect.gui.extension_place import PlacePicker
+from antidetect.gui.extension_shelf import ExtensionShelf
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_finished
 from antidetect.gui.state import GuiState
@@ -333,7 +334,7 @@ class AddExtensionDialog:
             self._add_problem(problem)
             with ui.element('div').classes('dialog-buttons'):
                 if self.is_library and self.is_same:
-                    Buttons.primary(say('Close'), on_click=self.dialog.close)
+                    Buttons.close(self.dialog.close)
                     return
 
                 Buttons.quiet(say('Cancel'), on_click=self.dialog.close)
@@ -508,6 +509,11 @@ class AddExtensionDialog:
                 )
                 Buttons.default(say('Open'), on_click=self._read_place)
             self._add_problem(problem)
+            if self.is_library:
+                ExtensionShelf(
+                    catalog=self.catalog,
+                    on_pick=self._download,
+                ).render()
             with ui.element('div').classes('dialog-buttons'):
                 Buttons.quiet(say('Cancel'), on_click=self.dialog.close)
 

@@ -348,8 +348,8 @@ def test_file_is_read_too(ann: GuiState, bob: GuiState):
 
 
 @pytest.mark.parametrize(('text', 'reason'), [
-    ('Hello', 'no automation'),
-    ('[]', 'no automation'),
+    ('Hello', 'no task'),
+    ('[]', 'no task'),
     ('abs-automation:', 'cut off'),
     ('abs-automation:Kq7%', 'cut off'),
     ('{"kind": "abs-config", "version": "4.1.0"}', 'import it in Settings'),

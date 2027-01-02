@@ -55,6 +55,10 @@ TaskReference = Annotated[
     str,
     PathParameter(description='Id or name of the task.', examples=['Check the balance']),
 ]
+Forever = Annotated[
+    bool,
+    Query(description='Delete it at once with its files, past the trash.'),
+]
 
 
 class AiRoutes:
@@ -123,6 +127,9 @@ class AiRoutes:
 
             return RunState.PAUSED if is_paused else RunState.WAITING
 
+        if self.service.is_start_stopped(run):
+            return RunState.PAUSED
+
         if run.status is RunStatus.WAITING and not run.is_opening:
             return RunState.WAITING
 
@@ -152,6 +159,10 @@ class AiRoutes:
         if pause:
             return pause.text
 
+        if self.service.is_start_stopped(run):
+            with LANGUAGE.speak_english():
+                return self.words.generate_limit(run)
+
         if state is RunState.WAITING:
             with LANGUAGE.speak_english():
                 return self.words.generate_wait(run) or None
@@ -170,6 +181,7 @@ class AiRoutes:
         return TaskRun(
             run_id=run.run_id,
             batch_id=run.batch_id,
+            first_run_id=run.first_run_id or None,
             task_id=run.task_id,
             profile_id=run.profile_id,
             profile=run.profile_name,
@@ -428,13 +440,16 @@ class AiRoutes:
         body: ContinueRequest = ContinueRequest(),
     ) -> TaskRun:
         """
-        Go on with an ended run, or with one whose AI has got its money or key.
+        Go on with an ended run, or with one that waits for money or a key of its AI.
         """
         run: AiRun = self._get_run(run_id)
         state: RunState = self._determine_state(run)
         pause: SourcePause | None = self.service.find_pause(run)
         if pause and pause.needs_person:
             self.service.retry_source(run.source_id)
+
+        elif self.service.is_start_stopped(run):
+            self.service.allow_more(run)
 
         elif state.is_working or state is RunState.ASKING:
             raise ApiError(
@@ -461,11 +476,18 @@ class AiRoutes:
 
         return self._generate_summary(run)
 
-    async def delete_run(self, run_id: RunReference) -> DeletedRun:
+    async def delete_run(
+        self,
+        run_id: RunReference,
+        forever: Forever = False,
+    ) -> DeletedRun:
         """
-        Stop a run and delete it with its screenshots and files.
+        Stop a run and move it with its screenshots and files into the trash.
         """
-        await self.service.delete_run(self._get_run(run_id))
+        await self.service.delete_runs(
+            runs=[self._get_run(run_id)],
+            is_forever=forever,
+        )
 
         return DeletedRun(deleted=run_id)
 
@@ -557,12 +579,19 @@ class AiRoutes:
             for task in self.service.list_tasks()
         ]
 
-    async def delete_task(self, reference: TaskReference) -> DeletedTask:
+    async def delete_task(
+        self,
+        reference: TaskReference,
+        forever: Forever = False,
+    ) -> DeletedTask:
         """
-        Stop the runs of a task and delete it with all of them.
+        Stop the runs of a task and move it with all of them into the trash.
         """
         task: AiTask = self._get_task(reference)
-        await self.service.delete_task(task.task_id)
+        await self.service.delete_task(
+            task_id=task.task_id,
+            is_forever=forever,
+        )
 
         return DeletedTask(deleted=task.task_id)
 
@@ -708,8 +737,8 @@ class AiRoutes:
             methods=['DELETE'],
             summary='Delete a run',
             description=(
-                'Stops the run and deletes it with its screenshots and files. The task keeps what '
-                'it has learned.'
+                'Stops the run and moves it with its screenshots and files into the trash of the '
+                'window, 30 days later it is gone for good. The task keeps what it has learned.'
             ),
             response_description='The id of the deleted run.',
             responses=no_run,
@@ -766,7 +795,10 @@ class AiRoutes:
             self.delete_task,
             methods=['DELETE'],
             summary='Delete a task',
-            description='Stops its runs and deletes them too, with their results and files.',
+            description=(
+                'Stops its runs and moves it with them, their results and files into the trash of '
+                'the window, 30 days later it is gone for good.'
+            ),
             response_description='The id of the deleted task.',
             responses=no_task,
             operation_id='deleteTask',

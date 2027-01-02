@@ -41,11 +41,11 @@ def test_search_matches_word_starts(page: TablePage, search: str, text: str, is_
         ('berlin', None),
         ('dec', 'Note: …28 Dec'),
         ('shop customer', 'Proxy: socks5://customer@203.0.113.7:1080'),
-        ('office', 'Proxy: office line'),
+        ('office', None),
     ],
 )
 def test_hidden_match_is_explained(tmp_path: Path, search: str, reason: str | None):
-    """Слово нашлось только в заметке или логине прокси, которых в строке нет: строка говорит, где оно."""
+    """Слово нашлось только в заметке или логине прокси, которых в строке нет: строка говорит, где оно. Название прокси в ней есть."""
     state = GuiState(ProfileManager(tmp_path))
     store = state.manager.store
     proxy = store.parser.parse('socks5://customer:secret@203.0.113.7:1080')

@@ -14,6 +14,7 @@ from pydantic import ValidationError
 
 from antidetect.constants import (
     NEWER_FILE_TEXT,
+    SEALED_COMPUTER_FORMAT,
     SEALED_CONFIG_FORMAT,
     SEALED_FILE_FORMAT,
     SEALED_FILE_KIND,
@@ -179,11 +180,16 @@ class SealedReader:
     @staticmethod
     def has_settings(start: bytes) -> bool:
         """
-        Check if a file under a password has settings and no profiles by its first bytes.
+        Check if a file under a password has more than profiles by its first bytes.
         """
         return start.startswith(
-            b'{"kind":"%b","format_number":%d,'
-            % (SEALED_FILE_KIND.encode(), SEALED_CONFIG_FORMAT),
+            tuple(
+                b'{"kind":"%b","format_number":%d,' % (
+                    SEALED_FILE_KIND.encode(),
+                    format_number,
+                )
+                for format_number in (SEALED_CONFIG_FORMAT, SEALED_COMPUTER_FORMAT)
+            ),
         )
 
     @property
@@ -219,7 +225,7 @@ class SealedReader:
         if head.kind != SEALED_FILE_KIND:
             raise SealedFileError('This is not a file of Export with logins.')
 
-        if head.format_number > SEALED_CONFIG_FORMAT:
+        if head.format_number > SEALED_COMPUTER_FORMAT:
             raise NewerFileError(NEWER_FILE_TEXT.format(version=head.version))
 
         return head

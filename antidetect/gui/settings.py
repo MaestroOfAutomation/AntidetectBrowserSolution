@@ -46,6 +46,7 @@ from antidetect.gui.constants import (
     WIDEVINE_MISSING_TEXT,
 )
 from antidetect.gui.device import DeviceFields
+from antidetect.gui.folded_row import FoldedRow
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import LANGUAGE, say, say_finished, say_titles
 from antidetect.gui.run_webhook import WebhookField
@@ -56,6 +57,7 @@ from antidetect.gui.widgets import (
     CodeBlock,
     ConfirmDialog,
     FolderOpener,
+    PageParts,
     PropertySheet,
     SaveStatus,
     Segments,
@@ -103,6 +105,11 @@ class SettingsPage:
             typed_fields=TYPED_SETTINGS_FIELDS,
         )
         self.save_status: SaveStatus = SaveStatus(self.autosave)
+        self.row_by_part: dict[str, FoldedRow] = {
+            'ai': self.ai_settings.ai_row,
+            'phone-numbers': self.ai_settings.sim_row,
+            'webhook': self.webhook_field.row,
+        }
         self.shown_key: tuple[object, ...] | None = None
         self.browsers_box: ui.element | None = None
         self.developer_expansion: ui.expansion | None = None
@@ -465,6 +472,12 @@ class SettingsPage:
             and getattr(settings, name) != value
             and form_values.values.get(name) == value
         }
+        shown_browser: BrowserKind = self.autosave.saved['default_browser']
+        if (
+                self.form.default_browser is shown_browser
+                and self.state.determine_default_browser() is not shown_browser
+        ):
+            changed_names.add('default_browser')
         if changed_names:
             self._load(changed_names)
             self.autosave.accept(changed_names)
@@ -479,10 +492,12 @@ class SettingsPage:
 
     def show_part(self, name: str):
         """
-        Scroll the page to one of its parts, also to one of the closed section: 'webhook', 'api'.
+        Scroll the page to one of its parts and open it: 'webhook', 'api'.
         """
         if name in DEVELOPER_PARTS:
             self.developer_expansion.open()
+        if name in self.row_by_part:
+            self.row_by_part[name].open_fields()
         ui.run_javascript(
             f'document.querySelector(\'[data-part="{name}"]\')'
             '.scrollIntoView({block: "center"})',
@@ -506,18 +521,16 @@ class SettingsPage:
         if LANGUAGE.catalog.code != 'en':
             title = f'{title} · Language'
         with ui.element('div').classes('settings-section'):
-            with ui.element('div').classes('sheet-line'):
-                ui.icon('sym_o_translate', size='20px').classes('muted')
-                PropertySheet.add_title(title)
-            language_select: ui.select = ui.select(
-                {'': say('As on this computer'), **LANGUAGE.title_by_code},
-                value=chosen if chosen in LANGUAGE.title_by_code else '',
-                on_change=self._pick_language,
-            )
-            language_select.classes('language')
-            PropertySheet.name_control(control=language_select, title=title)
-            PropertySheet.add_title(say('Theme'))
-            self.theme_segments.render(self.store.settings.theme)
+            with PropertySheet.add_row(title):
+                language_select: ui.select = ui.select(
+                    {'': say('As on this computer'), **LANGUAGE.title_by_code},
+                    value=chosen if chosen in LANGUAGE.title_by_code else '',
+                    on_change=self._pick_language,
+                )
+                language_select.classes('language')
+                PropertySheet.name_control(control=language_select, title=title)
+            with PropertySheet.add_row(say('Theme')):
+                self.theme_segments.render(self.store.settings.theme)
 
     def _add_paths_section(self):
         """
@@ -526,8 +539,7 @@ class SettingsPage:
         setup: ChromeSetup = ChromeSetup(Settings())
         chrome_path: str = setup.find_chrome_path() or say('Not found')
         abs_path: str = setup.find_abs_path() or say('Not found')
-        with ui.element('div').classes('settings-section').props('data-part=paths'):
-            PropertySheet.add_title(say('Use another binary'))
+        with PropertySheet.add_section(title=say('Use another binary'), part='paths'):
             with PropertySheet.add_row('Google Chrome'):
                 self.chrome_input = ui.input(placeholder=chrome_path)
                 self.chrome_input.bind_value(self.form, 'chrome_path').classes('mono')
@@ -608,8 +620,7 @@ class SettingsPage:
         """
         Add the switches of the app.
         """
-        with ui.element('div').classes('settings-section'):
-            PropertySheet.add_title(say('Behaviour'))
+        with PropertySheet.add_section(say('Behaviour')):
             self._add_start_page_row()
             tabs_switch: ui.switch = ui.switch(say('Reopen the tabs of the last session'))
             tabs_switch.bind_value(self.form, 'restore_tabs').props('dense')
@@ -634,8 +645,7 @@ class SettingsPage:
             access_text = API_TOKEN_TEXT
             token_header = ' -H "X-Token: $ANTIDETECT_TOKEN"'
         address: str = f'localhost:{self.api_port}'
-        with ui.element('div').classes('settings-section').props('data-part=api'):
-            PropertySheet.add_title(say('Scripts and API'))
+        with PropertySheet.add_section(title=say('Scripts and API'), part='api'):
             ui.label(say(access_text, port=self.api_port))
             ui.label(
                 say(
@@ -655,7 +665,7 @@ class SettingsPage:
                 '    page = await context.new_page()',
                 language='python',
             )
-            with ui.element('div').classes('sheet-line'):
+            with ui.element('div').classes('sheet-line links'):
                 ui.link(say('API guide'), API_GUIDE_URL, new_tab=True)
                 ui.link(say('OpenAPI document'), '/api/openapi.json', new_tab=True)
 
@@ -663,21 +673,29 @@ class SettingsPage:
         """
         Add where the data lives.
         """
-        folders: list[tuple[str, Path]] = [
-            (say('Data'), self.store.data_path),
-            (say('Extensions'), self.store.extensions_path),
+        folders: list[tuple[str, Path, str]] = [
+            (say('Data'), self.store.data_path, ''),
+            (
+                say('Extensions'),
+                self.store.extensions_path,
+                say(EXTENSIONS_FOLDER_HINT),
+            ),
         ]
-        with ui.element('div').classes('settings-section').props('data-part=folders'):
-            PropertySheet.add_title(say('Folders'))
-            for title, path in folders:
-                with PropertySheet.add_row(title), ui.element('div').classes('sheet-line'):
-                    ui.label(str(path)).classes('mono path')
-                    if self.state.is_local:
-                        Buttons.link(
-                            say('Open'),
-                            on_click=partial(FolderOpener.open_folder, path),
-                        )
-            ui.label(say(EXTENSIONS_FOLDER_HINT)).classes('hint')
+        with PropertySheet.add_section(title=say('Folders'), part='folders'):
+            for title, path, hint in folders:
+                with PropertySheet.add_row(title):
+                    with ui.element('div').classes('sheet-line value-line'):
+                        ui.label(str(path)).classes('mono path')
+                        if self.state.is_local:
+                            Buttons.link(
+                                say('Open'),
+                                on_click=partial(
+                                    FolderOpener.open_folder,
+                                    path,
+                                ),
+                            )
+                    if hint:
+                        ui.label(hint).classes('hint')
 
     def _add_developer_section(self):
         """
@@ -689,6 +707,7 @@ class SettingsPage:
         )
         with self.developer_expansion:
             self._add_api_section()
+            self.agent_settings.render()
             self._add_folders_section()
             self._add_paths_section()
 
@@ -696,8 +715,7 @@ class SettingsPage:
         """
         Add the version and the command that updates the app.
         """
-        with ui.element('div').classes('settings-section'):
-            PropertySheet.add_title(say('About'))
+        with PropertySheet.add_section(say('About')):
             ui.label(
                 say(
                     'Version {version}. Update it with this command.',
@@ -723,20 +741,19 @@ class SettingsPage:
         ui.context.client.on_delete(
             lambda: self.state.forget_form(self.autosave),
         )
-        with ui.element('div').classes('page-header'):
-            ui.label(say('Settings')).classes('page-title')
+        with PageParts.add_header(say('Settings')):
             with ui.element('div').classes('sheet-line hint'):
                 self.save_status.render()
         with ui.element('div').classes('page-body'), ui.element('div').classes('settings'):
             self._add_look_section()
-            with ui.element('div').classes('settings-section').props('data-part=browsers'):
-                PropertySheet.add_title(say('Browser of new profiles'))
+            with PropertySheet.add_section(title=say('Browser of new profiles'), part='browsers'):
                 self.browsers_box = ui.element('div').classes('w-full')
             self._add_behaviour_section()
-            self.ai_settings.render()
-            self.webhook_field.render()
-            self.agent_settings.render()
-            self.config_section.render()
+            with PropertySheet.add_section(say('AI automation')):
+                self.ai_settings.render()
+                self.webhook_field.render()
+            with ui.element('div').classes('settings-section'):
+                self.config_section.render()
             self._add_developer_section()
             self._add_about_section()
         self._refresh()
@@ -804,13 +821,12 @@ class LogsPage:
         """
         Add the page to the current container.
         """
-        with ui.element('div').classes('page-header'):
-            ui.label(say('Logs')).classes('page-title')
+        PageParts.add_header(say('Logs'))
         with ui.element('div').classes('notice-bar') as self.old_logs_bar:
             ui.label(say(OLD_LOGS_TEXT))
             Buttons.link(say(DELETE_LOGS_TITLE), on_click=self.ask_delete)
         self.old_logs_bar.set_visibility(bool(self.state.list_old_logs()))
-        self.empty_label = ui.label(say('Nothing logged yet.')).classes('muted px-4')
+        self.empty_label = ui.label(say('Nothing logged yet.')).classes('muted page-text')
         self.log_view = ui.log(max_lines=LOG_LINES_LIMIT).classes('mono')
         self._pull_lines()
         ui.timer(1.0, self._pull_lines)

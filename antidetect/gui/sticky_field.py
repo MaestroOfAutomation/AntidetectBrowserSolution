@@ -4,11 +4,12 @@ from collections.abc import Awaitable, Callable
 from nicegui import ui
 
 from antidetect.gui.constants import RENEWING_IP_TEXT
+from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_finished
 from antidetect.gui.proxy_field import ProxyActions, ProxyStateLine
 from antidetect.gui.session_text import SessionText
 from antidetect.gui.state import GuiState
-from antidetect.gui.structures import ExitNotice, ProfileForm
+from antidetect.gui.structures import ExitNotice, ProfileForm, Renewal
 from antidetect.gui.widgets import Buttons, Toast
 from antidetect.sticky import StickySessionError, StickySessions
 from antidetect.store import ProfileNotFoundError, ProxyNotFoundError, Store
@@ -52,6 +53,33 @@ class StickyActions:
             country_code=report.country_code,
         )
 
+    async def _renew(self, profile_id: str, keep_one_ip: bool) -> Renewal:
+        """
+        Take a new exit IP for a profile, or return why it keeps the old one.
+        """
+        self.state.renewing_profile_ids.add(profile_id)
+        self.state.mark_changed()
+        try:
+            status: StickyStatus = await self.state.manager.renew_exit(
+                profile_id=profile_id,
+                keep_one_ip=keep_one_ip,
+            )
+
+        except StickySessionError as error:
+            return Renewal(refusal=str(error))
+
+        except ProfileNotFoundError:
+            return Renewal(refusal=say('This profile is deleted already.'))
+
+        except ProxyNotFoundError:
+            return Renewal(refusal=say('This proxy is deleted already.'))
+
+        finally:
+            self.state.renewing_profile_ids.discard(profile_id)
+            self.state.mark_changed()
+
+        return Renewal(status=status)
+
     async def renew(
         self,
         profile_id: str,
@@ -60,29 +88,14 @@ class StickyActions:
         """
         Take a new exit IP for a profile, None when it keeps the old one.
         """
-        self.state.renewing_profile_ids.add(profile_id)
-        self.state.mark_changed()
-        try:
-            return await self.state.manager.renew_exit(
-                profile_id=profile_id,
-                keep_one_ip=keep_one_ip,
-            )
+        renewal: Renewal = await self._renew(
+            profile_id=profile_id,
+            keep_one_ip=keep_one_ip,
+        )
+        if renewal.refusal:
+            Toast.error(renewal.refusal)
 
-        except StickySessionError as error:
-            Toast.error(str(error))
-            return None
-
-        except ProfileNotFoundError:
-            Toast.error(say('This profile is deleted already.'))
-            return None
-
-        except ProxyNotFoundError:
-            Toast.error(say('This proxy is deleted already.'))
-            return None
-
-        finally:
-            self.state.renewing_profile_ids.discard(profile_id)
-            self.state.mark_changed()
+        return renewal.status
 
     async def take_new_ip(self, profile: Profile) -> StickyStatus | None:
         """
@@ -102,21 +115,33 @@ class StickyActions:
         """
         Take new exit IPs for profiles and report them.
         """
-        statuses: list[StickyStatus | None] = await asyncio.gather(*(
-            self.renew(profile.profile_id)
+        if len(profiles) == 1:
+            status: StickyStatus | None = await self.renew(
+                profiles[0].profile_id,
+            )
+            if status:
+                Toast.show(f'{profiles[0].name}: {self.describe_new_ip(status)}')
+            return
+
+        renewals: list[Renewal] = await asyncio.gather(*(
+            self._renew(profile_id=profile.profile_id, keep_one_ip=False)
             for profile in profiles
         ))
-        if len(profiles) > 1:
-            renewed_count: int = sum(map(bool, statuses))
-            Toast.show(
-                say(
-                    '{renewed_count} of {count} profiles have a new IP.',
-                    renewed_count=renewed_count,
-                    count=len(profiles),
-                ),
-            )
-        elif statuses[0]:
-            Toast.show(f'{profiles[0].name}: {self.describe_new_ip(statuses[0])}')
+        reasons: list[str] = [
+            renewal.refusal
+            for renewal in renewals
+            if renewal.refusal
+        ]
+        count_text: str = say(
+            '{renewed_count} of {count} profiles have a new IP.',
+            renewed_count=len(profiles) - len(reasons),
+            count=len(profiles),
+        )
+        if not reasons:
+            Toast.show(count_text)
+            return
+
+        Toast.error(Formatter.sentences([count_text, say_finished(reasons[0])]))
 
 
 class SessionStateLine(ProxyStateLine):
@@ -196,7 +221,7 @@ class SessionStateLine(ProxyStateLine):
 
     def describe_check(self, check: ProxyCheck | None) -> str:
         """
-        Return the last check with the exit IP: 'US Dallas 203.0.113.7 · checked just now'.
+        Return the last check with the exit: 'Dallas, US · 203.0.113.7 · checked just now'.
         """
         text: str = super().describe_check(check)
         entry: ProxyEntry = self.store.get_proxy(self.get_proxy_id())
@@ -204,13 +229,7 @@ class SessionStateLine(ProxyStateLine):
         if is_place_shown or not check or not check.is_ok or not check.geo:
             return text
 
-        place: str = ' '.join(
-            part
-            for part in (check.geo.country_code, check.geo.city, check.geo.ip)
-            if part
-        )
-
-        return text.replace(say('Works'), place, 1)
+        return text.replace(say('Works'), Formatter.exit_place(check.geo), 1)
 
     async def check(self):
         """

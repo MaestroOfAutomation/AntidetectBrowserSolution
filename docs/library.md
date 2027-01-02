@@ -209,7 +209,7 @@ asyncio.run(main())
 | `cdp` | Also open a CDP port. Its address is in `.cdp_url` (async). It has no filter: pages see a plain Playwright or Puppeteer there. The relay of the app has one, see [CDP relay](api.md#cdp-relay) |
 | `humanize` | `True`: human mouse paths, clicks, scrolling and typing, others at every start. A dict turns channels off, repeats the same ones with a `seed` or tunes myuri: `{'scroll': False, 'seed': 7, 'settings': {'typing': {'wpm': 70}, 'mouse': {'speed_factor': 1.2}}}` |
 | `real_focus` | Real focus and visibility of tabs, see [Tabs and focus](#tabs-and-focus). Default: on without a window or with a virtual one, off with a CDP port or a window on your screen. A window on your screen must stay uncovered |
-| `allow_own_ip` | `True`: start a saved profile also when it has lost its proxy and sites would see your own IP. Without it the start raises `LostProxyError`. **Settings → Never open a profile with my own IP** wins over it with `OwnIpForbiddenError`, for throwaway profiles too |
+| `allow_own_ip` | `True`: start a saved profile also when it has lost its proxy and sites would see your own IP. Without it the start raises `LostProxyError`. **Settings → Behaviour → Never open a profile with my own IP** wins over it with `OwnIpForbiddenError`, for throwaway profiles too |
 | `allow_older_browser` | `True`: open a saved profile also in a browser older than the one that has written its data. Chrome can delete its cookies and logins then, so without it the start raises `OlderBrowserError` |
 | `extension_names` | Unpacked extensions that load: names from [`add_extension`](#profiles), such as `['sample-wallet']`. `[]`: none. Default: a saved profile keeps its choice or loads those of every profile and of its tags, a throwaway one loads none |
 | `lean` | Save memory: tabs of one site share a process, and a new profile starts without the payment app of Google. About a fifth less memory with several tabs of a site, pages see no difference |
@@ -396,12 +396,12 @@ prompt names.
 | `wait(run)` | Waits until a run has ended or needs a person |
 | `answer(run, text)` | Answers its question, then `wait` for it again |
 | `go_on(run, 'Now open the last order')` | Gives an ended run its next words. `after_run='keep'` at the start leaves the browser open for them |
-| `stop(run)`, `delete(run)` | Stops a run, deletes it with its screenshots |
+| `stop(run)`, `delete(run)` | Stops a run, moves it with its screenshots into the trash. `forever=True` deletes it at once |
 | `list_steps(run)` | What the run has done, to see why it failed |
 | `read_values(run)` | What it has typed, with the passwords that the app has made |
 | `save_file(run, name, folder)` | Saves a file that it has downloaded, `run.files` has the names |
 | `list_runs(task, status)`, `list_tasks()`, `list_ais()` | What the app has |
-| `delete_task(task)` | Deletes a task by its name or id with all its runs |
+| `delete_task(task)` | Moves a task by its name or id with all its runs into the trash, `forever=True` as above |
 
 - `run.status` is `success`, `failed`, `unclear` or `stopped` at the end, `asking` or `paused` when a person has to do
   something. `run.reason` says why.

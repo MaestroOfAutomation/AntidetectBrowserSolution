@@ -30,6 +30,7 @@ from antidetect.constants import (
 )
 from antidetect.device import HostDevice
 from antidetect.gui.changelog import Changelog
+from antidetect.gui.editor import ProfileEditor
 from antidetect.relay import SocksRelay
 from antidetect.sleep_guard import SleepGuard
 from antidetect.store import Store
@@ -50,6 +51,12 @@ class WindowsVersion(NamedTuple):
     build: int = 26100
     service_pack_major: int = 0
     platform_version: tuple[int, int, int] = (10, 0, 26100)
+
+
+def show_editor(editor: ProfileEditor, profile_id: str | None):
+    """Профиль, открытый на странице, где он живёт."""
+    editor.render()
+    editor.show(profile_id)
 
 
 def rewrite_as_2_10(path: Path):
@@ -152,6 +159,18 @@ class NetworkGuard:
             return original(host, *values, **options)
 
         monkeypatch.setattr(socket, name, checked)
+
+
+@pytest.fixture(autouse=True)
+def forgotten_log_readers() -> Iterator[None]:
+    """
+    Каждое окно приложения подписывается на журнал навсегда. Без отписки журнал держит окна всех прошлых тестов вместе с их
+    страницами, и следующие тесты идут в несколько раз дольше.
+    """
+    known_ids = set(logger._core.handlers)
+    yield
+    for sink_id in set(logger._core.handlers) - known_ids:
+        logger.remove(sink_id)
 
 
 @pytest.fixture(autouse=True)

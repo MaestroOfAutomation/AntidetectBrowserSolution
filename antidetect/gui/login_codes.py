@@ -36,7 +36,7 @@ class CodeDesk:
                             ui.label(login.login).classes('hint cut')
                         codes.add(login)
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.primary(say('Close'), on_click=dialog.close)
+                Buttons.close(dialog.close)
             ui.timer(1.0, codes.refresh)
         dialog.on('hide', dialog.delete)
         dialog.open()

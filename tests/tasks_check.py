@@ -52,7 +52,7 @@ class Computer(ThreadingHTTPServer):
     def __init__(self):
         super().__init__(('127.0.0.1', MODEL_PORT), ComputerHandler)
         self.logins: list[dict[str, bytes]] = []
-        self.may_finish: bool = False
+        self.can_finish: threading.Event = threading.Event()
         threading.Thread(target=self.serve_forever, daemon=True).start()
 
     def handle_error(self, request, client_address):
@@ -93,9 +93,9 @@ class Computer(ThreadingHTTPServer):
         if not order:
             return {'seen': 'An empty tab', 'actions': [{'do': 'open', 'text': SHOP_URL}]}
 
-        action = {'do': 'wait', 'text': '1'}
-        if self.may_finish:
-            action = {'do': 'done', 'text': 'Logged in', 'values': {'order number': order[0]}}
+        # Второй профиль может печатать на 10 секунд дольше, а шесть одинаковых пауз кончают прогон.
+        self.can_finish.wait(timeout=60.0)
+        action = {'do': 'done', 'text': 'Logged in', 'values': {'order number': order[0]}}
 
         return {'seen': f'The order {order[0]}', 'actions': [action]}
 
@@ -221,10 +221,11 @@ class TasksCheck:
         await page.get_by_text('2 left').wait_for()
         await page.get_by_role('button', name='Tasks', exact=True).click()
 
-    async def start_task(self, page: Page):
-        """Заполняет форму задачи и запускает её в двух новых профилях."""
+    async def fill_form(self, page: Page):
+        """Пишет задачу на первой странице и заполняет форму для двух новых профилей."""
         start_button = page.get_by_role('button', name='Start 2 runs')
         await page.get_by_label('What to do').fill(PROMPT)
+        await page.get_by_role('button', name='Next', exact=True).click()
         await page.get_by_label('How many profiles').fill('2')
         await start_button.wait_for()
         for name in ('email', 'mail password'):
@@ -238,7 +239,6 @@ class TasksCheck:
         await page.get_by_role('button', name='Put the first photo into all rows').click()
         await self.pick(page, title='Browser', option=BROWSER_TITLES[self.browser])
         await page.screenshot(path=self.out_path / 'form.png', full_page=True)
-        await start_button.click()
 
     def check_logins(self):
         """Сверяет, что прислали магазину: каждый профиль свою строку списка и весь файл."""
@@ -278,16 +278,19 @@ class TasksCheck:
         """Сверяет таблицу приложения, CSV, который из неё сохраняет человек, и снимки прогона."""
         order_cell = page.get_by_role('cell', name='A-102', exact=True)
         await page.get_by_role('button', name='Results', exact=True).click()
+        # В таблице задачи тот же номер заказа: «Export 2…» есть только у результатов.
+        export_button = page.get_by_role('button', name='Export 2…')
+        await export_button.wait_for()
         await order_cell.wait_for()
         await page.screenshot(path=self.out_path / 'results.png')
-        await page.get_by_role('button', name='Export…').click()
+        await export_button.click()
         await page.get_by_role('button', name='All fields', exact=True).click()
         async with page.expect_download() as download_info:
             await page.get_by_role('button', name='Download', exact=True).click()
         download = await download_info.value
         csv_path = self.out_path / 'ai-automation.csv'
         await download.save_as(csv_path)
-        await page.get_by_role('button', name='Close', exact=True).click()
+        await page.get_by_role('dialog').get_by_role('button', name='Close', exact=True).click()
         with csv_path.open(encoding='utf-8-sig', newline='') as csv_file:
             rows = list(csv.DictReader(csv_file))
         order_by_email = {row['email']: row['found: order number'] for row in rows}
@@ -297,7 +300,8 @@ class TasksCheck:
         browsers = [row['browser'].split()[0] for row in rows]
         self.expect('browser', browsers == [self.browser] * 2, browsers)
         await order_cell.click()
-        await page.get_by_role('button', name='Screenshots', exact=True).click()
+        await page.get_by_role('button', name='More actions', exact=True).click()
+        await page.get_by_text('Files and pictures…').click()
         # Картинка, которую приложение не отдало, здесь бросает EncodingError.
         await page.locator('.picture-tile img').first.evaluate('(image) => image.decode()')
         await page.screenshot(path=self.out_path / 'pictures.png')
@@ -307,7 +311,8 @@ class TasksCheck:
         await page.get_by_text('AI automation').first.click()
         await self.connect_model(page)
         await self.add_list(page)
-        await self.start_task(page)
+        await self.fill_form(page)
+        await page.get_by_role('button', name='Start 2 runs').click()
         await self.wait_until('both have logged in', lambda: len(self.computer.logins) == 2)
         browsers = self.find_browsers()
         self.expect('two browsers', len(browsers) == 2, browsers)
@@ -315,7 +320,7 @@ class TasksCheck:
         self.desktop.take_screenshot(screen_path)
         share = self.measure_shop(screen_path)
         self.expect('the shop on the screen', share > 0.2, share)
-        self.computer.may_finish = True
+        self.computer.can_finish.set()
         # Приложение закрывает браузер после успеха само.
         await self.wait_until('both browsers are closed', self.is_closed)
         self.check_logins()

@@ -283,7 +283,7 @@ class VisitImport:
                 ui.label(say(VISITS_HINT))
                 Buttons.link(say('Import cookies…'), on_click=self.on_cookies)
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.quiet(say('Close'), on_click=self.dialog.close)
+                Buttons.close(self.dialog.close)
 
 
 class VisitsDialog:
@@ -367,7 +367,7 @@ class VisitsDialog:
             ui.label(reason).classes('path')
             with ui.element('div').classes('dialog-buttons'):
                 Buttons.quiet(say('Try again'), on_click=on_retry)
-                Buttons.primary(say('Close'), on_click=self.dialog.close)
+                Buttons.close(self.dialog.close)
 
     def _start(self):
         """
@@ -400,7 +400,7 @@ class VisitsDialog:
                     ),
                 )
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.quiet(say('Close'), on_click=self.dialog.close)
+                Buttons.close(self.dialog.close)
                 Buttons.primary(say('Start'), on_click=self._start)
 
     def _show_saving(self):

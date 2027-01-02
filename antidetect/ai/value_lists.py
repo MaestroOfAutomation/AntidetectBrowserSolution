@@ -1,3 +1,4 @@
+import re
 import statistics
 import unicodedata
 from pathlib import Path
@@ -49,7 +50,20 @@ class ValueLists:
 
         return None
 
-    def _get_path(self, list_name: str) -> Path:
+    def find_free_name(self, name: str) -> str:
+        """
+        Return a name that no list has yet: 'e-mail (new)' -> 'e-mail new', 'e-mail new 2'.
+        """
+        words: str = ' '.join(re.sub(r'[^\w\-]', ' ', name).split())[:50]
+        free_name: str = words or 'list'
+        number: int = 1
+        while self.find_name(free_name):
+            number += 1
+            free_name = f'{words or "list"} {number}'
+
+        return free_name
+
+    def get_path(self, list_name: str) -> Path:
         """
         Return the file of a list.
         """
@@ -69,7 +83,7 @@ class ValueLists:
         """
         Return the text of a list, None for one in the letters of another computer.
         """
-        path: Path = self._get_path(list_name)
+        path: Path = self.get_path(list_name)
         if not path.is_file():
             return ''
 
@@ -100,13 +114,28 @@ class ValueLists:
         if problem:
             raise ValueListError(problem)
 
-        Store.write_atomic(path=self._get_path(list_name), text='\n'.join([*lines, '']))
+        Store.write_atomic(path=self.get_path(list_name), text='\n'.join([*lines, '']))
 
-    def delete(self, list_name: str):
+    def add(self, list_name: str, text: str) -> int:
         """
-        Delete a list.
+        Add the lines of a text that a list does not have yet, return how many they are.
         """
-        self._get_path(list_name).unlink(missing_ok=True)
+        lines: list[str] = self.read(list_name)
+        pasted_lines: list[str] = [
+            line.strip()
+            for line in text.splitlines()
+            if line.strip()
+        ]
+        known_lines: set[str] = set(lines)
+        # Trap: a set mixes up the order, {'b', 'a'} -> ['a', 'b'].
+        new_lines: list[str] = [
+            line
+            for line in dict.fromkeys(pasted_lines)
+            if line not in known_lines
+        ]
+        self.save(list_name=list_name, lines=[*lines, *new_lines])
+
+        return len(new_lines)
 
     @staticmethod
     def determine_format(lines: list[str]) -> LineFormat:
@@ -183,10 +212,11 @@ class ValueLists:
 
         return usable[0]
 
-    def put_back(self, list_name: str, line: str):
+    def put_back(self, list_name: str, line: str, place: int = 0):
         """
-        Return a line that a run has not needed to the start of its list.
+        Return a line to its place in a list, one that a run has not needed is the first again.
         """
         lines: list[str] = self.read(list_name)
         if line not in lines:
-            self.save(list_name=list_name, lines=[line, *lines])
+            lines.insert(place, line)
+            self.save(list_name=list_name, lines=lines)

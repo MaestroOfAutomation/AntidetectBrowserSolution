@@ -16,11 +16,59 @@ from antidetect.gui.formatter import Formatter
 from antidetect.gui.language import say, say_columns, say_template
 from antidetect.gui.slots import HISTORY_COLUMNS, HISTORY_ROW_SLOT
 from antidetect.gui.state import GuiState
+from antidetect.gui.table_columns import TableColumns
 from antidetect.gui.widgets import Buttons
 from antidetect.history import ProfileHistory
 from antidetect.store import Store
-from antidetect.structures import HistoryEvent, HistoryEventKind, Profile
+from antidetect.structures import (
+    HistoryChangeCode,
+    HistoryEvent,
+    HistoryEventKind,
+    Profile,
+)
 from antidetect.warm_up.structures import DeedCounts
+
+
+class HistoryWords:
+    """
+    Words about the events of a profile that are no starts.
+    """
+
+    @staticmethod
+    def _describe_warm_up(event: HistoryEvent) -> str:
+        """
+        Describe a warm-up: '4 searches, 1 site, 143 new cookies'.
+        """
+        counts: DeedCounts = DeedCounts(
+            searches=event.search_count,
+            sites=event.site_count,
+            videos=event.video_count,
+        )
+
+        return Formatter.deeds(counts=counts, cookie_count=event.cookie_count)
+
+    @classmethod
+    def describe(cls, event: HistoryEvent) -> str:
+        """
+        Describe an event: '120 cookies imported', empty for a start.
+        """
+        if event.event is HistoryEventKind.COOKIES_IMPORTED:
+            return say(
+                '{number} cookies imported',
+                number=Formatter.number(event.cookie_count),
+                count=event.cookie_count,
+            )
+
+        if event.event is HistoryEventKind.VISITS_IMPORTED:
+            return say(
+                '{visits} of another browser imported',
+                visits=Formatter.visits(event.visit_count),
+            )
+
+        if event.event is HistoryEventKind.WARMED_UP:
+            return say('Warmed up: {warm_up}', warm_up=cls._describe_warm_up(event))
+
+        return say(HISTORY_TEXT_BY_EVENT.get(event.event, ''))
 
 
 class HistoryDialog:
@@ -48,23 +96,22 @@ class HistoryDialog:
 
     def _generate_exit_cells(self, event: HistoryEvent) -> dict:
         """
-        Generate the country, city and IP of an event, or why it has none.
+        Generate the place and the IP of an event, or why it has none.
         """
         if event.geo:
             return {
-                'country_code': event.geo.country_code,
-                'city': event.geo.city,
+                'place': Formatter.city(event.geo.place),
                 'ip': self.formatter.short_ip(event.geo.ip),
                 'full_ip': event.geo.ip,
             }
 
         if event.has_proxy:
             return {
-                'exit_text': say('The proxy did not answer'),
-                'exit_class': 'bad',
+                'place': say('The proxy did not answer'),
+                'place_class': 'bad',
             }
 
-        return {'exit_text': say('Your own IP')}
+        return {'place': say('Your own IP')}
 
     def _generate_length_cells(
         self,
@@ -95,7 +142,13 @@ class HistoryDialog:
         cells: dict[str, list[str]] = {}
         for change in event.changes:
             text: str = say('another fingerprint')
-            if change.before:
+            if change.code in {
+                HistoryChangeCode.COUNTRY,
+                HistoryChangeCode.OWN_IP,
+            }:
+                place: str = Formatter.city(change.before)
+                text = say('before: {what}', what=place)
+            elif change.before:
                 text = say('before: {what}', what=Formatter.device(change.before))
             cells.setdefault(HISTORY_CELL_BY_CODE[change.code], []).append(text)
         if event.ip_changes:
@@ -121,19 +174,6 @@ class HistoryDialog:
             'extensions': extensions,
         }
 
-    @staticmethod
-    def _describe_warm_up(event: HistoryEvent) -> str:
-        """
-        Describe a warm-up: '4 searches, 1 site, 143 new cookies'.
-        """
-        counts: DeedCounts = DeedCounts(
-            searches=event.search_count,
-            sites=event.site_count,
-            videos=event.video_count,
-        )
-
-        return Formatter.deeds(counts=counts, cookie_count=event.cookie_count)
-
     def _generate_row(self, event: HistoryEvent, is_open: bool) -> dict:
         """
         Generate the row of an event.
@@ -141,34 +181,16 @@ class HistoryDialog:
         row: dict = {
             'key': event.at.isoformat(),
             'time': f'{event.at.astimezone():%H:%M}',
-            'text': say(HISTORY_TEXT_BY_EVENT.get(event.event, '')),
+            'text': HistoryWords.describe(event),
         }
-        if event.event is HistoryEventKind.RESET:
-            return row
-
-        if event.event is HistoryEventKind.COOKIES_IMPORTED:
-            row['text'] = say(
-                '{number} cookies imported',
-                number=Formatter.number(event.cookie_count),
-                count=event.cookie_count,
-            )
-            return row
-
-        if event.event is HistoryEventKind.VISITS_IMPORTED:
-            row['text'] = say(
-                '{visits} of another browser imported',
-                visits=Formatter.visits(event.visit_count),
-            )
-            return row
-
-        if event.event is HistoryEventKind.WARMED_UP:
-            row['text'] = say('Warmed up: {warm_up}', warm_up=self._describe_warm_up(event))
-            return row
-
-        row |= self._generate_exit_cells(event)
-        row |= self._generate_change_cells(event)
         if event.event is HistoryEventKind.STARTED:
             row |= self._generate_start_cells(event=event, is_open=is_open)
+        if event.event in {
+            HistoryEventKind.STARTED,
+            HistoryEventKind.EXIT_CHANGED,
+        }:
+            row |= self._generate_exit_cells(event)
+            row |= self._generate_change_cells(event)
 
         return row
 
@@ -203,6 +225,7 @@ class HistoryDialog:
         )
         table.props('flat hide-bottom').classes('events')
         table.add_slot('body', say_template(HISTORY_ROW_SLOT))
+        TableColumns('history').attach(table)
 
         return table
 
@@ -239,7 +262,7 @@ class HistoryDialog:
             table: ui.table = self._add_table()
             table.set_visibility(False)
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.primary(say('Close'), on_click=dialog.close)
+                Buttons.close(dialog.close)
             show_rows: partial = partial(
                 self._show_rows,
                 profile=profile,

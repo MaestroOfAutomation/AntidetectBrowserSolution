@@ -899,12 +899,16 @@ class ProfileManager:
                 profile=profile.name,
                 warning=warning,
             )
-        if not await asyncio.to_thread(self._has_lasting_extensions, profile):
-            InstallPageGuard(
-                context=session.context,
-                user_data_dir=session.plan.user_data_dir,
-                extension_paths=session.plan.extension_paths,
-            ).attach()
+        has_lasting_extensions: bool = await asyncio.to_thread(
+            self._has_lasting_extensions,
+            profile,
+        )
+        InstallPageGuard(
+            context=session.context,
+            user_data_dir=session.plan.user_data_dir,
+            extension_paths=session.plan.extension_paths,
+            is_last_time=has_lasting_extensions,
+        ).attach()
         tabs: list[str] = []
         if restore_tabs and self.store.settings.restore_tabs:
             tabs = profile.tabs

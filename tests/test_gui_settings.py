@@ -20,6 +20,7 @@ from antidetect.manager import ProfileManager
 from antidetect.structures import (
     AbsBuild,
     AbsRelease,
+    AiSource,
     BrowserKind,
     GoogleParts,
     Settings,
@@ -181,6 +182,42 @@ async def test_browsers_are_drawn_again_when_changed(state: GuiState, monkeypatc
                 rows = list(page.browsers_box)
                 page._refresh()
                 assert not set(page.browsers_box) & set(rows)
+
+
+async def test_row_says_what_is_chosen(state: GuiState):
+    """Строки ИИ-раздела говорят, что выбрано, поля открывает «Change» и прячет «Done». Без ИИ его поля открыты сразу."""
+    page = SettingsPage(state=state, api_port=3000, api_token=None, choose_theme=Mock())
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        rows = page.row_by_part
+        assert {name: row.is_open for name, row in rows.items()} == {'ai': True, 'phone-numbers': False, 'webhook': False}
+        assert [rows[name].words_label.text for name in ('ai', 'webhook')] == ['No AI yet', 'Off']
+        with user:
+            state.ai.save_source(AiSource(source_id='s1', name='OpenRouter', url='https://ai.example/v1', model='small'))
+            page.ai_settings.show_sources()
+        assert (rows['ai'].words_label.text, rows['ai'].hint_label.text) == ('OpenRouter', 'small · Asks after $0.50')
+        await user.should_not_see('Get the address in Slack')
+        button = rows['webhook'].button
+        for title, is_open in (('Done', True), ('Change', False)):
+            UserInteraction(user=user, elements={button}, target=None).click()
+            await user.should_see(title)
+            assert (button.text, button.props['aria-expanded'], rows['webhook'].fields_box.visible) == (
+                title, str(is_open).lower(), is_open,
+            )
+
+
+async def test_browser_of_first_profile_is_shown(state: GuiState):
+    """Браузер, который человек выбрал первому профилю, открытые настройки показывают сразу и не пишут поверх прежний."""
+    page = SettingsPage(state=state, api_port=3000, api_token=None, choose_theme=Mock())
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            changes = {'default_browser': BrowserKind.CHROMIUM, 'is_browser_chosen': True}
+            state.manager.store.update_settings(changes)
+            page._refresh()
+        assert page.form.default_browser is BrowserKind.CHROMIUM
+        assert page.autosave.saved['default_browser'] is BrowserKind.CHROMIUM
+    assert state.manager.store.settings.default_browser is BrowserKind.CHROMIUM
 
 
 @pytest.mark.parametrize(('saved', 'shown'), [('ru', 'ru'), ('uk', ''), ('', '')])

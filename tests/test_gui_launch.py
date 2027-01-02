@@ -21,7 +21,7 @@ from antidetect.geo import GeoLookupError
 from antidetect.gui.app import GuiServer, GuiShell, SideItem
 from antidetect.gui.constants import (
     DARK_MODE_BY_THEME,
-    DARK_PAGE_COLOR,
+    DARK_SIDE_COLOR,
     HELP_LINKS,
     OLD_LOGS_TEXT,
     OWN_IP_PLACE,
@@ -267,26 +267,27 @@ async def test_stopping_lasts_until_browser_is_gone(state: GuiState):
     for pause_s in (0.0, 0.02):
         await asyncio.sleep(pause_s)
         row = make_row(state, profile)
-        assert (row['is_stopping'], row['is_busy'], row['status_text']) == (True, False, 'Stopping')
+        assert (row['action'], row['state_text']) == ('stopping', 'Stopping')
         assert state.list_stopping_ids() == [profile.profile_id]
     await stop
-    assert (make_row(state, profile)['is_stopping'], state.list_stopping_ids()) == (False, [])
+    assert (make_row(state, profile)['action'], state.list_stopping_ids()) == ('start', [])
 
 
 @pytest.mark.parametrize(
-    ('headless', 'reason', 'status_text'),
-    [(False, '', 'Running'), (True, 'Running, no window', 'Running, no window'), ('virtual', 'Running, no window', 'Running, no window')],
+    ('headless', 'end'),
+    [(False, 'just now'), (True, 'no window'), ('virtual', 'no window')],
 )
-async def test_row_says_no_window(state: GuiState, headless: HeadlessMode, reason: str, status_text: str):
+async def test_row_says_no_window(state: GuiState, headless: HeadlessMode, end: str):
     """Браузер без окна, в том числе запущенный скриптом, назван в строке, а кнопка у него обычная: Stop."""
     profile = add_profile(state)
     open_browser(state, profile, headless=headless)
     row = make_row(state, profile)
-    assert (row['reason'], row['status_text'], row['status']) == (reason, status_text, 'running')
+    assert (row['state_text'], row['action']) == ('Open', 'stop')
+    assert row['state_note'].endswith(end)
     stop = asyncio.create_task(ProfileStarter(state).stop(profile.profile_id))
     await asyncio.sleep(0)
     row = make_row(state, profile)
-    assert (row['reason'], row['status_text']) == ('', 'Stopping')
+    assert row['state_text'] == 'Stopping'
     await stop
 
 
@@ -367,9 +368,9 @@ async def test_restart_is_not_stopping(state: GuiState, monkeypatch: pytest.Monk
     restart = asyncio.create_task(ProfileStarter(state).restart(profile.profile_id))
     await asyncio.sleep(0.01)
     row = make_row(state, profile)
-    assert (row['last_started'], row['is_busy'], row['is_stopping']) == ('Restarting', True, False)
+    assert (row['state_text'], row['action']) == ('Restarting', 'cancel')
     state.cancel_starts([profile.profile_id])
-    assert make_row(state, profile)['is_stopping']
+    assert make_row(state, profile)['action'] == 'stopping'
     await restart
     assert 'start' not in state.manager.calls
 
@@ -459,7 +460,7 @@ async def test_bulk_start_waits_for_stopping(state: GuiState, monkeypatch: pytes
     await asyncio.sleep(0.02)
     start = asyncio.create_task(starter.start_many(profile_ids))
     await asyncio.sleep(0.01)
-    assert make_row(state, profiles[0])['last_started'] == 'Waiting'
+    assert make_row(state, profiles[0])['state_text'] == 'Waiting'
     assert 'start' not in state.manager.calls
     await asyncio.gather(stop, start)
     assert state.manager.calls.count('start') == 2
@@ -496,20 +497,46 @@ async def test_error_of_button_is_told(state: GuiState, monkeypatch: pytest.Monk
         assert user.notify.messages == [text] * bool(text)
 
 
-async def test_logs_open_from_help(state: GuiState):
-    """В меню слева остались разделы для работы, журнал открывают в Help: он и отмечен, пока журнал на экране."""
+async def test_logs_open_from_menu_of_app(state: GuiState):
+    """Слева разделы для работы, а справка, журнал и выход под именем приложения: оно и отмечено, пока журнал на экране."""
     shell = GuiShell(state=state, api_port=8188, api_token=None)
     async with user_simulation(shell.render) as user:
         await user.open('/')
-        titles = {item.props['title'] for item in user.find(kind=SideItem).elements}
-        assert titles == {
-            'Profiles', 'Proxies', 'Logins', 'Extensions', 'AI automation', 'Settings', 'Find', 'AI agents', 'Help', 'Quit',
+        titles = [item.props['title'] for item in user.find(kind=SideItem).elements if 'sub' not in item.classes]
+        assert sorted(titles) == [
+            'AI agents', 'AI automation', 'Extensions', 'Find', 'Logins', 'Profiles', 'Proxies', 'Settings',
+        ]
+        item_by_title = {
+            element.text: element.parent_slot.parent
+            for element in shell.brand_menu.descendants()
+            if getattr(element, 'text', '')
         }
-        [title] = [element for element in shell.help_menu.descendants() if getattr(element, 'text', '') == 'Logs']
-        UserInteraction(user, {title.parent_slot.parent}, None).click()
+        assert list(item_by_title) == [
+            'What is new…', 'Guide', 'Telegram group', 'Source code', 'Problem report…', 'Logs', 'Quit',
+        ]
+        UserInteraction(user, {item_by_title['Logs']}, None).click()
         assert shell.panels.value == 'logs'
         assert [name for name, item in shell.item_by_page.items() if 'active' in item.classes] == ['logs']
-        assert shell.item_by_page['logs'].word.text == 'Help'
+
+
+async def test_pages_of_ai_stand_in_menu(state: GuiState):
+    """Страницы ИИ видны в меню слева только в его разделе, отмечена открытая, и открывает их то же меню."""
+    shell = GuiShell(state=state, api_port=8188, api_token=None)
+    async with user_simulation(shell.render) as user:
+        await user.open('/')
+        assert not any(item.visible for item in shell.item_by_tab.values())
+        with user:
+            shell._open_page('tasks')
+        assert all(item.visible for item in shell.item_by_tab.values())
+        UserInteraction(user, {shell.item_by_tab['results']}, None).click()
+        assert [tab for tab, item in shell.item_by_tab.items() if 'active' in item.classes] == ['results']
+        assert shell.tasks_page.title_label.text == 'Results'
+        assert shell.tasks_page.read_place()['tab'] == 'results'
+        with user:
+            shell.tasks_page.open_tab('lists')
+            assert shell.item_by_tab['lists'].props['aria-current'] == 'page'
+            shell._open_page('profiles')
+        assert not any(item.visible for item in shell.item_by_tab.values())
 
 
 async def test_quit_counts_every_open_browser(state: GuiState):
@@ -800,7 +827,7 @@ async def test_bulk_start_counts_failures(state: GuiState, monkeypatch: pytest.M
     monkeypatch.setattr(GuiState, 'is_abs_available', lambda self: False)
     profile_ids = [add_profile(state, name=f'Shop {index}').profile_id for index in range(2)]
     await ProfileStarter(state).start_many(profile_ids)
-    assert toasts == ['Started 0 of 2. 2 failed, see Problems.']
+    assert toasts == ['Started 0 of 2. 2 profiles did not start.']
 
 
 @pytest.mark.parametrize(('count', 'is_offered'), [(1, False), (2, True)])
@@ -823,7 +850,7 @@ async def test_failed_starts_are_shown(
     await ProfileStarter(state=state, show_failed=shown.append).start_many(profile_ids)
     assert (bool(buttons), toasts) == (is_offered, [])
     for text, button_title, show in buttons:
-        assert (text, button_title) == ('Started 0 of 2. 2 failed, see Problems.', 'Show')
+        assert (text, button_title) == ('Started 0 of 2. 2 profiles did not start.', 'Show')
         show()
     assert shown == [profile_ids] * is_offered
 
@@ -866,6 +893,18 @@ async def test_dead_start_marks_proxy(
     check = store.get_proxy(entry.proxy_id).check
     assert check.is_ok is is_proxy_ok
     assert is_proxy_ok or check.error == 'Timed out'
+
+
+async def test_report_of_start_survives_deletion(state: GuiState, ready_abs: None):
+    """Профили удалили во время запуска пачки: её итог всё равно виден на странице."""
+    profile_ids = [add_profile(state, name=f'Shop {index}').profile_id for index in range(2)]
+    state.manager.start_error = ProfileNotFoundError(f'No profile {profile_ids[0]}')
+    starter = ProfileStarter(state)
+    async with user_simulation(lambda: ui.button('Run', on_click=lambda: starter.start_many(profile_ids))) as user:
+        await user.open('/')
+        user.find('Run').click()
+        await wait_until(lambda: user.notify.messages, 'Итога нет')
+        assert user.notify.messages == ['Started 0 of 2. 2 canceled.']
 
 
 async def test_start_of_profile_deleted_elsewhere(state: GuiState, ready_abs: None, toasts: list[str]):
@@ -1107,7 +1146,7 @@ def test_dark_window_opens_dark(
         'antidetect.gui.app.subprocess.run',
         lambda command, **options: SimpleNamespace(returncode=0 if is_system_dark else 1, stdout=''),
     )
-    assert run_window(monkeypatch, manager).get('background_color') == (DARK_PAGE_COLOR if is_dark else None)
+    assert run_window(monkeypatch, manager).get('background_color') == (DARK_SIDE_COLOR if is_dark else None)
 
 
 async def test_new_picture_shows_at_once():
@@ -1138,7 +1177,7 @@ def test_dark_windows_opens_dark(
     """Тему Windows знает её реестр, а без записи в нём Windows светлая."""
     monkeypatch.setattr('antidetect.gui.app.winreg.QueryValueEx', Mock(side_effect=[answer]))
     window_args = run_window(monkeypatch, ProfileManager(tmp_path))
-    assert window_args.get('background_color') == (DARK_PAGE_COLOR if is_dark else None)
+    assert window_args.get('background_color') == (DARK_SIDE_COLOR if is_dark else None)
 
 
 def test_app_window_works_as_browser_tab(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -1178,9 +1217,12 @@ def test_mac_menu_speaks_language_of_window(
     monkeypatch.setattr('sys.platform', 'darwin')
     monkeypatch.setattr('antidetect.gui.app.subprocess.run', Mock(return_value=SimpleNamespace(stdout=system_languages)))
     run_window(monkeypatch, manager)
-    [call] = sys.modules['antidetect.gui.app'].app.native.start_args.update.call_args_list
-    [title_by_action] = call.kwargs['args']
-    assert [*title_by_action.values(), call.kwargs['localization']['cocoa.menu.edit']] == titles
+    native = sys.modules['antidetect.gui.app'].app.native
+    [call] = native.start_args.update.call_args_list
+    place_path, title_by_action = call.kwargs['args']
+    [(_, text_by_name)] = [call.args for call in native.start_args.__setitem__.call_args_list]
+    assert [*title_by_action.values(), text_by_name['cocoa.menu.edit']] == titles
+    assert place_path == str(tmp_path / 'window-place.json')
 
 
 def test_mac_menu_gets_titles(monkeypatch: pytest.MonkeyPatch):

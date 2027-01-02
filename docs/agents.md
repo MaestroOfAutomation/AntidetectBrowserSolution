@@ -53,7 +53,7 @@ for it at once and answers with what is new on the page:
 
 A captcha, a code or a login is for the person: `{"do": "ask_person", "text": "Solve the captcha"}` gives them the page,
 `read_page` then waits until they are done. A site gets only files from the folder where you were started, from the folder
-`files` of the app and from the ones that the person has opened in **Settings → AI agents**.
+`files` of the app and from the ones that the person has opened in **Settings → For developers**.
 
 For data page by page add `"read_text": true`: the answer then has the words of the page after the steps.
 
@@ -224,7 +224,7 @@ itself, as the prompt did not say it: show it to the person.
 | `success` | Take `result`. The app has checked it against the prompt |
 | `failed`, `unclear` | Read `reason` and `GET /api/runs/{run_id}/steps`, then make the prompt more exact |
 | `asking` | `POST /api/runs/{run_id}/answer` with `{"text": "Yes", "number": 1}`, the `number` of the `question`, then wait again |
-| `paused` | The AI needs money or another key: tell the person. After that `POST /api/runs/{run_id}/continue` |
+| `paused` | The AI needs money or another key, or the start has cost as much as the person allows: tell them. After that `POST /api/runs/{run_id}/continue` |
 | `stopped` | Somebody stopped it before its first step. After one it is `unclear` with the `reason` `Stopped` |
 
 - Name the site with its address and say what to write down: *write down the price and the delivery date*.

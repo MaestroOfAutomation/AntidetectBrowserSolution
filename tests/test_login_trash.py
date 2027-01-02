@@ -80,8 +80,10 @@ def test_deleted_is_encrypted_and_stays_here(trash: LoginTrash):
     """Удалённое лежит в том же зашифрованном файле и не уходит ни в файл переноса, ни в текст записи."""
     deleted_id = trash.delete_login(add_login(trash, 'key').login_id)
     assert not trash.book.list_for_profile(trash.book.store.get_profile('shop'))
+    # В зашифрованном тексте три буквы подряд попадаются случайно, а кавычек в нём не бывает.
+    words = (b'"ann"', PASSWORD.encode(), b'shop.example')
     for path in trash.book.vault.path.parent.rglob('*.json'):
-        assert not any(word in path.read_bytes() for word in (b'ann', PASSWORD.encode(), b'shop.example'))
+        assert not any(word in path.read_bytes() for word in words)
     [deleted] = trash.list_deleted()
     assert (deleted.deleted_id, PASSWORD in repr(deleted)) == (deleted_id, False)
 

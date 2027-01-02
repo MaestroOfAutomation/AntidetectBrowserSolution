@@ -23,6 +23,8 @@ from antidetect.structures import GeoInfo, Proxy, ProxyCheck, ProxyEntry, utc_no
         (timedelta(seconds=20), 'Just now'),
         (timedelta(minutes=5), '5 min'),
         (timedelta(hours=2, minutes=10), '2 h 10 min'),
+        (timedelta(hours=1, seconds=40), '1 h'),
+        (timedelta(days=3, minutes=9), '3 d'),
         (timedelta(days=3, hours=4), '3 d 4 h'),
     ],
 )
@@ -156,11 +158,11 @@ def test_short_ip_keeps_both_ends(ip: str, short_ip: str):
         (
             'BrowserType.launch_persistent_context: Target page, context or browser has been closed\nBrowser logs:\n\n'
             '<launched> pid=7\n[pid=7][err] chrome: libnss3.so: cannot open shared object file\nCall log:\n  - [pid=7][err] chrome',
-            'The browser closed as soon as it started: chrome: libnss3.so: cannot open shared object file. Its whole output is in Logs under Help.',
+            'The browser closed as soon as it started: chrome: libnss3.so: cannot open shared object file. Its whole output is in Logs under ABS.',
         ),
         (
             'BrowserType.launch_persistent_context: Target page, context or browser has been closed',
-            'The browser closed as soon as it started. Its output is in Logs under Help.',
+            'The browser closed as soon as it started. Its output is in Logs under ABS.',
         ),
         ('BrowserType.launch_persistent_context: Timeout 180000ms exceeded.\nCall log:', 'Timeout 180000ms exceeded.'),
     ],
@@ -176,7 +178,7 @@ def test_describe_proxy_first_line_for_picker():
     entry = ProxyEntry(url='socks5://alice:secret@203.0.113.7:1080', label='Mobile', check=ProxyCheck(is_ok=True, geo=geo))
     proxy = Proxy(scheme='socks5', host='203.0.113.7', port=1080, username='alice', password='secret')
     first_line, second_line = Formatter().describe_proxy(entry=entry, proxy=proxy, exits_text='').split('\n')
-    assert first_line == 'DE  Berlin  198.51.100.1  ·  Mobile'
+    assert first_line == 'Berlin, DE · 198.51.100.1 · Mobile'
     assert second_line == 'socks5://alice@203.0.113.7:1080'
 
 
@@ -184,11 +186,10 @@ def test_describe_proxy_first_line_for_picker():
 @pytest.mark.parametrize('text', [
     ABS_MISSING_HINT, HEADLESS_ABS_WARNING, HEADLESS_TRACE_ABS_WARNING, ENGINE_MISSING_TEXT.format(megabytes=23),
 ])
-def test_window_names_no_command(text: str, code: str, monkeypatch: pytest.MonkeyPatch):
+def test_window_names_no_command(text: str, code: str):
     """Скрипту нужна команда установки, а в окне для этого кнопка: команды там нет ни на одном языке."""
     assert ' install' in text
     LANGUAGE.choose(code)
-    monkeypatch.setattr(LANGUAGE, 'finished_by_text', {})
     shown = say_finished(text)
     LANGUAGE.choose('en')
     assert 'antidetect' not in shown

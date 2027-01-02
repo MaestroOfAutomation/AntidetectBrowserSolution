@@ -22,6 +22,7 @@ from pydantic import JsonValue
 from antidetect.abs_install import AbsInstallation
 from antidetect.constants import (
     ABS_BUNDLE_ID,
+    ABS_FEATURES_VERSION,
     ABS_FONTS_VERSION,
     ABS_HOME_WEBRTC_VERSION,
     ABS_IDENTITY_VERSION,
@@ -157,6 +158,7 @@ from antidetect.structures import (
     BrowserKind,
     ClientHints,
     DevicePreset,
+    DisplayCard,
     Extension,
     FieldTrial,
     FingerprintPlatform,
@@ -168,6 +170,7 @@ from antidetect.structures import (
     Profile,
     Proxy,
     Settings,
+    ShownDevice,
     WebRtcPolicy,
 )
 from antidetect.windows import WindowsIdentity
@@ -1518,16 +1521,41 @@ class ChromeSetup:
         """
         return 'This Mac' if sys.platform == 'darwin' else 'This computer'
 
-    def generate_device_title(self, profile: Profile) -> str:
+    @staticmethod
+    def _find_own_gpu_name(profile: Profile) -> str | None:
         """
-        Generate the device that sites see: 'Windows · Laptop · Core i7-13650HX',
-        'MacBook Pro 16″ · M3 Pro', 'This Mac'.
+        Find the graphics card that the own keys of a profile name.
         """
+        renderer: JsonValue = profile.fingerprint_config.get('gpu_renderer')
+        is_abs: bool = profile.browser is BrowserKind.ABS
+        if not is_abs or not isinstance(renderer, str):
+            return None
+
+        return DeviceCatalog.generate_gpu_label(renderer)
+
+    @staticmethod
+    def _find_host_gpu_name() -> str:
+        """
+        Find the graphics card of this computer, empty on Linux.
+        """
+        card: DisplayCard | None = HostDevice.find_main_card()
+
+        return HostDevice.find_apple_chip() or (card.name if card else '')
+
+    def describe_device(self, profile: Profile) -> ShownDevice:
+        """
+        Return the device that sites see: 'Windows · Laptop · Core i7-13650HX' with 'NVIDIA GeForce
+        RTX 4060 Laptop GPU', 'MacBook Pro 16″ · M3 Pro' with 'Apple M3 Pro'.
+        """
+        own_gpu_name: str | None = self._find_own_gpu_name(profile)
         platform: FingerprintPlatform | None = self.determine_device_platform(
             profile,
         )
         if not platform:
-            return self.generate_computer_title()
+            return ShownDevice(
+                title=self.generate_computer_title(),
+                gpu_name=own_gpu_name or self._find_host_gpu_name(),
+            )
 
         catalog: DeviceCatalog = DeviceCatalog()
         device: DevicePreset = catalog.determine_device(
@@ -1538,17 +1566,29 @@ class ChromeSetup:
         if self.is_other_pc(profile):
             label = catalog.generate_pc_label(device)
         parts: list[str] = label.split(' · ')
+        gpu_label: str = catalog.generate_gpu_label(device.gpu_renderer)
         if self.is_other_mac(profile):
             # A site sees 18 GB as 16, and a window has the real display.
             model: str = re.sub(r' (\d+)$', r' \1″', parts[0])
 
-            return f'{model} · {parts[1]}'
+            return ShownDevice(
+                title=f'{model} · {parts[1]}',
+                gpu_name=own_gpu_name or gpu_label,
+            )
 
-        gpu_label: str = catalog.generate_gpu_label(device.gpu_renderer)
         # Some labels name the graphics: 'Laptop · Intel UHD Graphics 620' -> 'Laptop'.
         titles: list[str] = [part for part in parts if part != gpu_label]
 
-        return ' · '.join([PLATFORM_TITLE_BY_NAME[platform], *titles])
+        return ShownDevice(
+            title=' · '.join([PLATFORM_TITLE_BY_NAME[platform], *titles]),
+            gpu_name=own_gpu_name or gpu_label,
+        )
+
+    def generate_device_title(self, profile: Profile) -> str:
+        """
+        Generate the device that sites see: 'MacBook Pro 16″ · M3 Pro', 'This Mac'.
+        """
+        return self.describe_device(profile).title
 
     def determine_window(
         self,
@@ -2447,6 +2487,14 @@ class ChromeSetup:
             # Programs add extensions to each profile in 'Software\Google\Chrome\Extensions'. In a
             # used profile this setting makes Chromium delete them, with those that a person took.
             preferences['extensions'] = {'block_external_extensions': True}
+        if (
+            plan.profile.browser is BrowserKind.ABS
+            and self._is_abs_since(ABS_FEATURES_VERSION)
+        ):
+            # Chrome 160 puts the icon of each new extension on the toolbar, a gray 'S' for that of
+            # the passkeys. A person turns this on in chrome://extensions, then it stays on.
+            extension_preferences: dict = preferences.setdefault('extensions', {})
+            extension_preferences.setdefault('pinned_by_default', False)
         if plan.languages:
             intl_preferences: dict = preferences.setdefault('intl', {})
             intl_preferences['accept_languages'] = ','.join(plan.languages)
@@ -2573,6 +2621,20 @@ class ChromeSetup:
 
         CookieConverter(plan.user_data_dir / 'Default').convert(tag)
 
+    def _generate_look(self, profile: Profile) -> dict[str, JsonValue]:
+        """
+        Generate the name and the color that abs shows a person in its toolbar and on its icon.
+        """
+        if not self._is_abs_since(ABS_FEATURES_VERSION):
+            return {}
+
+        look: dict[str, JsonValue] = {'profile_name': profile.name}
+        color: str = ProfileColors().determine_hex(profile)
+        if color:
+            look['profile_color'] = color
+
+        return look
+
     def write_fingerprint(self, plan: LaunchPlan):
         """
         Write the identity file that abs reads at its start.
@@ -2580,9 +2642,13 @@ class ChromeSetup:
         if plan.profile.browser is not BrowserKind.ABS:
             return
 
+        identity: dict[str, JsonValue] = (
+            self._generate_look(plan.profile)
+            | self.generate_fingerprint(plan)
+        )
         Store.write_atomic(
             path=plan.user_data_dir / FINGERPRINT_FILE,
-            text=json.dumps(self.generate_fingerprint(plan), indent=2),
+            text=json.dumps(identity, indent=2),
         )
 
     def determine_executable(self, browser: BrowserKind) -> str | None:

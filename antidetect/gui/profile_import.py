@@ -1,15 +1,14 @@
 import asyncio
 from collections.abc import Callable
-from contextlib import aclosing
 from functools import partial
 
 from nicegui import background_tasks, ui
 from nicegui.events import (
     GenericEventArguments,
     MultiUploadEventArguments,
-    UploadEventArguments,
 )
 
+from antidetect.gui.computer_move import ComputerUpload
 from antidetect.gui.constants import (
     FILE_PICK_HANDLER,
     FILES_INSTEAD_TEXT,
@@ -35,17 +34,16 @@ from antidetect.gui.constants import (
 from antidetect.gui.formatter import Formatter
 from antidetect.gui.import_run import ProfileImportRun
 from antidetect.gui.language import say, say_finished
-from antidetect.gui.moved_profiles import ProfileUpload
 from antidetect.gui.profile_move import ProfileMovePanel, SourceTiles
 from antidetect.gui.slots import IMPORT_NAME_SLOT, IMPORT_NOTE_SLOT
 from antidetect.gui.state import GuiState
+from antidetect.gui.table_columns import TableColumns
 from antidetect.gui.templates import TemplateField
 from antidetect.gui.widgets import Buttons, Toast
 from antidetect.import_files import ImportFileReader
 from antidetect.moving.constants import SOURCE_INFO_BY_KIND
 from antidetect.moving.structures import SourceKind
 from antidetect.profile_list import ProfileImporter
-from antidetect.sealed_file import SealedReader
 from antidetect.spreadsheet import CellFileError
 from antidetect.structures import (
     AddedProfile,
@@ -63,7 +61,7 @@ class ProfileImportDialog:
 
     def __init__(self, state: GuiState):
         self.state: GuiState = state
-        self.profile_upload: ProfileUpload = ProfileUpload(state)
+        self.computer_upload: ComputerUpload = ComputerUpload(state)
         self.importer: ProfileImporter = ProfileImporter(state.manager)
         self.reader: ImportFileReader = ImportFileReader(self.importer.parser)
         self.text: str = ''
@@ -131,6 +129,7 @@ class ProfileImportDialog:
         table.props('flat hide-bottom virtual-scroll').classes('events import')
         table.add_slot('body-cell-name', IMPORT_NAME_SLOT)
         table.add_slot('body-cell-note', IMPORT_NOTE_SLOT)
+        TableColumns('import').attach(table)
 
     def _show_end(self):
         """
@@ -155,7 +154,7 @@ class ProfileImportDialog:
                     column_names=('name', 'note'),
                 )
             with ui.element('div').classes('dialog-buttons'):
-                Buttons.primary(say('Close'), on_click=self.dialog.close)
+                Buttons.close(self.dialog.close)
 
     def _show_progress(self):
         """
@@ -312,25 +311,14 @@ class ProfileImportDialog:
 
     async def _open_sealed(self, event: MultiUploadEventArguments) -> bool:
         """
-        Ask for the password of a file with logins, return False for other files.
+        Ask for the password of files from another computer, return False for other files.
         """
-        async with aclosing(event.files[0].iterate(chunk_size=1024)) as chunks:
-            start: bytes = await anext(chunks, b'')
-        has_profiles: bool = (
-            SealedReader.is_sealed(start)
-            and not SealedReader.has_settings(start)
-        )
-        if len(event.files) > 1 or not has_profiles:
-            return False
+        for file in event.files:
+            if not await self.computer_upload.is_export(file):
+                return False
 
         with self.dialog.parent_slot:
-            await self.profile_upload.take_file(
-                UploadEventArguments(
-                    sender=event.sender,
-                    client=event.client,
-                    file=event.files[0],
-                ),
-            )
+            await self.computer_upload.take_files(event.files)
         self.dialog.close()
 
         return True
@@ -343,7 +331,7 @@ class ProfileImportDialog:
         if self.takes_files and await self._open_sealed(event):
             return
 
-        self.profile_upload.hide_reading()
+        self.computer_upload.hide_reading()
         if not self.takes_files:
             return
 
@@ -495,10 +483,10 @@ class ProfileImportDialog:
         self.upload.classes('hidden').props[':filter'] = IMPORT_FILTER_SCRIPT
         self.upload.on(
             'uploading',
-            handler=self.profile_upload.show_reading,
+            handler=self.computer_upload.show_reading,
             js_handler=IMPORT_READING_HANDLER,
         )
-        self.upload.on('failed', self.profile_upload.hide_reading, args=[])
+        self.upload.on('failed', self.computer_upload.hide_reading, args=[])
         # Chrome opens a dropped file in place of the app without it.
         self.dialog.on('dragover', js_handler='(event) => event.preventDefault()')
         self.dialog.on(

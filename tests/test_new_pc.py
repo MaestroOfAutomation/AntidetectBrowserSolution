@@ -1,5 +1,6 @@
 import sys
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 import pytest
@@ -16,7 +17,7 @@ from antidetect.profile_writer import ProfileWriter
 from antidetect.proxy import ProxyParser
 from antidetect.store import Store
 from antidetect.structures import BrowserKind, FingerprintPlatform, Profile, ProfileFields
-from tests.conftest import needs_windows
+from tests.conftest import needs_windows, show_editor
 from tests.test_cli import run_cli
 
 # Числа потоков у ПК, которые заменяют компьютер с RTX 4060.
@@ -313,7 +314,7 @@ async def test_draft_follows_its_exit(manager: ProfileManager):
     taken = set(read_cores(store, store.list_profiles()))
     state = GuiState(manager)
     editor = ProfileEditor(state=state, starter=ProfileStarter(state), on_created=lambda profile_id: None)
-    async with user_simulation(lambda: editor.show(None)) as user:
+    async with user_simulation(partial(show_editor, editor, None)) as user:
         await user.open('/')
         form = editor.form
         form.browser = BrowserKind.ABS
@@ -350,7 +351,7 @@ async def test_typed_seed_moves_drawn_pc(manager: ProfileManager):
     assert profile.device == draw_name(7)
     state = GuiState(manager)
     editor = ProfileEditor(state=state, starter=ProfileStarter(state), on_created=lambda profile_id: None)
-    async with user_simulation(lambda: editor.show(profile.profile_id)) as user:
+    async with user_simulation(partial(show_editor, editor, profile.profile_id)) as user:
         await user.open('/')
         editor.form.seed = other_seed
         editor.mapper.device_fields.refresh()

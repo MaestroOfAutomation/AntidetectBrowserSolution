@@ -3,6 +3,182 @@
 The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), versions follow
 [Semantic Versioning](https://semver.org/).
 
+## [7.0.0] - 2027-01-02
+
+A new, calmer look of the whole app, and you watch the AI work live. Take control in the picture, sign in or help, and
+give the browser back.
+
+### Added
+
+- **Watch the AI work, live.** The page of a run in AI automation shows its browser as it is now: the tabs, the address,
+  the page, the pointer and a ring at each click. It works for browsers without a window too, and a click makes it as
+  large as the window. The cards of a start with many runs are live as well. A site gets no events from it, and no
+  pictures are taken while nobody looks.
+- **Take control.** Press it in the live picture and use the browser right there: click, drag, scroll, type, paste, go
+  back, open an address, change the tab. The hand of the profile does it, so sites see its usual mouse and typing. The
+  AI waits and sees nothing meanwhile, the time of the run stands still and the model is not asked. Say what it should
+  know and press **Give back to the AI**. The hand types slower than you, so it first finishes what you have typed.
+- The same works **for any open profile without a window**, also without a task: open it on the wall and press **Take
+  control**.
+- Lists, questions of the site and the choice of a file, which a browser shows outside of its page, open over the live
+  picture.
+- **A profile has a page of its own.** At the top are what sites see: the place, the device with the browser, the
+  language with the time. Below are its logins with their 2FA codes, the first pages, extensions, cookies, warm-up and
+  AI tasks, each in one line that opens in place. On the right is the live screen of an open profile and what happened
+  in it: starts, tasks of the AI, warm-ups and imports.
+- **Tasks** of AI automation is a table now: the last page of each task, how its last start went and why it failed, when
+  the next one begins and what it has cost. Each line has the one button that fits: **Answer**, **Watch** or **Start**,
+  the rest is under **⋮**.
+- **A task has a page of its own.** At the top are the outcomes, the time that is left, the money and the next start
+  with the switch of its schedule. Below are the pages of the runs that work, live, with the question that waits for you
+  and the field for the answer.
+- **The runs of a start are a table**: a column for each thing that they have found and for the values that differ,
+  sorted by what needs you first. **Is it right?** in the line of an **Unclear** run keeps your word with two clicks.
+- **Failed runs stand together by their reason**, with one button to try them all again. A proxy that does not work has
+  **Change proxy…** right there.
+- **Try again** in AI automation starts a run that did not succeed once more, in the same profile and with the same
+  values. Correct a wrong password right there. The run keeps its line of a list and its paid number of 5sim. The new
+  try takes the place of the earlier one, a link leads back to it. An **Unclear** run may have sent its form already, so
+  the app says it first.
+- **Try 3 failed again** does the same for all failed runs of a start, the unclear ones have their own line in the menu.
+- **30 starts** on the page of a task opens any of them, also the thousandth one of a schedule.
+- **The form of a task shows what a start does before you press it**: which profile gets what, about how much money and
+  time it takes, and when it stops to ask you. The numbers come from earlier runs with the same model, without them the
+  form says so and makes up nothing.
+- **The AI finds it** is a new place where a value comes from: `{price}` in “Write down {price}” needs no value any
+  more. The form chooses it by itself and shows it.
+- Each name in **The AI finds** is a button: one press takes the value from another place.
+- **Undo** in the form of a task takes the last change back, step by step. **Saved** beside it says that the task is in
+  its file, or why it is not.
+- **Paste lines** puts lines into a list right in the form of a task, and **New list…** makes one there.
+- **A switch turns the schedule of a task off and on**, in its form and above its runs. The days and times stay, and the
+  page says in words when the task starts: *Mon, Wed at 18:30*.
+- **Limit of a whole start** in AI automation: once all runs of a start have cost that much, no new run begins and the
+  page asks you. Runs that work go on to their end. Without a number there is no limit.
+- A schedule that could not start now says so before its time: in the list of tasks, on the page of the task and in its
+  form.
+- **Results**: press the outcome of a run to correct it, or select several and mark, export, try again or delete them
+  together. Prices stand and sort as numbers.
+- **Export…** takes only the last run of each profile when a profile has done the task several times, one switch brings
+  the others. It has the outcome and the reason from the start, rare fields wait under **More fields**, and the runs of
+  a start go into a file right from their page.
+- **The trash keeps tasks of AI automation, their results and lists too**: a task, a start, a single run or a list that
+  you delete waits there for 30 days beside the profiles and logins. **Undo** in the notice brings it back at once, a
+  task with its runs, notes and schedule. Scripts that delete a run or a task put it there too, `?forever=true` and
+  `forever=True` delete it at once.
+- Each list says which tasks take from it and how many lines one start needs, and **Undo** brings back a deleted line.
+- **Everything moves to another computer in one file with one password**: profiles with their logins, proxies, AI tasks
+  with what the AI has learned, and now their results with the screenshots too. Settings → Another computer →
+  **Export…** lets you choose what goes along. **Import…** there shows what is inside before anything changes, and
+  downloads the browser when it is missing.
+- Every table has **columns that you can resize**: drag the edge of a title, double-click it to fit the text. The widths
+  stay after a restart and in another language.
+- A right click on the titles of Profiles, Proxies and Results **shows or hides columns** and returns them as they were.
+- **A text that does not fit opens whole under the mouse**, and you can copy it.
+- A note of a profile can be changed right in the table.
+- A column that says the same in every profile hides by itself: with one browser everywhere there is no Browser column.
+  The right-click menu brings it back.
+- Selected profiles do more together: **AI task…** opens a new task with them, **Check proxies** asks the proxy of each
+  one again, **Browser…** gives them another browser. It says first that the fingerprint changes, and **Undo** takes it
+  back.
+- A profile whose proxy does not work has the repair in its row: **New IP** where that helps, else **Fix the proxy…**
+  with its old address in the field. Enter saves the address and starts the profile. The reason stands there once,
+  without `407`.
+- A proxy that does not work says why on the page of the profile, and another address can be pasted right there.
+- **The window of the app opens where you closed it** and in the same size. When that monitor is gone, the window comes
+  up whole on another one.
+- **The first profile shows what sites will see** before you create it, and follows the proxy and the browser that you
+  pick.
+- The number beside **AI automation** says how many runs work now. When some of them need you, it is orange and counts
+  only those.
+- **⌘K** finds a task by its name to edit it, to share it and to read its experience.
+- Without tasks AI automation opens with a field for the first one, examples and what the AI needs to start.
+
+### Changed
+
+- **A new, calmer look**: one light sheet without lines and frames, larger words, the same distances on every page.
+- A row of profiles and of proxies has two lines of one height: the name with its tags and note, the city with the IP,
+  the device with its graphics card, what the profile does now in words. Columns share the room of the window, so names
+  and cities are cut less often.
+- **Open**, **Needs you** and the tags are words above the table, picked rows get a bar at the bottom of the sheet and
+  the search stays.
+- The pages of AI automation, **Tasks**, **Results**, **Lists** and **Experience**, stand in the menu on the left.
+- Help, logs, the problem report, what is new and Quit are in the menu of **ABS** at the top left.
+- **Settings are half as long.** AI, phone numbers, messages about AI tasks and another computer say in one line what is
+  chosen now, **Change** opens the fields right there. The files for AI agents moved to **For developers**.
+- **A click anywhere in the row of a profile opens it**, as in AI automation. Checkboxes, tags, buttons and the
+  selection of a text work as before.
+- **What you have typed or pasted into a dialog stays** when you click beside it or press Esc: a list of twenty proxies
+  is no longer gone with one click. Cancel closes such a dialog.
+- The dialog of a proxy has the cursor in its field, Enter uses what you have typed.
+- The browser that you pick for your first profile becomes the browser of the next ones, and **Several new profiles**
+  names the browser that they get.
+- The known extensions of the Chrome Web Store stand on the page of extensions only while you have none of your own,
+  later they are in **Add extension**.
+- The profiles of a proxy stand under it in the columns of the table: the place with the IP, the state with its time and
+  the buttons.
+- **History of starts** has the place and the IP in columns of their own, and the extensions show in one line each what
+  they may do. The whole text is under the mouse.
+- The page of a run has one main button. The steps go from the last one down in plain words, such as *Clicked “Log in”*,
+  and a click on a step puts its screenshot in place of the live page. What the run has found stands under the page, the
+  cost, the limit and the whole talk with the AI are in **Details**.
+- A run that did not succeed says why and has the way on beside the reason: **Try again** with its values, **It is
+  right** or **It failed** when the AI is not sure, **Go on** when it was stopped.
+- The steps show the time of the run and not of the day, without the minutes when it waited for you.
+- The form of a task is one short page: its text with the values marked, then the values, the profiles, the AI and the
+  schedule as lines in words, each with **Change**. Its title is the name of the task.
+- **Repeat…** in AI automation is called **Edit task**, as it opens the task.
+- A click on a task opens the page of its last start, no more the only run of it. The form is one press away: **Edit
+  task**.
+- The arrow at the top leads from a run to its task and from there to the list. Old addresses of the window work as
+  before.
+- An automation is called a task everywhere: **Import a task…**, **Delete the task…**. What the AI has learned is its
+  **Experience**. **Waits for you** is **Needs you**.
+- **Results** holds the runs that have ended, the page of a task shows those that work. Only the columns that you need
+  stand there at first, a right-click on their titles has the others, and above the table is how often the shown runs
+  were started and what the AI has cost.
+- Tasks that need you stand first in the list, then those at work and those with failures.
+- A run that failed at its proxy says it in words, such as *The proxy does not work: timeout*, without the address of
+  the proxy.
+- The examples of tasks speak the language of the window.
+- Files of older versions open in the same import window, several at once too: the file of the settings and the one with
+  the profiles add up, each asks for its own password.
+- An import replaces no task and no proxy of this computer: a changed task with the same name comes beside it with a
+  number.
+- The report of an import or export says a thing that holds for many profiles once, with their names.
+- Every field of a list starts on one line in all rows, buttons and dates too. A length of time leaves out its zeros:
+  **1 h** and not **1 h 0 min**.
+- A missing Chromium is called so in the table, before it said the version that the app would download.
+- The first screen says that the place is known after the check as soon as a proxy is pasted, and no longer that sites
+  see your own IP.
+
+### Fixed
+
+- **A task whose list was deleted took the lines of another list** as soon as you opened its form, emails in place of
+  products for example. It keeps its list now, says that no lines are left and takes them again when the list comes
+  back.
+- After you deleted one of two runs of a start in AI automation, the page of the other one did not open.
+- On a full disk the form of a task said nothing and lost the last changes. It names the reason now and saves them as
+  soon as there is room.
+- A list of values that got 20 000 lines at once kept the window busy for a quarter of a minute.
+- An AI that does not answer was called by its bare address, *127.0.0.1 does not answer*. The text says that it is the
+  AI and what to do.
+- The reason of a failed or unclear run was cut beside an empty place. It takes that place and a second line now.
+- A message at the top of the window no longer pushes the last button or field of the page out of sight.
+- While an AI agent waits for you, the bar at the top no longer pushes **Start** and the field for an answer below the
+  edge of the window.
+- While a script or an AI agent uses the local API, messages in a window of another language no longer turn into
+  English, and the API no longer answers with a message in the language of the window.
+- With two windows in different languages a message could come in the language of the other one.
+- In a narrow window tables scroll sideways, and the buttons of a row stay in sight.
+- In some widths the table of profiles had to be scrolled sideways. It fits every window from 760 pixels now.
+- On Windows, and on a Mac with a mouse, the scrollbar moved the page to the left of its title. Now it has a place of
+  its own.
+- The words above a table no longer move when you pick one of them.
+- **Check proxies** of selected profiles says how many work. Several starts and new IPs at once report in one message.
+- The device of a profile and the prices of the 5sim list are no longer cut off, in all languages.
+- The key **/** did nothing when another page with a search had been open before.
+
 ## [6.2.0] - 2026-12-31
 
 Files that you download stay on your computer, and the list of profiles does more without extra windows.

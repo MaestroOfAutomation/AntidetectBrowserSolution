@@ -6,6 +6,7 @@ from pathlib import Path
 import pytest
 
 import antidetect
+from antidetect.constants import SEALED_CONFIG_FORMAT
 from antidetect.profile_parts import PartWriter
 from antidetect.sealed_file import SealedReader, SealedWriter
 from antidetect.structures import PartKind
@@ -25,6 +26,15 @@ def write_parts(path: Path, parts: list[tuple[str, bytes, str]], password: str =
     writer = PartWriter(sealed)
     for kind, content, name in parts:
         writer.write_content(kind=PartKind(kind), content=content, name=name)
+    sealed.finish()
+
+    return path
+
+
+def write_config(path: Path, text: str, password: str = PASSWORD) -> Path:
+    """Файл настроек 6.2: один текст под паролем, без профилей."""
+    sealed = SealedWriter(path=path, password=password, version=antidetect.__version__, format_number=SEALED_CONFIG_FORMAT)
+    sealed.write(text.encode())
     sealed.finish()
 
     return path

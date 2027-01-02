@@ -138,7 +138,7 @@ def test_words_of_other_changes(state: GuiState):
     webhook = RunWebhook(state)
     runs = [make_run(state, number) for number in (1, 2)]
     paused = webhook._generate_message(RunChange(kind=RunChangeKind.PAUSED, runs=runs))
-    assert (paused.event, paused.text) == ('paused', 'Check prices: 2 runs wait for you')
+    assert (paused.event, paused.text) == ('paused', 'Check prices: 2 runs need you')
     end(runs[0], Verdict.SUCCESS)
     end(runs[1], Verdict.FAILED)
     ended = webhook._generate_message(RunChange(kind=RunChangeKind.ENDED, runs=runs))
@@ -250,6 +250,7 @@ async def test_answer_of_check_goes_with_address(state: GuiState, receiver: Rece
     field = WebhookField(state)
     async with user_simulation(root=field.render) as user:
         await user.open('/')
+        user.find('Change').click()
         await user.should_see('Get the address in Slack')
         await user.should_see('Get the address in Discord')
         with user:

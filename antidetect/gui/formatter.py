@@ -1,11 +1,14 @@
 import errno
+import functools
 import re
 from collections.abc import Iterable
 from datetime import date, datetime, timedelta
 from pathlib import Path
 
+from antidetect.ai.structures import StartPlan
 from antidetect.constants import OWN_IP_THROWAWAY_TEXT, SESSION_LOGIN_REFUSED
 from antidetect.gui.constants import (
+    AMOUNT_PATTERN,
     BROWSER_ENDED_ERROR,
     BROWSER_ENDED_TEXT,
     BROWSER_ENDED_WORDS_TEXT,
@@ -13,6 +16,7 @@ from antidetect.gui.constants import (
     DATA_CENTER_TEXT,
     DISK_FULL_TEXT,
     DRIVER_CALL_PATTERN,
+    GPU_COMMON_PATTERN,
     IDENTITY_REFUSED_PREFIX,
     IDENTITY_REFUSED_TEXT,
     LONG_MONTH_TITLES,
@@ -22,11 +26,14 @@ from antidetect.gui.constants import (
     NO_PROXY_FORBIDDEN_TEXT,
     PROXY_DELETED_TEXT,
     PROXY_FAILED_TEXT,
+    PROXY_LOGIN_CODE_PATTERN,
     SESSION_LOGIN_REFUSED_TEXT,
     SYSTEM_ERROR_PATTERN,
     WEEK_DAY_TITLES,
+    WHOLE_DAY_TEXT,
 )
 from antidetect.gui.language import LANGUAGE, say, say_decimal, say_finished
+from antidetect.gui.structures import Amount
 from antidetect.network import NetworkCatalog
 from antidetect.structures import (
     GeoInfo,
@@ -114,6 +121,13 @@ class Formatter:
         Return the parts of a list in one line: '4 searches, 1 site', in Japanese with '、'.
         """
         return say('list|, ').join(parts)
+
+    @staticmethod
+    def glue(text: str) -> str:
+        """
+        Return a number with its word that stay in one line: '1 stopped'.
+        """
+        return text.replace(' ', '\u00a0')
 
     @staticmethod
     def visits(count: int) -> str:
@@ -242,9 +256,19 @@ class Formatter:
         return moment.astimezone().strftime(say('date and time|%d.%m.%Y %H:%M'))
 
     @staticmethod
+    def clock(seconds: float) -> str:
+        """
+        Return the time of a run as on a stopwatch: 72.4 -> '1:12', 3725 -> '1:02:05'.
+        """
+        minutes, second = divmod(max(int(seconds), 0), 60)
+        hours, minute = divmod(minutes, 60)
+
+        return f'{hours}:{minute:02}:{second:02}' if hours else f'{minute}:{second:02}'
+
+    @staticmethod
     def duration(length: timedelta) -> str:
         """
-        Return a length of time: 'Under 1 min', '5 min', '2 h 10 min', '3 d 4 h'.
+        Return a length of time: 'Under 1 min', '5 min', '2 h', '2 h 10 min', '3 d 4 h'.
         """
         minutes: int = int(length.total_seconds() // 60)
         if minutes < 1:
@@ -254,21 +278,26 @@ class Formatter:
             return say('{count} min', count=minutes)
 
         hours, minutes = divmod(minutes, 60)
+        if hours < 24 and not minutes:
+            return say('{hours} h', hours=hours)
+
         if hours < 24:
             return say('{hours} h {minutes} min', hours=hours, minutes=minutes)
 
         days, hours = divmod(hours, 24)
+        if not hours:
+            return say('{days} d', days=days)
 
         return say('{days} d {hours} h', days=days, hours=hours)
 
     @staticmethod
     def size(size_bytes: int) -> str:
         """
-        Return the size of files: 'Under 1 MB', '18 MB', '1.2 GB'.
+        Return the size of files: '< 1 MB', '18 MB', '1.2 GB'.
         """
         size_mb: float = size_bytes / 1_000_000
         if size_mb < 1.0:
-            return say('Under 1 MB')
+            return say('< 1 MB')
 
         if size_mb < 999.5:
             return say('{size} MB', size=round(size_mb))
@@ -298,6 +327,24 @@ class Formatter:
         return self.duration(length)
 
     @staticmethod
+    def city(place: str) -> str:
+        """
+        Return a place with its city first: 'DE Berlin' -> 'Berlin, DE'.
+        """
+        country_code, _, city = place.partition(' ')
+
+        return ', '.join(filter(None, (city, country_code)))
+
+    @staticmethod
+    def exit_place(geo: GeoInfo) -> str:
+        """
+        Return where an exit is with its IP: 'Berlin, DE · 198.51.100.1'.
+        """
+        place: str = ', '.join(filter(None, (geo.city, geo.country_code)))
+
+        return f'{place} · {geo.ip}'
+
+    @staticmethod
     def place(geo: GeoInfo) -> str:
         """
         Return the country and city of a location: 'DE Berlin', in German 'Berlin, Deutschland'.
@@ -305,6 +352,45 @@ class Formatter:
         place: str = f'{geo.country_code} {geo.city or ""}'.strip()
 
         return LANGUAGE.catalog.name_place(place)
+
+    def plan_days(self, plan: StartPlan) -> str:
+        """
+        Return the days of a plan: 'Mon, Wed, Fri', '' for every day.
+        """
+        week_days: list[int] = plan.week_days or plan.off_days
+        if len(week_days) == len(WEEK_DAY_TITLES):
+            return ''
+
+        return self.join(
+            say(WEEK_DAY_TITLES[week_day])
+            for week_day in week_days
+        )
+
+    def plan(self, plan: StartPlan) -> str:
+        """
+        Return when a plan starts: 'Every day at 09:00', 'Every 45 min, Mon, Tue, 09:00–21:00'.
+        """
+        days: str = self.plan_days(plan)
+        if not plan.interval_min:
+            times: str = self.join(
+                f'{clock_time:%H:%M}'
+                for clock_time in plan.clock_times
+            )
+            if not days:
+                return say('Every day at {times}', times=times)
+
+            return say('{days} at {times}', days=days, times=times)
+
+        interval: str = say('Every {count} min', count=plan.interval_min)
+        if not plan.interval_min % 60:
+            interval = say('Every {count} h', count=plan.interval_min // 60)
+        hours: str = f'{plan.first_time:%H:%M}–{plan.last_time:%H:%M}'
+
+        return self.join(filter(None, [
+            interval,
+            days,
+            hours if hours != WHOLE_DAY_TEXT else '',
+        ]))
 
     @staticmethod
     def names(names: list[str]) -> str:
@@ -344,6 +430,54 @@ class Formatter:
         Return a name whose numbers sort by their size: 'Shop 10' -> 'shop 00000010'.
         """
         return re.sub(r'\d+', lambda number: number[0].zfill(8), name.casefold())
+
+    @staticmethod
+    def find_amount(text: str) -> Amount | None:
+        """
+        Find the number that a text is: '1 104 €' -> 1104.0, '7 January' -> None.
+        """
+        found: re.Match[str] | None = re.fullmatch(AMOUNT_PATTERN, text.strip())
+        if not found:
+            return None
+
+        whole: str = re.sub(r'\D', '', found['whole'])
+        number: float = float(f'{whole}.{found["part"] or 0}')
+
+        return Amount(
+            number=-number if found['sign'] else number,
+            unit=(found['before'] or found['after'] or '').strip(),
+        )
+
+    @staticmethod
+    def device_names(title: str) -> list[str]:
+        """
+        Return short names of a device: 'Windows · Laptop · Core i7-13650HX' -> ['Windows laptop'],
+        'MacBook Pro 16″ · M3 Pro' -> ['MacBook Pro 16″', 'M3 Pro'].
+        """
+        parts: list[str] = title.split(' · ')
+        if parts[1:2] == ['Desktop']:
+            return [say('{system} desktop', system=parts[0])]
+
+        if parts[1:2] == ['Laptop']:
+            return [say('{system} laptop', system=parts[0])]
+
+        # 'macOS · Mac mini · M4 · 16 GB · 2560 × 1440 display' on Windows.
+        names: list[str] = [say_finished(part) for part in parts if part != 'macOS']
+
+        return names[:2]
+
+    @staticmethod
+    @functools.cache
+    def gpu(name: str) -> str:
+        """
+        Return the short name of a graphics card: 'NVIDIA GeForce RTX 4060 Laptop GPU' ->
+        'RTX 4060', 'Mesa Intel(R) Iris(R) Xe Graphics (ADL GT2)' -> 'Iris Xe'.
+        """
+        return re.sub(
+            GPU_COMMON_PATTERN,
+            '',
+            re.sub(r'\s*\([^)]*\)', '', name),
+        )
 
     @staticmethod
     def host_port(proxy: Proxy) -> str:
@@ -412,8 +546,16 @@ class Formatter:
         Return the reason of a failed check: 'Proxy http://… does not work: timeout' -> 'timeout'.
         """
         reason: str = error.rsplit(' does not work: ', 1)[-1].strip().rstrip('.')
+        reason = re.sub(PROXY_LOGIN_CODE_PATTERN, '', reason)
 
         return Formatter.lower_start(say_finished(reason or 'no answer'))
+
+    @staticmethod
+    def is_proxy_failure(error: str) -> bool:
+        """
+        Check if a start has failed at the proxy: 'Proxy http://… does not work: timeout'.
+        """
+        return error.startswith('Proxy ') and ' does not work: ' in error
 
     @staticmethod
     def error_text(error: Exception) -> str:
@@ -470,7 +612,7 @@ class Formatter:
             reason: str = error.removesuffix(SESSION_LOGIN_REFUSED)
             return say(SESSION_LOGIN_REFUSED_TEXT, provider=reason.rsplit('. ', 1)[-1])
 
-        if error.startswith('Proxy ') and ' does not work: ' in error:
+        if self.is_proxy_failure(error):
             return say(PROXY_FAILED_TEXT, reason=self.proxy_error(error))
 
         if error.startswith(IDENTITY_REFUSED_PREFIX):
@@ -499,7 +641,7 @@ class Formatter:
 
         first_line: str = next(
             iter(driver_text.splitlines()),
-            'Unknown error, see Logs under Help.',
+            'Unknown error, see Logs under ABS.',
         )
 
         return say_finished(first_line)
@@ -535,12 +677,12 @@ class Formatter:
         exits_text: str,
     ) -> str:
         """
-        Return a proxy for a picker: 'DE  Berlin  198.51.100.1  ·  Mobile\\nsocks5://u@host:1080'.
+        Return a proxy for a picker: 'Berlin, DE · 198.51.100.1 · Mobile\\nsocks5://u@host:1080'.
         """
         parts: list[str] = []
         geo: GeoInfo | None = entry.check.geo if entry.check else None
         if geo and not exits_text:
-            parts.append('  '.join(part for part in (geo.country_code, geo.city, geo.ip) if part))
+            parts.append(self.exit_place(geo))
         if entry.label:
             parts.append(entry.label)
         if not parts:
@@ -550,4 +692,4 @@ class Formatter:
         if entry.check and not entry.check.is_ok:
             parts.append(say('failed'))
 
-        return '  ·  '.join(parts) + f'\n{self.address(proxy)}'
+        return ' · '.join(parts) + f'\n{self.address(proxy)}'

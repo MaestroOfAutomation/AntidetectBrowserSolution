@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import shutil
 import threading
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
@@ -339,16 +340,24 @@ async def test_updates_are_switched(manager: ProfileManager, catalog: ExtensionC
         await user.should_see('Update by itself')
 
 
+@pytest.mark.parametrize('has_own', [False, True])
 async def test_shelf_adds_known(
     shop: FakeStore,
     manager: ProfileManager,
     catalog: ExtensionCatalog,
     monkeypatch: pytest.MonkeyPatch,
+    has_own: bool,
 ):
-    """Полка: расширение качается из магазина, спрашивает права и с полки уходит."""
+    """Полка стоит на пустой странице, а когда свои есть, за «Add extension». Расширение спрашивает права и с неё уходит."""
     entry = EXTENSION_SHELF[0]._replace(extension_id=EXTENSION_ID, title='Known Wallet')
-    monkeypatch.setattr('antidetect.gui.extension_page.EXTENSION_SHELF', (entry,))
+    monkeypatch.setattr('antidetect.gui.extension_shelf.EXTENSION_SHELF', (entry,))
+    if not has_own:
+        shutil.rmtree(manager.store.extensions_path / 'ads')
     async with open_page(manager) as user:
+        if has_own:
+            await user.should_see('Ads')
+            await user.should_not_see('Known Wallet')
+            press(user, 'Add extension')
         await user.should_see('Known Wallet')
         press(user, 'Add')
         await user.should_see('Add Store Wallet 2.0.0?')

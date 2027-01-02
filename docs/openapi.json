@@ -7,7 +7,7 @@
       "name": "GitHub issues",
       "url": "https://github.com/MaestroOfAutomation/AntidetectBrowserSolution/issues"
     },
-    "version": "6.2.0"
+    "version": "7.0.0"
   },
   "servers": [
     {
@@ -7360,7 +7360,7 @@
           "ai"
         ],
         "summary": "Delete a run",
-        "description": "Stops the run and deletes it with its screenshots and files. The task keeps what it has learned.",
+        "description": "Stops the run and moves it with its screenshots and files into the trash of the window, 30 days later it is gone for good. The task keeps what it has learned.",
         "operationId": "deleteRun",
         "parameters": [
           {
@@ -7376,6 +7376,18 @@
               "title": "Run Id"
             },
             "description": "Id of the run."
+          },
+          {
+            "name": "forever",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Delete it at once with its files, past the trash.",
+              "default": false,
+              "title": "Forever"
+            },
+            "description": "Delete it at once with its files, past the trash."
           }
         ],
         "responses": {
@@ -8558,7 +8570,7 @@
           "ai"
         ],
         "summary": "Delete a task",
-        "description": "Stops its runs and deletes them too, with their results and files.",
+        "description": "Stops its runs and moves it with them, their results and files into the trash of the window, 30 days later it is gone for good.",
         "operationId": "deleteTask",
         "parameters": [
           {
@@ -8574,6 +8586,18 @@
               "title": "Reference"
             },
             "description": "Id or name of the task."
+          },
+          {
+            "name": "forever",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Delete it at once with its files, past the trash.",
+              "default": false,
+              "title": "Forever"
+            },
+            "description": "Delete it at once with its files, past the trash."
           }
         ],
         "responses": {
@@ -13890,6 +13914,21 @@
             "description": "The runs of one start share it.",
             "examples": [
               "5b0d2c44"
+            ]
+          },
+          "first_run_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "First Run Id",
+            "description": "For a run that the person has started with “Try again”: the run whose place it takes.",
+            "examples": [
+              "9e0b77d1"
             ]
           },
           "task_id": {

@@ -134,11 +134,11 @@ A profile keeps its device when the lists change.
 <p>
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="screenshots/gui-abs-device-dark.png">
-  <img width="420" alt="What sites see of a profile, with the lists that change its device" src="screenshots/gui-abs-device-light.png">
+  <img width="420" alt="The window Device and browser: lists for the system, the device, the graphics card, the cores, the memory and the screen" src="screenshots/gui-abs-device-light.png">
 </picture>
 </p>
 
-In the app the editor of a profile shows what sites see. **New fingerprint** draws the device anew, and
+In the app the page of a profile shows what sites see. **New fingerprint…** in its **⋮** draws the device anew, and
 **Change device** picks a model or changes the graphics card, cores, memory or screen of any device.
 The menu of a profile has **New fingerprint…** and **Reset browser data…** under **More**, see
 [Start over with a profile](app.md#start-over-with-a-profile).
@@ -282,7 +282,8 @@ Chrome makes a key, the login cookie lives for minutes, and the site gives a new
 with this key. ABS does not answer such an offer, and the server of the site can see that.
 
 `"bound_keys": true` makes a profile with a macOS or a Windows 11 device answer as Chrome does. Put it into
-**More settings** → **Fingerprint keys**, or into `fingerprint_config` of the library and the local API.
+**For developers** → **Fingerprint keys** on the page of a profile, or into `fingerprint_config` of the library and the
+local API.
 Windows 10 and Linux devices stay silent: many Windows 10 PCs have no chip for such keys, and Chrome on Linux
 has no bound logins. It needs ABS 159.0.8154.113-1.
 
@@ -403,14 +404,14 @@ Google Chrome with this app still makes sense: on the device of your computer it
   with relaxed SIMD dot products takes a third to a half longer in a Windows or Linux profile: ABS computes them as
   an x86 processor does.
 - Extensions that programs of the computer add to Google Chrome do not get into a new ABS profile. Add yours with
-  **Add extension…** in the editor of the profile or from the Chrome Web Store.
+  **Extensions** → **Add extension…** on the page of the profile or from the Chrome Web Store.
 - In a window all macOS profiles share your real display. On Windows all profiles do, also without a window.
 - A window of a Windows or Linux profile is never larger than the screen of the profile: on a bigger monitor the
   green button and stretching by hand stop there, a second click on the button brings the old size back. Full screen
   from the menu or the keyboard fills the monitor, and a page sees the size of the monitor then. When the screen of
   the profile is larger than your monitor, a popup stops at the edge of the monitor.
-- A video that you put on the whole screen fills only the tab. So it is in ABS 159, Google Chrome and Chromium when
-  the app or a script opens them. The next ABS, 160, fills the monitor.
+- In Google Chrome and Chromium a video that you put on the whole screen fills only the tab when the app or a script has
+  opened them. So it is in ABS 159 too, the next ABS, 160, fills the monitor.
 - A site can offer to bind a login to the browser. On a Mac ABS answers only with
   [`bound_keys`](#logins-bound-to-the-browser-experimental), and the key then lies unencrypted in the
   profile folder. On Windows it lies in the TPM of the PC, and the login stays on that PC.

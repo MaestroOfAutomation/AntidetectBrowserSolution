@@ -1,7 +1,5 @@
 import asyncio
 import json
-import os
-import secrets
 import sqlite3
 import sys
 from collections.abc import Collection
@@ -13,7 +11,6 @@ from zipfile import ZIP_STORED, ZipFile
 from loguru import logger
 from pydantic import JsonValue
 
-import antidetect
 from antidetect.browser import ChromeProcess
 from antidetect.constants import (
     DEVTOOLS_EXTENSION_FLAG,
@@ -22,6 +19,7 @@ from antidetect.constants import (
     PASSWORD_COUNT_QUERY,
     PASSWORDS_FILE,
     PERSON_EXTENSION_LOCATIONS,
+    SEALED_FILE_FORMAT,
     THROWAWAY_EXPORT_TEXT,
 )
 from antidetect.cookie_jar import UnreadableCookiesError
@@ -49,7 +47,7 @@ from antidetect.profile_parts import (
     TransferError,
     TransferProgress,
 )
-from antidetect.sealed_file import SealedFileError, SealedWriter
+from antidetect.sealed_file import SealedFileError
 from antidetect.shown_identity import MovedIdentity
 from antidetect.store import ProfileNotFoundError, Store
 from antidetect.structures import (
@@ -354,7 +352,30 @@ class ProfileExport:
                 ),
             )
 
-    def _measure(self, profiles: list[Profile]) -> int:
+    async def write_profiles(
+        self,
+        profile_ids: list[str],
+        writer: PartWriter,
+        progress: TransferProgress,
+        total_size: int,
+    ) -> list[TransferredProfile]:
+        """
+        Write closed profiles into a file.
+        """
+        transferred: list[TransferredProfile] = [
+            await self._export_profile(
+                profile_id=profile_id,
+                writer=writer,
+                progress=progress,
+                total_size=total_size or 1,
+            )
+            for profile_id in profile_ids
+        ]
+        logger.info('Profiles exported with logins', count=len(transferred))
+
+        return transferred
+
+    def _count_bytes(self, profiles: list[Profile]) -> int:
         """
         Return the size of the files of profiles.
         """
@@ -366,6 +387,35 @@ class ProfileExport:
                 browser_path=self.store.determine_browser_path(profile),
             ).values()
         )
+
+    async def measure(self, profiles: list[Profile]) -> int:
+        """
+        Return the size of the files of profiles, without what a killed import has left.
+        """
+        await finish(asyncio.to_thread(ImportFolders(self.store).delete_cut))
+
+        return await asyncio.to_thread(self._count_bytes, profiles)
+
+    def list_closed(self, profile_ids: list[str]) -> list[Profile]:
+        """
+        Return profiles that can go into a file, an open or a vanishing one raises an error.
+        """
+        profiles: list[Profile] = [
+            self.store.get_profile(profile_id)
+            for profile_id in profile_ids
+        ]
+        for profile in profiles:
+            if profile.throwaway:
+                raise TransferError(
+                    THROWAWAY_EXPORT_TEXT.format(profile=profile.name),
+                )
+
+            if self.manager.is_open(profile.profile_id):
+                raise ProfileOpenError(
+                    OPEN_PROFILE_EXPORT_TEXT.format(profile=profile.name),
+                )
+
+        return profiles
 
     def list_logins(
         self,
@@ -380,7 +430,7 @@ class ProfileExport:
 
         return self.manager.logins.list_used(profile_ids)
 
-    def _generate_contents(
+    def generate_contents(
         self,
         profiles: list[Profile],
         logins: list[SiteLogin],
@@ -417,68 +467,29 @@ class ProfileExport:
         Write closed profiles with their logins into a new file.
         """
         self.check_password(password)
-        profiles: list[Profile] = [
-            self.store.get_profile(profile_id)
-            for profile_id in profile_ids
-        ]
-        for profile in profiles:
-            if profile.throwaway:
-                raise TransferError(
-                    THROWAWAY_EXPORT_TEXT.format(profile=profile.name),
-                )
-
-            if self.manager.is_open(profile.profile_id):
-                raise ProfileOpenError(
-                    OPEN_PROFILE_EXPORT_TEXT.format(profile=profile.name),
-                )
-
+        profiles: list[Profile] = self.list_closed(profile_ids)
         logins: list[SiteLogin] = self.list_logins(
             profile_ids=profile_ids,
             takes_all=takes_all_logins,
         )
-        await finish(asyncio.to_thread(ImportFolders(self.store).delete_cut))
-        total_size: int = await asyncio.to_thread(self._measure, profiles)
+        total_size: int = await self.measure(profiles)
         PartReader.check_space(folder=path.parent, size=total_size)
-        part_path: Path = path.with_name(
-            f'{path.name}.{secrets.token_hex(4)}.part',
-        )
-        sealed: SealedWriter | None = None
-        transferred: list[TransferredProfile] = []
-        try:
-            sealed = await finish(
-                asyncio.to_thread(
-                    SealedWriter,
-                    path=part_path,
-                    password=password,
-                    version=antidetect.__version__,
-                ),
-            )
-            writer: PartWriter = PartWriter(sealed)
+        async with PartWriter.create(
+            path=path,
+            password=password,
+            format_number=SEALED_FILE_FORMAT,
+        ) as writer:
             writer.write_model(
                 kind=PartKind.CONTENTS,
-                model=self._generate_contents(
+                model=self.generate_contents(
                     profiles=profiles,
                     logins=logins,
                 ),
             )
-            for profile_id in profile_ids:
-                transferred.append(
-                    await self._export_profile(
-                        profile_id=profile_id,
-                        writer=writer,
-                        progress=progress,
-                        total_size=total_size or 1,
-                    ),
-                )
-            await finish(asyncio.to_thread(sealed.finish))
-            os.replace(part_path, path)
 
-        except BaseException:
-            if sealed:
-                sealed.drop()
-            part_path.unlink(missing_ok=True)
-            raise
-
-        logger.info('Profiles exported with logins', count=len(transferred))
-
-        return transferred
+            return await self.write_profiles(
+                profile_ids=profile_ids,
+                writer=writer,
+                progress=progress,
+                total_size=total_size,
+            )

@@ -21,6 +21,7 @@ from antidetect.gui.import_run import ProfileImportRun
 from antidetect.gui.language import say, say_columns, say_finished
 from antidetect.gui.slots import IMPORT_NAME_SLOT, IMPORT_NOTE_SLOT
 from antidetect.gui.state import GuiState
+from antidetect.gui.table_columns import TableColumns
 from antidetect.gui.widgets import Buttons, PropertySheet
 from antidetect.moving.constants import (
     BETA_TEXT,
@@ -181,6 +182,7 @@ class ProfileMovePanel:
         table.props('flat hide-bottom virtual-scroll').classes('events import')
         table.add_slot('body-cell-name', IMPORT_NAME_SLOT)
         table.add_slot('body-cell-note', IMPORT_NOTE_SLOT)
+        TableColumns('import').attach(table)
 
         return table
 
@@ -338,7 +340,7 @@ class ProfileMovePanel:
                         say('Import the rest…'),
                         on_click=self.show_access,
                     )
-                Buttons.primary(say('Close'), on_click=self.dialog.close)
+                Buttons.close(self.dialog.close)
 
     def _show_progress(self):
         """
@@ -428,7 +430,7 @@ class ProfileMovePanel:
             ui.label(text)
             with ui.element('div').classes('dialog-buttons'):
                 Buttons.quiet(say('Back'), on_click=self.show_access)
-                Buttons.primary(say('Close'), on_click=self.dialog.close)
+                Buttons.close(self.dialog.close)
 
     @staticmethod
     def _describe_proxy(listed: ListedProfile) -> str:
@@ -464,7 +466,7 @@ class ProfileMovePanel:
             if self.mover.report_url:
                 self._add_help()
             search_input: ui.input = ui.input(placeholder=say('Search'))
-            search_input.props('outlined dense clearable debounce=200')
+            search_input.props('outlined dense clearable debounce=200').classes('search')
             search_input.props['aria-label'] = say('Search')
             self.table = self._add_line_table(
                 rows=[

@@ -31,7 +31,8 @@ class InstallPageGuard:
     Closes the page 'Thank you for installing' when an extension opens it again.
 
     A browser forgets the extensions of its switch and of DevTools when it quits: each start is an
-    installation for them, and runtime.onInstalled comes with the reason 'install'.
+    installation for them, and runtime.onInstalled comes with the reason 'install'. abs from 160 on
+    installs them once, in a profile of an older browser at its first start.
     """
 
     def __init__(
@@ -39,10 +40,12 @@ class InstallPageGuard:
         context: BrowserContext,
         user_data_dir: Path,
         extension_paths: list[str],
+        is_last_time: bool,
     ):
         self.context: BrowserContext = context
         self.path: Path = user_data_dir / INSTALL_PAGES_FILE
         self.extension_paths: list[str] = extension_paths
+        self.is_last_time: bool = is_last_time
         self.pages_by_id: dict[str, InstallPages] = {}
         self.new_extensions: list[Extension] = []
         self.closed_urls: set[str] = set()
@@ -256,6 +259,10 @@ class InstallPageGuard:
         # computer is busy.
         await asyncio.sleep(self.watch_s)
         self.context.remove_listener('page', self._receive)
+        if self.is_last_time:
+            self.path.unlink(missing_ok=True)
+            return
+
         if self.new_extensions:
             self._remember_versions()
 
@@ -271,6 +278,9 @@ class InstallPageGuard:
         Watch the pages of a browser that has just started with extensions.
         """
         if not self.extension_paths:
+            return
+
+        if self.is_last_time and not self.path.exists():
             return
 
         self.context.on('close', self._cancel)

@@ -28,21 +28,24 @@ ENGLISH_TEXTS = frozenset({
     # Имя нового профиля и слова, которые уходят модели: это данные, а не окно.
     'Profile', 'One-time', 'Go on',
     # Хранится по-английски, переводится при показе.
-    '{reason}. Try again.', 'Unknown error, see Logs under Help.',
+    '{reason}. Try again.', 'Unknown error, see Logs under ABS.',
     # Куски ошибок и имён, по которым код ищет.
     ' does not work: ', 'Apple ?', 'Contents', 'MacOS', 'AppleInterfaceStyle', 'AppleLanguages',
+    # Поле столбца таблицы Quasar.
+    'headerClasses',
     # Примеры кода, ключа и пути.
     'JBSW Y3DP EHPK 3PXP', '~/Downloads/my-extension', ' -H "X-Token: $ANTIDETECT_TOKEN"',
     # Журнал, терминал и ответы сервера.
     'Port is busy: the app runs there already, or start it with --port', 'No such screenshot',
     'Profile not checked', 'Cookies not read', 'Extension not added', 'AI task not saved',
-    'Browsing history not imported', 'Profiles not moved', 'Cache-Control', 'private, max-age=3600',
+    'Browsing history not imported', 'File for another computer failed', 'Cache-Control', 'private, max-age=3600',
     'Cross-Origin-Resource-Policy',
     # Разметка, команды браузеру и поля таблиц.
     'title="{url}" target="_blank" rel="noopener noreferrer"', 'hint bad', 'hint warn',
     '<div class="change-section"><h3 class="{look}">{value}</h3><div>{notes_html}</div></div>',
     'runMethod({id}, "scrollTo", [{index}, "center"])', 'Page.getNavigationHistory',
     'emitEvent("{event_name}")', '{label: {value}, noCaps: true, handler: () => {script}}',
+    '<mark class="{look}">{name}</mark>',
     'noCaps', 'rowsPerPage', 'sortBy', 'Page.captureScreenshot', 'optimizeForSpeed',
     'Browser.getWindowForTarget', 'Browser.setWindowBounds', 'Emulation.getScreenInfos', 'windowId',
     'windowState',
@@ -65,11 +68,11 @@ SAID_LATER = frozenset({
     'NO_PROXY_TEXT', 'NO_ROW_FILTERED_TEXT_BY_NOUN', 'NO_ROW_FOUND_TEXT_BY_NOUN',
     'NUMBER_LIMIT_ROWS', 'ONE_TIME_VANISH_TEXT', 'OTHER_CHIPS_TITLE', 'OWN_IP_TEXT', 'PALETTE_THEMES', 'PALETTE_WORDS',
     'PROFILE_ACTIONS_SLOT', 'PROFILE_COLOR_TITLE_BY_NAME', 'PROFILE_COLUMNS',
-    'PROFILE_LOCATION_SLOT', 'PROFILE_NAME_SLOT', 'PROXY_COLUMNS',
+    'PROFILE_LOCATION_SLOT', 'PROFILE_NAME_SLOT', 'PROXY_COLUMNS', 'RESULT_COLUMNS',
     'REMOTE_EXTENSION_FOLDER_ERROR', 'RENEWED_KEYS_BY_TITLE',
-    'RUN_COUNT_TEXT_BY_GROUP',
-    'RUN_GROUP_TITLES', 'RUN_VIEW_TITLES', 'SOURCE_INFO_BY_KIND', 'START_CHANGE_NOTE_BY_CODE',
-    'START_DATA_CENTER_NOTE',
+    'RUN_COUNT_TEXT_BY_GROUP', 'RUN_WORK_TEXT_BY_GROUP',
+    'RUN_GROUP_TITLES', 'SOURCE_INFO_BY_KIND', 'START_CHANGE_NOTE_BY_CODE', 'STEP_TITLE_BY_START',
+    'START_DATA_CENTER_NOTE', 'FIRST_RUN_STEPS',
     'START_DEAD_NOTE', 'START_EXIT_TEXT', 'START_IP_CHANGES_NOTE', 'START_OPEN_EXIT_TEXT',
     'START_OWN_NOTE', 'START_SILENT_NOTE', 'START_STOPPED_NOTE', 'START_VANISH_NOTE',
     'START_WEBRTC_NOTE', 'TASK_EXAMPLES',
@@ -121,6 +124,8 @@ def test_messages_of_core_are_translated(code: str, used_keys: set[str], monkeyp
         return find(english=english, count=count)
 
     monkeypatch.setattr(LANGUAGE.catalog, 'find', find_and_remember)
+    # Сообщение, которое уже перевёл другой тест, словарь берёт из памяти.
+    monkeypatch.setattr(LANGUAGE.catalog, 'finished_by_text', {})
     core_texts = list_core_texts()
     same_words = {text.text for text in core_texts if LANGUAGE.catalog.text_by_english.get(text.text) == text.text}
     assert same_words == SAME_WORDS_BY_CODE.get(code, set())

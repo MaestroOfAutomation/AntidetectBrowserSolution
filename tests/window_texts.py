@@ -24,7 +24,7 @@ GUI_PATH = PACKAGE_PATH / 'gui'
 # Файлы окна, чьи тексты уходят в API, журнал или файлы и остаются английскими.
 ENGLISH_FILES = frozenset({
     '__init__.py', 'agent_gate.py', 'ai_routes.py', 'api.py', 'api_constants.py', 'api_errors.py',
-    'api_structures.py', 'app_routes.py', 'cdp_relay.py', 'changelog.py', 'constants.py',
+    'api_structures.py', 'app_routes.py', 'app_window.py', 'cdp_relay.py', 'changelog.py', 'constants.py',
     'guard.py', 'language.py', 'login_texts.py', 'mcp_routes.py', 'page_routes.py',
     'profile_routes.py', 'proxy_routes.py', 'slots.py', 'structures.py', 'warm_up_routes.py',
 })
@@ -32,12 +32,12 @@ ENGLISH_FILES = frozenset({
 ENGLISH_CONSTANT_PATTERN = (
     r'.*_(SCRIPT|PATTERN|CSS|URL|HANDLER|COLOR|PREFIX|ENV|KEY|HTML|FIELDS?|EVENTS|DISABLE|CELLS)'
     r'|.*_(COMMAND|CSS|SCRIPT|LOOK|CELL|FIELD|OPENER)_BY_.*|LANGUAGES?_.*|[A-Z_]+_(LANGUAGES|TAGS)|QUASAR_.*|BRAND_.*'
-    r'|EXAMPLE_(PROFILE|HEADLESS_TEXTS|BY_CLIENT)|CDP_ADDRESS|CHANGELOG_FILE|RECENT_COMMANDS_FILE|MIXED_.*|USUAL_PLACE'
+    r'|EXAMPLE_(PROFILE|HEADLESS_TEXTS|BY_CLIENT)|CDP_ADDRESS|CHANGELOG_FILE|(RECENT_COMMANDS|TABLE_COLUMNS)_FILE|MIXED_.*|USUAL_PLACE'
     r'|DEVELOPER_PARTS|SILENT_FAILURES|MODEL_ADVICE_STARTS|RUN_GROUP_BY_STATUS|START_NOTE_TONES'
     r'|SERVER_CLOCK_NAMES|BROWSER_ENDED_ERROR|CERTAIN_FINDINGS|RESULT_MEDIA_TYPE_BY_FORMAT'
     r'|MESSAGE_HINT|STICKY_TEMPLATE_PLACEHOLDER|PROXY_LINES_PLACEHOLDER|FINGERPRINT_CONFIG_PLACEHOLDER'
     r'|FIX_CHANGES_BY_NAME|DOCUMENT_ELEMENTS|MAC_MENU_NAME_BY_ACTION|(PLACE|SAID)_VALUES'
-    r'|EXTENSION_ICON_TYPE_BY_SUFFIX'
+    r'|EXTENSION_ICON_TYPE_BY_SUFFIX|HAND_MODES'
 )
 # Имена, которые одинаковы на всех языках.
 SAME_TEXTS = frozenset({
@@ -71,7 +71,7 @@ CORE_ERROR_FILES = (
     'profile_list.py', 'profile_parts.py', 'proxy.py', 'qr_codes.py', 'sealed_file.py',
     'sign_in.py', 'sticky.py', 'store.py', 'structures.py', 'tunnel_engine.py', 'two_factor.py',
     'agents/connector.py', 'ai/agent.py', 'ai/catalog.py', 'ai/cells.py', 'ai/config_files.py',
-    'ai/five_sim.py', 'ai/login_values.py', 'ai/model.py', 'ai/profile_maker.py',
+    'ai/five_sim.py', 'ai/login_values.py', 'ai/model.py', 'ai/page_drivers.py', 'ai/profile_maker.py',
     'gui/profile_form.py', 'gui/state.py', 'gui/task_form.py', 'moving/mover.py',
     'ai/service.py', 'ai/shared_tasks.py', 'ai/value_lists.py', 'ai/value_maker.py',
     'warm_up/structures.py',
@@ -83,7 +83,9 @@ SENTENCE_NAME_ENDS = (
     'sentences',
 )
 # Эти ошибки читает модель, драйвер или журнал.
-ENGLISH_ERRORS = frozenset({'ActionError', 'PhoneLineError', 'PlaywrightError', 'StopAsyncIteration'})
+ENGLISH_ERRORS = frozenset({
+    'ActionError', 'PageTakenError', 'PhoneLineError', 'PlaywrightError', 'StopAsyncIteration',
+})
 # Функции ядра, чьи готовые предложения показывает окно.
 CORE_FUNCTIONS: dict[str, tuple[str, ...]] = {
     'abs_install.py': ('describe_failure',),
@@ -191,7 +193,7 @@ SYSTEM_TEXTS = (
     'NAME', 'TASK', 'VALUES', 'made up by the AI', '… and 5 more', 'its address changed',
     'ABS was closed or the computer slept', 'Skipped shop.example: asks for a captcha',
     'The file price.pdf is downloaded', 'The file price.pdf is not downloaded: timed out',
-    'The file price.pdf is not downloaded, the run has ended', 'Unknown error, see Logs under Help.',
+    'The file price.pdf is not downloaded, the run has ended', 'Unknown error, see Logs under ABS.',
     'timed out. Try again.',
 )
 
@@ -466,7 +468,7 @@ def list_template_texts() -> list[ShownText]:
         for name, value in list_own_constants(module):
             for part in list_values(value):
                 shown += list_marked(part, name)
-    for file_name in ('start_page.html', 'start_page.js'):
+    for file_name in ('start_page.html', 'start_page.js', 'tables.js'):
         template = (GUI_PATH / file_name).read_text(encoding='utf-8')
         shown += list_marked(template, file_name)
 
@@ -488,8 +490,8 @@ def list_constant_texts() -> list[ShownText]:
 
         parts: Iterable[str] = list_values(value)
         if name == 'TASK_EXAMPLES':
-            # Пример задачи уходит модели, на экране переводится только его название.
-            parts = [example.title for example in value]
+            # Значения примеров остаются как есть: это данные для сайта, а не слова окна.
+            parts = [text for example in value for text in (example.title, example.prompt)]
         elif name == 'EXTENSION_SHELF':
             # Названия расширений одинаковы на всех языках, переводится пояснение.
             parts = [entry.text for entry in value]

@@ -285,6 +285,8 @@ async def test_form_takes_code_of_named_site(state: GuiState):
     page = TasksPage(state)
     async with user_simulation(page.render) as user:
         await user.open('/')
+        with user:
+            page.open_form(page.form.generate_task())
         user.find(kind=ui.textarea).type('Log in at shop.example with {code}')
         with user:
             page.form.task.uses_new_profiles = False
@@ -295,7 +297,7 @@ async def test_form_takes_code_of_named_site(state: GuiState):
         await user.should_see('The AI sees neither the code nor the key')
         with user:
             page.form.values._pick_list('code', SimpleNamespace(value='accounts'))
-        await user.should_see(f'1 left, next: {KEY[0]}••••••••{KEY[-1]}')
+        await user.should_see(f'Each run takes the top line out: {KEY[0]}••••••••{KEY[-1]}')
     assert page.form.task.source_by_name['code'].part == 3
 
 

@@ -24,6 +24,7 @@ def make_language(tmp_path: Path, texts: dict[str, str | dict[str, str]], code: 
     """Язык со словарём теста вместо словаря приложения."""
     catalog = Catalog.__new__(Catalog)
     catalog.code = code
+    catalog.finished_by_text = {}
     catalog.path = tmp_path / f'{code}.json'
     catalog.path.write_text(json.dumps(texts), encoding='utf-8')
     catalog.read()
@@ -233,6 +234,15 @@ def test_fraction_in_language(monkeypatch: pytest.MonkeyPatch, code: str, size: 
     assert Formatter.size(2_240_000_000) == WarmUpCosts.describe_size(2240.0) == size
     with LANGUAGE.speak_english():
         assert Formatter.size(2_240_000_000) == '2.2 GB'
+
+
+def test_english_answer_stays_in_api(monkeypatch: pytest.MonkeyPatch):
+    """Скрипт получил сообщение по-английски: окно, где его видят следом, говорит на своём языке."""
+    monkeypatch.setattr(LANGUAGE, 'catalog', LANGUAGE.load('ru'))
+    with LANGUAGE.speak_english():
+        assert LANGUAGE.say_finished('This Mac') == 'This Mac'
+
+    assert LANGUAGE.say_finished('This Mac') == 'Этот Mac'
 
 
 def test_column_without_title(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):

@@ -1,18 +1,25 @@
 import asyncio
+from collections.abc import Callable
 from datetime import timedelta
 from pathlib import Path
 
 import pytest
-from nicegui import ui
+from nicegui import context, ui
 from nicegui.testing import User, UserInteraction, user_simulation
 
+from antidetect.ai.structures import AiTask
+from antidetect.gui.constants import ERASE_LIST_TEXT, ERASE_TASK_TEXT
+from antidetect.gui.login_texts import ERASE_ALL_TEXT
 from antidetect.gui.profiles import ProfilesPage
 from antidetect.gui.state import GuiState
+from antidetect.gui.tasks import TasksPage
 from antidetect.gui.trash import TrashDialog
 from antidetect.gui.widgets import Toast
 from antidetect.manager import ProfileManager
 from antidetect.structures import Passkey, Profile, SiteLogin
 from tests.conftest import wait_until
+from tests.test_gui_cookies import press_button
+from tests.test_gui_result_export import save_run
 from tests.test_trash import add_profile, set_deleted_at
 
 
@@ -155,7 +162,7 @@ async def test_logins_lie_beside_profiles(state: GuiState, monkeypatch: pytest.M
             else:
                 dialog._confirm_delete(trash_id=names['ann at shop.example'], name='ann at shop.example')
         await user.should_see('Empty the trash?' if is_all else 'Delete ann at shop.example forever?')
-        await user.should_see('also from the copies of the logins')
+        await user.should_see('the copies of the logins')
         user.find('Delete forever').click()
         await wait_until(lambda: len(dialog.table.rows) == (0 if is_all else 3), 'Строка осталась')
         if not is_all:
@@ -179,3 +186,158 @@ async def test_closed_logins_leave_trash_of_profiles(state: GuiState):
     async with user_simulation(lambda: None) as user:
         await open_dialog(user, dialog)
         assert len(dialog.table.rows) == 2
+
+
+def save_task(state: GuiState) -> AiTask:
+    """Задача, чьи прогоны делает `save_run`."""
+    task = AiTask(task_id='0000000a', name='Accounts', prompt='Sign up with {email}')
+    state.ai.save_task(task)
+
+    return task
+
+
+async def test_tasks_and_runs_lie_beside_profiles(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Задача и прогоны в той же корзине: строка говорит, что это, и возвращает то же самое."""
+    notices: list[str] = []
+    monkeypatch.setattr(Toast, 'show', notices.append)
+    await fill_trash(state)
+    # Часы Windows идут шагами по 15,6 мс: без паузы прогоны встают в корзину вместе с профилем.
+    await asyncio.sleep(0.05)
+    task = save_task(state)
+    first = save_run(state, name='ann')
+    second = save_run(state, name='bob')
+    await state.ai.delete_runs([first])
+    await asyncio.sleep(0.05)
+    await state.ai.delete_task(task.task_id)
+    dialog = TrashDialog(state)
+    async with user_simulation(lambda: None) as user:
+        await open_dialog(user, dialog)
+        rows = {(row['kind'], row['name']): row['trash_id'] for row in dialog.table.rows}
+        assert list(rows) == [
+            ('AI task', 'Accounts'),
+            ('Results', '1 run of Accounts'),
+            ('Profile', 'New'),
+            ('Profile', 'Old'),
+        ]
+        with user:
+            await dialog.restore([rows['Results', '1 run of Accounts']])
+            await dialog.restore([rows['AI task', 'Accounts']])
+        assert notices == ['The runs are back.']
+        assert sorted(state.ai.run_by_id) == sorted([first.run_id, second.run_id])
+
+
+@pytest.mark.parametrize(('is_all', 'left_count'), [(True, 0), (False, 3)])
+async def test_tasks_are_erased_for_good(state: GuiState, is_all: bool, left_count: int):
+    """«Empty trash…» стирает профили вместе с задачами, одна строка — только свою задачу."""
+    await fill_trash(state)
+    save_task(state)
+    run = save_run(state, name='ann')
+    await state.ai.delete_runs([run])
+    await state.ai.delete_task(run.task_id)
+    dialog = TrashDialog(state)
+    async with user_simulation(lambda: None) as user:
+        await open_dialog(user, dialog)
+        [task_row] = [row for row in dialog.table.rows if row['kind'] == 'AI task']
+        with user:
+            if is_all:
+                dialog._confirm_empty()
+            else:
+                dialog._confirm_delete(trash_id=task_row['trash_id'], name=task_row['name'])
+        await user.should_see(ERASE_ALL_TEXT if is_all else ERASE_TASK_TEXT)
+        user.find('Delete forever').click()
+        await wait_until(lambda: len(dialog.table.rows) == left_count, 'Строки остались')
+    assert len(state.ai.trash.list_deleted()) == (0 if is_all else 1)
+    assert len(state.manager.trash.list_profiles()) == (0 if is_all else 2)
+
+
+async def test_undo_brings_deleted_task_back(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """После удаления задачи «Undo» в извещении сразу возвращает её с прогонами."""
+    undos: list[tuple[str, Callable]] = []
+    monkeypatch.setattr(Toast, 'show_undo', lambda text, on_undo: undos.append((text, on_undo)))
+    task = save_task(state)
+    run = save_run(state, name='ann')
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            await page._delete(task)
+        assert state.ai.run_by_id == {}
+        [(text, undo)] = undos
+        assert text == 'Accounts is in the trash.'
+        with user:
+            await undo()
+        assert list(state.ai.run_by_id) == [run.run_id]
+        assert task.task_id in state.ai.task_by_id
+
+
+def undo_list(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, Callable]]:
+    """Извещения с «Undo», которые показало окно. Из исчезнувшей строки NiceGUI не показывает ничего, здесь тоже ошибка."""
+    undos: list[tuple[str, Callable]] = []
+
+    def show(text: str, on_undo: Callable):
+        assert context.slot.parent.client
+        undos.append((text, on_undo))
+
+    monkeypatch.setattr(Toast, 'show_undo', show)
+
+    return undos
+
+
+def press_icon(user: User, label: str):
+    """Настоящее нажатие кнопки без слов."""
+    buttons = {button for button in user.find(ui.button).elements if button.props.get('aria-label') == label}
+    assert len(buttons) == 1
+    UserInteraction(user=user, elements=buttons, target=None).click()
+
+
+async def test_deleted_line_comes_back(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Крестик у строки нажат по ошибке: «Undo» возвращает её на то же место, хотя открыт уже другой список."""
+    undos = undo_list(monkeypatch)
+    state.ai.lists.save('emails', ['ann', 'bob', 'eve'])
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_tab('lists')
+            page.lists.open_list('emails')
+        press_icon(user, 'Delete bob')
+        assert state.ai.lists.read('emails') == ['ann', 'eve']
+        [(text, undo)] = undos
+        with user:
+            page.lists.open_list(None)
+            undo()
+    assert text == 'The line bob is deleted.'
+    assert state.ai.lists.read('emails') == ['ann', 'bob', 'eve']
+
+
+async def test_deleted_list_lies_in_trash(state: GuiState, monkeypatch: pytest.MonkeyPatch):
+    """Список уходит в общую корзину: «Undo» открывает его снова, строка корзины говорит, сколько в нём строк."""
+    undos = undo_list(monkeypatch)
+    state.ai.lists.save('emails', ['ann', 'bob'])
+    page = TasksPage(state)
+    async with user_simulation(page.render) as user:
+        await user.open('/')
+        with user:
+            page.open_tab('lists')
+            page.lists.open_list('emails')
+        press_icon(user, 'Delete the list')
+        await user.should_see('2 lines go with it. The trash keeps it all for 30 days.')
+        press_button(user, 'Delete')
+        await wait_until(lambda: undos, 'Список не удалён')
+        assert (undos[0][0], page.lists.list_name) == ('emails is in the trash.', None)
+        with user:
+            await undos[0][1]()
+        assert (page.lists.list_name, state.ai.lists.read('emails')) == ('emails', ['ann', 'bob'])
+        with user:
+            page.lists._delete('emails')
+        dialog = TrashDialog(state)
+        with user:
+            dialog.show()
+        await wait_until(lambda: dialog.table.rows, 'Корзина пуста')
+        [row] = dialog.table.rows
+        assert (row['kind'], row['name']) == ('List', 'emails · 2 lines')
+        with user:
+            dialog._confirm_delete(trash_id=row['trash_id'], name=row['name'])
+        await user.should_see(ERASE_LIST_TEXT)
+        user.find('Delete forever').click()
+        await wait_until(lambda: not state.ai.list_trash.list_deleted(), 'Список остался в корзине')

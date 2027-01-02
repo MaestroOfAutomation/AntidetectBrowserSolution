@@ -6,7 +6,7 @@ from pathlib import Path
 
 import pytest
 
-from antidetect.constants import SEALED_CONFIG_FORMAT, SEALED_FILE_FORMAT
+from antidetect.constants import SEALED_COMPUTER_FORMAT, SEALED_CONFIG_FORMAT, SEALED_FILE_FORMAT
 from antidetect.sealed_file import (
     FileKeys,
     NewerFileError,
@@ -75,7 +75,7 @@ def test_content_comes_back(tmp_path: Path, size: int):
     pytest.param(lambda _: b'PK\x03\x04' + b'\x00' * 9000, SealedFileError, 'not a file of', id='zip'),
     pytest.param(lambda _: b'{"kind": "abs-config", "version": "5.4.0"}', SealedFileError, 'not a file of', id='config'),
     pytest.param(change_head(kind='other'), SealedFileError, 'not a file of', id='kind'),
-    pytest.param(change_head(format_number=3, version='7.0.0'), NewerFileError, 'from version 7.0.0: update the app', id='format'),
+    pytest.param(change_head(format_number=4, version='99.0.0'), NewerFileError, 'from version 99.0.0: update the app', id='format'),
     pytest.param(change_head(version='1.0.0'), SealedFileError, 'damaged or not whole', id='version'),
     pytest.param(change_head(salt='?'), SealedFileError, 'damaged or not whole', id='salt'),
     pytest.param(change_head(salt=base64.b64encode(b'0' * 32).decode()), WrongPasswordError, 'does not fit', id='other salt'),
@@ -96,7 +96,11 @@ def test_bad_file_does_not_open(tmp_path: Path, damage: Damage, error: type[Exce
     assert type(caught.value) is error
 
 
-@pytest.mark.parametrize(('format_number', 'has_settings'), [(SEALED_FILE_FORMAT, False), (SEALED_CONFIG_FORMAT, True)])
+@pytest.mark.parametrize(('format_number', 'has_settings'), [
+    (SEALED_FILE_FORMAT, False),
+    (SEALED_CONFIG_FORMAT, True),
+    (SEALED_COMPUTER_FORMAT, True),
+])
 def test_first_bytes_tell_content(tmp_path: Path, format_number: int, has_settings: bool):
     """Настройки или профили: видно по началу файла, без пароля."""
     SealedWriter(path=tmp_path / 'file', password=PASSWORD, version='6.2.0', format_number=format_number).finish()

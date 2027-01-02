@@ -4,6 +4,7 @@ from pathlib import Path
 
 from antidetect.ai.structures import (
     AfterRun,
+    MovedKind,
     ResultFormat,
     RunStatus,
     TalkKind,
@@ -21,6 +22,8 @@ from antidetect.gui.structures import (
     BrowserRepairKind,
     NumberRow,
     PagePlace,
+    ScreenMode,
+    ScreenSize,
     ScriptExample,
     ShelfEntry,
     StartRisk,
@@ -39,7 +42,6 @@ from antidetect.structures import (
     GuiTheme,
     HistoryChangeCode,
     HistoryEventKind,
-    ProfileStatus,
     StartPageKind,
     WebRtcPolicy,
 )
@@ -97,16 +99,19 @@ LIGHT_ACCENT_COLOR = '#0f5c7a'
 LIGHT_OK_COLOR = '#197a35'
 LIGHT_BAD_COLOR = '#b42318'
 LIGHT_WARN_COLOR = '#8a5a00'
-DARK_SURFACE_COLOR = '#1b1f21'
-DARK_PAGE_COLOR = '#141718'
+DARK_SURFACE_COLOR = '#22292d'
+DARK_PAGE_COLOR = '#171b1d'
+DARK_SIDE_COLOR = '#101314'
 CHROME_DOWNLOAD_URL = 'https://www.google.com/chrome/'
 NO_ROW_FOUND_TEXT_BY_NOUN: dict[str, str] = {
     'profile': 'No profile matches "{search}".',
     'proxy': 'No proxy matches "{search}".',
+    'results': 'No result matches "{search}".',
 }
 NO_ROW_FILTERED_TEXT_BY_NOUN: dict[str, str] = {
     'profile': 'No profile matches these filters.',
     'proxy': 'No proxy matches these filters.',
+    'results': 'No result matches these filters.',
 }
 REFRESH_INTERVAL_S = 0.5
 AI_PROVIDER_TITLES: dict[str, str] = {
@@ -115,19 +120,34 @@ AI_PROVIDER_TITLES: dict[str, str] = {
     'local': 'This computer',
     'other': 'Other',
 }
+TYPED_TASK_FIELDS: frozenset[str] = frozenset({
+    'name',
+    'prompt',
+    'text_by_name_by_profile',
+})
 TASK_PLACEHOLDER = (
     'What to do, in your words. For example: open tennis.example and book a court on the first '
     'evening of this week when one is free after 18:00. Use {name} and {email}. Write down the day,'
     ' the time and the number of the booking.'
 )
-TASKS_TEXT = (
-    'Say in your words what to do on a site. The AI does it in one profile or in many at once: it '
-    'opens the pages, fills in the forms and writes down what it finds.'
+FIRST_TASK_TEXT = (
+    'It opens the pages, fills in the forms and writes down what it finds, in one profile or in '
+    'many at once.'
 )
-AI_STEP_TEXT = (
-    'It looks at the pages and decides what to press. Take a key from Venice or OpenRouter and '
-    'put a few dollars on the account there: the list of models shows what a task costs, often '
-    'less than a cent. A model on this computer needs no key.'
+FIRST_TASK_PLACEHOLDER = (
+    'In your words. For example: open tennis.example and book a court on the first evening of '
+    'this week when one is free after 18:00. Write down the day, the time and the number of the '
+    'booking.'
+)
+FIRST_RUN_STEPS: tuple[tuple[str, str], ...] = (
+    ('0:09', 'Typed “round steel watch”'),
+    ('0:17', 'Sorted them by price'),
+    ('0:31', 'Wrote down 749 €'),
+)
+FIRST_RUN_HINT = 'You watch it live, answer its questions and can take the mouse at any time'
+NEED_AI_TEXT = (
+    'A key from OpenRouter or Venice, or a model on this computer. A run often costs less than a '
+    'cent.'
 )
 OWN_AGENT_TEXT = 'Have Claude Code, Codex or Cursor? It can do this too, no key needed.'
 TASK_EXAMPLES: tuple[TaskExample, ...] = (
@@ -185,10 +205,9 @@ TASK_EXAMPLES: tuple[TaskExample, ...] = (
 # '.example' is reserved for documents, no site has it: 'Open shop.example and find …'.
 MADE_UP_SITE_PATTERN = r'(?<![@\w.-])(?:[\w-]+\.)+example\b'
 MADE_UP_SITE_TEXT = '{site} is made up: write the address of a real site.'
+TASK_NOTES_TEXT = 'It reads these notes before each run of the task and adds to them after it.'
 TASK_VALUES_HINT = (
-    'Words in {braces} are values: type them, take them from a list, let the AI make them up or '
-    'rent a phone number at 5sim. Passwords stay on this computer, the AI does not get them. '
-    'Paying by card is not safe yet: leave card numbers out.'
+    'Write in {braces} what changes from run to run and what the AI has to write down'
 )
 # In Japanese and Chinese input Enter also ends the choice of a word: 'isComposing' is true then.
 SEND_KEY_HANDLER = """(event) => {
@@ -201,14 +220,6 @@ MADE_UP_HINT = (
     'fits you.'
 )
 SEND_HINT = 'Enter sends, Shift+Enter starts a new line'
-STEPS_SCROLL_HANDLER = """(event) => {
-  const box = event.target;
-  box.isReading = box.scrollHeight - box.scrollTop - box.clientHeight > 40;
-}"""
-FOLLOW_STEPS_SCRIPT = """
-  const box = getHtmlElement(BOX_ID);
-  if (box && !box.isReading) box.scrollTo(0, box.scrollHeight);
-"""
 CARD_WARNING = (
     'Not safe yet: the number can be typed wrong or reach the AI. Pay by hand.'
 )
@@ -220,9 +231,9 @@ BRAND_MARK = (
     '53.5H22A12 12 0 0 1 10 41.5V25.5A12 12 0 0 1 22 13.5ZM22 22.0A3 3 0 0 0 19 25.0V42.0A3 3 0 0'
     ' 0 22 45.0H44V22.0Z"/></svg>'
 )
-PLACE_TITLES: dict[str, str] = {NEW_PROFILE_ID: 'New profiles', 'own': 'My profiles'}
-NEW_PROFILES_HINT = 'Every start creates new ones, each does the task once. They stay after it.'
-OWN_PROFILES_HINT = 'Each chosen profile does the task once, with its own cookies and proxy.'
+PLACE_TITLES: dict[str, str] = {'own': 'profiles|Mine', NEW_PROFILE_ID: 'profiles|New ones'}
+NEW_PROFILES_HINT = 'Every start creates new ones, each does the task once. They stay after it'
+OWN_PROFILES_HINT = 'Each does the task once, with its own cookies and proxy'
 VALUE_KIND_TITLES: dict[str, str] = {
     ValueKind.OWN.value: 'I type it',
     ValueKind.LIST.value: 'From a list',
@@ -232,7 +243,12 @@ VALUE_KIND_TITLES: dict[str, str] = {
     ValueKind.CODE.value: '5sim code',
     ValueKind.TWO_FACTOR.value: '2FA code',
     ValueKind.LOGIN.value: 'From Logins',
+    ValueKind.FOUND.value: 'The AI finds it',
 }
+# A file name has no '/': no list of a person is called so.
+NEW_LIST_KEY = '/new'
+SHOWN_NEXT_LINE_COUNT = 3
+SHOWN_RUN_COUNT = 100
 CELLS_HINT = 'Paste cells from Excel or Google Sheets into any cell, or'
 ONE_RUN_CELLS_HINT = 'Several runs? Paste rows of a spreadsheet into a field, or'
 NO_RUN_CELLS_HINT = 'A file with a column “profile” chooses the profiles and fills the values:'
@@ -268,17 +284,20 @@ AFTER_RUN_TITLES: dict[str, str] = {
     AfterRun.CLOSE.value: 'Always close it',
     AfterRun.KEEP.value: 'Leave it open',
 }
+WINDOW_TEXT_BY_AFTER_RUN: dict[AfterRun, str] = {
+    AfterRun.KEEP_UNSUCCESSFUL: 'With a window, closes it after a success.',
+    AfterRun.CLOSE: 'With a window, always closes it.',
+    AfterRun.KEEP: 'With a window, leaves it open.',
+}
 AFTER_RUN_HINT = 'A window that was open before the run, or has a tab of yours, stays open.'
 AT_ONCE_HINT = 'For all tasks together. A run that waits for you gives its place to the next one.'
 PLAN_TITLES: dict[str, str] = {
-    'never': 'Only when I press Start',
     'minutes': 'Every N minutes',
     'hours': 'Every N hours',
     'daily': 'Every day',
     'days': 'On chosen days',
 }
 WEEK_DAYS_BY_PLAN: dict[str, tuple[int, ...]] = {
-    'never': (),
     'minutes': (0, 1, 2, 3, 4, 5, 6),
     'hours': (0, 1, 2, 3, 4, 5, 6),
     'daily': (0, 1, 2, 3, 4, 5, 6),
@@ -298,12 +317,6 @@ NEAR_DAY_TITLE_BY_SHIFT: dict[int, str] = {
     -1: 'yesterday',
     0: 'today',
     1: 'tomorrow',
-}
-RUN_VIEW_TITLES: dict[str, str] = {
-    'steps': 'Steps',
-    'pictures': 'Screenshots',
-    'details': 'Details',
-    'talk': 'AI talk',
 }
 # A step ends with advice for the model: 'ok, the site asks for a file here: give it with upload on
 # the same thing'.
@@ -345,10 +358,24 @@ TALK_TITLE_BY_KIND: dict[TalkKind, str] = {
     TalkKind.VERDICT: 'Check the result',
     TalkKind.NOTES: 'Write down the experience',
 }
+CURRENCY_SIGNS = '$€£¥₽₴₺₫₩₹'
+# '1 104 €', 'R$ 1,099.50', 'CHF 5', '4.90 kg': the order 'A-102', a phone or a date is no amount.
+AMOUNT_PATTERN = (
+    r'(?P<sign>[-−]?)'
+    rf'(?P<before>[A-Z]{{0,3}}[{CURRENCY_SIGNS}]|[A-Z]{{3}}\s)?\s?'
+    r'(?P<whole>[1-9]\d{0,2}(?:[\s.,’\']\d{3})+|0|[1-9]\d*)'
+    r'(?:[.,](?P<part>\d+))?'
+    rf'\s?(?P<after>[^\W\d_]{{1,5}}\.?|[%‰°{CURRENCY_SIGNS}]\D{{0,4}})?'
+)
 VERDICT_TITLES: dict[str, str] = {
     Verdict.SUCCESS.value: 'Success',
     Verdict.FAILED.value: 'Failed',
     Verdict.UNCLEAR.value: 'Unclear',
+}
+VERDICT_MARK_TITLES: dict[str, str] = {
+    Verdict.SUCCESS.value: 'Mark as success',
+    Verdict.FAILED.value: 'Mark as failed',
+    Verdict.UNCLEAR.value: 'Mark as unclear',
 }
 VERDICT_LOOK_BY_VALUE: dict[str, str] = {
     Verdict.SUCCESS.value: 'ok',
@@ -403,8 +430,32 @@ DELETE_BIG_RUNS_TEXT = (
 SECRET_DOTS = '••••••••'
 TRIAL_HINT = 'Starts the first run alone, the others wait until you have seen how it goes'
 TRIAL_FAILED_TEXT = (
-    'The first run did not succeed. Change the task with “Repeat…”, or start the others as it is.'
+    'The first run did not succeed. Change the task with “Edit task”, or start the others as it is.'
 )
+MAYBE_SENT_TEXT = (
+    'It may have sent the form already, then this would send it twice. Look at its last page first.'
+)
+SAME_NUMBER_HINT = (
+    'It is paid, and no other one is rented. When a site sends a new code, the AI asks you for it.'
+)
+TRY_KEEPS_TEXT = 'The values that you type yourself change in the task too.'
+TRY_ALL_TEXT = 'Each one works in its profile with the values that it had.'
+TASK_FILTER_TITLES: dict[str, str] = {
+    'all': 'tasks|All',
+    'asking': 'Needs you',
+    'working': 'Working',
+    'failed': 'With failures',
+    'planned': 'On a schedule',
+}
+RUN_RANK_BY_GROUP: dict[str, int] = {
+    'asking': 0,
+    'working': 1,
+    Verdict.FAILED.value: 2,
+    Verdict.UNCLEAR.value: 3,
+    'stopped': 4,
+    Verdict.SUCCESS.value: 5,
+    'waiting': 6,
+}
 RUN_GROUP_TITLES: dict[str, str] = {
     'all': 'runs|All',
     'asking': 'Needs you',
@@ -418,6 +469,10 @@ RUN_COUNT_TEXT_BY_GROUP: dict[str, str] = {
     Verdict.FAILED.value: 'runs|{count} failed',
     Verdict.UNCLEAR.value: '{count} unclear',
     'stopped': '{count} stopped',
+}
+RUN_WORK_TEXT_BY_GROUP: dict[str, str] = {
+    'working': 'runs|{count} work',
+    'waiting': 'runs|{count} wait',
 }
 RUN_GROUP_BY_STATUS: dict[RunStatus, str] = {
     RunStatus.WAITING: 'waiting',
@@ -478,6 +533,7 @@ NUMBER_LIMITS_TEXT = (
     'gives the number back, 5sim returns the money, and the AI tries another one, {count} in a '
     'run. More of them, or one above ${price}, only after your yes.'
 )
+FIVE_SIM_NOTE = 'Numbers of 5sim for sites that send a code'
 FIVE_SIM_TEXT = (
     'A phone number and the code that comes to it can be values of a task: write {phone} and '
     '{code} there and choose “5sim number” and “5sim code” for them. The money is yours.'
@@ -548,14 +604,12 @@ USED_LINES_TEXT = '{count} of them have a profile already.'
 LEFT_PROXIES_TEXT = '{count} of them go to the Proxies page without a profile.'
 FAILED_STARTS_TEXT = '{count} profiles did not start.'
 TAGS_CHANGED_TEXT = 'Tags are changed in {count} profiles.'
+BROWSER_CHANGED_TEXT = 'The browser is changed in {count} profiles.'
+BROWSER_CHANGES_TEXT = (
+    'The fingerprint changes too: from the next start sites see another browser and can ask to '
+    'confirm the login.'
+)
 DEAD_PROXY_TEXT = 'The proxy did not answer: pages will not load until it does.'
-RUNNING_HEADLESS_TEXT = 'Running, no window'
-STATUS_TITLE_BY_NAME: dict[ProfileStatus, str] = {
-    ProfileStatus.STOPPED: '',
-    ProfileStatus.STARTING: 'Starting',
-    ProfileStatus.RUNNING: 'Running',
-    ProfileStatus.FAILED: 'Failed',
-}
 AI_WORKS_TEXT = 'AI works here'
 AI_ASKS_TEXT = 'The AI asks you something'
 STOP_RUN_TEXT = (
@@ -564,7 +618,6 @@ STOP_RUN_TEXT = (
 STOP_RUNS_TEXT = (
     'Their runs stop with the browsers. You can go on with them later on the AI automation page.'
 )
-OLD_ABS_TEXT = 'Old ABS build'
 OLD_ABS_TITLE = 'Runs on ABS {old_version}, {new_version} is installed.'
 RISK_TITLE_BY_NAME: dict[StartRisk, str] = {
     StartRisk.OWN_IP: '{verb} {subject} without a proxy?',
@@ -733,7 +786,9 @@ DARK_MODE_BY_THEME: dict[GuiTheme, bool | None] = {
 }
 WINDOWS_THEME_KEY = r'Software\Microsoft\Windows\CurrentVersion\Themes\Personalize'
 # Trap: Quasar adds 'body--dark' with its scripts, the first frames of a dark page are white.
-DARK_START_CSS = f'body:not(.body--light) {{ --bg: {DARK_PAGE_COLOR}; }}'
+DARK_START_CSS = (
+    f'body:not(.body--light) {{ --bg: {DARK_PAGE_COLOR}; --bg-side: {DARK_SIDE_COLOR}; }}'
+)
 START_CSS_BY_THEME: dict[GuiTheme, str] = {
     GuiTheme.SYSTEM: f'@media (prefers-color-scheme: dark) {{ {DARK_START_CSS} }}',
     GuiTheme.LIGHT: '',
@@ -785,11 +840,17 @@ AUTO_MAC_HINT = f'Picked for this profile: a Mac close to yours. {SAME_MAC_HINT}
 SEARCHED_CELLS: tuple[str, ...] = (
     'name',
     'all_tags',
-    'location_text',
-    'country_code',
-    'city',
-    'ip',
+    'place_text',
+    'place_note',
 )
+PLACE_BY_ACTION: dict[str, int] = {
+    'answer': 0,
+    'give_back': 0,
+    'watch': 1,
+    'stop': 1,
+    'cancel': 1,
+    'stopping': 1,
+}
 MEMORY_LIMIT_NOTE = ', Chrome never shows more'
 HOST_MAC_HINT = 'Every profile with this choice shows the same computer, sites can link them.'
 OTHER_PC_HINT = (
@@ -817,6 +878,12 @@ PICKER_LEFT_HANDLER = """(event) => {
   emit(event.target.value);
 }"""
 SEVERAL_MATCH_ERROR = 'Several options match "{text}". Pick one from the list.'
+# 'NVIDIA GeForce RTX 4060 Laptop GPU' -> 'RTX 4060', 'Mesa Intel UHD Graphics 770' ->
+# 'Intel UHD 770', 'Intel Iris Xe Graphics' -> 'Iris Xe', 'Intel Graphics' stays.
+GPU_COMMON_PATTERN = (
+    r'\b(?:Mesa|NVIDIA|GeForce|AMD) |\bIntel (?=Iris|Arc \w*\d)|(?: Laptop)? GPU\b'
+    r'|(?<!\bIntel) Graphics\b'
+)
 GPU_FORMAT_ERROR = 'This is not in the list. A WebGL renderer starts with "ANGLE (".'
 SCREEN_FORMAT_ERROR = 'Write a width and a height from 200 to 10000: 1920 × 1080.'
 LANGUAGE_FORMAT_ERROR = 'Write a language code: fr-CA.'
@@ -824,6 +891,33 @@ TIMEZONE_FORMAT_ERROR = 'No such time zone. Write one like Europe/Berlin.'
 DEVICE_PROBLEM_FIELDS: frozenset[str] = frozenset({'gpu_renderer', 'screen'})
 LOCATION_PROBLEM_FIELDS: frozenset[str] = frozenset({'language', 'timezone'})
 MORE_PROBLEM_FIELDS: frozenset[str] = frozenset({'fingerprint_config', 'seed', 'window'})
+OWN_DEVICE_TEXT = 'Each profile gets a device of its own.'
+SAME_COMPUTER_TEXT = 'Shows this computer, the same one in every such profile.'
+# 'de-DE' is 'Немецкий (Германия)' in a Russian window, the browser of the window has the names.
+LANGUAGE_NAME_TEMPLATE = (
+    '{{ new Intl.DisplayNames([window], {type: "language", languageDisplay: "standard",'
+    ' style: "short"}).of([shown]) }}'
+)
+SETTING_TITLE_BY_NAME: dict[str, str] = {
+    'logins': 'Logins',
+    'pages': 'Opens with',
+    'extensions': 'Extensions',
+    'cookies': 'Cookies',
+    'warm_up': 'Warm-up',
+    'tasks': 'AI tasks',
+    'window': 'Window',
+    'developers': 'For developers',
+}
+RUN_BUTTON_TITLE_BY_ACTION: dict[str, str] = {
+    'watch': 'Watch',
+    'answer': 'Answer',
+    'give_back': 'Give back',
+}
+RUN_BUTTON_ICON_BY_ACTION: dict[str, str] = {
+    'watch': 'sym_o_visibility',
+    'answer': 'sym_o_reply',
+    'give_back': 'sym_o_undo',
+}
 SEED_HINT = 'The device and the noise of canvas and WebGL come from this number.'
 SEED_DEVICE_HINT = 'The device comes from this number.'
 CANVAS_NOISE_TEXT = 'Noise of this profile'
@@ -1124,13 +1218,24 @@ TRASH_MANY_TEXT = (
     'cookies and logins.'
 )
 TRASH_TEXT = (
-    'Deleted profiles and logins wait here for {days} days with all that is in them. Then they '
-    'are deleted for good.'
+    'What you delete waits here for {days} days with all that is in it. Then it is deleted for '
+    'good.'
 )
 TRASH_EMPTY_TEXT = (
-    'The trash is empty. A deleted profile or login waits here for {days} days and can come back.'
+    'The trash is empty. Deleted profiles, logins, AI tasks, their runs and lists wait here for '
+    '{days} days and can come back.'
 )
+TRASH_KEEPS_TEXT = 'The trash keeps it all for {days} days.'
+ERASE_TASK_TEXT = (
+    'Its runs, results and screenshots are deleted from this computer. There is no undo.'
+)
+ERASE_RUNS_TEXT = (
+    'Their results and screenshots are deleted from this computer. There is no undo.'
+)
+ERASE_LIST_TEXT = 'Its lines are deleted from this computer. There is no undo.'
 LOGIN_ROW_PREFIX = 'login:'
+TASK_ROW_PREFIX = 'task:'
+LIST_ROW_PREFIX = 'list:'
 TEMPLATE_TEXT = (
     'New profiles can take these settings, but not the cookies, the proxy and the notes. Each one '
     'gets a device of its own.'
@@ -1155,6 +1260,13 @@ DELETE_QUESTION_COUNT = 5
 TRASH_COLUMNS: tuple[dict[str, str], ...] = (
     {'name': 'name', 'label': 'Name', 'field': 'name', 'align': 'left'},
     {
+        'name': 'kind',
+        'label': 'What it is',
+        'field': 'kind',
+        'align': 'left',
+        'headerStyle': 'width: 96px',
+    },
+    {
         'name': 'deleted',
         'label': 'Deleted',
         'field': 'deleted',
@@ -1173,13 +1285,15 @@ TRASH_COLUMNS: tuple[dict[str, str], ...] = (
         'label': 'Size',
         'field': 'size',
         'align': 'left',
-        'headerStyle': 'width: 104px',
+        'headerStyle': 'width: 128px',
     },
     {
         'name': 'actions',
         'label': '',
         'field': 'trash_id',
         'align': 'right',
+        'classes': 'col-actions',
+        'headerClasses': 'col-actions',
         'headerStyle': 'width: 220px',
     },
 )
@@ -1204,13 +1318,13 @@ IMPORT_EMPTY_FOLDER_TEXT = 'This folder has no tables and no files with cookies'
 IMPORT_LARGE_FOLDER_TEXT = 'This folder has too many files: choose a smaller one inside it'
 IMPORT_FILTER_SCRIPT = f"""(files) => {{
   const size = files.reduce((sum, file) => sum + file.size, 0);
-  const isSealed = files.length === 1 && /\\.absprofiles$/i.test(files[0].name);
+  const isSealed = files.every((file) => /\\.abs(profiles|config)$/i.test(file.name));
   return isSealed || size <= {IMPORT_FILE_SIZE_LIMIT} ? files : [];
 }}"""
 # 'Shop 7/cookies.json' gets the name of its folder. Starlette, the server of the window, answers
 # 400 to a form with more than 1000 files.
 IMPORT_ADD_SCRIPT = """
-  const known = /\\.(xlsx|csv|tsv|txt|json|absprofiles)$/i;
+  const known = /\\.(xlsx|csv|tsv|txt|json|absprofiles|absconfig)$/i;
   const add = (fileByPath, isWhole) => {
     if (!isWhole || fileByPath.size > 900) return emit(true);
     if (!fileByPath.size) return emit(false);
@@ -1347,7 +1461,7 @@ IMPORT_COLUMNS: tuple[dict[str, str], ...] = (
         'label': 'Name',
         'field': 'name',
         'align': 'left',
-        'headerStyle': 'width: 200px',
+        'headerStyle': 'width: 180px',
     },
     {
         'name': 'proxy',
@@ -1356,7 +1470,7 @@ IMPORT_COLUMNS: tuple[dict[str, str], ...] = (
         'label': 'Proxy',
         'field': 'proxy',
         'align': 'left',
-        'headerStyle': 'width: 264px',
+        'headerStyle': 'width: 304px',
     },
     {
         'name': 'cookies',
@@ -1406,6 +1520,8 @@ PROXY_LIST_ERROR = 'These are several proxies. Paste one here, or add the list o
 PROXY_DELETED_TEXT = (
     'This proxy was deleted. Pick another one, the profile does not start without it.'
 )
+# 'wrong login or password: 407 Proxy Authentication Required', the words before say the same.
+PROXY_LOGIN_CODE_PATTERN = r': 407 [^;]*'
 PROXY_FAILED_TEXT = 'The proxy does not answer ({reason}). Check it or pick another one.'
 # 'BrowserType.launch_persistent_context: Target page, context or browser has been closed'
 DRIVER_CALL_PATTERN = r'BrowserType\.\w+: '
@@ -1413,9 +1529,9 @@ BROWSER_ENDED_ERROR = 'browser has been closed'
 # '[pid=7526][err] libnss3.so: cannot open shared object file'
 BROWSER_OUTPUT_PATTERN = r'(?m)^\[pid=\d+\]\[err\] (.+)$'
 BROWSER_NOT_DOWNLOADED_TEXT = '{title} did not download: {reason}'
-BROWSER_ENDED_TEXT = 'The browser closed as soon as it started. Its output is in Logs under Help.'
+BROWSER_ENDED_TEXT = 'The browser closed as soon as it started. Its output is in Logs under ABS.'
 BROWSER_ENDED_WORDS_TEXT = (
-    'The browser closed as soon as it started: {words}. Its whole output is in Logs under Help.'
+    'The browser closed as soon as it started: {words}. Its whole output is in Logs under ABS.'
 )
 # "[Errno 13] Permission denied: '/data/profiles/7945fe87/.tmp-ccpswohk'"
 SYSTEM_ERROR_PATTERN = r"\[(?:Errno|WinError) (\d+)\] (.+?)(?:: '(.+)')?"
@@ -1561,6 +1677,36 @@ document.addEventListener('click', (event) => {
 </script>
 """
 
+# Quasar closes a dialog on 'mousedown' of its backdrop and on 'keyup' of Esc, and the typed text
+# goes with it.
+KEEP_TYPED_SCRIPT = """
+<script>
+(() => {
+  const typed = new WeakSet();
+  const isTyped = (field) => (
+    typed.has(field) && field.value.trim() && !field.closest('.search, .palette')
+  );
+  const keep = (event, dialog) => {
+    const card = dialog?.querySelector('.dialog:not(.saves-itself)');
+    if (!card || document.querySelector('.q-menu')) return;
+    if (![...card.querySelectorAll('input, textarea')].some(isTyped)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    card.animate([{transform: 'none'}, {transform: 'scale(1.02)'}, {transform: 'none'}], 180);
+  };
+  document.addEventListener('input', (event) => typed.add(event.target), true);
+  window.addEventListener('mousedown', (event) => {
+    if (!event.target.matches?.('.q-dialog__backdrop')) return;
+    keep(event, event.target.closest('.q-dialog'));
+  }, true);
+  window.addEventListener('keyup', (event) => {
+    if (event.key === 'Escape') keep(event, [...document.querySelectorAll('.q-dialog')].at(-1));
+  }, true);
+})();
+</script>
+"""
+
 # The address of a tab leaves these out: '/?page=tasks&tab=results', '/' for the first page.
 USUAL_PLACE: PagePlace = PagePlace(
     page='profiles',
@@ -1615,7 +1761,7 @@ addEventListener('DOMContentLoaded', () => {
 HEADER_FIT_SCRIPT = """
 <script>
 (() => {
-  const steps = ['split', 'title', 'main', 'counts', 'wrap'];
+  const steps = ['split', 'counts', 'title', 'main', 'wrap'];
   const isFull = (header) => {
     const padding = parseFloat(getComputedStyle(header).paddingRight);
     const right = header.getBoundingClientRect().right - padding;
@@ -1642,6 +1788,23 @@ HEADER_FIT_SCRIPT = """
       fit(header);
     }
   }).observe(document.documentElement, {childList: true, subtree: true});
+})();
+</script>
+"""
+# Trap: a scrollbar of macOS takes 0 px until a mouse is plugged in, then '11px' or '13px'.
+SCROLLBAR_SCRIPT = """
+<script>
+(() => {
+  const measure = () => {
+    const probe = document.body.appendChild(document.createElement('div'));
+    probe.style.cssText = `position: fixed; visibility: hidden; width: 50px; height: 50px;
+      overflow: auto; scrollbar-gutter: stable; scrollbar-width: thin;`;
+    const width = probe.offsetWidth - probe.clientWidth;
+    document.documentElement.style.setProperty('--bar', `${width}px`);
+    probe.remove();
+  };
+  measure();
+  addEventListener('focus', measure);
 })();
 </script>
 """
@@ -1721,6 +1884,7 @@ WEBHOOK_HELP_URL_BY_NAME: dict[str, str] = {
     'Slack': 'https://docs.slack.dev/messaging/sending-messages-using-incoming-webhooks/',
     'Discord': 'https://support.discord.com/hc/en-us/articles/228383668-Intro-to-Webhooks',
 }
+WEBHOOK_NOTE = 'To Slack, Discord or your server when a task ends, fails or waits for you'
 WEBHOOK_TEXT = (
     'The app writes to this address when an AI task ends, fails, does not start or waits for you: '
     'Slack, Discord, n8n or your own server. It sends the profile, the task and the state, '
@@ -1751,9 +1915,13 @@ NOTICE_COMMAND_BY_PLATFORM: dict[str, tuple[str, ...]] = {
 # event.key depends on the keyboard layout, event.code finds "/" and "N" in any of them.
 SHORTCUTS_SCRIPT = """
 <script>
+// The pages that were open before stay in the document, hidden.
+const findShown = (selector) => (
+  [...document.querySelectorAll(selector)].find((element) => element.offsetParent)
+);
 document.addEventListener('keydown', (event) => {
   const step = {ArrowDown: 1, ArrowUp: -1}[event.code];
-  const menu = event.target.closest('.q-menu');
+  const menu = event.target.closest('.q-menu:not(.form-menu)');
   if (!step || !menu) return;
   event.preventDefault();
   const items = [...menu.querySelectorAll('.q-item[tabindex="0"]')];
@@ -1774,22 +1942,36 @@ document.addEventListener('keydown', (event) => {
   if (event.ctrlKey || event.metaKey || event.altKey || event.repeat) return;
   if (document.querySelector('.q-dialog, .q-menu')) return;
   if (event.code === 'Escape') {
-    const clear = document.querySelector('.bulk-clear');
-    if (clear?.offsetParent) clear.click();
+    findShown('.bulk-clear')?.click();
+    const back = findShown('.page-back');
+    if (!back || event.target.closest('.screen') || document.querySelector('.screen.large')) return;
+    if (event.target.matches('input, textarea')) event.target.blur();
+    else back.click();
     return;
   }
   if (event.target.closest('input, textarea, select, [contenteditable="true"]')) return;
   if (event.code === 'Slash') {
-    const search = document.querySelector('.search input');
+    const search = findShown('.search input');
     if (search) { event.preventDefault(); search.focus(); }
   } else if (event.code === 'KeyN') {
-    const buttons = [...document.querySelectorAll('.page-main-action')];
-    const button = buttons.find((shown) => shown.offsetParent);
+    const button = findShown('.page-main-action');
     if (button) { event.preventDefault(); button.click(); }
   }
 });
 </script>
 """
+# Trap: a word that is picked with two clicks gives a 'click' first, text that the mouse drags over
+# gives one at its end. On text the row waits for the second click.
+ROW_CLICK_HANDLER = """(event, row) => {
+  const cell = event.target.closest('td');
+  const isTool = event.target.closest('a, button, input, [role=button], .tag');
+  if (isTool || cell.matches('.col-actions') || cell.querySelector('.q-checkbox')) return;
+  clearTimeout(window.rowClickTimer);
+  const isWord = (node) => node.nodeType === 3 && node.data.trim();
+  const isText = [...event.target.childNodes].some(isWord);
+  const open = () => { if (getSelection().isCollapsed) emit(row); };
+  if (event.detail === 1) window.rowClickTimer = setTimeout(open, isText ? 250 : 0);
+}"""
 # Trap: Chrome on macOS selects the word under a right click before 'contextmenu'.
 # Shift+F10 and the menu key send 'contextmenu' too, to the focused element.
 ROW_MENU_SCRIPT = """
@@ -1850,7 +2032,28 @@ setInterval(() => {
 }, 500);
 </script>
 """
+# Chrome makes a picture of a window of 3200 pixels smaller before it compresses it.
+SCREEN_SIDE_BY_SIZE: dict[ScreenSize, int] = {
+    ScreenSize.SMALL: 960,
+    ScreenSize.FULL: 1600,
+}
+# The server answers when the page or the mouse of the AI has changed, or after 5 s without news. A
+# window that looks away ends its question, and the pictures of the tab stop 2 s later.
+EMPTY_TAB_URL = 'about:blank'
+# 500 MB, a video for a site.
+GIVEN_FILE_SIZE_LIMIT = 1024 * 1024 * 500
+HAND_MODES: frozenset[ScreenMode] = frozenset({
+    ScreenMode.DRIVEN,
+    ScreenMode.FINISHING,
+})
 RECENT_COMMANDS_FILE = 'recent-commands.json'
+TABLE_COLUMNS_FILE = 'table-columns.json'
+# The window alone knows whether a column of the usual ones fits it: '@media' of theme.css.
+COLUMN_CHOICE_HANDLER = """(event) => {
+  const item = event.target.closest('.q-item');
+  const isSeen = (part) => getComputedStyle(item.querySelector(part)).display !== 'none';
+  emit([isSeen('.column-mark'), isSeen('.column-room')]);
+}"""
 ACCENTS_PATTERN = '[\u0300-\u036f]'
 # NFKD takes 'ü' apart and leaves 'ı' of Turkish and 'đ' of Vietnamese whole.
 PLAIN_LETTERS: dict[int, str] = str.maketrans({'ı': 'i', 'đ': 'd'})
@@ -1858,7 +2061,7 @@ PLAIN_LETTERS: dict[int, str] = str.maketrans({'ı': 'i', 'đ': 'd'})
 JOINED_SIGN_PATTERN = '[々\u3040-\u30ff\u3400-\u9fff]'
 JOINED_PARTS_PATTERN = rf'{JOINED_SIGN_PATTERN}|(?:(?!{JOINED_SIGN_PATTERN}).)+'
 JOINED_PARTICLES: frozenset[str] = frozenset('をのにでがはと的')
-DEVELOPER_PARTS: frozenset[str] = frozenset({'api', 'folders', 'paths'})
+DEVELOPER_PARTS: frozenset[str] = frozenset({'api', 'agent-files', 'folders', 'paths'})
 PALETTE_WORDS: dict[str, str] = {
     'open': 'start open run launch',
     'show': 'show window open focus front',
@@ -1868,6 +2071,7 @@ PALETTE_WORDS: dict[str, str] = {
     'check': 'check test detect what sites see',
     'history': 'history starts log changes',
     'start_headless': 'start open run hidden headless background',
+    'ai_task': 'ai task automation agent do robot',
     'warm_up': 'warm up schedule search youtube',
     'proxy': 'proxy ip country location change replace',
     'renew_ip': 'ip change rotate another address',
@@ -1899,7 +2103,9 @@ PALETTE_WORDS: dict[str, str] = {
         'import add bring move profiles accounts excel csv table file folder logins computer '
         'dolphin anty adspower octo gologin multilogin morelogin vision undetectable'
     ),
-    'trash': 'trash bin deleted removed profiles logins passkeys restore undo recover back',
+    'trash': (
+        'trash bin deleted removed profiles logins passkeys tasks results restore undo recover'
+    ),
     'stop-all': 'stop close all everything browsers',
     'add-proxies': (
         'add import paste new proxy list vpn link subscription vless vmess trojan shadowsocks '
@@ -1907,9 +2113,16 @@ PALETTE_WORDS: dict[str, str] = {
     ),
     'check-proxies': 'check test proxy working dead',
     'new-task': 'new create task ai automation agent',
-    'import-task': 'import open automation shared file',
-    'config': 'import export backup save transfer move settings proxies tasks computer file',
+    'edit-task': 'edit change rename task',
+    'task-notes': 'experience memory remembers knows learned task',
+    'share-task': 'share send export file task',
+    'import-task': 'import open task automation shared file',
+    'config': (
+        'import export backup save transfer move profiles logins settings proxies tasks results '
+        'computer file'
+    ),
     'save-table': 'save download export csv excel table list profiles',
+    'columns': 'columns table width size reset show hide',
     'arrange-windows': 'arrange order tile grid windows',
     'help': 'help support guide manual question how docs telegram contact',
     'news': 'news what is new changelog version release update',
@@ -1929,6 +2142,7 @@ PALETTE_WORDS: dict[str, str] = {
     'webhook': 'webhook messages notify notifications slack discord n8n',
     'ai': 'connect ai model key api openai openrouter gemini ollama',
     'phone-numbers': 'phone numbers sms code 5sim',
+    'agent-files': 'ai agents files folders network router',
     'browsers': 'browser abs google chrome chromium',
     'api': 'api scripts token port python curl developers',
     'folders': 'folder data path disk developers',
@@ -2146,7 +2360,7 @@ DELETE_OLD_COOKIES_HINT = 'Turn it on when a site still shows the old login.'
 OLD_COOKIES_KEPT_TEXT = '{profile} keeps the cookies it had.'
 RELOAD_TABS_TEXT = 'Reload its open tabs to use them.'
 UNKNOWN_ERROR_TEXT = (
-    'An error that the app does not know: {reason}. Logs under Help has its details.'
+    'An error that the app does not know: {reason}. Logs under ABS has its details.'
 )
 REPORT_TITLE = 'Problem report'
 REPORT_BUTTON_TITLE = f'{REPORT_TITLE}…'
@@ -2242,19 +2456,24 @@ WARM_UP_BLOCKED_TEXT = 'Warm-up waits: close the browser first'
 WARM_UP_STARTS_TEXT = 'Warm-up starts'
 WARM_UPS_STOP_TEXT = 'Quitting ends the warm-up of {names}.'
 
-CONFIG_TEXT = (
-    'Export the settings, AIs, proxies, AI tasks, lists and extensions into one file and import it '
-    'in the app on another computer. The profiles and the runs of the tasks stay here.'
+MOVED_TITLE_BY_KIND: dict[MovedKind, str] = {
+    MovedKind.PROFILES: 'Profiles with their logins',
+    MovedKind.PROXIES: 'Proxies',
+    MovedKind.TASKS: 'AI tasks',
+    MovedKind.RESULTS: 'Results',
+    MovedKind.SETTINGS: 'Settings',
+}
+CONFIG_WORDS = 'Everything in one file: profiles, tasks, proxies, settings'
+MOVE_EXPORT_TEXT = (
+    'All this goes into one file for a computer with Windows, macOS or Linux. Here it stays too.'
 )
-CONFIG_LOGINS_TEXT = (
-    'Profiles with their logins go into a file of their own: select them on the Profiles page and '
-    'choose Export with logins… under More. Import… here takes that file too.'
-)
-CONFIG_SECRET_TEXT = (
-    'The file has your passwords and keys, so it gets a password: the other computer asks for it.'
-)
-CONFIG_EXPORT_TEXT = (
-    'The file has the passwords of your proxies, the keys of your AIs and all of your lists.'
+MOVE_TASKS_HINT = 'With what the AI has learned in them and with their lists'
+MOVE_OPEN_TEXT = 'Open now, so they stay out: {names}.'
+MOVE_SETTINGS_WORDS = 'Your AIs with their keys, rules and extensions'
+MOVE_SETTINGS_HINT = 'They replace the settings here. Those go into a backup first.'
+MOVE_IMPORT_TEXT = (
+    'This is in the file. All of it comes beside what you have here. Import only a file that you '
+    'have exported yourself.'
 )
 CONFIG_PASSWORD_TEXT = (
     'It is the password that the export asked for. If you have lost it, export the file again.'
@@ -2276,24 +2495,16 @@ EXPORT_READY_TEXT = (
 )
 EXPORT_OPEN_TEXT = 'Close these profiles first: {names}'
 EXPORT_ONE_TIME_TEXT = '{names} vanish when they close. Press Keep beside their names first.'
-IMPORT_LOGINS_TEXT = (
-    'The profiles of the file come with their logins, those that are here stay as they are. Import '
-    'only a file that you trust: its extensions see every page.'
-)
 OTHER_SYSTEM_TEXT = (
     'The file comes from a computer with another system. Sites can notice the change and ask you '
     'to confirm the login.'
 )
 TWO_COMPUTERS_TEXT = 'Use a profile on one computer at a time: sites see two at once.'
-CONFIG_IMPORT_TEXT = (
-    'Import only a file that you have exported yourself. Its settings replace those here, the rest '
-    'is added. Proxies and tasks that you have imported from the same computer before are replaced.'
-)
 CONFIG_PLANS_TITLE = 'Start the tasks by their schedule on this computer too'
 CONFIG_PROFILES_TEXT = 'Choose profiles of this computer in these tasks: {titles}'
 CONFIG_BACKUP_TEXT = 'What was here before is in {path}, you can import it too.'
 SHARE_TEXT = (
-    'Another person adds it with “Import automation…” and gets the same task. Your keys, proxies '
+    'Another person adds it with “Import a task…” and gets the same task. Your keys, proxies '
     'and profiles stay here.'
 )
 SHARE_EXPERIENCE_HINT = (
@@ -2308,12 +2519,12 @@ SHARE_LONG_CODE_TEXT = (
 )
 # Trap: Telegram splits a text over 4096 letters into two messages, 'abs-aut…' and '…x4Kz'.
 SHARE_CODE_LIMIT = 4000
-SHARED_TASK_PLACEHOLDER = 'Paste the automation here: abs-automation:…'
+SHARED_TASK_PLACEHOLDER = 'Paste the task here: abs-automation:…'
 SHARED_TASK_WARNING = (
     'Import it only from a person you trust: the AI does what this text says, with your values.'
 )
 SHARED_TASK_SIZE_LIMIT = 20_000_000
-SHARED_TASK_SIZE_ERROR = 'The file is over 20 MB: this is no automation.'
+SHARED_TASK_SIZE_ERROR = 'The file is over 20 MB: this is no task.'
 RESULT_FORMAT_TITLES: dict[ResultFormat, str] = {
     ResultFormat.CSV: 'CSV',
     ResultFormat.EXCEL: 'Excel',
@@ -2340,6 +2551,7 @@ RESULT_SEPARATOR_TITLES: dict[str, str] = {
     '\t': 'Tab',
 }
 RESULT_FIELDS_HINT = 'They go into the file in the order in which you press them.'
+RARE_RESULT_FIELDS = frozenset({'used', 'cost', 'duration'})
 RESULT_ROWS_HINT = 'Select runs in the table to export only these.'
 RESULT_SECRET_TEXT = 'The file has the passwords in plain text.'
 EXTENSION_FILE_SIZE_LIMIT = 100_000_000
@@ -2506,4 +2718,29 @@ curl -H "X-Token: $ANTIDETECT_TOKEN" \\
   'http://127.0.0.1:8188/api/runs/<run_id>/wait?timeout_s=600'
 """,
     ),
+}
+DRIVEN_STEP_HINT = 'The steps go on when you give the browser back.'
+# Texts of the steps as the agent writes them: 'type lamp in textbox "Search" (Name) near: Shop'.
+STEP_TITLE_BY_START: dict[str, str] = {
+    r'^click [\w ]+? "(?P<name>.+?)"(?= \(| near: |$)': 'Clicked “{name}”',
+    r'^click ': 'Clicked on the page',
+    r'^type (?P<text>.+) in [\w ]+ "(?P<name>.+?)"(?= \(| near: |$)': (
+        'Typed “{text}” into “{name}”'
+    ),
+    r'^type (?P<text>.+) in ': 'Typed “{text}”',
+    r'^select (?P<text>.+) in ': 'Chose “{text}”',
+    r'^upload (?P<text>.+) in ': 'Gave the site {text}',
+    r'^open (?P<address>\S+)$': 'Opened {address}',
+    r'^press (?P<key>\S+)$': 'Pressed {key}',
+    r'^scroll up': 'Scrolled up',
+    r'^scroll': 'Scrolled down',
+    r'^find (?P<text>.+)$': 'Looked for “{text}” on the page',
+    r'^look closer at [\w ]+? "(?P<name>.+?)"': 'Looked closer at “{name}”',
+    r'^look closer at ': 'Looked closer at the page',
+    r'^wait': 'Waited',
+    r'^back$': 'Went back',
+    r'^tab \d+$': 'Went to another tab',
+    r'^dialog (accept|ok)': 'Pressed OK in the window of the site',
+    r'^dialog dismiss': 'Pressed Cancel in the window of the site',
+    r'^new number$': 'Took another phone number',
 }

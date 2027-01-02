@@ -49,7 +49,7 @@ from antidetect.gui.moved_profiles import TransferDialog
 from antidetect.gui.state import GuiState
 from antidetect.gui.structures import PagePlace
 from antidetect.gui.trash import TrashDialog
-from antidetect.gui.widgets import Buttons, ConfirmDialog, Toast
+from antidetect.gui.widgets import Buttons, ConfirmDialog, PageParts, Toast
 from antidetect.login_vault import VAULT_ERRORS
 from antidetect.logins import LoginBook
 from antidetect.manager import ProfileManager
@@ -591,8 +591,7 @@ class LoginsPage:
         """
         Add the title, the search and the main button.
         """
-        with ui.element('div').classes('page-header'):
-            ui.label(say('Logins')).classes('page-title')
+        with PageParts.add_header(say('Logins')):
             with ui.element('div').classes('tag login-profile') as self.profile_chip:
                 self.profile_label = ui.label().classes('cut')
                 Buttons.icon(
@@ -600,29 +599,21 @@ class LoginsPage:
                     label=say('Show the logins of all profiles'),
                     on_click=self._show_all,
                 )
-            search_label: str = say('Search site, login, profile')
-            self.search_input = ui.input(
-                placeholder=say('Search'),
+            ui.element('div').classes('space')
+            self.search_input = PageParts.add_search(
+                label=say('Search site, login, profile'),
                 on_change=self.refresh,
             )
-            self.search_input.props('clearable clear-icon=sym_o_close debounce=200')
-            self.search_input.classes('search').props['aria-label'] = search_label
-            shortcut: str = say('Shortcut: /')
-            self.search_input.props['title'] = f'{search_label}\n{shortcut}'
-            self.search_input.add_slot('prepend', '<q-icon name="sym_o_search"></q-icon>')
-            ui.element('div').classes('space')
-            import_button: ui.button = Buttons.default(
+            self.search_input.props('debounce=200')
+            import_button: ui.button = Buttons.quiet(
                 say('Import…'),
                 on_click=self.open_import_dialog,
             )
-            add_button: ui.button = Buttons.primary(
-                say('Add login'),
+            add_button: ui.button = PageParts.add_main_button(
+                title=say('Add login'),
+                hint=say('Add a login, shortcut N'),
                 on_click=self.open_add_dialog,
-                icon='add',
             )
-            add_button.classes('page-main-action')
-            add_button.props['aria-label'] = say('Add login')
-            add_button.props['title'] = say('Add a login, shortcut N')
             self._add_more_menu()
         self.header_tools = [self.search_input, import_button, add_button]
 
@@ -641,10 +632,10 @@ class LoginsPage:
         """
         Add what the page says without accounts.
         """
-        with ui.element('div').classes('first-run') as self.empty_box:
-            with ui.element('div'):
-                ui.label(say('No logins yet')).classes('page-title')
-                ui.label(say(LOGINS_EMPTY_TEXT))
+        with PageParts.add_empty(
+            title=say('No logins yet'),
+            text=say(LOGINS_EMPTY_TEXT),
+        ) as self.empty_box:
             with ui.element('div').classes('sheet-line'):
                 add_button: ui.button = Buttons.primary(
                     say('Add login'),
